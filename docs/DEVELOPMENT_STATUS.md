@@ -3289,3 +3289,13 @@ and visible data in the split view. Full functional parity for every registered
 workspace remains outstanding; the split implementation still uses reference
 pane state for some views, and this checkpoint does not claim that requirement
 is complete. Human UAT remains open.
+
+### Fragmented terminal mouse-input regression — 28 November 2026
+
+Extended the production PTY manuscript-integrity test to inject SGR mouse press,
+release and wheel reports in multiple writes, in addition to the existing
+mouse-capture-disabled check. The application then saves, exits and reopens the
+project; the original prose remains byte-for-byte unchanged. The focused PTY,
+terminal Clippy with warnings denied, formatting and `git diff --check` passed.
+This verifies the reproduced terminal-input path; the original Alpha UAT
+observation still awaits human confirmation against a fresh build.

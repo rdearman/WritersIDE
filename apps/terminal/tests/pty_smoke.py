@@ -963,9 +963,17 @@ def main():
                 raise AssertionError("the manuscript editor did not open before mouse-input isolation")
             if b"?1000h" in output or b"?1006h" in output:
                 raise AssertionError("mouse reporting was enabled in the ordinary manuscript editor")
-            # Inject the SGR mouse report bytes a terminal sends for a click.
-            os.write(master, b"\x1b[<0;12;9M")
-            read_for(0.3)
+            # Inject complete reports and reports delivered in separate PTY
+            # reads. Real terminals may split CSI input across reads, so the
+            # parser must not leak the continuation bytes into prose.
+            for report in (
+                (b"\x1b[<0;", b"12;", b"9M"),  # button press
+                (b"\x1b[<0;", b"12;", b"9m"),  # button release
+                (b"\x1b[<64;", b"12;", b"9M"),  # wheel event
+            ):
+                for fragment in report:
+                    os.write(master, fragment)
+                    read_for(0.04)
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("mouse-report isolation workflow did not save normally")
@@ -978,7 +986,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("mouse-report isolation workflow did not exit cleanly")
-            print("PTY mouse-input isolation passed: ordinary editor mode does not enable terminal mouse reporting and an SGR report does not contaminate prose.")
+            print("PTY mouse-input isolation passed: ordinary editor mode does not enable terminal mouse reporting and complete or fragmented SGR press/release/wheel reports do not contaminate prose.")
             return
         if backup_archive:
             start = len(output)
