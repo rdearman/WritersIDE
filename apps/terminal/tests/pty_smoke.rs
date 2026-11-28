@@ -1676,6 +1676,62 @@ fn view_menu_switches_between_unified_outline_presentations_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Split Workspace PTY");
+    let mut app = WriterApp::create_project(&project, "Split Workspace").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The harbour was quiet at dawn.")
+        .unwrap();
+    drop(app);
+
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipping Linux PTY split-workspace workflow: python3 is unavailable");
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("split-workspace-switch")
+        .output()
+        .expect("run the split workspace author workflow through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "split workspace PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The harbour was quiet at dawn."
+    );
+    let nodes = reopened.list_structural_nodes().unwrap();
+    assert!(nodes.iter().any(|node| node.title == "Chapter One"));
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.title == "Pane Workflow Chapter")
+    );
+    assert_eq!(
+        nodes.len(),
+        2,
+        "the new chapter created through the split Outline must persist"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -3236,11 +3236,23 @@ ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` is not configured. The
 workspace test required the already-authorised elevated loopback permission for
 the Ollama crate's localhost-only test. `git diff --check` also passed.
 
-This completes independent documents for split **editor** panes. It does not
-yet satisfy WS-01's full-view invariant: the split command still starts from
-the editor, and other registered views do not yet retain their full interactive
-behaviour inside a split. The approved design already states that pane size can
-change presentation but not functionality, and that ordinary authoring
-commands remain available through named menu actions. No further design
-approval is needed; implementation must continue against those clauses. Human
-UAT remains open.
+This checkpoint extends the split workspace to the interactive Outline. A
+focused pane now owns its workspace and selection; switching that pane to
+Outline renders the normal interactive outline and retains its selection when
+focus moves away and returns. The View menu exposes Split Side by Side and
+Split Top and Bottom outside the Editor, so authors can split an outline and
+use its named structural actions. Pane-management entries are conditioned on
+the current layout where appropriate. This is an incremental step toward
+WS-01, not proof that every registered view has passed full-screen/split-pane
+parity. Other views and wider workflows still need production PTY coverage.
+Human UAT remains open.
+
+Verification on this checkpoint: `cargo fmt --all -- --check`,
+`cargo clippy --offline --workspace --all-targets -- -D warnings`, and
+`cargo test --offline --workspace` passed. The workspace run included 395
+terminal unit tests, 3 author-workflow tests and 67 PTY tests; one private
+arrow-making fixture test was ignored because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was not configured. The new PTY test creates
+a third pane from the Outline's named View menu, closes it, creates a chapter
+through the split Outline and verifies the persisted hierarchy and original
+scene text after reopening. Human UAT remains open.

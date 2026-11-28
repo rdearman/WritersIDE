@@ -183,6 +183,7 @@ def main():
         ["split-navigation-screen"],
     )
     split_independent_scenes = modes == ["split-independent-scenes"]
+    split_workspace_switch = modes == ["split-workspace-switch"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
         else "screen" if modes == ["split-navigation-screen"]
@@ -243,6 +244,7 @@ def main():
         or backup_archive
         or review_proofread
         or pty_wrapper is not None
+        or split_workspace_switch
         or no_function_authoring
         or cross_document_clipboard
         or bulk_outline_insert
@@ -613,6 +615,84 @@ def main():
                 raise AssertionError("application did not exit after the startup prefix check")
             print("PTY startup-prefix workflow passed: early ASCII 0x1C queued safely, prefix cancelled, and terminal restored.")
             return
+        if split_workspace_switch:
+            if not wait_for_workspace_title("Editor", timeout=0.25):
+                show_outline_tree_presentation()
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0):
+                    raise AssertionError("Enter did not open the selected manuscript document")
+
+            # Split the actual editor, then change only the new pane to the
+            # interactive Outline workspace through the normal View menu.
+            os.write(master, b"\x1cV")
+            if not wait_for_screen_fragments((b"Split side by side",), timeout=3.0):
+                raise AssertionError("window prefix did not create the second editor pane")
+            menu_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.2)
+            os.write(master, b"\x1b[C" * 4)
+            if not wait_for_screen_fragments((b"Switch View",), menu_start, timeout=3.0):
+                raise AssertionError("View menu did not offer Switch View in a split editor")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), menu_start, timeout=3.0):
+                raise AssertionError("Switch View selector did not open in the focused pane")
+            os.write(master, b"Outline\r")
+            if not wait_for_screen_fragments(
+                (b"Pane 1", b"Editor", b"Pane 2", b"Outline", b"Arrival"),
+                menu_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "split pane did not show a functional Outline alongside the manuscript; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+
+            # Pane management remains available from the Outline workspace
+            # through the named View menu, not only while editing prose.
+            outline_view_menu = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 4)
+            if not wait_for_screen_fragments((b"Split Side by Side",), outline_view_menu, timeout=3.0):
+                raise AssertionError("View > Split Side by Side disappeared in the Outline workspace")
+            select_visible_menu_item("Split Side by Side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pane 3", b"Outline"), outline_view_menu, timeout=3.0):
+                raise AssertionError("Outline could not be split from its ordinary View menu")
+            os.write(master, b"\x1c3\x1cX")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline"), outline_view_menu, timeout=3.0):
+                raise AssertionError("closing the temporary third pane did not restore the Outline pane")
+
+            # A normal named Outline action must still work while the view is
+            # occupying pane 2, with pane 1 retaining its editor context.
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), menu_start, timeout=3.0):
+                raise AssertionError("Outline > New Chapter was unavailable in a split pane")
+            os.write(master, b"Pane Workflow Chapter\r")
+            if not wait_for_screen_fragments((b"Pane Workflow Chapter",), menu_start, timeout=3.0):
+                raise AssertionError("new chapter was not visible in the focused Outline pane")
+
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Focused pane 1", b"Editor", b"Arrival"), timeout=3.0):
+                raise AssertionError("focusing pane 1 did not restore its editor workspace")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Focused pane 2", b"Outline", b"Pane Workflow Chapter"), timeout=3.0):
+                raise AssertionError("focusing pane 2 did not restore its Outline workspace and selection")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after split workspace authoring")
+            print("PTY split-workspace workflow passed: editor and interactive Outline retained independent pane contexts and Outline actions.")
+            return
+
         if no_function_authoring:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
