@@ -1058,7 +1058,7 @@ fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_p
     );
     assert_eq!(
         reopened.load_scene_text(target).unwrap().0,
-        "DESTINATION-STARTMANUSCRIPT-CLIPBOARD-PASSAGEREFERENCE-LINE-ONE\nREFERENCE-LINE-TWO"
+        "DESTINATION-STARTMANUSCRIPT-CLIPBOARD-PASSAGEREFERENCETWO"
     );
     assert_eq!(
         std::fs::read_to_string(&external).unwrap(),

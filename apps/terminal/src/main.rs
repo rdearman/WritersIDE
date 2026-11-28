@@ -695,6 +695,7 @@ struct ReferencePane {
     shared_scene: bool,
     cursor: (usize, usize),
     selection_anchor: Option<usize>,
+    text_selection_anchor: Option<(usize, usize)>,
     proofreading: Option<ProofreadingReview>,
     spelling: Option<SpellCheckReview>,
     thesaurus: Option<ThesaurusReview>,
@@ -5950,6 +5951,215 @@ fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> 
     ))
 }
 
+fn reference_position_byte(text: &str, position: (usize, usize)) -> usize {
+    let mut lines = text.split('\n');
+    let prefix = lines
+        .by_ref()
+        .take(position.0)
+        .map(|line| line.len().saturating_add(1))
+        .sum::<usize>();
+    prefix.saturating_add(grapheme_byte(lines.next().unwrap_or_default(), position.1))
+}
+
+fn reference_selection_byte_range(pane: &ReferencePane) -> Option<std::ops::Range<usize>> {
+    let anchor = pane.text_selection_anchor?;
+    let start = reference_position_byte(&pane.content, anchor);
+    let end = reference_position_byte(&pane.content, pane.cursor);
+    (start < end)
+        .then_some(start..end)
+        .or_else(|| (end < start).then_some(end..start))
+}
+
+fn external_reference_render_lines(
+    pane: &ReferencePane,
+    focused: bool,
+    scroll: usize,
+    tab_width: usize,
+) -> Vec<Line<'static>> {
+    let selection = reference_selection_byte_range(pane);
+    let mut byte_start = pane
+        .content
+        .split('\n')
+        .take(scroll)
+        .map(|line| line.len().saturating_add(1))
+        .sum::<usize>();
+    pane.content
+        .split('\n')
+        .enumerate()
+        .skip(scroll)
+        .map(|(row, line)| {
+            let mut spans = vec![Span::raw(if focused && row == pane.cursor.0 {
+                "> "
+            } else {
+                "  "
+            })];
+            let mut display_column = 0usize;
+            for (column, grapheme) in line.graphemes(true).enumerate() {
+                let cells = if grapheme == "\t" {
+                    tab_width - display_column % tab_width
+                } else {
+                    UnicodeWidthStr::width(grapheme).max(1)
+                };
+                let shown = if grapheme == "\t" {
+                    " ".repeat(cells)
+                } else {
+                    grapheme.to_owned()
+                };
+                let selected = selection.as_ref().is_some_and(|range| {
+                    byte_start < range.end
+                        && byte_start.saturating_add(grapheme.len()) > range.start
+                });
+                let at_cursor = focused && pane.cursor == (row, column);
+                let mut style = Style::default();
+                if selected {
+                    style = style.fg(Color::White).bg(Color::Blue);
+                }
+                if at_cursor {
+                    style = style.add_modifier(Modifier::REVERSED);
+                }
+                spans.push(Span::styled(shown, style));
+                display_column = display_column.saturating_add(cells);
+                byte_start = byte_start.saturating_add(grapheme.len());
+            }
+            if focused && pane.cursor.0 == row && pane.cursor.1 >= grapheme_count(line) {
+                spans.push(Span::styled(
+                    " ",
+                    Style::default().add_modifier(Modifier::REVERSED),
+                ));
+            }
+            byte_start = byte_start.saturating_add(1);
+            Line::from(spans)
+        })
+        .collect()
+}
+
+fn move_external_reference_cursor(
+    pane: &mut ReferencePane,
+    code: KeyCode,
+    modifiers: KeyModifiers,
+) {
+    let text = pane.content.as_str();
+    let lines = text.split('\n').collect::<Vec<_>>();
+    let old = pane.cursor;
+    let mut row = old.0.min(lines.len().saturating_sub(1));
+    let mut column = old.1.min(grapheme_count(lines[row]));
+    let control = modifiers.contains(KeyModifiers::CONTROL);
+    match code {
+        KeyCode::Left if control => {
+            let byte = reference_position_byte(text, (row, column));
+            let before = text.get(..byte).unwrap_or_default();
+            let mut boundaries = before.grapheme_indices(true).collect::<Vec<_>>();
+            let mut target = byte;
+            while let Some((start, grapheme)) = boundaries.pop() {
+                if grapheme.chars().all(char::is_whitespace) {
+                    if target != byte {
+                        break;
+                    }
+                    target = start;
+                } else {
+                    target = start;
+                    break;
+                }
+            }
+            if let Some(position) = editor_position_from_byte(text, target) {
+                (row, column) = position;
+            }
+        }
+        KeyCode::Right if control => {
+            let byte = reference_position_byte(text, (row, column));
+            let mut target = byte;
+            let mut seen_word = false;
+            for (offset, grapheme) in text.get(byte..).unwrap_or_default().grapheme_indices(true) {
+                if grapheme.chars().all(char::is_alphanumeric) {
+                    seen_word = true;
+                } else if seen_word || target != byte {
+                    break;
+                }
+                target = byte.saturating_add(offset).saturating_add(grapheme.len());
+            }
+            if let Some(position) = editor_position_from_byte(text, target) {
+                (row, column) = position;
+            }
+        }
+        KeyCode::Left => {
+            if column > 0 {
+                column -= 1;
+            } else if row > 0 {
+                row -= 1;
+                column = grapheme_count(lines[row]);
+            }
+        }
+        KeyCode::Right => {
+            if column < grapheme_count(lines[row]) {
+                column += 1;
+            } else if row + 1 < lines.len() {
+                row += 1;
+                column = 0;
+            }
+        }
+        KeyCode::Up => row = row.saturating_sub(1),
+        KeyCode::Down => row = (row + 1).min(lines.len().saturating_sub(1)),
+        KeyCode::Home if control => (row, column) = (0, 0),
+        KeyCode::End if control => {
+            row = lines.len().saturating_sub(1);
+            column = grapheme_count(lines[row]);
+        }
+        KeyCode::Home => column = 0,
+        KeyCode::End => column = grapheme_count(lines[row]),
+        KeyCode::PageUp => row = row.saturating_sub(10),
+        KeyCode::PageDown => row = (row + 10).min(lines.len().saturating_sub(1)),
+        _ => return,
+    }
+    if !modifiers.contains(KeyModifiers::SHIFT) {
+        pane.text_selection_anchor = None;
+    } else if pane.text_selection_anchor.is_none() {
+        pane.text_selection_anchor = Some(old);
+    }
+    pane.cursor = (row, column.min(grapheme_count(lines[row])));
+    pane.selection_anchor = None;
+}
+
+fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
+    let pane = state.active_reference_pane()?;
+    if !pane.source_key.starts_with("external-text:") {
+        return None;
+    }
+    if let (Some(layout), Some(id)) = (state.pane_layout.as_ref(), pane.layout_id) {
+        return layout
+            .rectangles(state.pane_bounds, 18, 6)
+            .into_iter()
+            .find(|(pane_id, _)| *pane_id == id)
+            .map(|(_, rect)| Rect::new(rect.x, rect.y, rect.width, rect.height));
+    }
+    let splits = Layout::default()
+        .direction(state.reference_layout.direction(state.width))
+        .constraints([
+            Constraint::Percentage(state.horizontal_split_ratio),
+            Constraint::Percentage(100 - state.horizontal_split_ratio),
+        ])
+        .split(Rect::new(
+            state.pane_bounds.x,
+            state.pane_bounds.y,
+            state.pane_bounds.width,
+            state.pane_bounds.height,
+        ));
+    let reference_area = splits[usize::from(!state.reference_swapped)];
+    let visible = visible_reference_indices(
+        state.reference_panes.len(),
+        state.active_reference,
+        reference_area.height,
+    );
+    visible
+        .iter()
+        .zip(reference_pane_layout(
+            reference_area,
+            visible.len(),
+            state.width,
+        ))
+        .find(|(index, _)| **index == state.active_reference)
+        .map(|(_, area)| area)
+}
+
 fn editor_sentence_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut paragraphs = Vec::new();
     let mut offset = 0;
@@ -10011,6 +10221,7 @@ impl AppState {
                         .copied()
                         .unwrap_or((0, 0)),
                     selection_anchor: None,
+                    text_selection_anchor: None,
                     proofreading: None,
                     spelling: None,
                     thesaurus: None,
@@ -13737,6 +13948,7 @@ impl AppState {
                 shared_scene: self.workspace == Workspace::Editor && scene_id.is_some(),
                 cursor: self.cursor,
                 selection_anchor: None,
+                text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
                 thesaurus: None,
@@ -14688,6 +14900,7 @@ impl AppState {
                     shared_scene,
                     cursor: if shared_scene { self.cursor } else { (0, 0) },
                     selection_anchor: None,
+                    text_selection_anchor: None,
                     proofreading: None,
                     spelling: None,
                     thesaurus: None,
@@ -14728,6 +14941,7 @@ impl AppState {
                 shared_scene,
                 cursor,
                 selection_anchor: None,
+                text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
                 thesaurus: None,
@@ -14747,6 +14961,7 @@ impl AppState {
                 shared_scene,
                 cursor: if shared_scene { self.cursor } else { (0, 0) },
                 selection_anchor: None,
+                text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
                 thesaurus: None,
@@ -14791,7 +15006,7 @@ impl AppState {
             text,
         );
         self.reference_focused = true;
-        self.message = r"External file is read-only · mark a passage with v, then Ctrl+C copies to the WIDE clipboard (system clipboard where supported) · Ctrl+\ then an arrow or F6 returns focus to the manuscript".into();
+        self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then an arrow changes pane".into();
         Ok(())
     }
     fn open_compile_results_reference(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -29795,30 +30010,39 @@ fn draw_manual_pane_layout(
             continue;
         };
         let shared_scene = pane.shared_scene && pane.scene_id == state.editing_scene;
+        let focused = pane_id == layout.focused();
         let lines = if shared_scene {
             state.editor.clone()
         } else {
             pane.content.lines().map(str::to_owned).collect()
         };
-        let content = lines
-            .iter()
-            .enumerate()
-            .skip(pane.scroll)
-            .map(|(row, line)| {
-                let focused_cursor = if pane_id == layout.focused() {
-                    state.cursor.0
-                } else {
-                    pane.cursor.0
-                };
-                let prefix = if shared_scene && row == focused_cursor {
-                    "> "
-                } else {
-                    "  "
-                };
-                Line::from(format!("{prefix}{line}"))
-            })
-            .collect::<Vec<_>>();
-        let focused = pane_id == layout.focused();
+        let content = if pane.source_key.starts_with("external-text:") {
+            external_reference_render_lines(
+                pane,
+                focused,
+                pane.scroll,
+                state.editor_preferences.indent_width.clamp(1, 8),
+            )
+        } else {
+            lines
+                .iter()
+                .enumerate()
+                .skip(pane.scroll)
+                .map(|(row, line)| {
+                    let focused_cursor = if focused {
+                        state.cursor.0
+                    } else {
+                        pane.cursor.0
+                    };
+                    let prefix = if shared_scene && row == focused_cursor {
+                        "> "
+                    } else {
+                        "  "
+                    };
+                    Line::from(format!("{prefix}{line}"))
+                })
+                .collect::<Vec<_>>()
+        };
         let number = layout.number(pane_id).unwrap_or(0);
         let title = if focused {
             format!("Pane {number} · {} · focused", pane.title)
@@ -30149,24 +30373,33 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else if maximized_reference {
             let reference = &s.reference_panes[s.active_reference.min(s.reference_panes.len() - 1)];
             let shared_scene = reference.shared_scene && reference.scene_id == s.editing_scene;
-            let lines = if shared_scene {
-                s.editor.clone()
+            let content = if reference.source_key.starts_with("external-text:") {
+                external_reference_render_lines(
+                    reference,
+                    true,
+                    reference.scroll,
+                    s.editor_preferences.indent_width.clamp(1, 8),
+                )
             } else {
-                reference.content.lines().map(str::to_owned).collect()
+                let lines = if shared_scene {
+                    s.editor.clone()
+                } else {
+                    reference.content.lines().map(str::to_owned).collect()
+                };
+                lines
+                    .iter()
+                    .enumerate()
+                    .skip(reference.scroll)
+                    .map(|(row, line)| {
+                        let prefix = if shared_scene && row == s.cursor.0 {
+                            "> "
+                        } else {
+                            "  "
+                        };
+                        Line::from(format!("{prefix}{line}"))
+                    })
+                    .collect()
             };
-            let content = lines
-                .iter()
-                .enumerate()
-                .skip(reference.scroll)
-                .map(|(row, line)| {
-                    let prefix = if shared_scene && row == s.cursor.0 {
-                        "> "
-                    } else {
-                        "  "
-                    };
-                    Line::from(format!("{prefix}{line}"))
-                })
-                .collect();
             (
                 content,
                 format!("Maximized reference — {}", reference.title),
@@ -30627,7 +30860,15 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     reference.content.lines().map(str::to_owned).collect()
                 };
-                let reference = Paragraph::new(
+                let rendered_reference_lines = if reference.source_key.starts_with("external-text:")
+                {
+                    external_reference_render_lines(
+                        reference,
+                        s.reference_focused && index == s.active_reference,
+                        reference.scroll,
+                        s.editor_preferences.indent_width.clamp(1, 8),
+                    )
+                } else {
                     reference_lines
                         .iter()
                         .enumerate()
@@ -30669,41 +30910,42 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                 Line::from(line)
                             }
                         })
-                        .collect::<Vec<_>>(),
-                )
-                .wrap(Wrap { trim: false })
-                .block(
-                    Block::default()
-                        .title(format!(
-                            "{} · {} · {} · {}{}",
-                            reference.title,
-                            index + 1,
-                            if reference.follow_context {
-                                "follow"
-                            } else {
-                                "pinned"
-                            },
-                            if is_shared_scene {
-                                "shared"
-                            } else if reference.proofreading.is_some()
-                                || reference.spelling.is_some()
-                            {
-                                "review"
-                            } else {
-                                "read-only"
-                            },
-                            if index == s.active_reference {
-                                if s.reference_focused {
-                                    " · active · Ctrl-Tab focus"
+                        .collect::<Vec<_>>()
+                };
+                let reference = Paragraph::new(rendered_reference_lines)
+                    .wrap(Wrap { trim: false })
+                    .block(
+                        Block::default()
+                            .title(format!(
+                                "{} · {} · {} · {}{}",
+                                reference.title,
+                                index + 1,
+                                if reference.follow_context {
+                                    "follow"
                                 } else {
-                                    " · selected · Ctrl-Tab focus"
+                                    "pinned"
+                                },
+                                if is_shared_scene {
+                                    "shared"
+                                } else if reference.proofreading.is_some()
+                                    || reference.spelling.is_some()
+                                {
+                                    "review"
+                                } else {
+                                    "read-only"
+                                },
+                                if index == s.active_reference {
+                                    if s.reference_focused {
+                                        " · active · Ctrl-Tab focus"
+                                    } else {
+                                        " · selected · Ctrl-Tab focus"
+                                    }
+                                } else {
+                                    ""
                                 }
-                            } else {
-                                ""
-                            }
-                        ))
-                        .borders(Borders::ALL),
-                );
+                            ))
+                            .borders(Borders::ALL),
+                    );
                 f.render_widget(reference, area);
             }
         } else {
@@ -32705,6 +32947,13 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
             .find(|(id, _)| *id == layout.focused())?;
         area = Rect::new(rect.x, rect.y, rect.width, rect.height);
     }
+    if mouse.column < area.x.saturating_add(3)
+        || mouse.column >= area.x.saturating_add(area.width).saturating_sub(1)
+        || mouse.row <= area.y
+        || mouse.row >= area.y.saturating_add(area.height).saturating_sub(1)
+    {
+        return None;
+    }
     let content_x = area.x.saturating_add(3); // border plus the two-cell cursor gutter
     let content_y = area.y.saturating_add(1);
     let content_width = area.width.saturating_sub(4) as usize;
@@ -32799,6 +33048,165 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
     Some((row, column))
 }
 
+fn mouse_position_in_external_reference(
+    pane: &ReferencePane,
+    area: Rect,
+    mouse: MouseEvent,
+    tab_width: usize,
+) -> Option<(usize, usize)> {
+    if mouse.column < area.x.saturating_add(3)
+        || mouse.column >= area.x.saturating_add(area.width).saturating_sub(1)
+        || mouse.row <= area.y
+        || mouse.row >= area.y.saturating_add(area.height).saturating_sub(1)
+    {
+        return None;
+    }
+    let content_width = area.width.saturating_sub(4) as usize;
+    if content_width == 0 {
+        return None;
+    }
+    let row = pane
+        .scroll
+        .saturating_add(mouse.row.saturating_sub(area.y).saturating_sub(1) as usize);
+    let lines = pane.content.split('\n').collect::<Vec<_>>();
+    let line = *lines.get(row)?;
+    let target_column = mouse.column.saturating_sub(area.x.saturating_add(3)) as usize;
+    let mut byte_column = 0usize;
+    let mut display_column = 0usize;
+    for grapheme in line.graphemes(true) {
+        let cells = if grapheme == "\t" {
+            tab_width - display_column % tab_width
+        } else {
+            UnicodeWidthStr::width(grapheme).max(1)
+        };
+        if target_column < display_column.saturating_add(cells) {
+            break;
+        }
+        display_column = display_column.saturating_add(cells);
+        byte_column = byte_column.saturating_add(grapheme.len());
+    }
+    let display_width = |line: &str| {
+        line.graphemes(true).fold(0usize, |column, grapheme| {
+            column.saturating_add(if grapheme == "\t" {
+                tab_width - column % tab_width
+            } else {
+                UnicodeWidthStr::width(grapheme).max(1)
+            })
+        })
+    };
+    if display_width(line) > content_width
+        || lines
+            .iter()
+            .take(row)
+            .any(|line| display_width(line) > content_width)
+    {
+        return None;
+    }
+    let line_start = lines
+        .iter()
+        .take(row)
+        .map(|line| line.len().saturating_add(1))
+        .sum::<usize>();
+    editor_position_from_byte(&pane.content, line_start.saturating_add(byte_column))
+}
+
+fn handle_external_reference_key(
+    state: &mut AppState,
+    key: KeyEvent,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if key.code == KeyCode::Esc && key.modifiers.is_empty() {
+        if state.pane_layout.is_some() {
+            state.focus_window_next(true)?;
+        } else {
+            state.focus_main_editor();
+        }
+        return Ok(());
+    }
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    if control && key.code == KeyCode::Char('a') {
+        let Some(pane) = state.active_reference_pane_mut() else {
+            return Ok(());
+        };
+        let lines = pane.content.split('\n').collect::<Vec<_>>();
+        pane.text_selection_anchor = Some((0, 0));
+        pane.cursor = (
+            lines.len().saturating_sub(1),
+            grapheme_count(lines.last().copied().unwrap_or_default()),
+        );
+        pane.selection_anchor = None;
+        return Ok(());
+    }
+    if control && key.code == KeyCode::Char('c') {
+        let Some(pane) = state.active_reference_pane() else {
+            return Ok(());
+        };
+        let Some(range) = reference_selection_byte_range(pane) else {
+            state.message = "Select text in the read-only reference before copying".into();
+            return Ok(());
+        };
+        let Some(text) = pane.content.get(range).map(str::to_owned) else {
+            state.message = "The selected reference text could not be copied".into();
+            return Ok(());
+        };
+        if text.is_empty() {
+            state.message = "Select text in the read-only reference before copying".into();
+            return Ok(());
+        }
+        state.clipboard = text.clone();
+        state.pending_terminal_clipboard = Some(text.clone());
+        state.remember_kill(text.clone())?;
+        state.message = format!(
+            "Copied {} characters to WIDE's clipboard",
+            text.chars().count()
+        );
+        return Ok(());
+    }
+    if control && matches!(key.code, KeyCode::Char('v' | 'x')) {
+        state.message =
+            "External reference files are read-only; paste or cut is unavailable here".into();
+        return Ok(());
+    }
+    if matches!(
+        key.code,
+        KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+    ) {
+        let area = focused_external_reference_area(state);
+        let viewport_height = area.map_or(18, |area| area.height.saturating_sub(2).max(1) as usize);
+        if let Some(pane) = state.active_reference_pane_mut() {
+            move_external_reference_cursor(pane, key.code, key.modifiers);
+            if pane.cursor.0 < pane.scroll {
+                pane.scroll = pane.cursor.0;
+            } else if pane.cursor.0 >= pane.scroll.saturating_add(viewport_height) {
+                pane.scroll = pane
+                    .cursor
+                    .0
+                    .saturating_add(1)
+                    .saturating_sub(viewport_height);
+            }
+        }
+        return Ok(());
+    }
+    if key.code == KeyCode::Enter
+        || key.code == KeyCode::Backspace
+        || key.code == KeyCode::Delete
+        || key.code == KeyCode::Tab
+        || matches!(key.code, KeyCode::Char(_))
+            && !key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+    {
+        state.message =
+            "External reference is read-only · use the selection keys and Ctrl+C to copy".into();
+    }
+    Ok(())
+}
+
 /// Route mouse clicks through the shared pane tree before the focused view
 /// handles them. The unified Outline uses the same row ordering as its
 /// keyboard navigation, so a click changes the selected authoring item
@@ -32839,6 +33247,44 @@ fn handle_author_mouse(
         {
             return Ok(());
         }
+    }
+
+    if state.workspace == Workspace::Editor
+        && state.reference_focused
+        && let Some(pane) = state.active_reference_pane()
+        && pane.source_key.starts_with("external-text:")
+    {
+        let Some(area) = focused_external_reference_area(state) else {
+            return Ok(());
+        };
+        let Some(position) = mouse_position_in_external_reference(
+            pane,
+            area,
+            mouse,
+            state.editor_preferences.indent_width.clamp(1, 8),
+        ) else {
+            return Ok(());
+        };
+        if let Some(pane) = state.active_reference_pane_mut() {
+            match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => {
+                    pane.cursor = position;
+                    pane.text_selection_anchor = Some(position);
+                    pane.selection_anchor = None;
+                }
+                MouseEventKind::Drag(MouseButton::Left) if pane.text_selection_anchor.is_some() => {
+                    pane.cursor = position;
+                }
+                MouseEventKind::Up(MouseButton::Left) => {
+                    pane.cursor = position;
+                    if pane.text_selection_anchor == Some(position) {
+                        pane.text_selection_anchor = None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        return Ok(());
     }
 
     if state.workspace == Workspace::Editor {
@@ -40226,6 +40672,20 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         open_find_panel(s, matches!(k.code, KeyCode::Char('h' | 'H')));
         return Ok(false);
     }
+    if s.workspace == Workspace::Editor
+        && s.reference_focused
+        && s.active_reference_pane().is_some_and(|pane| {
+            pane.source_key.starts_with("external-text:")
+                && k.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(k.code, KeyCode::Char('a' | 'c' | 'v' | 'x'))
+        })
+    {
+        // These shortcuts also belong to the manuscript editor's command
+        // registry. Route them to the read-only text view first so Copy uses
+        // its exact selection and Cut/Paste cannot be misrouted to the book.
+        handle_external_reference_key(s, k)?;
+        return Ok(false);
+    }
     if let Some((_, id)) = s
         .command_bindings
         .iter()
@@ -40793,6 +41253,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor {
+        if s.reference_focused
+            && s.active_reference_pane()
+                .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
+        {
+            handle_external_reference_key(s, k)?;
+            return Ok(false);
+        }
         if s.reference_focused && !s.active_reference_shares_open_scene() {
             if k.code == KeyCode::Enter && s.navigate_compile_result_source_at_scroll()? {
                 return Ok(false);
@@ -61250,7 +61717,7 @@ mod tests {
     }
 
     #[test]
-    fn external_text_file_opens_read_only_and_copies_visible_line_into_manuscript() {
+    fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -61289,11 +61756,9 @@ mod tests {
         assert!(!state.dirty);
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
         )
         .unwrap();
-        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
-        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
@@ -62993,6 +63458,7 @@ mod tests {
             shared_scene: false,
             cursor: (2, 4),
             selection_anchor: None,
+            text_selection_anchor: None,
             proofreading: None,
             spelling: None,
             thesaurus: None,
@@ -63068,6 +63534,7 @@ mod tests {
             shared_scene: false,
             cursor: (0, 0),
             selection_anchor: None,
+            text_selection_anchor: None,
             proofreading: None,
             spelling: None,
             thesaurus: None,

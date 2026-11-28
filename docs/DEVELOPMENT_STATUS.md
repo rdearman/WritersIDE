@@ -3471,3 +3471,25 @@ Scene Cards and registered workspaces, and protects manuscript text from
 fragmented SGR mouse reports. Split-pane functional parity for every view is
 not complete. Human UAT remains open; the checklist prioritises independent
 panes, cross-pane clipboard, editing, navigation and persistence.
+
+### External text selection and clipboard follow-up — 28 November 2026
+
+External read-only text panes now provide a visible character caret, grapheme-
+aware keyboard selection, select-all, and exact-substring copy into WIDE's
+internal clipboard. Copy/cut/paste shortcuts are routed to the focused external
+view before the manuscript editor command registry: copying uses its text
+selection, while edits are refused with read-only feedback. Mouse selection is
+pane-bounded so a drag crossing into another pane cannot extend the selection.
+The production PTY journey copies selected text from an external file, pastes
+it into a different manuscript document, saves and reopens, and verifies that
+the external source is unchanged.
+
+Verification: `cargo test --offline --workspace -- --test-threads=1` passed
+with the previously authorised local loopback permission for the Ollama test;
+the terminal package had 396 unit tests, 3 author-workflow tests and 69 PTY
+tests pass, with the protected private-corpus PTY skipped because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. Workspace Clippy with warnings
+denied and `cargo fmt --all -- --check` passed. This verifies external text
+selection/copy and cross-document persistence in automated production PTY
+workflows; independent pane usability and read-only behaviour still await
+human UAT. Alpha UAT 50 remains frozen at `cada701` and was not modified.

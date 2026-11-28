@@ -2448,17 +2448,80 @@ def main():
                     + "; tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            os.write(master, b"v\x1b[B\x03")  # mark both lines, then copy them
-            if not wait_for_screen_fragments((b"Copied to Writer's IDE clipboard",), timeout=3.0):
-                raise AssertionError("external reference selection was not copied internally")
+            os.write(master, b"\x1b[1;5H\x1b[B")  # Ctrl+Home, then move the read-only caret down.
+            read_for(0.2)
+            rows = terminal_snapshot(output, 24, 80)
+            second_line = next((row for row in rows if "REFERENCE-LINE-TWO" in row), "")
+            if not second_line or ">" not in second_line[:second_line.index("REFERENCE-LINE-TWO")]:
+                raise AssertionError("Down scrolled the reference instead of moving its visible caret: " + repr(rows))
+            os.write(master, b"\x1b[1;5H")  # Return to the beginning for the exact-word selection.
+            # The external pane behaves as a read-only editor: place its caret,
+            # select exactly one word with Shift+Right, then copy it.
+            os.write(master, b"\x1b[1;5H" + b"\x1b[1;2C" * len("REFERENCE") + b"\x03")
+            if not wait_for_screen_fragments((b"Copied 9 characters to WIDE's clipboard",), timeout=3.0):
+                raise AssertionError("keyboard-selected external reference text was not copied internally")
+            os.write(master, b"X\x7f\x16")  # typing, deletion and paste must not alter the source view.
+            if not wait_for_screen_fragments((b"External reference files are read-only", b"REFERENCE-LINE-ONE"), timeout=3.0):
+                raise AssertionError(
+                    "read-only text pane accepted an edit or stopped rendering its source: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"\x1c\t\x1b[1;5F\x16")  # prefix + Tab focuses manuscript; end, paste
-            if not wait_for_screen_fragments((b"REFERENCE-LINE-ONE", b"REFERENCE-LINE-TWO"), timeout=3.0):
+            if not wait_for_screen_fragments((b"REFERENCE-LINE-ONE",), timeout=3.0):
                 raise AssertionError(
                     "external text did not paste into the manuscript pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                     + "; tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
                 )
+            # Focusing another pane may promote the legacy editor/reference
+            # split to the shared numbered pane layout. Wait for that redraw
+            # before measuring screen coordinates for mouse input.
+            wait_for_screen_fragments((b"Pane 1", b"Pane 2", b"REFERENCE-LINE-TWO"), timeout=2.0)
+            rows = terminal_snapshot(output, 24, 80)
+            source_row_index = next(
+                (index for index, row in enumerate(rows) if "REFERENCE-LINE-TWO" in row),
+                None,
+            )
+            if source_row_index is None:
+                raise AssertionError(
+                    "the second external line was not visible for mouse selection: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "; tail="
+                    + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
+                )
+            source_row = rows[source_row_index]
+            word_start = source_row.index("TWO")
+            # terminal_snapshot reconstructs the full screen grid, so this is
+            # already the screen column even when the reference occupies a
+            # lower or side pane.
+            screen_word_start = word_start
+            outside_x = 1  # Cross the pane boundary into the manuscript pane.
+            os.write(master, f"\x1b[<0;{screen_word_start + 1};{source_row_index + 1}M".encode("ascii"))
+            os.write(master, b"\x03")  # An empty click selection must route Copy to this pane.
+            if not wait_for_screen_fragments((b"Select text in the read-only reference before copying",), timeout=2.0):
+                raise AssertionError(
+                    "mouse click did not focus the external reference pane for its local Copy command: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + f"; source_row={source_row!r} row_index={source_row_index} word_x={screen_word_start}"
+                )
+            os.write(master, f"\x1b[<32;{outside_x + 1};{source_row_index + 1}M".encode("ascii"))
+            os.write(master, f"\x1b[<0;{outside_x + 1};{source_row_index + 1}m".encode("ascii"))
+            os.write(master, b"\x03")
+            if not wait_for_screen_fragments((b"Select text in the read-only reference",), timeout=3.0):
+                raise AssertionError(
+                    "dragging out of the reference pane selected text across pane boundaries: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "; tail="
+                    + repr(ANSI_CONTROL.sub(b"", output[-1000:]))
+                )
+            os.write(master, f"\x1b[<0;{screen_word_start + 1};{source_row_index + 1}M".encode("ascii"))
+            os.write(master, f"\x1b[<32;{screen_word_start + 4};{source_row_index + 1}M".encode("ascii"))
+            os.write(master, f"\x1b[<0;{screen_word_start + 4};{source_row_index + 1}m".encode("ascii"))
+            os.write(master, b"\x03")
+            if not wait_for_screen_fragments((b"Copied 3 characters to WIDE's clipboard",), timeout=3.0):
+                raise AssertionError("mouse-selected external text was not copied as an exact substring")
+            os.write(master, b"\x1c\t\x1b[1;5F\x16")  # Prefix focuses manuscript; Ctrl+End then paste.
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("external reference paste was not saved")
