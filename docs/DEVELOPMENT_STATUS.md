@@ -3493,3 +3493,20 @@ denied and `cargo fmt --all -- --check` passed. This verifies external text
 selection/copy and cross-document persistence in automated production PTY
 workflows; independent pane usability and read-only behaviour still await
 human UAT. Alpha UAT 50 remains frozen at `cada701` and was not modified.
+
+### Selected-sibling chapter insertion order — 28 November 2026
+
+Shift+Insert now creates a chapter immediately after the selected chapter in
+its parent's outline. Creating from a selected section still appends a child;
+unplaced insertion and explicit before/after operations keep their existing
+semantics. The production PTY regression creates Alpha, Beta and Gamma in
+sequence, checks their rendered order, moves Beta later with Shift+Down, then
+checks the persisted order after reopening. The corresponding unit test also
+verifies that insertion retains selection on the new chapter.
+
+Verification: the focused unit test and
+`cargo test -p writers-ide-terminal --offline --test pty_smoke
+empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty --
+--exact --nocapture` passed. This corrects insertion relative to the selected
+sibling; broader structural operations and human UAT remain outstanding. The
+Alpha UAT 50 bundle remains frozen and unchanged.

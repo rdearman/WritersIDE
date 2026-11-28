@@ -10428,7 +10428,7 @@ impl AppState {
                 Some(node.id),
                 self.app.next_structural_node_position(Some(node.id))?,
             ),
-            Some(node) => (node.parent_id, node.position),
+            Some(node) => (node.parent_id, node.position.saturating_add(1)),
             None => (None, self.app.next_structural_node_position(None)?),
         };
         let append_position = self.app.next_structural_node_position(parent)?;
@@ -52853,7 +52853,7 @@ mod tests {
             .filter(|node| node.parent_id == Some(section))
             .map(|node| node.title)
             .collect::<Vec<_>>();
-        assert_eq!(siblings, ["New Chapter", "Existing Chapter"]);
+        assert_eq!(siblings, ["Existing Chapter", "New Chapter"]);
 
         let reopened = WriterApp::open_project(&project_path).unwrap();
         let reopened_outline = AppState::new(reopened, default_bindings());

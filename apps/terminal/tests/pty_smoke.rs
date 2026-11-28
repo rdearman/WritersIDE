@@ -3302,7 +3302,7 @@ fn empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty() {
         .filter(|node| node.kind == "chapter")
         .map(|node| node.title)
         .collect::<Vec<_>>();
-    assert_eq!(chapters, ["Alpha", "Beta"]);
+    assert_eq!(chapters, ["Alpha", "Gamma", "Beta"]);
     let section = reopened
         .list_structural_nodes()
         .unwrap()

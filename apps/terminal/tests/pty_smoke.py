@@ -3500,13 +3500,35 @@ def main():
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), shortcut_start, timeout=3.0):
                 raise AssertionError("Shift+Insert did not open the New Chapter prompt")
             os.write(master, b"Beta\r")
-            if not wait_for_screen_fragments((b"Beta", b"Alpha"), shortcut_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Alpha", b"Beta"), shortcut_start, timeout=3.0):
                 raise AssertionError("Shift+Insert did not create a selected chapter")
+            os.write(master, b"\x1b[2;2~")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+                raise AssertionError("the second Shift+Insert did not open the New Chapter prompt")
+            os.write(master, b"Gamma\r")
+            if not wait_for_screen_fragments((b"Alpha", b"Beta", b"Gamma"), timeout=3.0):
+                raise AssertionError("a second chapter was not inserted after the selected sibling")
+            rows = terminal_snapshot(output, 24, 80)
+            chapter_rows = {
+                name: next((index for index, row in enumerate(rows) if name in row), None)
+                for name in ("Alpha", "Beta", "Gamma")
+            }
+            if not (chapter_rows["Alpha"] < chapter_rows["Beta"] < chapter_rows["Gamma"]):
+                raise AssertionError(f"chapters were not inserted after each selected sibling: {chapter_rows!r}; {rows!r}")
+            os.write(master, b"\x1b[A")  # Select Beta; insertion keeps selection on Gamma.
+            read_for(0.2)
             # Shift+Down reorders the selected structural item through the
             # same operation as Outline > Move Selected Item Later.
             os.write(master, b"\x1b[1;2B")
             if not wait_for_screen_fragments((b"Outline item moved down",), shortcut_start, timeout=3.0):
                 raise AssertionError("Shift+Down did not move the selected chapter")
+            rows = terminal_snapshot(output, 24, 80)
+            chapter_rows = {
+                name: next((index for index, row in enumerate(rows) if name in row), None)
+                for name in ("Alpha", "Beta", "Gamma")
+            }
+            if not (chapter_rows["Alpha"] < chapter_rows["Gamma"] < chapter_rows["Beta"]):
+                raise AssertionError(f"Shift+Down did not reorder the selected chapter: {chapter_rows!r}; {rows!r}")
             # xterm's modified Insert event: Ctrl+Shift+Insert (modifier 6).
             section_start = len(output)
             os.write(master, b"\x1b[2;6~")
