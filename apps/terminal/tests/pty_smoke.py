@@ -1854,13 +1854,8 @@ def main():
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline"):
                 raise AssertionError("the View menu did not open the hierarchical Outline")
-            menu_start = open_outline_menu()
-            if not wait_for_screen_fragments((b"Rename Selected Scene",), timeout=3.0):
-                raise AssertionError(
-                    "Outline menu did not expose Rename Selected Scene; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                )
-            select_visible_menu_item("Rename Selected Scene")
+            open_outline_menu()
+            select_visible_menu_item("Rename")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Original Scene", b"Ctrl+A clears title", b"Enter saves"), timeout=3.0
@@ -1872,6 +1867,14 @@ def main():
             os.write(master, b"\x01The Returning Light\r")  # Ctrl+A, replace title, save
             if not wait_for_screen_fragments((b"The Returning Light",), timeout=3.0):
                 raise AssertionError("renamed scene title was not visible in the outline")
+            open_outline_menu()
+            select_visible_menu_item("Delete")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Remove Scene", b"The Returning Light"), timeout=3.0):
+                raise AssertionError("generic Delete did not open safe scene-removal confirmation")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Cancelled", b"The Returning Light"), timeout=3.0):
+                raise AssertionError("cancelling generic Delete did not preserve the selected scene")
             os.write(master, b"\x11")  # Ctrl+Q
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -1897,7 +1900,7 @@ def main():
             os.write(master, b"\x1b[A")  # from Opening to its chapter heading
             read_for(0.2)
             open_outline_menu()
-            select_visible_menu_item("Rename Selected Outline Item…")
+            select_visible_menu_item("Rename")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Old Chapter", b"Rename selected outline item", b"Enter saves"), timeout=3.0
@@ -2835,7 +2838,7 @@ def main():
             if not move_outline_selection_until(lambda row: "Second" in row, "down"):
                 raise AssertionError("the scene for the same-chapter move check was not selectable")
             action_start = open_outline_menu()
-            select_visible_menu_item("Move Scene to Chapter…")
+            select_visible_menu_item("Move To…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Move", b"Opening"), action_start, timeout=3.0):
                 raise AssertionError(
@@ -2876,7 +2879,7 @@ def main():
             if not move_outline_selection_until(lambda row: "Part One" in row, "down"):
                 raise AssertionError("the section to convert was not selectable")
             start = open_outline_menu()
-            select_visible_menu_item("Convert Selected Section or Chapter…")
+            select_visible_menu_item("Change Outline Type…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Convert Outline Item", b"Part One", b"Chapter"), timeout=3.0
@@ -3243,7 +3246,7 @@ def main():
             if not wait_for_screen_fragments((b"Opening",), timeout=2.0):
                 raise AssertionError("the test scene was not visible in the manuscript outline")
             menu_start = open_named_menu("Outline")
-            select_visible_menu_item("Set Scene Status…")
+            select_visible_menu_item("Set Status…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Status", b"Not Started", b"First Draft"), menu_start, timeout=3.0):
                 raise AssertionError("Set Scene Status did not open the author-facing status chooser")
@@ -3288,7 +3291,7 @@ def main():
             if not wait_for_screen_fragments((b"status choices saved to this project",), menu_start, timeout=3.0):
                 raise AssertionError("status configuration did not report a successful project save")
             outline_start = open_outline_menu()
-            select_visible_menu_item("Set Scene Status…")
+            select_visible_menu_item("Set Status…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(("Status · Arrival".encode(), b"Third Draft"), outline_start, timeout=3.0):
                 raise AssertionError(
@@ -3355,6 +3358,23 @@ def main():
             os.write(master, b"\x1b[1;2B")
             if not wait_for_screen_fragments((b"Outline item moved down",), shortcut_start, timeout=3.0):
                 raise AssertionError("Shift+Down did not move the selected chapter")
+            # xterm's modified Insert event: Ctrl+Shift+Insert (modifier 6).
+            section_start = len(output)
+            os.write(master, b"\x1b[2;6~")
+            if not wait_for_screen_fragments((b"New section", b"Enter creates"), section_start, timeout=3.0):
+                raise AssertionError("Ctrl+Shift+Insert did not open the New Section title field")
+            os.write(master, b"Part One\r")
+            if not wait_for_screen_fragments((b"Part One",), section_start, timeout=3.0):
+                raise AssertionError("Ctrl+Shift+Insert did not create a section")
+            open_outline_menu()
+            select_visible_menu_item("Open Item")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Part One prose", b"direct prose"), timeout=3.0):
+                raise AssertionError("Open Item did not open empty section prose for writing")
+            os.write(master, b"EMPTY-SECTION-PROSE")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved",), timeout=4.0):
+                raise AssertionError("prose written in the empty section did not save")
             os.write(master, b"\x11")  # Ctrl+Q
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -3365,7 +3385,7 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after creating chapters")
             print(
-                "PTY chapter workflow passed: menu creation, Shift+Insert creation and Shift+Down structural movement persist."
+                "PTY outline workflow passed: chapter/section creation, generic Open Item, empty section prose, save and structural movement persist."
             )
             return
 

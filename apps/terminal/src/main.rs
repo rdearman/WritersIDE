@@ -1338,26 +1338,23 @@ const MENU_COMMON_COMMANDS: [&[&str]; 10] = [
         "scene.create",
         "document.new-content-unit",
         "document.write-selected-chapter",
-        "scene.toggle-inclusion",
         "scene.open",
-        "scene.rename",
-        "scene.field",
-        "scene.status",
+        "document.rename-heading",
         "scene.move",
+        "document.convert-heading",
+        "document.delete-selected",
+        "scene.toggle-inclusion",
+        "scene.status",
+        "scene.field",
         "outline.move-up",
         "outline.move-down",
         "outline.promote",
         "outline.demote",
-        "document.remove-content-unit",
         "document.removed-content-units",
         "document.restore-content-unit",
-        "document.rename-heading",
-        "document.convert-heading",
         "document.insert-multiple",
-        "document.remove-empty-node",
         "document.removed-nodes",
         "document.restore-node",
-        "scene.remove",
         "scene.removed-list",
         "scene.restore",
         "command.palette-open",
@@ -2027,6 +2024,7 @@ enum CommandAction {
     MoveOutlineDown,
     PromoteOutlineItem,
     DemoteOutlineItem,
+    DeleteSelectedOutlineItem,
     MoveSceneEarlier,
     MoveSceneLater,
     ArchiveSelectedScene,
@@ -2765,7 +2763,7 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         CommandSpec {
             id: "scene.status",
-            label: "Set Scene Status…",
+            label: "Set Status…",
             description: "Choose a project manuscript status for the selected scene",
             category: "Edit",
             default_shortcuts: &[],
@@ -3630,7 +3628,7 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "document.rename-heading",
-            label: "Rename Selected Outline Item…",
+            label: "Rename",
             description: "Change the title of the selected section, chapter, scene or prose document",
             category: "Edit",
             default_shortcuts: &[],
@@ -3645,7 +3643,7 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "document.convert-heading",
-            label: "Convert Selected Section or Chapter…",
+            label: "Change Outline Type…",
             description: "Change a structural item's type when its contents are compatible",
             category: "Edit",
             default_shortcuts: &[],
@@ -3671,6 +3669,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::InsertMultipleStructuralNodes,
             task_group: "Outline",
             menu_priority: 22,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "document.delete-selected",
+            label: "Delete",
+            description: "Safely remove the selected manuscript item while retaining recoverable content",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["delete outline item", "remove selected item"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::DeleteSelectedOutlineItem,
+            task_group: "Manuscript Structure",
+            menu_priority: 15,
             advanced: false,
         },
         CommandSpec {
@@ -5852,6 +5865,7 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         || id.starts_with("document.removed-")
         || id.starts_with("document.restore-")
         || id == "document.rename-heading"
+        || id == "document.delete-selected"
         || matches!(id, "outline.move-up" | "outline.move-down")
     {
         "Outline"
@@ -16299,18 +16313,26 @@ impl AppState {
             .find(|node| node.id == node_id)
             .map(|node| node.title.clone())
             .unwrap_or_else(|| "Selected section".into());
-        self.switch(Workspace::Editor);
-        self.editing_scene = None;
-        self.editing_content_unit = None;
-        self.editor.clear();
-        self.saved_hash.clear();
-        self.cursor = (0, 0);
-        self.scroll = 0;
-        self.message = format!(
-            "{} is empty · use Insert > Write Chapter or create a child document",
-            title
-        );
-        Ok(())
+        let kind = nodes
+            .iter()
+            .find(|node| node.id == node_id)
+            .map(|node| {
+                if node.kind == "chapter" {
+                    story_core::ContentUnitKind::ChapterBody
+                } else {
+                    story_core::ContentUnitKind::SectionBody
+                }
+            })
+            .ok_or("selected outline item no longer exists")?;
+        let body = self.app.create_content_unit(
+            kind,
+            &format!("{title} prose"),
+            Some(node_id),
+            0,
+            None,
+        )?;
+        self.refresh()?;
+        self.open_content_unit(body)
     }
     fn open_scene(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
         if self.dirty && (self.editing_scene != Some(id) || self.editing_content_unit.is_some()) {
@@ -16674,6 +16696,22 @@ impl AppState {
         self.switch(Workspace::Editor);
         self.message = format!("{} · direct prose", self.app.get_content_unit(id)?.title);
         Ok(())
+    }
+
+    fn open_selected_outline_item(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace == Workspace::Editor {
+            return self.start_scene_open_picker();
+        }
+        if self.workspace == Workspace::Cards {
+            return match selected_scene_for_workspace(self) {
+                Some(scene) => self.open_scene(scene),
+                None => {
+                    self.message = "Select a scene to open".into();
+                    Ok(())
+                }
+            };
+        }
+        self.open_selected()
     }
     fn open_assembly_draft(
         &mut self,
@@ -17819,11 +17857,7 @@ impl AppState {
                             spec.label = "Return to Outline";
                         }
                         "scene.open" => {
-                            spec.label = "Write Selected Scene";
-                            spec.takes_arguments = false;
-                        }
-                        "scene.rename" => {
-                            spec.label = "Rename Selected Scene";
+                            spec.label = "Open Item";
                             spec.takes_arguments = false;
                         }
                         "scene.field" => {
@@ -17831,19 +17865,19 @@ impl AppState {
                             spec.takes_arguments = false;
                         }
                         "scene.move" => {
-                            spec.label = "Move Scene to Chapter…";
+                            spec.label = "Move To…";
                             spec.takes_arguments = false;
                         }
                         "outline.move-up" => {
-                            spec.label = "Move Selected Item Earlier";
+                            spec.label = "Move Item Earlier";
                             spec.takes_arguments = false;
                         }
                         "outline.move-down" => {
-                            spec.label = "Move Selected Item Later";
+                            spec.label = "Move Item Later";
                             spec.takes_arguments = false;
                         }
                         "scene.toggle-inclusion" => {
-                            spec.label = "Include / Exclude Scene";
+                            spec.label = "Include / Exclude";
                         }
                         _ => {}
                     }
@@ -18124,12 +18158,38 @@ impl AppState {
             };
         }
         if spec.id == "document.rename-heading" {
-            return if self.workspace != Workspace::Outline {
+            return if !is_manuscript_outliner(self.workspace) {
                 Some("Open Outline and select a document first")
             } else if self.removed_content_units_list || self.removed_scenes_list {
                 Some("Restore the selected item before renaming it")
-            } else if outline_rows(self).get(self.selected).is_none() {
+            } else if self.workspace == Workspace::Cards
+                && selected_scene_for_workspace(self).is_none()
+            {
+                Some("Select a scene to rename")
+            } else if self.workspace == Workspace::Outline
+                && outline_rows(self).get(self.selected).is_none()
+            {
                 Some("Select an outline item to rename")
+            } else {
+                None
+            };
+        }
+        if spec.id == "document.delete-selected" {
+            return if !is_manuscript_outliner(self.workspace) {
+                Some("Open Outline and select a manuscript item first")
+            } else if self.removed_structural_nodes_list
+                || self.removed_content_units_list
+                || self.removed_scenes_list
+            {
+                Some("Return to the active Outline before deleting an item")
+            } else if self.workspace == Workspace::Cards
+                && selected_scene_for_workspace(self).is_none()
+            {
+                Some("Select a scene to delete")
+            } else if self.workspace == Workspace::Outline
+                && outline_rows(self).get(self.selected).is_none()
+            {
+                Some("Select a manuscript item to delete")
             } else {
                 None
             };
@@ -18158,6 +18218,9 @@ impl AppState {
             };
         }
         if spec.id == "scene.status" && selected_scene_for_workspace(self).is_none() {
+            return Some("Select a scene in the manuscript Outline first");
+        }
+        if spec.id == "scene.move" && selected_scene_for_workspace(self).is_none() {
             return Some("Select a scene in the manuscript Outline first");
         }
         if spec.id == "scene.restore" {
@@ -19007,15 +19070,14 @@ impl AppState {
             return self.start_scene_move();
         }
         if command_id == "scene.open" && arguments.is_none() {
-            if self.workspace == Workspace::Editor {
-                return self.start_scene_open_picker();
-            }
-            let scene = selected_scene_for_workspace(self).ok_or("select a scene first")?;
-            return self.open_scene(scene);
+            return self.open_selected_outline_item();
         }
         if command_id == "scene.rename" && arguments.is_none() {
             self.start_scene_rename();
             return Ok(());
+        }
+        if command_id == "document.delete-selected" && arguments.is_none() {
+            return self.delete_selected_outline_item();
         }
         if command_id == "scene.field" && arguments.is_none() {
             self.open_scene_planning_field_picker();
@@ -19129,6 +19191,10 @@ impl AppState {
     }
 
     fn start_selected_outline_rename(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace == Workspace::Cards {
+            self.start_scene_rename();
+            return Ok(());
+        }
         match outline_rows(self).get(self.selected).cloned() {
             Some(OutlineRow::Scene(id)) => {
                 self.select_scene_in_current_outliner(id);
@@ -19161,6 +19227,34 @@ impl AppState {
             None => self.message = "Select an outline item to rename".into(),
         }
         Ok(())
+    }
+
+    fn delete_selected_outline_item(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if !is_manuscript_outliner(self.workspace) {
+            self.message = "Open Outline and select a manuscript item first".into();
+            return Ok(());
+        }
+        if self.removed_structural_nodes_list
+            || self.removed_content_units_list
+            || self.removed_scenes_list
+        {
+            self.message = "Return to the active Outline before deleting an item".into();
+            return Ok(());
+        }
+        if self.workspace == Workspace::Cards {
+            return self.begin_scene_removal(false);
+        }
+        match outline_rows(self).get(self.selected) {
+            Some(OutlineRow::Scene(_)) => self.begin_scene_removal(false),
+            Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
+                self.begin_structural_node_removal(false)
+            }
+            Some(OutlineRow::ContentUnit(_)) => self.begin_content_unit_removal(false),
+            None => {
+                self.message = "Select a manuscript item to delete".into();
+                Ok(())
+            }
+        }
     }
 
     fn open_scene_planning_field_picker(&mut self) {
@@ -19576,7 +19670,13 @@ impl AppState {
             CommandAction::SelectParagraph => self.select_paragraph_at_cursor(),
             CommandAction::FindNextMatch => self.navigate_search_match(true)?,
             CommandAction::FindPreviousMatch => self.navigate_search_match(false)?,
-            CommandAction::ToggleSceneInclusion => self.toggle_scene_card_inclusion()?,
+            CommandAction::ToggleSceneInclusion => {
+                if self.workspace == Workspace::Outline {
+                    self.toggle_outline_inclusion()?;
+                } else {
+                    self.toggle_scene_card_inclusion()?;
+                }
+            }
             CommandAction::WindowSplit(orientation) => self.split_focused_window(orientation)?,
             CommandAction::WindowPrefix => {
                 self.window_prefix_active = true;
@@ -19629,6 +19729,7 @@ impl AppState {
             CommandAction::MoveOutlineDown => self.move_selected_outline_entry(true)?,
             CommandAction::PromoteOutlineItem => self.move_selected_outline_depth(false)?,
             CommandAction::DemoteOutlineItem => self.move_selected_outline_depth(true)?,
+            CommandAction::DeleteSelectedOutlineItem => self.delete_selected_outline_item()?,
             CommandAction::MoveSceneEarlier => self.move_scene_card(-1)?,
             CommandAction::MoveSceneLater => self.move_scene_card(1)?,
             CommandAction::ArchiveSelectedScene => self.begin_scene_removal(false)?,
@@ -41408,19 +41509,24 @@ mod tests {
         let entries = state.menu_visible_entries();
         for label in [
             "New Scene",
-            "Write Selected Scene",
-            "Rename Selected Scene",
+            "Open Item",
+            "Rename",
             "Edit Scene Planning…",
-            "Move Selected Item Earlier",
-            "Move Selected Item Later",
-            "Move Scene to Chapter…",
-            "Include / Exclude Scene",
+            "Move Item Earlier",
+            "Move Item Later",
+            "Move To…",
+            "Include / Exclude",
+            "Set Status…",
+            "Delete",
         ] {
             assert!(
                 entries.iter().any(|entry| entry.label == label),
                 "missing {label}"
             );
         }
+        let labels = entries.iter().map(|entry| entry.label).collect::<Vec<_>>();
+        assert_eq!(labels.iter().filter(|label| **label == "Rename").count(), 1);
+        assert!(!labels.contains(&"Rename Selected Scene"));
         let inclusion = entries
             .iter()
             .find(|entry| entry.id == "scene.toggle-inclusion")
@@ -41444,7 +41550,7 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect::<String>();
-        assert!(screen.contains("Include / Exclude Scene"), "{screen}");
+        assert!(screen.contains("Include / Exclude"), "{screen}");
         assert!(screen.contains("(Space)"), "{screen}");
 
         state.menu.as_mut().unwrap().selected = entries
@@ -41461,7 +41567,7 @@ mod tests {
         let entries = state.menu_visible_entries();
         state.menu.as_mut().unwrap().selected = entries
             .iter()
-            .position(|entry| entry.id == "scene.rename")
+            .position(|entry| entry.id == "document.rename-heading")
             .unwrap();
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -41566,6 +41672,20 @@ mod tests {
             .unwrap();
         assert_eq!(state.workspace, Workspace::Outline);
         assert_eq!(selected_scene_for_workspace(&state), Some(created.scene.id));
+
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        let entries = state.menu_visible_entries();
+        state.menu.as_mut().unwrap().selected = entries
+            .iter()
+            .position(|entry| entry.id == "document.delete-selected")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.pending_scene_removal.is_some());
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(state.pending_scene_removal.is_none());
+        assert!(state.app.get_scene(created.scene.id).is_ok());
     }
 
     #[test]
@@ -42625,11 +42745,21 @@ mod tests {
 
         assert_eq!(state.workspace, Workspace::Editor);
         assert_eq!(state.editing_scene, None);
-        assert_eq!(state.editing_content_unit, None);
-        assert!(state.editor.is_empty());
-        assert!(state.message.contains("Empty Chapter is empty"));
-        assert!(state.message.contains("Insert > Write Chapter"));
+        let prose = state
+            .editing_content_unit
+            .expect("empty chapter has an editable prose document");
+        assert_eq!(state.editor, [""]);
+        let body = state.app.get_content_unit(prose).unwrap();
+        assert_eq!(body.parent_id, Some(empty));
+        assert_eq!(body.kind, story_core::ContentUnitKind::ChapterBody);
+        state.editor = vec!["Direct prose begins here.".into()];
+        state.dirty = true;
+        state.save().unwrap();
         assert_eq!(state.app.load_scene_text(previous_scene).unwrap().0, "");
+        assert_eq!(
+            state.app.load_content_unit_text(prose).unwrap().0,
+            "Direct prose begins here."
+        );
     }
 
     #[test]
@@ -56236,7 +56366,7 @@ mod tests {
         state.refresh().unwrap();
         state.selected = 0;
         let scene_menu = OUTLINE_MENU_INDEX;
-        let remove = command_by_id("scene.remove").unwrap();
+        let remove = command_by_id("document.delete-selected").unwrap();
         state.open_menu_category(scene_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
@@ -56398,7 +56528,7 @@ mod tests {
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
-            .position(|command| command.id == "document.remove-empty-node")
+            .position(|command| command.id == "document.delete-selected")
             .unwrap();
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -57194,7 +57324,7 @@ mod tests {
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
-            .position(|command| command.id == "document.remove-content-unit")
+            .position(|command| command.id == "document.delete-selected")
             .unwrap();
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -57207,7 +57337,7 @@ mod tests {
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
-            .position(|command| command.id == "document.remove-content-unit")
+            .position(|command| command.id == "document.delete-selected")
             .unwrap();
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))

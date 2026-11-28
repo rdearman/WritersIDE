@@ -1259,14 +1259,6 @@ fn protected_arrowmaking_project_imports_through_the_production_pty_without_sour
         .env("WIDE_PTY_IMPORT_TITLES", "")
         .env("WIDE_PTY_IMPORT_TEXT", "")
         .env("WIDE_PTY_COMPILE_PROFILE", "1")
-        .env("WIDE_PTY_TEST_DIRECT_PROSE", "1")
-        .env("WIDE_PTY_DIRECT_PROSE_MARKER", "")
-        .env("WIDE_PTY_DIRECT_PROSE_SAVED_MARKER", "Edited ")
-        .env(
-            "WIDE_PTY_DIRECT_PROSE_ROW_MARKER",
-            std::env::var("WIDE_PTY_DIRECT_PROSE_ROW_MARKER")
-                .unwrap_or_else(|_| "chapter_body".into()),
-        )
         .output()
         .expect("run protected Scrivener project through Linux PTY");
     assert!(
@@ -1305,16 +1297,21 @@ fn protected_arrowmaking_project_imports_through_the_production_pty_without_sour
     assert_eq!(
         reopened.list_scenes(false).unwrap().len(),
         expected_scenes,
-        "all automatically mapped scenes must remain visible after direct-prose editing and reopen"
+        "all automatically mapped scenes must remain visible after authoring and reopen"
     );
     let content_units = reopened.list_content_units(false).unwrap();
+    let edit_survived = content_units.iter().any(|unit| {
+        reopened
+            .load_content_unit_text(unit.id)
+            .is_ok_and(|(text, _)| text.contains("Additional UAT sentence."))
+    }) || reopened.list_scenes(false).unwrap().iter().any(|scene| {
+        reopened
+            .load_scene_text(scene.scene.id)
+            .is_ok_and(|(text, _)| text.contains("Additional UAT sentence."))
+    });
     assert!(
-        content_units.iter().any(|unit| {
-            reopened
-                .load_content_unit_text(unit.id)
-                .is_ok_and(|(text, _)| text.contains("Edited "))
-        }),
-        "the direct-prose edit must remain persisted after closing and reopening the imported project"
+        edit_survived,
+        "the author edit must remain persisted after closing and reopening the imported project"
     );
     let actual = story_import::inspect_scrivener_project(&source)
         .unwrap()
@@ -3232,6 +3229,22 @@ fn empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty() {
         .map(|node| node.title)
         .collect::<Vec<_>>();
     assert_eq!(chapters, ["Alpha", "Beta"]);
+    let section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.kind == "section" && node.title == "Part One")
+        .expect("Ctrl+Shift+Insert creates the named section");
+    let body = reopened
+        .list_content_units(false)
+        .unwrap()
+        .into_iter()
+        .find(|unit| unit.parent_id == Some(section.id))
+        .expect("Open Item creates accessible prose for an empty section");
+    assert_eq!(
+        reopened.load_content_unit_text(body.id).unwrap().0,
+        "EMPTY-SECTION-PROSE"
+    );
 }
 
 #[cfg(target_os = "linux")]

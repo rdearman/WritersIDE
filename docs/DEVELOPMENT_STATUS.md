@@ -1,5 +1,45 @@
 # Writer's IDE Development Status
 
+## Alpha 48 rejection repairs — 28 November 2026
+
+The first corrective batch after Alpha 48 consolidates the manuscript Outline
+menu around author-facing **Rename**, **Move To…**, **Change Outline Type…**,
+**Delete**, **Include / Exclude**, and **Set Status…** actions. Redundant
+scene-specific rename/removal entries are no longer shown there; their
+registered implementations remain available where appropriate. Generic Delete
+dispatches to the existing recoverable removal flow for the selected scene,
+structural heading or prose document. Outline inclusion now uses the selected
+item's own inclusion service. Opening an empty chapter or section creates and
+opens a persistent prose document owned by that heading, instead of an
+unattached editor buffer.
+
+The Outline creation PTY now sends the actual Shift+Insert and
+Ctrl+Shift+Insert terminal sequences and verifies a chapter, section and saved
+section prose. Production PTYs cover the generic rename/delete/conversion flows
+and independent pane editing, read-only external text, internal cross-pane
+clipboard, scene movement, and close/reopen persistence. The protected local
+ArrowMaking Scrivener PTY was enabled and passed after its assertions were
+corrected to test editing the actual imported manuscript rather than assuming
+the source contained a document named “Chapter One”. It verified the source
+fingerprint was unchanged and the edit survived project promotion and reopen.
+
+Verification: `cargo fmt --all -- --check`, workspace Clippy with warnings
+denied, and `cargo test --offline --workspace -- --test-threads=1` passed. The
+workspace run includes 396 terminal unit tests, 3 author-workflow integration
+tests and 67 production PTY tests; the protected-corpus case is opt-in and was
+run separately, passing. The default sandbox denied two local socket tests
+(Ollama and GNU Screen); both passed when rerun with the already-authorised
+socket access. One ignored private test in the general PTY suite remains an
+explicit opt-in; the ArrowMaking one was run directly. No Alpha 49 bundle has
+been packaged yet.
+
+Outstanding Alpha 48 requirements include mouse selection and cursor placement
+in ordinary editor/outliner panes, and generic duplicate/move-to operations for
+all compatible hierarchy node types. The menu consolidation is implemented
+only for the operations whose existing services and safe workflows are
+available; these remaining gaps must not be presented as completed. Human UAT
+remains open under #77 and the linked issues.
+
 ## Outline scene metadata inspector — 28 November 2026
 
 The unified Outline's selected-item pane now shows a selected scene's current
