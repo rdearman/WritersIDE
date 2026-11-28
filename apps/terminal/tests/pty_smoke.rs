@@ -1684,8 +1684,11 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Split Workspace PTY");
     let mut app = WriterApp::create_project(&project, "Split Workspace").unwrap();
+    let character = app.create_character("Mira Vale").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    app.link_character(scene, character, story_core::ParticipationRole::Major)
+        .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The harbour was quiet at dawn.")
         .unwrap();

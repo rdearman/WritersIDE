@@ -675,6 +675,44 @@ def main():
             if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Arrival"), cards_outline_menu, timeout=3.0):
                 raise AssertionError("the split Scene Cards pane did not return to interactive Outline")
 
+            # Switch View lists all registered workspaces. Check another
+            # substantive view inside this pane and return using the same UI.
+            character_view_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 4)
+            if not wait_for_screen_fragments((b"Switch View",), character_view_start, timeout=3.0):
+                raise AssertionError("Switch View disappeared in a split Outline")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), character_view_start, timeout=3.0):
+                raise AssertionError("Switch View selector did not open in the split pane")
+            os.write(master, b"Characters\r")
+            if not wait_for_screen_fragments(
+                (b"Pane 2", b"Characters", b"Mira Vale"),
+                character_view_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "registered Characters workspace was not functional in the split pane; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
+                )
+            return_outline_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 4)
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), return_outline_start, timeout=3.0):
+                raise AssertionError("Switch View could not be reopened from Characters")
+            os.write(master, b"Outline\r")
+            if not wait_for_screen_fragments(
+                (b"Pane 2", b"Outline", b"Arrival"), return_outline_start, timeout=3.0
+            ):
+                raise AssertionError("Characters pane could not return to the functional Outline")
+
             # Pane management remains available from the Outline workspace
             # through the named View menu, not only while editing prose.
             outline_view_menu = len(output)

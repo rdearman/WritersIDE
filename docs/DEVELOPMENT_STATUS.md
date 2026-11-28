@@ -3268,3 +3268,24 @@ checks passed. The complete workspace suite passed on the immediately
 preceding pane-workspace checkpoint; this test-only extension was verified
 with the focused PTY. Human UAT remains open, as does full-screen/split-pane
 parity testing for the remaining registered views.
+
+### Registered workspaces and author-facing reference labels — 28 November 2026
+
+The View menu's Switch View selector now includes every registered workspace
+command, in accordance with the approved requirement that an author-facing
+view remain available in panes. A production PTY switches the focused split
+pane through Outline, Scene Cards and Characters, verifies character
+participation content, then returns to Outline and continues pane management.
+The test fixture explicitly links Mira Vale to the Arrival scene so the
+Characters matrix has meaningful data. Outline, timeline and search reference
+text no longer exposes internal entity UUIDs; a regression test covers those
+projections.
+
+Verification: `cargo test --offline -p writers-ide-terminal` passed with 396
+unit tests, 3 author workflows and 67 PTY tests; 1 private-corpus PTY test was
+ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. Formatting and
+terminal Clippy with warnings denied passed. These results verify availability
+and visible data in the split view. Full functional parity for every registered
+workspace remains outstanding; the split implementation still uses reference
+pane state for some views, and this checkpoint does not claim that requirement
+is complete. Human UAT remains open.

@@ -5793,12 +5793,7 @@ fn scoped_palette_candidates(palette: &CommandPaletteState) -> Vec<CommandSpec> 
         .filter(|command| {
             palette.exclude_command_id != Some(command.id)
                 && (!palette.view_only
-                    || matches!(
-                        command.action,
-                        CommandAction::Workspace(
-                            Workspace::Outline | Workspace::Cards | Workspace::Timeline
-                        )
-                    )
+                    || matches!(command.action, CommandAction::Workspace(_))
                     || command.id.starts_with("view.reference-"))
         })
         .collect()
@@ -32912,10 +32907,7 @@ fn outline_reference_text(app: &WriterApp) -> Result<String, Box<dyn std::error:
                 .iter()
                 .filter(|scene| scene.chapter_id == Some(chapter.id))
             {
-                output.push_str(&format!(
-                    "    {}  [{}]\n",
-                    scene.scene.title, scene.scene.id
-                ));
+                output.push_str(&format!("    {}\n", scene.scene.title));
             }
         }
     }
@@ -32928,7 +32920,7 @@ fn outline_reference_text(app: &WriterApp) -> Result<String, Box<dyn std::error:
             .iter()
             .filter(|scene| scene.chapter_id == Some(chapter.id))
         {
-            output.push_str(&format!("  {}  [{}]\n", scene.scene.title, scene.scene.id));
+            output.push_str(&format!("  {}\n", scene.scene.title));
         }
     }
     if output.is_empty() {
@@ -32942,19 +32934,17 @@ fn timeline_reference_text(app: &WriterApp) -> String {
         .into_iter()
         .map(|item| match item {
             TimelineItem::Scene(scene) => format!(
-                "Scene · {} → {} · {}  [{}]",
+                "Scene · {} → {} · {}",
                 format_story_interval(scene.scene.start_time),
                 format_story_interval(scene.scene.end_time),
-                scene.scene.title,
-                scene.scene.id
+                scene.scene.title
             ),
             TimelineItem::Event(event) => format!(
-                "Event · {} → {} · {} · {}  [{}]",
+                "Event · {} → {} · {} · {}",
                 format_story_interval(event.start),
                 format_story_interval(event.end),
                 event.title,
-                event.source_time,
-                event.id
+                event.source_time
             ),
         })
         .collect::<Vec<_>>()
@@ -32971,12 +32961,7 @@ fn search_reference_text(
     }
     Ok(hits
         .into_iter()
-        .map(|hit| {
-            format!(
-                "{} · {}  [{}:{}]\n{}",
-                hit.entity_kind, hit.title, hit.entity_kind, hit.entity_id, hit.excerpt
-            )
-        })
+        .map(|hit| format!("{} · {}\n{}", hit.entity_kind, hit.title, hit.excerpt))
         .collect::<Vec<_>>()
         .join("\n\n"))
 }
@@ -62143,6 +62128,18 @@ mod tests {
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
         assert!(state.command_palette.as_ref().unwrap().view_only);
+        let view_candidates = scoped_palette_candidates(state.command_palette.as_ref().unwrap())
+            .into_iter()
+            .map(|command| command.id)
+            .collect::<BTreeSet<_>>();
+        for workspace in Workspace::ALL {
+            let command = command_for_workspace(workspace).unwrap();
+            assert!(
+                view_candidates.contains(command.id),
+                "Switch View omitted the registered {} workspace",
+                workspace.title()
+            );
+        }
         state.command_palette.as_mut().unwrap().query = "Outline".into();
         let palette = state.command_palette.as_ref().unwrap();
         let outline = scoped_palette_candidates(palette)
@@ -62156,6 +62153,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.workspace, Workspace::Outline);
+    }
+
+    #[test]
+    fn author_facing_outline_timeline_and_search_buffers_hide_internal_uuids() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "The Arrival", 0).unwrap();
+        app.update_scene_story_time(
+            scene,
+            story_core::StoryTime::exact(1),
+            story_core::StoryTime::exact(2),
+        )
+        .unwrap();
+
+        for rendered in [
+            outline_reference_text(&app).unwrap(),
+            timeline_reference_text(&app),
+            search_reference_text(&app, "Arrival").unwrap(),
+        ] {
+            assert!(rendered.contains("The Arrival"), "{rendered}");
+            assert!(
+                !rendered.contains(&scene.to_string()),
+                "author-facing reference text exposed scene UUID: {rendered}"
+            );
+            assert!(
+                !rendered.contains(&chapter.to_string()),
+                "author-facing reference text exposed chapter UUID: {rendered}"
+            );
+        }
     }
 
     #[test]
