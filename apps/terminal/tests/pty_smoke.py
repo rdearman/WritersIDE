@@ -223,6 +223,7 @@ def main():
     cursor_timeout_missing = modes == ["cursor-timeout-missing"]
     mouse_input_isolation = modes == ["mouse-input-isolation"]
     outline_mouse_selection = modes == ["outline-mouse-selection"]
+    editor_mouse_selection = modes == ["editor-mouse-selection"]
     chapter_removal = modes in (
         ["chapter-removal"],
         ["chapter-removal-target"],
@@ -254,6 +255,7 @@ def main():
         or scene_planning_fields
         or search_outline_restore
         or mouse_input_isolation
+        or editor_mouse_selection
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -1002,6 +1004,44 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after outline mouse selection")
             print("PTY outline mouse selection passed: clicking a visible hierarchy row selects that item.")
+            return
+
+        if editor_mouse_selection:
+            if not wait_for_screen_fragments((b"Editor", b"Arrival", b"The green door opened slowly."), timeout=5.0):
+                raise AssertionError("the manuscript editor and selection fixture did not become visible")
+            rows = terminal_snapshot(output, 24, 80)
+            target_row = next(
+                (index for index, row in enumerate(rows) if "The green door opened slowly." in row),
+                None,
+            )
+            if target_row is None:
+                raise AssertionError("the source sentence was not visible for mouse selection: " + repr(rows))
+            source_row = rows[target_row]
+            word_start = source_row.index("green")
+            word_end = word_start + len("green")
+            down = f"\x1b[<0;{word_start + 1};{target_row + 1}M".encode("ascii")
+            drag = f"\x1b[<32;{word_end + 1};{target_row + 1}M".encode("ascii")
+            release = f"\x1b[<0;{word_end + 1};{target_row + 1}m".encode("ascii")
+            os.write(master, down + drag + release)
+            os.write(master, b"\x03")  # Ctrl+C copies the mouse selection to WIDE's clipboard.
+            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), timeout=3.0):
+                raise AssertionError("mouse drag did not create a manuscript selection for copying")
+            os.write(master, b"\x1b[1;5F\r\x16")  # Ctrl+End, newline, Ctrl+V.
+            if not wait_for_screen_fragments((b"green",), timeout=3.0):
+                raise AssertionError("the text selected with the mouse was not pasted into the manuscript")
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("the mouse-selected passage could not be saved")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after mouse text selection")
+            print("PTY manuscript mouse selection passed: a dragged word copied and pasted through WIDE's internal clipboard.")
             return
 
         if mouse_input_isolation:

@@ -340,6 +340,47 @@ fn mouse_click_selects_an_outline_item_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn mouse_drag_selects_manuscript_text_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Editor Mouse Selection Project");
+    let mut app = WriterApp::create_project(&project, "Editor Mouse Selection").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The green door opened slowly.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("editor-mouse-selection")
+        .output()
+        .expect("select manuscript text with mouse input through a Linux PTY");
+    assert!(
+        result.status.success(),
+        "editor mouse-selection PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The green door opened slowly.\ngreen",
+        "mouse-selected text must reach the WIDE clipboard and paste at the editor cursor"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn named_snapshot_compare_and_selective_restore_work_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

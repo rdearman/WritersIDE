@@ -404,6 +404,7 @@ struct AppState {
     width: usize,
     editor_viewport_width: usize,
     editor_viewport_height: usize,
+    editor_screen_area: Rect,
     editor_focus_mode: bool,
     horizontal_split_ratio: u16,
     vertical_split_ratio: u16,
@@ -8575,6 +8576,7 @@ impl AppState {
             width: 80,
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
             editor_focus_mode: true,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
@@ -30035,6 +30037,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .split(editor_area);
             editor_area = panes[usize::from(s.reference_swapped)];
         }
+        s.editor_screen_area = editor_area;
         s.editor_viewport_width = editor_area.width.saturating_sub(2).max(1) as usize;
         s.editor_viewport_height = editor_area.height.saturating_sub(2).max(1) as usize;
         if previous_editor_viewport != (s.editor_viewport_width, s.editor_viewport_height) {
@@ -32684,6 +32687,118 @@ fn zoom_planning_bounds(bounds: [f64; 2], focus: f64, scale: f64) -> [f64; 2] {
     ]
 }
 
+fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usize, usize)> {
+    if state.workspace != Workspace::Editor
+        || state.reference_focused
+        || state.pending_replace.is_some()
+        || (state.editing_scene.is_none()
+            && state.editing_content_unit.is_none()
+            && state.assembly_draft.is_none())
+    {
+        return None;
+    }
+    let mut area = state.editor_screen_area;
+    if let Some(layout) = state.pane_layout.as_ref() {
+        let (_, rect) = layout
+            .rectangles(state.pane_bounds, 18, 6)
+            .into_iter()
+            .find(|(id, _)| *id == layout.focused())?;
+        area = Rect::new(rect.x, rect.y, rect.width, rect.height);
+    }
+    let content_x = area.x.saturating_add(3); // border plus the two-cell cursor gutter
+    let content_y = area.y.saturating_add(1);
+    let content_width = area.width.saturating_sub(4) as usize;
+    if content_width == 0 || mouse.column < content_x || mouse.row < content_y {
+        return None;
+    }
+    let text = state.editor.join("\n");
+    let projection = if state.editor_preferences.rendered_markdown {
+        let projection =
+            story_document::SemanticDocument::parse(text.clone()).rendered_projection();
+        (projection.mode == story_document::ProjectionMode::Rendered).then_some(projection)
+    } else {
+        None
+    };
+    let view_source = projection
+        .as_ref()
+        .map_or(text.as_str(), |projection| projection.text.as_str());
+    let (view_start, view_end) = state
+        .narrowed_passage
+        .filter(|(start, end)| {
+            start <= end
+                && *end <= text.len()
+                && text.is_char_boundary(*start)
+                && text.is_char_boundary(*end)
+        })
+        .map(|(start, end)| {
+            projection.as_ref().map_or((start, end), |projection| {
+                (
+                    projection
+                        .source_to_display(start, story_document::ProjectionBias::Before)
+                        .unwrap_or(0),
+                    projection
+                        .source_to_display(end, story_document::ProjectionBias::After)
+                        .unwrap_or(projection.text.len()),
+                )
+            })
+        })
+        .unwrap_or((0, view_source.len()));
+    let view_text = view_source.get(view_start..view_end)?;
+    let visual_row = state
+        .scroll
+        .saturating_add(mouse.row.saturating_sub(content_y) as usize);
+    let lines = view_text.split('\n').collect::<Vec<_>>();
+    let line = *lines.get(visual_row)?;
+    let tab_width = state.editor_preferences.indent_width.clamp(1, 8);
+    let mut byte_in_line = 0usize;
+    let mut display_column = 0usize;
+    let target_column = mouse.column.saturating_sub(content_x) as usize;
+    for grapheme in line.graphemes(true) {
+        let cells = if grapheme == "\t" {
+            tab_width - display_column % tab_width
+        } else {
+            UnicodeWidthStr::width(grapheme)
+        };
+        if target_column < display_column.saturating_add(cells) {
+            break;
+        }
+        display_column += cells;
+        byte_in_line += grapheme.len();
+    }
+    // Ratatui wraps long lines visually. Refuse to guess a source location if
+    // an earlier line changes the screen-row mapping; ordinary clicks remain
+    // safe for unwrapped text and tab/Unicode display columns.
+    if lines.iter().take(visual_row).any(|line| {
+        let mut column = 0usize;
+        for grapheme in line.graphemes(true) {
+            column += if grapheme == "\t" {
+                tab_width - column % tab_width
+            } else {
+                UnicodeWidthStr::width(grapheme)
+            };
+        }
+        column > content_width
+    }) || display_column > content_width
+    {
+        return None;
+    }
+    let line_start = lines
+        .iter()
+        .take(visual_row)
+        .map(|line| line.len().saturating_add(1))
+        .sum::<usize>();
+    let display_position = view_start
+        .saturating_add(line_start)
+        .saturating_add(byte_in_line);
+    let source_position = projection
+        .as_ref()
+        .map_or(Some(display_position), |projection| {
+            projection.display_to_source(display_position, story_document::ProjectionBias::Before)
+        })?;
+    let (row, column) = editor_position_from_byte(&text, source_position)?;
+    Some((row, column))
+}
+
 /// Route mouse clicks through the shared pane tree before the focused view
 /// handles them. The unified Outline uses the same row ordering as its
 /// keyboard navigation, so a click changes the selected authoring item
@@ -32692,14 +32807,22 @@ fn handle_author_mouse(
     state: &mut AppState,
     mouse: MouseEvent,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+    let mouse_editor_event = matches!(
+        mouse.kind,
+        MouseEventKind::Down(MouseButton::Left)
+            | MouseEventKind::Drag(MouseButton::Left)
+            | MouseEventKind::Up(MouseButton::Left)
+    );
+    if !mouse_editor_event {
         return Ok(());
     }
     if state.mode.is_some() || state.scrivener_import.is_some() {
         return Ok(());
     }
 
-    if let Some(layout) = state.pane_layout.clone() {
+    if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        && let Some(layout) = state.pane_layout.clone()
+    {
         let bounds = state.pane_bounds;
         if let Some((pane_id, _)) =
             layout
@@ -32716,6 +32839,31 @@ fn handle_author_mouse(
         {
             return Ok(());
         }
+    }
+
+    if state.workspace == Workspace::Editor {
+        let Some(position) = mouse_position_in_editor(state, mouse) else {
+            return Ok(());
+        };
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                state.cursor = position;
+                state.editor_selection = Some(position);
+                state.ensure_editor_cursor_visible();
+            }
+            MouseEventKind::Drag(MouseButton::Left) if state.editor_selection.is_some() => {
+                state.cursor = position;
+                state.ensure_editor_cursor_visible();
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                state.cursor = position;
+                if state.editor_selection == Some(position) {
+                    state.editor_selection = None;
+                }
+            }
+            _ => {}
+        }
+        return Ok(());
     }
 
     if state.workspace != Workspace::Outline {
@@ -48596,6 +48744,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         handle(
             &mut state,
@@ -52946,6 +53095,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         assert_eq!(state.selected_text().as_deref(), Some("pha\nbe"));
         handle(
@@ -53128,6 +53278,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         handle(
             &mut state,
@@ -53418,6 +53569,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         handle(
             &mut state,
@@ -53604,6 +53756,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         state.open_selected().unwrap();
         state.insert('A');
@@ -53940,6 +54093,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         assert!(
             !handle(
@@ -54126,6 +54280,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         state.open_selected().unwrap();
         state.insert('A');
@@ -56007,6 +56162,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         handle(
             &mut state,
@@ -56410,6 +56566,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         state.mode = Some(':');
         state.prompt = "reading-links".into();
@@ -58060,6 +58217,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         state.mode = Some(':');
         state.prompt = format!("query {}", query.id);
@@ -58257,6 +58415,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         let hit = |kind: &str, id: String, title: &str| story_storage::ProjectSearchHit {
             entity_kind: kind.into(),
@@ -58506,6 +58665,7 @@ mod tests {
             },
             editor_viewport_width: 78,
             editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
         };
         let execute = |state: &mut AppState, command: String| {
             state.mode = Some(':');
