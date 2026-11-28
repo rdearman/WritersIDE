@@ -3299,3 +3299,30 @@ project; the original prose remains byte-for-byte unchanged. The focused PTY,
 terminal Clippy with warnings denied, formatting and `git diff --check` passed.
 This verifies the reproduced terminal-input path; the original Alpha UAT
 observation still awaits human confirmation against a fresh build.
+
+### Alpha UAT 48 verification — 28 November 2026
+
+Frozen candidate: commit `b067f9cbc8906464affffc8c419af9a2538c0f5a`, packaged
+at `test-builds/alpha-uat-48-b067f9c/`. It contains isolated preferences and
+disposable synthetic fiction/non-fiction projects; private manuscripts and
+reference publications are not included. Launch from the repository root with
+`cd test-builds/alpha-uat-48-b067f9c && ./run.sh "The Glassmaker's Compass"`.
+Bundle checksums are in that directory's `SHA256SUMS`.
+
+Verification: `cargo fmt --all -- --check`,
+`cargo clippy --offline --workspace --all-targets -- -D warnings`, and
+`cargo test --offline --workspace -- --test-threads=1` passed. The final
+workspace run included 396 terminal unit tests, 3 author-workflow integration
+tests and 67 production PTY tests; one protected private-corpus PTY was
+intentionally skipped because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset.
+The serial rerun was necessary after the sandbox denied the Ollama test's
+loopback socket and a parallel test run hit a transient mock-executable
+`Text file busy` error. The serial full run passed, including the loopback
+test. The release executable launched in an 80×24 PTY, opened the selected
+sample's editing workspace and exited cleanly.
+
+Alpha 48 extends the production pane workflow through interactive Outline,
+Scene Cards and registered workspaces, and protects manuscript text from
+fragmented SGR mouse reports. Split-pane functional parity for every view is
+not complete. Human UAT remains open; the checklist prioritises independent
+panes, cross-pane clipboard, editing, navigation and persistence.
