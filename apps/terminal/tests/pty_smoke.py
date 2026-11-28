@@ -182,6 +182,7 @@ def main():
         ["split-navigation-tmux"],
         ["split-navigation-screen"],
     )
+    split_independent_scenes = modes == ["split-independent-scenes"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
         else "screen" if modes == ["split-navigation-screen"]
@@ -536,6 +537,22 @@ def main():
             read_for(0.22)
         raise AssertionError(
             f"{name} menu was not reachable from the current workspace; screen: "
+            + repr(terminal_snapshot(output, 24, 80))
+        )
+
+    def open_global_menu_category(name):
+        """Open a global category without assuming the Outline menu is present."""
+        start = len(output)
+        os.write(master, b"\x1b[21~")  # F10
+        read_for(0.2)
+        marker = f"{name} · actions".encode("utf-8")
+        for _ in range(12):
+            if wait_for_screen_fragments((marker,), start, timeout=0.2):
+                return start
+            os.write(master, b"\x1b[C")
+            read_for(0.22)
+        raise AssertionError(
+            f"global {name} menu was not reachable; screen: "
             + repr(terminal_snapshot(output, 24, 80))
         )
 
@@ -1847,6 +1864,68 @@ def main():
             print("PTY U47-11 recovery passed: the last Scene Cards pane switches back to the interactive Outline.")
             return
 
+        if split_independent_scenes:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("View menu could not open the manuscript Outline")
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable in the unified Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"FIRST-PROSE-ANCHOR",), timeout=4.0):
+                raise AssertionError("Scene One did not open in the manuscript editor")
+
+            start = open_global_menu_category("View")
+            select_visible_menu_item("Split Side by Side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split side by side",), start, timeout=3.0):
+                raise AssertionError("View menu did not split the manuscript editor")
+
+            start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Open Scene in Focused Pane", b"Scene One", b"Scene Two"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Navigate menu did not open the scene chooser")
+            os.write(master, b"\x1b[B")
+            read_for(0.25)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"SECOND-PROSE-ANCHOR",), start, timeout=3.0):
+                raise AssertionError("Scene Two did not open in the focused editor pane")
+
+            os.write(master, b"\x1b[F")
+            read_for(0.15)
+            os.write(master, b" EDITED-IN-PANE-TWO")
+            read_for(0.2)
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"EDITED-IN-PANE-TWO", b"Saved at"), timeout=4.0):
+                raise AssertionError("editing and saving in pane two did not report success")
+
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Focused pane 1", b"FIRST-PROSE-ANCHOR"), timeout=3.0):
+                raise AssertionError("pane 1 did not restore its own scene and content")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments(
+                (b"Focused pane 2", b"EDITED-IN-PANE-TWO"), timeout=3.0
+            ):
+                raise AssertionError("pane 2 did not restore its independently edited scene")
+
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after independent pane editing")
+            print("PTY independent-pane workflow passed: choose, edit, save, switch and reopen two different scenes.")
+            return
+
         if outline_view:
             os.write(master, b"\x1b")  # dismiss first-run welcome
             read_for(0.25)
@@ -2438,6 +2517,10 @@ def main():
             os.write(master, b"\x1b[D")  # separate event: Left focuses the adjacent pane
             if not wait_for_screen_fragments((b"Focused pane to the left",), focus_start, timeout=3.0):
                 raise AssertionError("Ctrl+Backslash, Left did not focus the left pane")
+            read_for(0.2)
+            rows = terminal_snapshot(output, 24, 80)
+            if "PANE-LINE-30" not in "\n".join(rows):
+                raise AssertionError("focus change reset the second pane viewport; screen: " + repr(rows))
             os.write(master, b"\x1b[6~")  # Page Down in the first/editor window
             read_for(0.3)
             rows = terminal_snapshot(output, 24, 80)

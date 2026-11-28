@@ -434,6 +434,7 @@ struct AppState {
     pending_structural_node_removal: Option<StructuralNodeRemovalDialog>,
     structural_conversion: Option<StructuralConversionDialog>,
     bulk_node_insert: Option<BulkNodeInsertDialog>,
+    scene_open_picker: Option<SceneOpenPicker>,
     scene_status_picker: Option<SceneStatusPicker>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
@@ -495,6 +496,12 @@ struct AppState {
     reference_panes: Vec<ReferencePane>,
     active_reference: usize,
     reference_focused: bool,
+    /// Scene owned by pane 1 while another pane has a different scene open.
+    /// The global editor buffer follows the focused editor pane; this stable
+    /// identity lets focus changes restore pane 1's own manuscript context.
+    primary_pane_scene: Option<SceneId>,
+    primary_pane_cursor: (usize, usize),
+    primary_pane_scroll: usize,
     window_prefix_active: bool,
     window_layout_picker: Option<WindowLayoutPickerState>,
     reference_layout: ReferenceLayout,
@@ -1159,6 +1166,12 @@ struct RecentProjectPicker {
     selected: usize,
 }
 
+#[derive(Clone, Debug)]
+struct SceneOpenPicker {
+    scenes: Vec<(SceneId, String)>,
+    selected: usize,
+}
+
 const MENU_CATEGORIES: [&str; 10] = [
     "File", "Edit", "Insert", "Navigate", "View", "Review", "Publish", "Tools", "Help", "Outline",
 ];
@@ -1368,6 +1381,12 @@ struct SessionSnapshot {
     editing_scene: Option<String>,
     #[serde(default)]
     editing_content_unit: Option<String>,
+    #[serde(default)]
+    primary_pane_scene: Option<String>,
+    #[serde(default)]
+    primary_pane_cursor: (usize, usize),
+    #[serde(default)]
+    primary_pane_scroll: usize,
     cursor: (usize, usize),
     scroll: usize,
     selected: usize,
@@ -4446,11 +4465,11 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "scene.open",
-            "Open Scene",
-            "Open a scene by stable ID",
+            "Open Scene in Focused Pane…",
+            "Choose a manuscript scene to open in the focused editor pane",
             "View",
             "open",
-            true,
+            false,
         ),
         legacy_command(
             "editor.narrow-passage",
@@ -5506,6 +5525,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.snippet_preview.is_some()
         || state.snippet_chooser.is_some()
         || state.special_character_picker.is_some();
+    let modal_is_open = modal_is_open || state.scene_open_picker.is_some();
     let modal_is_open = modal_is_open
         || state.structural_conversion.is_some()
         || state.bulk_node_insert.is_some()
@@ -8625,6 +8645,7 @@ impl AppState {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -8639,6 +8660,9 @@ impl AppState {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -9421,6 +9445,9 @@ impl AppState {
             selected_scene: self.active_scene().map(|id| id.to_string()),
             editing_scene: self.editing_scene.map(|id| id.to_string()),
             editing_content_unit: self.editing_content_unit.map(|id| id.to_string()),
+            primary_pane_scene: self.primary_pane_scene.map(|id| id.to_string()),
+            primary_pane_cursor: self.primary_pane_cursor,
+            primary_pane_scroll: self.primary_pane_scroll,
             cursor: if self.reference_focused {
                 self.active_reference_pane()
                     .filter(|pane| pane.shared_scene)
@@ -9611,6 +9638,17 @@ impl AppState {
                 self.editing_content_unit = None;
             }
         }
+        self.primary_pane_scene = snapshot
+            .primary_pane_scene
+            .as_deref()
+            .and_then(|value| value.parse::<uuid::Uuid>().ok())
+            .map(SceneId)
+            .or_else(|| {
+                self.editing_scene
+                    .filter(|_| snapshot.pane_layout.is_some())
+            });
+        self.primary_pane_cursor = snapshot.primary_pane_cursor;
+        self.primary_pane_scroll = snapshot.primary_pane_scroll;
         if self.editing_scene.is_some()
             && let Some((start, end)) = snapshot.narrowed_passage
         {
@@ -13587,6 +13625,9 @@ impl AppState {
             .unwrap_or(self.pane_bounds);
         let new_id = layout.split(orientation, 5_000, bounds, 18, 6)?;
         let new_pane = if focused == 1 {
+            self.primary_pane_scene = self.editing_scene;
+            self.primary_pane_cursor = self.cursor;
+            self.primary_pane_scroll = self.scroll;
             let title = self
                 .editing_scene
                 .and_then(|id| self.app.get_scene(id).ok().map(|row| row.scene.title))
@@ -13652,7 +13693,9 @@ impl AppState {
         if let Some(layout) = self.pane_layout.as_mut() {
             layout.focus_next(reverse);
             let focused = layout.focused();
-            self.focus_manual_pane(focused);
+            if !self.focus_manual_pane(focused) {
+                return Ok(());
+            }
             self.message = "Focused previous window".into();
             if !reverse {
                 self.message = "Focused next window".into();
@@ -13676,7 +13719,9 @@ impl AppState {
         };
         let moved = layout.focus_direction(direction, self.pane_bounds, 18, 6);
         let focused = layout.focused();
-        self.focus_manual_pane(focused);
+        if !self.focus_manual_pane(focused) {
+            return Ok(());
+        }
         self.message = if moved {
             match direction {
                 pane_layout::Direction::Up => "Focused pane above",
@@ -13715,7 +13760,9 @@ impl AppState {
             return Ok(());
         }
         let focused = layout.focused();
-        self.focus_manual_pane(focused);
+        if !self.focus_manual_pane(focused) {
+            return Ok(());
+        }
         self.message = format!("Focused pane {number}");
         self.save_session()?;
         Ok(())
@@ -14268,7 +14315,9 @@ impl AppState {
             if panes.len() > 1 {
                 let current = layout.focused();
                 let index = panes.iter().position(|id| *id == current).unwrap_or(0);
-                self.focus_manual_pane(panes[(index + 1) % panes.len()]);
+                if !self.focus_manual_pane(panes[(index + 1) % panes.len()]) {
+                    return;
+                }
                 self.record_tutorial_action("reference-focus");
                 return;
             }
@@ -14286,23 +14335,127 @@ impl AppState {
         self.reference_focused = true;
         self.record_tutorial_action("reference-focus");
     }
-    fn focus_manual_pane(&mut self, pane_id: u64) {
-        if self.reference_focused && self.active_reference_shares_open_scene() {
-            let index = self.active_reference;
-            if index < self.reference_panes.len() {
-                std::mem::swap(&mut self.cursor, &mut self.reference_panes[index].cursor);
+    fn focus_manual_pane(&mut self, pane_id: u64) -> bool {
+        let previous_pane = if self.reference_focused {
+            self.active_reference_pane()
+                .and_then(|pane| pane.layout_id)
+                .unwrap_or(1)
+        } else {
+            1
+        };
+        if previous_pane != pane_id && self.workspace == Workspace::Editor {
+            if self.dirty {
+                if let Err(error) = self.save() {
+                    self.message = format!("Save before changing panes failed: {error}");
+                    if let Some(layout) = self.pane_layout.as_mut() {
+                        let _ = layout.focus(previous_pane);
+                    }
+                    return false;
+                }
+                if self.dirty {
+                    let save_status = self.message.clone();
+                    self.message = format!(
+                        "Pane focus stayed here because the current document could not be saved · {save_status}"
+                    );
+                    if let Some(layout) = self.pane_layout.as_mut() {
+                        let _ = layout.focus(previous_pane);
+                    }
+                    return false;
+                }
+            }
+            if previous_pane == 1 {
+                self.primary_pane_scene = self.editing_scene;
+                self.primary_pane_cursor = self.cursor;
+                self.primary_pane_scroll = self.scroll;
+            } else if self.active_reference_shares_open_scene() {
+                let index = self.active_reference;
+                let title = self
+                    .editing_scene
+                    .and_then(|scene| self.app.get_scene(scene).ok())
+                    .map(|row| row.scene.title);
+                if let Some(pane) = self.reference_panes.get_mut(index) {
+                    pane.scene_id = self.editing_scene;
+                    if let Some(title) = title {
+                        pane.title = title;
+                    }
+                    pane.content = self.editor.join("\n");
+                    pane.shared_scene = pane.scene_id.is_some();
+                }
             }
         }
         if let Some(layout) = self.pane_layout.as_mut() {
             let _ = layout.focus(pane_id);
         }
         self.sync_focused_window(pane_id);
-        if self.reference_focused && self.active_reference_shares_open_scene() {
-            let index = self.active_reference;
-            if index < self.reference_panes.len() {
-                std::mem::swap(&mut self.cursor, &mut self.reference_panes[index].cursor);
+        if self.workspace == Workspace::Editor && previous_pane != pane_id {
+            // A second view of the same scene keeps its own cursor in the
+            // reference-pane slot. Scroll is independently stored directly
+            // on each pane, so only exchange cursors here.
+            let same_scene_peer = if pane_id == 1 {
+                self.primary_pane_scene.filter(|scene| {
+                    self.active_reference_pane()
+                        .is_some_and(|pane| pane.scene_id == Some(*scene))
+                })
+            } else {
+                self.active_reference_pane()
+                    .and_then(|pane| pane.scene_id)
+                    .filter(|scene| self.primary_pane_scene == Some(*scene))
+            };
+            if let Some(scene) = same_scene_peer
+                && self.editing_scene == Some(scene)
+            {
+                let index = self.active_reference;
+                if let Some(pane) = self.reference_panes.get_mut(index) {
+                    std::mem::swap(&mut self.cursor, &mut pane.cursor);
+                    self.scroll = if pane_id == 1 {
+                        self.primary_pane_scroll
+                    } else {
+                        pane.scroll
+                    };
+                }
+                self.ensure_editor_cursor_visible();
+                if pane_id == 1 {
+                    self.primary_pane_cursor = self.cursor;
+                }
+                return true;
+            }
+            let (scene, cursor, scroll) = if pane_id == 1 {
+                (
+                    self.primary_pane_scene,
+                    self.primary_pane_cursor,
+                    self.primary_pane_scroll,
+                )
+            } else {
+                self.active_reference_pane()
+                    .filter(|pane| pane.shared_scene || pane.source_key.starts_with("scene:"))
+                    .map(|pane| (pane.scene_id, pane.cursor, pane.scroll))
+                    .unwrap_or((None, self.cursor, self.scroll))
+            };
+            if let Some(scene) = scene
+                && self.editing_scene != Some(scene)
+            {
+                match self.open_scene(scene) {
+                    Ok(()) => {
+                        self.cursor = cursor;
+                        self.scroll = scroll;
+                        self.ensure_editor_cursor_visible();
+                    }
+                    Err(error) => {
+                        self.message = format!("Could not restore this pane's manuscript: {error}");
+                    }
+                }
+            } else if self.editing_scene.is_some() {
+                self.cursor = cursor;
+                self.scroll = scroll;
+                self.ensure_editor_cursor_visible();
             }
         }
+        if pane_id == 1 && self.workspace == Workspace::Editor {
+            self.primary_pane_scene = self.editing_scene;
+            self.primary_pane_cursor = self.cursor;
+            self.primary_pane_scroll = self.scroll;
+        }
+        true
     }
     fn cycle_reference(&mut self, forward: bool) {
         if self.reference_panes.is_empty() {
@@ -16075,6 +16228,15 @@ impl AppState {
         self.saved_hash = hash;
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
+        if self
+            .pane_layout
+            .as_ref()
+            .is_none_or(|layout| layout.focused() == 1)
+        {
+            self.primary_pane_scene = Some(id);
+            self.primary_pane_cursor = self.cursor;
+            self.primary_pane_scroll = self.scroll;
+        }
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.editor_selection = None;
@@ -16104,6 +16266,60 @@ impl AppState {
             self.message =
                 format!("{detected} possible story-bible mention(s) · use :mentions to review");
         }
+        Ok(())
+    }
+    fn start_scene_open_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let scenes = self
+            .app
+            .list_scenes(false)?
+            .into_iter()
+            .map(|row| (row.scene.id, row.scene.title))
+            .collect::<Vec<_>>();
+        if scenes.is_empty() {
+            self.message = "There are no manuscript scenes to open".into();
+            return Ok(());
+        }
+        let selected = self
+            .editing_scene
+            .and_then(|id| scenes.iter().position(|scene| scene.0 == id))
+            .unwrap_or(0);
+        self.scene_open_picker = Some(SceneOpenPicker { scenes, selected });
+        self.message = "Open Scene in Focused Pane · ↑/↓ choose · Enter opens · Esc cancels".into();
+        Ok(())
+    }
+    fn finish_scene_open_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some((scene, title)) = self
+            .scene_open_picker
+            .as_ref()
+            .and_then(|picker| picker.scenes.get(picker.selected))
+            .cloned()
+        else {
+            self.message = "Choose a manuscript scene, or Esc to cancel".into();
+            return Ok(());
+        };
+        if self.editing_scene != Some(scene) && self.dirty {
+            self.save()?;
+            if self.dirty {
+                self.message = "Save the current scene before opening another one".into();
+                return Ok(());
+            }
+        }
+        if self.reference_focused {
+            let content = self.app.load_scene_text(scene)?.0;
+            if let Some(pane) = self.active_reference_pane_mut() {
+                pane.source_key = format!("scene:{scene}");
+                pane.scene_id = Some(scene);
+                pane.title = title;
+                pane.content = content;
+                pane.cursor = (0, 0);
+                pane.scroll = 0;
+                pane.shared_scene = false;
+                pane.follow_context = false;
+            }
+        }
+        self.scene_open_picker = None;
+        self.open_scene(scene)?;
+        self.message = format!("Opened in the focused pane: {}", self.selected_scene());
         Ok(())
     }
     fn start_writing(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -17552,6 +17768,14 @@ impl AppState {
             "series.restore-selected-book" => in_removed_series_books,
             _ => true,
         });
+        if menu_index == 3 {
+            for command in &mut direct {
+                if command.id == "scene.open" {
+                    command.label = "Open Scene in Focused Pane…";
+                    command.takes_arguments = false;
+                }
+            }
+        }
         if menu_index == 4 {
             let editor = self.workspace == Workspace::Editor;
             let has_references = !self.reference_panes.is_empty();
@@ -18665,6 +18889,9 @@ impl AppState {
             return self.start_scene_move();
         }
         if command_id == "scene.open" && arguments.is_none() {
+            if self.workspace == Workspace::Editor {
+                return self.start_scene_open_picker();
+            }
             let scene = selected_scene_for_workspace(self).ok_or("select a scene first")?;
             return self.open_scene(scene);
         }
@@ -29284,6 +29511,35 @@ fn draw_manual_pane_layout(
     for (pane_id, rect) in layout.rectangles(bounds, 18, 6) {
         let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
         if pane_id == 1 {
+            if let Some(scene_id) = state.primary_pane_scene.filter(|_| layout.focused() != 1) {
+                let title = state
+                    .app
+                    .get_scene(scene_id)
+                    .map(|row| row.scene.title)
+                    .unwrap_or_else(|_| "Unavailable manuscript".into());
+                let text = state
+                    .app
+                    .load_scene_text(scene_id)
+                    .map(|(text, _)| text)
+                    .unwrap_or_else(|_| "This manuscript document is unavailable".into());
+                let pane = Paragraph::new(
+                    text.lines()
+                        .skip(state.primary_pane_scroll)
+                        .map(Line::from)
+                        .collect::<Vec<_>>(),
+                )
+                .wrap(Wrap { trim: false })
+                .block(
+                    Block::default()
+                        .title(truncate_display_cells(
+                            &format!("Pane 1 · Editor — {title}"),
+                            area.width.saturating_sub(4) as usize,
+                        ))
+                        .borders(Borders::ALL),
+                );
+                f.render_widget(pane, area);
+                continue;
+            }
             f.render_widget(editor.clone(), area);
             continue;
         }
@@ -29310,8 +29566,12 @@ fn draw_manual_pane_layout(
             .enumerate()
             .skip(pane.scroll)
             .map(|(row, line)| {
-                let prefix = if shared_scene && pane_id == layout.focused() && row == pane.cursor.0
-                {
+                let focused_cursor = if pane_id == layout.focused() {
+                    state.cursor.0
+                } else {
+                    pane.cursor.0
+                };
+                let prefix = if shared_scene && row == focused_cursor {
                     "> "
                 } else {
                     "  "
@@ -30851,6 +31111,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.bulk_node_insert.is_some() {
         draw_bulk_node_insert_overlay(f, s);
     }
+    if s.scene_open_picker.is_some() {
+        draw_scene_open_picker_overlay(f, s);
+    }
     if s.scene_status_picker.is_some() {
         draw_scene_status_picker_overlay(f, s);
     }
@@ -31012,6 +31275,39 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         Paragraph::new("Tab fields · ↑/↓ or Space changes type · Enter inserts · Esc cancels"),
         chunks[5],
     );
+}
+
+fn draw_scene_open_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(picker) = &s.scene_open_picker else {
+        return;
+    };
+    let terminal = f.area();
+    let width = terminal.width.saturating_sub(4).min(65);
+    let height = terminal.height.saturating_sub(4).min(18);
+    let area = Rect::new(
+        terminal.x + terminal.width.saturating_sub(width) / 2,
+        terminal.y + terminal.height.saturating_sub(height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, area);
+    let items = picker
+        .scenes
+        .iter()
+        .map(|(_, title)| ListItem::new(title.clone()))
+        .collect::<Vec<_>>();
+    let list = List::new(items)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+        .block(
+            Block::default()
+                .title("Open Scene in Focused Pane · Enter opens · Esc cancels")
+                .borders(Borders::ALL),
+        );
+    let mut selection = ListState::default().with_selected(Some(
+        picker.selected.min(picker.scenes.len().saturating_sub(1)),
+    ));
+    f.render_stateful_widget(list, area, &mut selection);
 }
 
 fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -37830,6 +38126,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
             }
             KeyCode::Enter | KeyCode::Char(' ') => s.finish_scene_status_picker()?,
+            _ => {}
+        }
+        return Ok(false);
+    }
+    if s.scene_open_picker.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.scene_open_picker = None;
+                s.message = "Scene selection cancelled · open document unchanged".into();
+            }
+            KeyCode::Up | KeyCode::Down => {
+                if let Some(picker) = s.scene_open_picker.as_mut()
+                    && !picker.scenes.is_empty()
+                {
+                    picker.selected = if k.code == KeyCode::Up {
+                        picker.selected.saturating_sub(1)
+                    } else {
+                        (picker.selected + 1).min(picker.scenes.len().saturating_sub(1))
+                    };
+                }
+            }
+            KeyCode::Enter => s.finish_scene_open_picker()?,
             _ => {}
         }
         return Ok(false);
@@ -47737,6 +48055,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -47751,6 +48070,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -49635,6 +49957,138 @@ mod tests {
         assert!(state.active_reference_shares_open_scene());
         assert_eq!(state.editor.join("\n"), "Second scene prose.");
         assert_eq!(state.pane_layout.as_ref().unwrap().focused(), pane_id);
+    }
+
+    #[test]
+    fn split_editor_panes_restore_distinct_scene_documents_and_cursors() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+        let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+        let (_, hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&hash), "First scene prose.")
+            .unwrap();
+        let (_, hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&hash), "Second scene prose.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.cursor = (0, 6);
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.active_reference_pane().unwrap().layout_id.unwrap();
+        {
+            let pane = state.active_reference_pane_mut().unwrap();
+            pane.source_key = format!("scene:{second}");
+            pane.scene_id = Some(second);
+            pane.title = "Scene Two".into();
+            pane.content = "Second scene prose.".into();
+            pane.shared_scene = false;
+        }
+        state
+            .switch_view_in_focused_window(Workspace::Editor)
+            .unwrap();
+        state.editor[0].push_str(" Edited.");
+        state.cursor = (0, grapheme_count(&state.editor[0]));
+        state.dirty = true;
+
+        state.focus_manual_pane(1);
+        assert_eq!(state.editing_scene, Some(first));
+        assert_eq!(state.cursor, (0, 6));
+        assert_eq!(state.editor.join("\n"), "First scene prose.");
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "Second scene prose. Edited."
+        );
+
+        state.focus_manual_pane(second_pane);
+        assert_eq!(state.editing_scene, Some(second));
+        assert_eq!(state.editor.join("\n"), "Second scene prose. Edited.");
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), second_pane);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("First scene prose."), "{rendered}");
+        assert!(
+            rendered.contains("Second scene prose. Edited."),
+            "{rendered}"
+        );
+        state.save_session().unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(directory.path().join("Book")).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(reopened.primary_pane_scene, Some(first));
+        assert_eq!(reopened.editing_scene, Some(second));
+        assert!(reopened.reference_focused);
+        assert_eq!(
+            reopened.pane_layout.as_ref().unwrap().focused(),
+            second_pane
+        );
+    }
+
+    #[test]
+    fn pane_focus_stays_put_when_conflict_prevents_saving_the_active_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+        let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+        let (_, hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&hash), "First scene.")
+            .unwrap();
+        let (_, hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&hash), "Second scene.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.active_reference_pane().unwrap().layout_id.unwrap();
+        {
+            let pane = state.active_reference_pane_mut().unwrap();
+            pane.source_key = format!("scene:{second}");
+            pane.scene_id = Some(second);
+            pane.title = "Scene Two".into();
+            pane.content = "Second scene.".into();
+            pane.shared_scene = false;
+        }
+        state
+            .switch_view_in_focused_window(Workspace::Editor)
+            .unwrap();
+        state.editor[0].push_str(" Unsaved edit.");
+        state.dirty = true;
+        let (_, hash) = state.app.load_scene_text(second).unwrap();
+        state
+            .app
+            .save_scene_text(second, Some(&hash), "External edit.")
+            .unwrap();
+
+        assert!(!state.focus_manual_pane(1));
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), second_pane);
+        assert_eq!(state.editing_scene, Some(second));
+        assert!(state.dirty);
+        assert!(state.editor.join("\n").contains("Unsaved edit."));
+        assert!(state.message.contains("Save conflict/error"));
     }
 
     #[test]
@@ -51949,6 +52403,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -51963,6 +52418,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -52125,6 +52583,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -52139,6 +52598,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -52409,6 +52871,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -52423,6 +52886,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -52589,6 +53055,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -52603,6 +53070,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -52919,6 +53389,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -52933,6 +53404,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -53099,6 +53573,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -53113,6 +53588,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -54974,6 +55452,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -54988,6 +55467,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -55371,6 +55853,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -55385,6 +55868,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -57015,6 +57501,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57029,6 +57516,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -57206,6 +57696,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57220,6 +57711,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -57449,6 +57943,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            scene_open_picker: None,
             scene_status_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57463,6 +57958,9 @@ mod tests {
             reference_panes: Vec::new(),
             active_reference: 0,
             reference_focused: false,
+            primary_pane_scene: None,
+            primary_pane_cursor: (0, 0),
+            primary_pane_scroll: 0,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,

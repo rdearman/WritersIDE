@@ -3215,3 +3215,32 @@ The full workspace suite had passed at the preceding checkpoint, but has not
 been rerun after this terminal-only change. This resolves view-switch menu
 discoverability, not the outstanding requirement that independent panes host
 fully functional views and editing contexts. Human UAT remains open.
+
+### Independent manuscript documents in editor panes — 28 November 2026
+
+The editor can now open a different scene in the focused split pane using the
+named `Navigate > Open Scene in Focused Pane…` action. Each editor pane retains
+its scene identity, cursor and scroll position across focus changes and session
+restore; edits save to the pane's selected scene. A failed save leaves focus in
+the original pane and reports the conflict. A production PTY journey opens two
+scenes, edits and saves one, switches between panes using the raw
+Ctrl+Backslash prefix plus pane numbers, and verifies both persisted texts. An
+independent-scroll PTY regression also verifies that changing focus does not
+reset either viewport.
+
+Verification on this checkpoint: `cargo fmt --all -- --check`, workspace
+Clippy with warnings denied, and `cargo test --offline --workspace` all passed.
+The terminal package contains 394 passing unit tests, 3 passing author-workflow
+tests and 66 passing PTY tests; its one private arrow-making corpus test is
+ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` is not configured. The
+workspace test required the already-authorised elevated loopback permission for
+the Ollama crate's localhost-only test. `git diff --check` also passed.
+
+This completes independent documents for split **editor** panes. It does not
+yet satisfy WS-01's full-view invariant: the split command still starts from
+the editor, and other registered views do not yet retain their full interactive
+behaviour inside a split. The approved design already states that pane size can
+change presentation but not functionality, and that ordinary authoring
+commands remain available through named menu actions. No further design
+approval is needed; implementation must continue against those clauses. Human
+UAT remains open.
