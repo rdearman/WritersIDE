@@ -1,5 +1,58 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 50 — Alpha 48 authoring corrections — 28 November 2026
+
+Frozen Linux x86_64 candidate from commit
+`cada701585a48b2f6652d3904eb7dd29ddafdcd5` is at
+`test-builds/alpha-uat-50-cada701/`. Launch with:
+
+```sh
+cd test-builds/alpha-uat-50-cada701
+./run.sh "The Glassmaker's Compass"
+```
+
+Use `./run.sh "Chapter-Based Sample"` for the synthetic non-fiction sample.
+Preferences and both projects are isolated in the bundle; private manuscripts
+are not included. `UAT-CHECKLIST.md` covers project creation and editing,
+generic outline actions, keyboard shortcuts, empty heading prose, independent
+panes, mouse text selection, internal clipboard, read-only references,
+inclusion, publication and recovery. SHA-256 entries are in the bundle's
+`SHA256SUMS`; checksums passed after packaging. Both included SQLite projects
+passed `PRAGMA integrity_check`. The release executable hash is
+`5a94320518777177d975259973f3c9a95fb9b00365e9dd2666cfe5bf89f8e468`.
+
+Changes since Alpha UAT 47 include generic author-facing outline operations,
+persistent prose for empty structural headings, actual Shift+Insert and
+Ctrl+Shift+Insert chapter/section dispatch, pane-aware mouse focus and outline
+selection, and mouse drag selection of visible unwrapped manuscript text. The
+new production PTY selects a word with a real SGR drag, copies through WIDE's
+internal clipboard, pastes, saves and verifies the reopened document. External
+read-only text selection and cross-document clipboard are covered by existing
+production PTYs.
+
+Verification on the frozen source commit: `cargo test --offline --workspace --
+--test-threads=1` passed after rerunning the Ollama loopback test with the
+authorised socket permission (396 terminal unit tests, 3 author-workflow tests,
+69 PTYs passed; one protected corpus case is opt-in). The protected ArrowMaking
+Scrivener import PTY passed separately and verified its source was unchanged.
+`cargo fmt --all -- --check`, `cargo clippy --offline --workspace
+--all-targets -- -D warnings`, offline release build and isolated 80×24 launch
+smokes for both sample projects passed. Human UAT is pending; this candidate
+does not establish acceptance. Generic Duplicate and destination-based Move To
+for every compatible outline type remain incomplete. Mouse hit-testing
+deliberately refuses wrapped text where display-to-source mapping would be
+ambiguous. The two older candidates retained are Alpha UAT 48 and 49.
+
+Alpha UAT 48's reported basic workflow failures have automated coverage for
+text-field renaming, interactive split-pane editing and independent cursor
+state, read-only external text, internal clipboard copy/paste, outline order,
+chapter/section shortcuts, and opening and saving empty heading prose. These
+items are implementation/regression-test results only; author-facing
+acceptance remains open under #77 and its linked UAT issues. The remaining
+known implementation gaps for this corrective batch are generic Duplicate and
+universal destination-based Move To; see the checklist for supported paths and
+limitations.
+
 ## Alpha UAT 49 — Alpha 48 usability corrections — 28 November 2026
 
 Frozen Linux x86_64 candidate: source commit
