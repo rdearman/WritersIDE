@@ -1,5 +1,39 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 49 — Alpha 48 usability corrections — 28 November 2026
+
+Frozen Linux x86_64 candidate: source commit
+`8dc3134a405deb7fe8a04b5600389b31d50d87d0`, bundled at
+`test-builds/alpha-uat-49-8dc3134/`. Launch from the repository root:
+
+```sh
+cd test-builds/alpha-uat-49-8dc3134
+./run.sh "The Glassmaker's Compass"
+```
+
+Use `./run.sh "Chapter-Based Sample"` for the non-fiction sample. Preferences,
+HOME and both synthetic projects are isolated in the bundle. SHA-256 checksums
+are in `SHA256SUMS`; the terminal executable checksum is
+`2d27973ef173b54f69ec320fc1f9b6580f8ba6811a809b814076345ccd804d5e`.
+The launch script opened both fiction and chapter-oriented non-fiction at
+80×24 in PTYs and exited cleanly. The UAT checklist is
+`test-builds/alpha-uat-49-8dc3134/UAT-CHECKLIST.md`.
+
+Verification: formatting and warnings-denied workspace Clippy passed. The
+serial full workspace suite passed before the mouse-only terminal change; the
+full terminal package suite passed after it (396 unit tests, 3 author-workflow
+tests, 68 PTYs; one opt-in private test skipped by default). GNU Screen's PTY
+passed on an authorised socket-enabled rerun. The protected ArrowMaking PTY
+also passed separately with the local fixture configured and verified the
+original source fingerprint stayed unchanged. The full three-book private
+publication comparison suite was not rerun for this UI-only batch.
+
+Human UAT remains pending. Known limitations are documented in the bundle:
+mouse cursor placement/drag selection inside prose, generic Duplicate and
+destination-based Move To across all compatible node types are still
+incomplete. Alpha UAT 47 and 48 are the only older Alpha bundles retained;
+Alpha 46 was removed to meet the two-older-build limit.
+
 ## Outline mouse selection — 28 November 2026
 
 Terminal mouse capture now remains enabled across workspaces. Clicking a pane
