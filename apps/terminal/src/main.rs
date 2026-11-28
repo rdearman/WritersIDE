@@ -911,6 +911,8 @@ struct FileBrowserState {
     show_hidden: bool,
     path_editing: bool,
     path_input: String,
+    path_cursor: usize,
+    path_selection_anchor: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -11104,6 +11106,8 @@ impl AppState {
             preview_scroll: 0,
             show_hidden: false,
             path_editing: false,
+            path_cursor: grapheme_count(&path_input),
+            path_selection_anchor: None,
             path_input,
         });
         self.message = if purpose == FileBrowserPurpose::NewProject {
@@ -11252,6 +11256,7 @@ impl AppState {
             match key.code {
                 KeyCode::Esc => {
                     browser.path_editing = false;
+                    browser.path_selection_anchor = None;
                     self.message = "Path entry cancelled".into();
                 }
                 KeyCode::Enter => {
@@ -11278,6 +11283,7 @@ impl AppState {
                         Ok(()) => {
                             browser.path_editing = false;
                             browser.overwrite_confirmed = false;
+                            browser.path_selection_anchor = None;
                             self.message = format!("Showing {}", browser.current_dir.display());
                         }
                         Err(error) => {
@@ -11285,16 +11291,38 @@ impl AppState {
                         }
                     }
                 }
-                KeyCode::Backspace => {
-                    browser.path_input.pop();
-                }
                 KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    browser.path_input.clear();
+                    browser.path_selection_anchor = Some(0);
+                    browser.path_cursor = grapheme_count(&browser.path_input);
+                    single_line_replace_selection(
+                        &mut browser.path_input,
+                        &mut browser.path_cursor,
+                        &mut browser.path_selection_anchor,
+                        "",
+                    );
                 }
-                KeyCode::Char(character)
-                    if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT =>
-                {
-                    browser.path_input.push(character);
+                KeyCode::Char(_)
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Home
+                | KeyCode::End
+                | KeyCode::Backspace
+                | KeyCode::Delete => {
+                    match edit_single_line(
+                        &mut browser.path_input,
+                        &mut browser.path_cursor,
+                        &mut browser.path_selection_anchor,
+                        key,
+                        &mut self.clipboard,
+                    ) {
+                        SingleLineEditResult::Copied => {
+                            self.message = "Selected path text copied to WIDE's clipboard".into()
+                        }
+                        SingleLineEditResult::Cut => {
+                            self.message = "Selected path text cut to WIDE's clipboard".into()
+                        }
+                        SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+                    }
                 }
                 _ => {}
             }
@@ -11474,6 +11502,8 @@ impl AppState {
             {
                 browser.path_editing = true;
                 browser.path_input = browser.current_dir.display().to_string();
+                browser.path_cursor = grapheme_count(&browser.path_input);
+                browser.path_selection_anchor = None;
                 self.message = "Enter an absolute path or use ~ for your home folder · Enter opens · Esc cancels".into();
             }
             KeyCode::F(6) | KeyCode::Char('h')
@@ -30376,11 +30406,38 @@ fn single_line_field_line(
     anchor: Option<usize>,
     prefix: &str,
     focused: bool,
+    available_width: usize,
 ) -> Line<'static> {
     let mut spans = vec![Span::raw(prefix.to_owned())];
     let cursor = single_line_cursor(text, cursor);
     let selection = single_line_selection(text, cursor, anchor);
-    for (index, grapheme) in text.graphemes(true).enumerate() {
+    let graphemes = text.graphemes(true).collect::<Vec<_>>();
+    let prefix_width = UnicodeWidthStr::width(prefix);
+    let content_width = available_width.saturating_sub(prefix_width).max(1);
+    let widths = graphemes
+        .iter()
+        .map(|grapheme| UnicodeWidthStr::width(*grapheme).max(1))
+        .collect::<Vec<_>>();
+    let cursor_cell = widths.iter().take(cursor).sum::<usize>();
+    let target_left = content_width.saturating_mul(2) / 3;
+    let target_start = cursor_cell.saturating_sub(target_left);
+    let mut start = 0usize;
+    let mut start_cell = 0usize;
+    while start < cursor && start_cell.saturating_add(widths[start]) <= target_start {
+        start_cell = start_cell.saturating_add(widths[start]);
+        start += 1;
+    }
+    if start > 0 {
+        spans.push(Span::raw("…"));
+    }
+    let mut end = start;
+    let mut shown_width = 0usize;
+    let window_width = content_width.saturating_sub(usize::from(start > 0));
+    while end < graphemes.len() && shown_width.saturating_add(widths[end]) <= window_width {
+        shown_width = shown_width.saturating_add(widths[end]);
+        end += 1;
+    }
+    for (index, grapheme) in graphemes.iter().enumerate().take(end).skip(start) {
         let selected = selection.is_some_and(|(start, end)| start <= index && index < end);
         let mut style = if selected {
             Style::default().fg(Color::Black).bg(Color::Cyan)
@@ -30390,13 +30447,16 @@ fn single_line_field_line(
         if focused && index == cursor {
             style = style.add_modifier(Modifier::REVERSED);
         }
-        spans.push(Span::styled(grapheme.to_owned(), style));
+        spans.push(Span::styled((*grapheme).to_owned(), style));
     }
-    if focused && cursor == grapheme_count(text) {
+    if focused && cursor == end {
         spans.push(Span::styled(
             " ",
             Style::default().add_modifier(Modifier::REVERSED),
         ));
+    }
+    if end < graphemes.len() {
+        spans.push(Span::raw("…"));
     }
     Line::from(spans)
 }
@@ -31617,6 +31677,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         s.prompt_selection_anchor,
                         &format!(" {mode} "),
                         true,
+                        sections[0].width as usize,
                     )
                 } else {
                     Line::from(format!(" {mode} {prompt_text}_"))
@@ -35484,6 +35545,8 @@ fn set_file_browser_directory(browser: &mut FileBrowserState, path: PathBuf) -> 
     let entries = file_browser_entries_with_hidden(&path, browser.show_hidden)?;
     browser.current_dir = path;
     browser.path_input = browser.current_dir.display().to_string();
+    browser.path_cursor = grapheme_count(&browser.path_input);
+    browser.path_selection_anchor = None;
     browser.entries = entries;
     browser.selected = 0;
     browser.tree_selected = file_browser_ancestors(&browser.current_dir)
@@ -35749,17 +35812,21 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     };
     f.render_widget(
         Paragraph::new(if browser.path_editing {
-            format!(
-                "Directory: {}▏ · Enter opens this folder · Esc cancels",
-                browser.path_input
+            single_line_field_line(
+                &browser.path_input,
+                browser.path_cursor,
+                browser.path_selection_anchor,
+                "Directory: ",
+                true,
+                chunks[1].width as usize,
             )
         } else if browser.purpose == FileBrowserPurpose::NewProject {
-            format!(
+            Line::from(format!(
                 "WIDE-managed temporary storage: {} · permanent location chosen when you Save",
                 selected_path.display()
-            )
+            ))
         } else {
-            format!("Selected path: {}", selected_path.display())
+            Line::from(format!("Selected path: {}", selected_path.display()))
         })
         .wrap(Wrap { trim: true }),
         chunks[1],
@@ -35883,10 +35950,15 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             "Parent = current folder · Tab/Shift+Tab: panes and project name",
         )
     };
-    let navigation = format!(
-        "{navigation} · F3 Path · F6 Hidden {}",
-        if browser.show_hidden { "on" } else { "off" }
-    );
+    let navigation = if browser.path_editing {
+        "Path entry · arrows/Home/End edit · Ctrl+A select all · Enter opens · Esc cancels"
+            .to_owned()
+    } else {
+        format!(
+            "{navigation} · F3 Path · F6 Hidden {}",
+            if browser.show_hidden { "on" } else { "off" }
+        )
+    };
     f.render_widget(
         Paragraph::new(vec![
             Line::from(truncate_display_cells(
@@ -35944,6 +36016,7 @@ fn draw_new_project_dialog(
             browser.name_selection_anchor,
             "",
             browser.focus == 2,
+            rows[1].width.saturating_sub(2) as usize,
         ))
         .block(Block::default().borders(Borders::ALL))
         .style(if browser.focus == 2 {
@@ -61844,6 +61917,29 @@ mod tests {
                 ))
                 .unwrap();
         }
+        let target_text = target.display().to_string();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.file_browser.as_ref().unwrap().path_input, target_text);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Directory:"), "{rendered}");
+        assert!(rendered.contains("Library"), "{rendered}");
         state
             .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();

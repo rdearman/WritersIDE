@@ -3532,3 +3532,17 @@ and diff checks passed. This addresses the reported prefilled rename-field
 editing defect for those authoring fields. Other independent text-entry
 dialogues still need a shared audit; human UAT remains open. Alpha UAT 50 is
 frozen and unchanged.
+
+### Direct file-browser path editing — 28 November 2026
+
+The F3/direct-path field now uses the same grapheme-aware line editor and
+internal clipboard as project-name and rename fields. Authors can move within
+the path, select text, replace a segment, and keep the caret visible in a
+longer entry; Enter opens the edited directory and Esc cancels. The file
+browser regression edits the end of a real directory path in place, renders
+and checks the path-entry view, then opens it successfully.
+
+Verification: focused direct-path and New Project rendering unit tests, the
+full fiction-creation PTY, warnings-denied terminal Clippy, formatting and diff
+checks passed. Specialized search/metadata dialogues are still separate; no
+claim of universal dialogue consolidation is made.
