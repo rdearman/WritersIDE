@@ -648,6 +648,33 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
 
+            # Scene Cards is also the full functional workspace in a pane:
+            # toggle the selected scene's publication inclusion, then return
+            # to the interactive Outline through its ordinary View menu.
+            cards_menu_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 4)
+            if not wait_for_screen_fragments((b"Show Scene Cards",), cards_menu_start, timeout=3.0):
+                raise AssertionError("View menu did not offer Scene Cards in the split Outline")
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Scene Cards", b"Arrival"), cards_menu_start, timeout=3.0):
+                raise AssertionError("split pane did not render the normal Scene Cards workspace")
+            os.write(master, b" ")
+            if not wait_for_screen_fragments((b"Excluded", b"Arrival"), cards_menu_start, timeout=3.0):
+                raise AssertionError("Scene Cards inclusion toggle was not functional in the split pane")
+            cards_outline_menu = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 4)
+            if not wait_for_screen_fragments((b"Show Outline Tree",), cards_outline_menu, timeout=3.0):
+                raise AssertionError("View menu did not offer Outline from split Scene Cards")
+            select_visible_menu_item("Show Outline Tree")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Arrival"), cards_outline_menu, timeout=3.0):
+                raise AssertionError("the split Scene Cards pane did not return to interactive Outline")
+
             # Pane management remains available from the Outline workspace
             # through the named View menu, not only while editing prose.
             outline_view_menu = len(output)

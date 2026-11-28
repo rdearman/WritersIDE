@@ -1716,6 +1716,7 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
         reopened.load_scene_text(scene).unwrap().0,
         "The harbour was quiet at dawn."
     );
+    assert!(!reopened.scene_is_included(scene).unwrap());
     let nodes = reopened.list_structural_nodes().unwrap();
     assert!(nodes.iter().any(|node| node.title == "Chapter One"));
     assert!(

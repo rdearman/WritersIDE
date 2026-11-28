@@ -3256,3 +3256,15 @@ arrow-making fixture test was ignored because
 a third pane from the Outline's named View menu, closes it, creates a chapter
 through the split Outline and verifies the persisted hierarchy and original
 scene text after reopening. Human UAT remains open.
+
+### Split Scene Cards remain interactive — 28 November 2026
+
+Extended the split-workspace PTY journey to switch the focused Outline pane to
+Scene Cards, toggle the selected scene's publication inclusion, and return to
+Outline through the named View menu. After exit and reopen, the regression
+checks that the scene remains excluded and its prose is unchanged. The focused
+production PTY, formatting, workspace Clippy with warnings denied and diff
+checks passed. The complete workspace suite passed on the immediately
+preceding pane-workspace checkpoint; this test-only extension was verified
+with the focused PTY. Human UAT remains open, as does full-screen/split-pane
+parity testing for the remaining registered views.
