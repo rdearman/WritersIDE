@@ -391,6 +391,8 @@ struct AppState {
     dirty: bool,
     mode: Option<char>,
     prompt: String,
+    prompt_cursor: usize,
+    prompt_selection_anchor: Option<usize>,
     hidden_command_prefix_len: Option<usize>,
     message: String,
     help_panel: Option<HelpPanel>,
@@ -5943,6 +5945,37 @@ fn grapheme_count(text: &str) -> usize {
     text.graphemes(true).count()
 }
 
+fn grapheme_byte_offset(text: &str, index: usize) -> usize {
+    text.grapheme_indices(true)
+        .nth(index)
+        .map(|(offset, _)| offset)
+        .unwrap_or(text.len())
+}
+
+fn prompt_previous_word(text: &str, cursor: usize) -> usize {
+    let graphemes = text.graphemes(true).collect::<Vec<_>>();
+    let mut index = cursor.min(graphemes.len());
+    while index > 0 && graphemes[index - 1].chars().all(char::is_whitespace) {
+        index -= 1;
+    }
+    while index > 0 && !graphemes[index - 1].chars().all(char::is_whitespace) {
+        index -= 1;
+    }
+    index
+}
+
+fn prompt_next_word(text: &str, cursor: usize) -> usize {
+    let graphemes = text.graphemes(true).collect::<Vec<_>>();
+    let mut index = cursor.min(graphemes.len());
+    while index < graphemes.len() && !graphemes[index].chars().all(char::is_whitespace) {
+        index += 1;
+    }
+    while index < graphemes.len() && graphemes[index].chars().all(char::is_whitespace) {
+        index += 1;
+    }
+    index
+}
+
 fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> {
     let prefix = text.get(..byte)?;
     Some((
@@ -8764,6 +8797,8 @@ impl AppState {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message,
             help_panel: None,
@@ -19403,8 +19438,11 @@ impl AppState {
         };
         self.mode = Some('T');
         self.prompt = record.scene.title;
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
         self.message =
-            "Rename selected scene · Ctrl+A clears title · Enter saves · Esc cancels".into();
+            "Rename title · arrows/Home/End edit · Ctrl+A select all · Enter saves · Esc cancels"
+                .into();
     }
 
     fn start_selected_outline_rename(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -19427,7 +19465,9 @@ impl AppState {
                     .ok_or("selected outline item no longer exists")?;
                 self.mode = Some('J');
                 self.prompt = title;
-                self.message = "Rename selected outline item · Enter saves · Esc cancels".into();
+                self.prompt_cursor = grapheme_count(&self.prompt);
+                self.prompt_selection_anchor = None;
+                self.message = "Rename title · arrows/Home/End edit · Ctrl+A select all · Enter saves · Esc cancels".into();
             }
             Some(OutlineRow::ContentUnit(id)) => {
                 let title = self
@@ -19439,9 +19479,115 @@ impl AppState {
                     .ok_or("selected document no longer exists")?;
                 self.mode = Some('U');
                 self.prompt = title;
-                self.message = "Rename selected document · Enter saves · Esc cancels".into();
+                self.prompt_cursor = grapheme_count(&self.prompt);
+                self.prompt_selection_anchor = None;
+                self.message = "Rename title · arrows/Home/End edit · Ctrl+A select all · Enter saves · Esc cancels".into();
             }
             None => self.message = "Select an outline item to rename".into(),
+        }
+        Ok(())
+    }
+
+    fn prompt_cursor_index(&self) -> usize {
+        self.prompt_cursor.min(grapheme_count(&self.prompt))
+    }
+
+    fn prompt_selection(&self) -> Option<(usize, usize)> {
+        let anchor = self.prompt_selection_anchor?;
+        let cursor = self.prompt_cursor_index();
+        (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)))
+    }
+
+    fn prompt_replace_selection(&mut self, replacement: &str) {
+        let cursor = self.prompt_cursor_index();
+        let (start, end) = self.prompt_selection().unwrap_or((cursor, cursor));
+        let byte_start = grapheme_byte_offset(&self.prompt, start);
+        let byte_end = grapheme_byte_offset(&self.prompt, end);
+        self.prompt.replace_range(byte_start..byte_end, replacement);
+        self.prompt_cursor = start + grapheme_count(replacement);
+        self.prompt_selection_anchor = None;
+    }
+
+    fn handle_title_field_key(&mut self, key: KeyEvent) -> Result<(), Box<dyn std::error::Error>> {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let cursor = self.prompt_cursor_index();
+        let length = grapheme_count(&self.prompt);
+        match key.code {
+            KeyCode::Esc => {
+                let heading = matches!(self.mode, Some('J' | 'U'));
+                self.mode = None;
+                self.prompt.clear();
+                self.prompt_selection_anchor = None;
+                self.message = if heading {
+                    "Title unchanged".into()
+                } else {
+                    "Scene title unchanged".into()
+                };
+            }
+            KeyCode::Enter => self.command()?,
+            KeyCode::Char('a') if control => {
+                self.prompt_selection_anchor = Some(0);
+                self.prompt_cursor = length;
+            }
+            KeyCode::Char('c') if control => {
+                if let Some((start, end)) = self.prompt_selection() {
+                    self.clipboard = self.prompt[grapheme_byte_offset(&self.prompt, start)
+                        ..grapheme_byte_offset(&self.prompt, end)]
+                        .to_owned();
+                    self.message = "Selected title text copied to WIDE's clipboard".into();
+                }
+            }
+            KeyCode::Char('x') if control => {
+                if let Some((start, end)) = self.prompt_selection() {
+                    self.clipboard = self.prompt[grapheme_byte_offset(&self.prompt, start)
+                        ..grapheme_byte_offset(&self.prompt, end)]
+                        .to_owned();
+                    self.prompt_replace_selection("");
+                    self.message = "Selected title text cut to WIDE's clipboard".into();
+                }
+            }
+            KeyCode::Char('v') if control => {
+                let text = self.clipboard.clone();
+                self.prompt_replace_selection(&text);
+            }
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => {
+                let target = match key.code {
+                    KeyCode::Home => 0,
+                    KeyCode::End => length,
+                    KeyCode::Left if control => prompt_previous_word(&self.prompt, cursor),
+                    KeyCode::Right if control => prompt_next_word(&self.prompt, cursor),
+                    KeyCode::Left => cursor.saturating_sub(1),
+                    KeyCode::Right => (cursor + 1).min(length),
+                    _ => cursor,
+                };
+                if shift {
+                    self.prompt_selection_anchor.get_or_insert(cursor);
+                } else {
+                    self.prompt_selection_anchor = None;
+                }
+                self.prompt_cursor = target;
+            }
+            KeyCode::Backspace => {
+                if self.prompt_selection().is_some() {
+                    self.prompt_replace_selection("");
+                } else if cursor > 0 {
+                    self.prompt_selection_anchor = Some(cursor - 1);
+                    self.prompt_replace_selection("");
+                }
+            }
+            KeyCode::Delete => {
+                if self.prompt_selection().is_some() {
+                    self.prompt_replace_selection("");
+                } else if cursor < length {
+                    self.prompt_selection_anchor = Some(cursor + 1);
+                    self.prompt_replace_selection("");
+                }
+            }
+            KeyCode::Char(character) if !control && !key.modifiers.contains(KeyModifiers::ALT) => {
+                self.prompt_replace_selection(&character.to_string());
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -30154,6 +30300,31 @@ fn draw_inactive_workspace_panes(
     }
 }
 
+fn title_prompt_line(state: &AppState, mode: char) -> Line<'static> {
+    let mut spans = vec![Span::raw(format!(" {mode} "))];
+    let cursor = state.prompt_cursor_index();
+    let selection = state.prompt_selection();
+    for (index, grapheme) in state.prompt.graphemes(true).enumerate() {
+        let selected = selection.is_some_and(|(start, end)| start <= index && index < end);
+        let mut style = if selected {
+            Style::default().fg(Color::Black).bg(Color::Cyan)
+        } else {
+            Style::default()
+        };
+        if index == cursor {
+            style = style.add_modifier(Modifier::REVERSED);
+        }
+        spans.push(Span::styled(grapheme.to_owned(), style));
+    }
+    if cursor == grapheme_count(&state.prompt) {
+        spans.push(Span::styled(
+            " ",
+            Style::default().add_modifier(Modifier::REVERSED),
+        ));
+    }
+    Line::from(spans)
+}
+
 fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let area = f.area();
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
@@ -31363,7 +31534,11 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .and_then(|prefix_len| s.prompt.get(prefix_len..))
                 .unwrap_or(&s.prompt);
             f.render_widget(
-                Paragraph::new(format!(" {mode} {prompt_text}_")),
+                Paragraph::new(if matches!(s.mode, Some('T' | 'J' | 'U')) {
+                    title_prompt_line(s, mode)
+                } else {
+                    Line::from(format!(" {mode} {prompt_text}_"))
+                }),
                 sections[0],
             );
             f.render_widget(
@@ -40288,33 +40463,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if matches!(s.mode, Some('T' | 'J')) {
-            match k.code {
-                KeyCode::Esc => {
-                    let heading = s.mode == Some('J');
-                    s.mode = None;
-                    s.prompt.clear();
-                    s.message = if heading {
-                        "Heading title unchanged".into()
-                    } else {
-                        "Scene title unchanged".into()
-                    };
-                }
-                KeyCode::Enter => s.command()?,
-                KeyCode::Backspace => {
-                    s.prompt.pop();
-                }
-                KeyCode::Delete => s.prompt.clear(),
-                KeyCode::Char('a') if k.modifiers == KeyModifiers::CONTROL => {
-                    s.prompt.clear();
-                }
-                KeyCode::Char(character)
-                    if k.modifiers.is_empty() || k.modifiers == KeyModifiers::SHIFT =>
-                {
-                    s.prompt.push(character);
-                }
-                _ => {}
-            }
+        if matches!(s.mode, Some('T' | 'J' | 'U')) {
+            s.handle_title_field_key(k)?;
             return Ok(false);
         }
         if s.mode == Some('V') {
@@ -42542,6 +42692,64 @@ mod tests {
                 .unwrap()
                 .title,
             "The Turning Point"
+        );
+    }
+
+    #[test]
+    fn title_field_edits_a_selected_unicode_word_and_preserves_its_suffix() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app
+            .create_chapter(Some(section), "Old Cafe\u{301} Chapter", 0)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+        state.start_selected_outline_rename().unwrap();
+
+        for _ in 0..2 {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL),
+            )
+            .unwrap();
+        }
+        for _ in 0..4 {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+            )
+            .unwrap();
+        }
+        assert_eq!(state.prompt_selection(), Some((4, 8)));
+        for character in "Poème".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        assert_eq!(state.prompt, "Old Poème Chapter");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .title,
+            "Old Poème Chapter"
         );
     }
 
@@ -49074,6 +49282,8 @@ mod tests {
             dirty: true,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -53425,6 +53635,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -53608,6 +53820,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -53899,6 +54113,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -54086,6 +54302,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -54423,6 +54641,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -54610,6 +54830,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -56492,6 +56714,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -56896,6 +57120,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -58547,6 +58773,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -58745,6 +58973,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -58995,6 +59225,8 @@ mod tests {
             dirty: false,
             mode: None,
             prompt: String::new(),
+            prompt_cursor: 0,
+            prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,

@@ -3510,3 +3510,21 @@ empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty --
 --exact --nocapture` passed. This corrects insertion relative to the selected
 sibling; broader structural operations and human UAT remain outstanding. The
 Alpha UAT 50 bundle remains frozen and unchanged.
+
+### In-place Unicode-aware title editing — 28 November 2026
+
+Scene, outline-heading and document rename fields now edit at a grapheme
+cursor instead of only appending or deleting the final character. They support
+Left/Right, Ctrl+Left/Right word movement, Home/End, Shift selection,
+Backspace/Delete, select-all, and WIDE clipboard copy/cut/paste. The field
+shows its cursor and selection. A production PTY replaces “Scene” in
+“Original Scene Ending” while preserving the prefix and suffix, then verifies
+the rename and recoverable-delete cancellation; a unit workflow replaces a
+decomposed-accent word without splitting its grapheme and persists the result.
+
+Verification: the Unicode title-field unit test, scene-rename production PTY,
+heading-rename production PTY, terminal Clippy with warnings denied, formatting
+and diff checks passed. This addresses the reported prefilled rename-field
+editing defect for those authoring fields. New Project and other independent
+dialogue inputs still need a shared audit; human UAT remains open. Alpha UAT 50
+is frozen and unchanged.

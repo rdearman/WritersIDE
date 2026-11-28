@@ -1944,22 +1944,26 @@ def main():
             select_visible_menu_item("Rename")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Original Scene", b"Ctrl+A clears title", b"Enter saves"), timeout=3.0
+                (b"Original Scene Ending", b"Ctrl+A select all", b"Enter saves"), timeout=3.0
             ):
                 raise AssertionError(
                     "rename dialogue did not show and focus the current scene title; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x01The Returning Light\r")  # Ctrl+A, replace title, save
-            if not wait_for_screen_fragments((b"The Returning Light",), timeout=3.0):
+            # Move to the beginning of "Ending", select only "Scene", and
+            # replace it while retaining both the prefix and suffix.
+            os.write(master, b"\x1b[D" * 7)
+            os.write(master, b"\x1b[1;2D" * 5)
+            os.write(master, b"Beacon\r")
+            if not wait_for_screen_fragments((b"Original Beacon Ending",), timeout=3.0):
                 raise AssertionError("renamed scene title was not visible in the outline")
             open_outline_menu()
             select_visible_menu_item("Delete")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Remove Scene", b"The Returning Light"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Remove Scene", b"Original Beacon Ending"), timeout=3.0):
                 raise AssertionError("generic Delete did not open safe scene-removal confirmation")
             os.write(master, b"\x1b")
-            if not wait_for_screen_fragments((b"Cancelled", b"The Returning Light"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Cancelled", b"Original Beacon Ending"), timeout=3.0):
                 raise AssertionError("cancelling generic Delete did not preserve the selected scene")
             os.write(master, b"\x11")  # Ctrl+Q
             quit_deadline = time.monotonic() + 5.0
@@ -1989,7 +1993,7 @@ def main():
             select_visible_menu_item("Rename")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Old Chapter", b"Rename selected outline item", b"Enter saves"), timeout=3.0
+                (b"Old Chapter", b"Ctrl+A select all", b"Enter saves"), timeout=3.0
             ):
                 raise AssertionError(
                     "heading rename did not show its prefilled title field; screen: "

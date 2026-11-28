@@ -1452,7 +1452,9 @@ fn scene_rename_from_the_context_menu_is_editable_and_persistent_in_a_real_pty()
     let project = root.path().join("Rename Book");
     let mut app = WriterApp::create_project(&project, "Rename Book").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
-    let scene = app.create_scene(chapter, "Original Scene", 0).unwrap();
+    let scene = app
+        .create_scene(chapter, "Original Scene Ending", 0)
+        .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "Original scene body.")
         .unwrap();
@@ -1481,7 +1483,7 @@ fn scene_rename_from_the_context_menu_is_editable_and_persistent_in_a_real_pty()
     let reopened = WriterApp::open_project(project).unwrap();
     assert_eq!(
         reopened.get_scene(scene).unwrap().scene.title,
-        "The Returning Light"
+        "Original Beacon Ending"
     );
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
