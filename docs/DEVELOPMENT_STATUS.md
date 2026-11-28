@@ -3201,3 +3201,17 @@ passed. `cargo test --offline --workspace` passed through the importer and then
 stopped at the Ollama localhost test because this sandbox denied binding its
 loopback test socket; this is an environment failure, not a code test failure.
 Human UAT remains open.
+
+### Switch View access and terminal regression — 28 November 2026
+
+`View > Switch View…` now remains available by name in every workspace, not
+only while editing. A production PTY test switches from Outline to Scene Cards
+and back to Outline, then verifies the unified outline is interactive and the
+manuscript survives reopening. The full terminal package suite passed at
+`1b5d7a7`: 65 passed, 0 failed, 1 private-corpus test ignored because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. `cargo fmt --all -- --check`,
+terminal Clippy with warnings denied, and the focused unit and PTY tests passed.
+The full workspace suite had passed at the preceding checkpoint, but has not
+been rerun after this terminal-only change. This resolves view-switch menu
+discoverability, not the outstanding requirement that independent panes host
+fully functional views and editing contexts. Human UAT remains open.
