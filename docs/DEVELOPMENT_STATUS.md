@@ -3034,7 +3034,10 @@ appeared. The harness now waits for each visible form step and for a settled
 result pane. Focused runs passed, followed by the complete serial production
 PTY suite: 64 passed, 0 failed, 1 protected-corpus test ignored because its
 private fixture variable was unset. Formatting and terminal Clippy with
-warnings denied passed. Full per-pane independent view state remains
+warnings denied passed. A subsequent `cargo test --offline --workspace` at
+`c86fe73` also passed: all workspace unit, integration, production PTY and doc
+tests passed; the same single protected-corpus PTY case was ignored because its
+private fixture variable was unset. Full per-pane independent view state remains
 outstanding. This is partial progress on U47-08/09/11, not completion of the
 pane acceptance criteria.
 
