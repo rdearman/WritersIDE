@@ -1676,6 +1676,46 @@ fn view_menu_switches_between_unified_outline_presentations_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Switch View From Cards PTY");
+    let mut app = WriterApp::create_project(&project, "Switch View From Cards").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The harbour was quiet at dawn.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("switch-view-from-cards")
+        .output()
+        .expect("switch between full-screen views through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Switch View PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The harbour was quiet at dawn."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn returning_from_search_restores_all_outline_items_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

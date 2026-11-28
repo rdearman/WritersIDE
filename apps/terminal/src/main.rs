@@ -17563,7 +17563,6 @@ impl AppState {
                 || multiple_references;
             direct.retain(|command| match command.id {
                 "view.formatting-marks" => editor,
-                "window.switch-view" => editor,
                 "view.rendered-markdown" => self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.editing_scene.is_some(),
                 "view.pin-reference" => editor && self.reference_focused && has_references,
@@ -61310,7 +61309,7 @@ mod tests {
     }
 
     #[test]
-    fn view_menu_hides_editor_pane_actions_outside_the_editor() {
+    fn view_menu_keeps_switch_view_available_outside_the_editor() {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -61328,7 +61327,30 @@ mod tests {
         assert!(!ids.contains(&"view.formatting-marks"));
         assert!(!ids.contains(&"view.reference-outline"));
         assert!(!ids.contains(&"window.maximize"));
+        assert!(ids.contains(&"window.switch-view"));
         assert!(ids.contains(&"command.palette-open"));
+
+        state.menu.as_mut().unwrap().selected = ids
+            .iter()
+            .position(|id| *id == "window.switch-view")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.command_palette.as_ref().unwrap().view_only);
+        state.command_palette.as_mut().unwrap().query = "Outline".into();
+        let palette = state.command_palette.as_ref().unwrap();
+        let outline = scoped_palette_candidates(palette)
+            .iter()
+            .position(|command| command.id == "view.outline")
+            .unwrap();
+        state.command_palette.as_mut().unwrap().selected = outline;
+        handle_command_palette_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
     }
 
     #[test]

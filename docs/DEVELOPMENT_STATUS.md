@@ -2975,6 +2975,17 @@ unchanged. The existing production PTY custom-correction regression also
 passed. Targeted terminal Clippy with warnings denied and formatting passed.
 Human UAT remains open.
 
+### Switch View availability outside the editor — 28 November 2026
+
+The View menu now keeps the named **Switch View…** action available outside the
+Editor. A production 80×24 PTY journey switched Outline → Scene Cards →
+interactive Outline using only the View menu and selector, then verified the
+Outline menu was available and manuscript prose survived reopening. The view
+menu state test, focused PTY test, formatting and terminal Clippy with warnings
+denied passed. This restores full-screen destination discoverability; it does
+not address the outstanding requirement for fully functional independent
+views in every split pane (U47-08/09/11, #77).
+
 ### UAT 47 startup, rendered tabs, mouse input and pane findings — 28 November 2026
 
 The startup chooser, rendered tab-stop indentation and cursor-report timeout

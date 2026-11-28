@@ -209,6 +209,7 @@ def main():
     review_proofread = modes == ["review-proofread"]
     removed_scenes = modes == ["removed-scenes"]
     outline_view = modes == ["outline-view"]
+    switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
     search_outline_restore = modes == ["search-outline-restore"]
     editor_viewport = modes == ["editor-viewport"]
@@ -1877,6 +1878,53 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after switching outline presentations; visible tail: " + repr(ANSI_CONTROL.sub(b"", output[-1200:])))
             print("PTY unified-outline workflow passed: View menu switches between tree and scene-card presentations.")
+            return
+
+        if switch_view_from_cards:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+
+            menu_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10, then View
+            read_for(0.2)
+            os.write(master, b"\x1b[C" * 4)
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene Cards", b"Arrival"), menu_start, timeout=4.0):
+                raise AssertionError("View > Show Scene Cards did not open the alternative outline presentation")
+
+            menu_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.2)
+            os.write(master, b"\x1b[C" * 4)
+            if not wait_for_screen_fragments((b"Switch View",), menu_start, timeout=2.0):
+                raise AssertionError("View menu hid Switch View outside the manuscript editor")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), menu_start, timeout=3.0):
+                raise AssertionError("Switch View did not open its searchable selector from Scene Cards")
+            for character in "Outline":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.04)
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Outline", timeout=4.0):
+                raise AssertionError("Switch View > Outline did not return to the interactive outline")
+            outline_menu = open_outline_menu()
+            if not wait_for_screen_fragments((b"New Chapter",), outline_menu, timeout=2.0):
+                raise AssertionError("Outline menu actions were unavailable after returning from Scene Cards")
+            os.write(master, b"\x1b")
+            read_for(0.2)
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after switching full-screen views")
+            print("PTY Switch View passed outside the editor: Scene Cards → interactive Outline through named View menu actions.")
             return
 
         if search_outline_restore:
