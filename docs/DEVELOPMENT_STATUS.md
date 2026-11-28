@@ -3513,18 +3513,22 @@ Alpha UAT 50 bundle remains frozen and unchanged.
 
 ### In-place Unicode-aware title editing — 28 November 2026
 
-Scene, outline-heading and document rename fields now edit at a grapheme
-cursor instead of only appending or deleting the final character. They support
-Left/Right, Ctrl+Left/Right word movement, Home/End, Shift selection,
-Backspace/Delete, select-all, and WIDE clipboard copy/cut/paste. The field
-shows its cursor and selection. A production PTY replaces “Scene” in
-“Original Scene Ending” while preserving the prefix and suffix, then verifies
-the rename and recoverable-delete cancellation; a unit workflow replaces a
-decomposed-accent word without splitting its grapheme and persists the result.
+Scene, outline-heading, manuscript-document rename and New Project title
+fields now use the same grapheme-aware editing rather than only appending or
+deleting the final character. They support Left/Right, Ctrl+Left/Right word
+movement, Home/End, Shift selection, Backspace/Delete, select-all, and WIDE
+clipboard copy/cut/paste. The field shows its cursor and selection. A
+production PTY replaces “Scene” in “Original Scene Ending” while preserving
+the prefix and suffix, then verifies the rename and recoverable-delete
+cancellation. Another production PTY edits the prefilled New Project title and
+completes project creation. A unit workflow replaces a decomposed-accent word
+without splitting its grapheme and persists the result. The New Project field
+layout now allocates an interior row; its previous two-row bordered field
+rendered blank.
 
 Verification: the Unicode title-field unit test, scene-rename production PTY,
 heading-rename production PTY, terminal Clippy with warnings denied, formatting
 and diff checks passed. This addresses the reported prefilled rename-field
-editing defect for those authoring fields. New Project and other independent
-dialogue inputs still need a shared audit; human UAT remains open. Alpha UAT 50
-is frozen and unchanged.
+editing defect for those authoring fields. Other independent text-entry
+dialogues still need a shared audit; human UAT remains open. Alpha UAT 50 is
+frozen and unchanged.

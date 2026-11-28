@@ -3822,6 +3822,26 @@ def main():
                 raise AssertionError("New Project did not open the compact title/type dialogue")
             if b"Directory tree" in ANSI_CONTROL.sub(b"", output[-1200:]):
                 raise AssertionError("New Project unexpectedly displayed a directory browser")
+            if create_fiction:
+                if not wait_for_screen_fragments((b"My Novel",), menu_start, timeout=2.0):
+                    raise AssertionError(
+                        "New Project did not display its prefilled title; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                # Edit the prefilled project title in place: append a suffix,
+                # select only the middle word, and replace it without losing
+                # either surrounding word.
+                os.write(master, b" Draft")
+                if not wait_for_screen_fragments((b"My Novel Draft",), timeout=2.0):
+                    raise AssertionError("New Project title field did not append typed text")
+                os.write(master, b"\x1b[1;5D" * 2)  # Ctrl+Left to start of Novel.
+                os.write(master, b"\x1b[1;2C" * 5)  # Select Novel only.
+                os.write(master, b"Story")
+                if not wait_for_screen_fragments((b"My Story Draft",), timeout=3.0):
+                    raise AssertionError(
+                        "New Project title field could not replace an interior word; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
             # Select Non-fiction when requested, then create directly into
             # managed temporary storage without a location picker.
             if create_nonfiction:
@@ -3841,7 +3861,7 @@ def main():
             expected_project_markers = (
                 (b"Created", b"Outline")
                 if create_nonfiction
-                else (b"Created My Novel", b"Outline")
+                else (b"Created My Story Draft", b"Outline")
             )
             if not wait_for_screen_fragments(expected_project_markers, timeout=5.0):
                 raise AssertionError(

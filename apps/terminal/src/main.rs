@@ -898,6 +898,8 @@ struct FileBrowserState {
     focus: u8,
     /// Project title; the new-project folder name follows it until explicitly overridden.
     name: String,
+    name_cursor: usize,
+    name_selection_anchor: Option<usize>,
     folder_name: String,
     folder_name_overridden: bool,
     new_project_book_type: Option<story_core::BookType>,
@@ -5976,6 +5978,122 @@ fn prompt_next_word(text: &str, cursor: usize) -> usize {
     index
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SingleLineEditResult {
+    Unhandled,
+    Handled,
+    Copied,
+    Cut,
+}
+
+fn single_line_cursor(text: &str, cursor: usize) -> usize {
+    cursor.min(grapheme_count(text))
+}
+
+fn single_line_selection(
+    text: &str,
+    cursor: usize,
+    anchor: Option<usize>,
+) -> Option<(usize, usize)> {
+    let anchor = anchor?;
+    let cursor = single_line_cursor(text, cursor);
+    (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)))
+}
+
+fn single_line_replace_selection(
+    text: &mut String,
+    cursor: &mut usize,
+    anchor: &mut Option<usize>,
+    replacement: &str,
+) {
+    let cursor_position = single_line_cursor(text, *cursor);
+    let (start, end) = single_line_selection(text, cursor_position, *anchor)
+        .unwrap_or((cursor_position, cursor_position));
+    let byte_start = grapheme_byte_offset(text, start);
+    let byte_end = grapheme_byte_offset(text, end);
+    text.replace_range(byte_start..byte_end, replacement);
+    *cursor = start + grapheme_count(replacement);
+    *anchor = None;
+}
+
+fn edit_single_line(
+    text: &mut String,
+    cursor: &mut usize,
+    anchor: &mut Option<usize>,
+    key: KeyEvent,
+    clipboard: &mut String,
+) -> SingleLineEditResult {
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+    let cursor_position = single_line_cursor(text, *cursor);
+    let length = grapheme_count(text);
+    match key.code {
+        KeyCode::Char('a') if control => {
+            *anchor = Some(0);
+            *cursor = length;
+        }
+        KeyCode::Char('c') if control => {
+            if let Some((start, end)) = single_line_selection(text, cursor_position, *anchor) {
+                *clipboard = text
+                    [grapheme_byte_offset(text, start)..grapheme_byte_offset(text, end)]
+                    .to_owned();
+                return SingleLineEditResult::Copied;
+            }
+        }
+        KeyCode::Char('x') if control => {
+            if let Some((start, end)) = single_line_selection(text, cursor_position, *anchor) {
+                *clipboard = text
+                    [grapheme_byte_offset(text, start)..grapheme_byte_offset(text, end)]
+                    .to_owned();
+                single_line_replace_selection(text, cursor, anchor, "");
+                return SingleLineEditResult::Cut;
+            }
+        }
+        KeyCode::Char('v') if control => {
+            let replacement = clipboard.clone();
+            single_line_replace_selection(text, cursor, anchor, &replacement);
+        }
+        KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => {
+            let target = match key.code {
+                KeyCode::Home => 0,
+                KeyCode::End => length,
+                KeyCode::Left if control => prompt_previous_word(text, cursor_position),
+                KeyCode::Right if control => prompt_next_word(text, cursor_position),
+                KeyCode::Left => cursor_position.saturating_sub(1),
+                KeyCode::Right => (cursor_position + 1).min(length),
+                _ => cursor_position,
+            };
+            if shift {
+                anchor.get_or_insert(cursor_position);
+            } else {
+                *anchor = None;
+            }
+            *cursor = target;
+        }
+        KeyCode::Backspace => {
+            if single_line_selection(text, cursor_position, *anchor).is_some() {
+                single_line_replace_selection(text, cursor, anchor, "");
+            } else if cursor_position > 0 {
+                *anchor = Some(cursor_position - 1);
+                single_line_replace_selection(text, cursor, anchor, "");
+            }
+        }
+        KeyCode::Delete => {
+            if single_line_selection(text, cursor_position, *anchor).is_some() {
+                single_line_replace_selection(text, cursor, anchor, "");
+            } else if cursor_position < length {
+                *anchor = Some(cursor_position + 1);
+                single_line_replace_selection(text, cursor, anchor, "");
+            }
+        }
+        KeyCode::Char(character) if !control && !key.modifiers.contains(KeyModifiers::ALT) => {
+            single_line_replace_selection(text, cursor, anchor, &character.to_string());
+        }
+        _ => return SingleLineEditResult::Unhandled,
+    }
+    SingleLineEditResult::Handled
+}
+
 fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> {
     let prefix = text.get(..byte)?;
     Some((
@@ -10947,6 +11065,7 @@ impl AppState {
         } else {
             String::new()
         };
+        let name_cursor = grapheme_count(&name);
         let path_input = current_dir.display().to_string();
         self.menu = None;
         self.command_palette = None;
@@ -10972,6 +11091,8 @@ impl AppState {
                 0
             },
             name,
+            name_cursor,
+            name_selection_anchor: None,
             folder_name,
             folder_name_overridden: false,
             new_project_book_type: (purpose == FileBrowserPurpose::NewProject)
@@ -11479,6 +11600,8 @@ impl AppState {
                             }
                         }
                         .to_owned();
+                        browser.name_cursor = grapheme_count(&browser.name);
+                        browser.name_selection_anchor = None;
                         if !browser.folder_name_overridden {
                             browser.folder_name = browser.name.clone();
                         }
@@ -11516,6 +11639,8 @@ impl AppState {
                         .and_then(|stem| stem.to_str())
                         .unwrap_or("Manuscript");
                     browser.name = format!("{stem}.{}", next.extension());
+                    browser.name_cursor = grapheme_count(&browser.name);
+                    browser.name_selection_anchor = None;
                     browser.purpose = FileBrowserPurpose::Compile(next);
                     browser.overwrite_confirmed = false;
                 }
@@ -11621,6 +11746,11 @@ impl AppState {
                         _ => "My Novel",
                     }
                     .to_owned();
+                    browser.name_cursor = grapheme_count(&browser.name);
+                    browser.name_selection_anchor = None;
+                    if !browser.folder_name_overridden {
+                        browser.folder_name = browser.name.clone();
+                    }
                 }
                 browser.new_project_book_type = Some(selected_type);
             }
@@ -11717,6 +11847,8 @@ impl AppState {
                         }
                     } else {
                         browser.name = name;
+                        browser.name_cursor = grapheme_count(&browser.name);
+                        browser.name_selection_anchor = None;
                         browser.focus = 2;
                         browser.overwrite_confirmed = false;
                     }
@@ -12187,42 +12319,51 @@ impl AppState {
                     }
                 }
             }
-            KeyCode::Char(c)
-                if (browser.focus == 2
-                    || (browser.purpose == FileBrowserPurpose::NewProject
-                        && browser.focus == 3))
-                    && (key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT) =>
+            KeyCode::Char(_)
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::Backspace
+            | KeyCode::Delete
+                if browser.focus == 2 =>
             {
-                if browser.purpose == FileBrowserPurpose::NewProject && browser.focus == 3 {
-                    browser.folder_name.push(c);
-                    browser.folder_name_overridden = true;
-                } else {
-                    browser.name.push(c);
-                    if browser.purpose == FileBrowserPurpose::NewProject
-                        && !browser.folder_name_overridden
-                    {
-                        browser.folder_name = safe_filename(&browser.name);
+                let edit = edit_single_line(
+                    &mut browser.name,
+                    &mut browser.name_cursor,
+                    &mut browser.name_selection_anchor,
+                    key,
+                    &mut self.clipboard,
+                );
+                match edit {
+                    SingleLineEditResult::Copied => {
+                        self.message = "Selected name copied to WIDE's clipboard".into()
                     }
+                    SingleLineEditResult::Cut => {
+                        self.message = "Selected name cut to WIDE's clipboard".into()
+                    }
+                    SingleLineEditResult::Unhandled | SingleLineEditResult::Handled => {}
+                }
+                if browser.purpose == FileBrowserPurpose::NewProject
+                    && !browser.folder_name_overridden
+                {
+                    browser.folder_name = safe_filename(&browser.name);
                 }
                 browser.overwrite_confirmed = false;
             }
-            KeyCode::Backspace
-                if browser.focus == 2
-                    || (browser.purpose == FileBrowserPurpose::NewProject
-                        && browser.focus == 3) =>
+            KeyCode::Char(character)
+                if browser.purpose == FileBrowserPurpose::NewProject
+                    && browser.focus == 3
+                    && (key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT) =>
             {
-                if browser.purpose == FileBrowserPurpose::NewProject && browser.focus == 3 {
-                    browser.folder_name.pop();
-                    browser.folder_name_overridden = true;
-                } else {
-                    browser.name.pop();
-                    if browser.purpose == FileBrowserPurpose::NewProject
-                        && !browser.folder_name_overridden
-                    {
-                        browser.folder_name = safe_filename(&browser.name);
-                    }
-                }
-                browser.overwrite_confirmed = false;
+                browser.folder_name.push(character);
+                browser.folder_name_overridden = true;
+            }
+            KeyCode::Backspace
+                if browser.purpose == FileBrowserPurpose::NewProject && browser.focus == 3 =>
+            {
+                browser.folder_name.pop();
+                browser.folder_name_overridden = true;
             }
             _ => {}
         }
@@ -19488,31 +19629,7 @@ impl AppState {
         Ok(())
     }
 
-    fn prompt_cursor_index(&self) -> usize {
-        self.prompt_cursor.min(grapheme_count(&self.prompt))
-    }
-
-    fn prompt_selection(&self) -> Option<(usize, usize)> {
-        let anchor = self.prompt_selection_anchor?;
-        let cursor = self.prompt_cursor_index();
-        (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)))
-    }
-
-    fn prompt_replace_selection(&mut self, replacement: &str) {
-        let cursor = self.prompt_cursor_index();
-        let (start, end) = self.prompt_selection().unwrap_or((cursor, cursor));
-        let byte_start = grapheme_byte_offset(&self.prompt, start);
-        let byte_end = grapheme_byte_offset(&self.prompt, end);
-        self.prompt.replace_range(byte_start..byte_end, replacement);
-        self.prompt_cursor = start + grapheme_count(replacement);
-        self.prompt_selection_anchor = None;
-    }
-
     fn handle_title_field_key(&mut self, key: KeyEvent) -> Result<(), Box<dyn std::error::Error>> {
-        let control = key.modifiers.contains(KeyModifiers::CONTROL);
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        let cursor = self.prompt_cursor_index();
-        let length = grapheme_count(&self.prompt);
         match key.code {
             KeyCode::Esc => {
                 let heading = matches!(self.mode, Some('J' | 'U'));
@@ -19526,68 +19643,21 @@ impl AppState {
                 };
             }
             KeyCode::Enter => self.command()?,
-            KeyCode::Char('a') if control => {
-                self.prompt_selection_anchor = Some(0);
-                self.prompt_cursor = length;
-            }
-            KeyCode::Char('c') if control => {
-                if let Some((start, end)) = self.prompt_selection() {
-                    self.clipboard = self.prompt[grapheme_byte_offset(&self.prompt, start)
-                        ..grapheme_byte_offset(&self.prompt, end)]
-                        .to_owned();
-                    self.message = "Selected title text copied to WIDE's clipboard".into();
+            _ => match edit_single_line(
+                &mut self.prompt,
+                &mut self.prompt_cursor,
+                &mut self.prompt_selection_anchor,
+                key,
+                &mut self.clipboard,
+            ) {
+                SingleLineEditResult::Copied => {
+                    self.message = "Selected title text copied to WIDE's clipboard".into()
                 }
-            }
-            KeyCode::Char('x') if control => {
-                if let Some((start, end)) = self.prompt_selection() {
-                    self.clipboard = self.prompt[grapheme_byte_offset(&self.prompt, start)
-                        ..grapheme_byte_offset(&self.prompt, end)]
-                        .to_owned();
-                    self.prompt_replace_selection("");
-                    self.message = "Selected title text cut to WIDE's clipboard".into();
+                SingleLineEditResult::Cut => {
+                    self.message = "Selected title text cut to WIDE's clipboard".into()
                 }
-            }
-            KeyCode::Char('v') if control => {
-                let text = self.clipboard.clone();
-                self.prompt_replace_selection(&text);
-            }
-            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => {
-                let target = match key.code {
-                    KeyCode::Home => 0,
-                    KeyCode::End => length,
-                    KeyCode::Left if control => prompt_previous_word(&self.prompt, cursor),
-                    KeyCode::Right if control => prompt_next_word(&self.prompt, cursor),
-                    KeyCode::Left => cursor.saturating_sub(1),
-                    KeyCode::Right => (cursor + 1).min(length),
-                    _ => cursor,
-                };
-                if shift {
-                    self.prompt_selection_anchor.get_or_insert(cursor);
-                } else {
-                    self.prompt_selection_anchor = None;
-                }
-                self.prompt_cursor = target;
-            }
-            KeyCode::Backspace => {
-                if self.prompt_selection().is_some() {
-                    self.prompt_replace_selection("");
-                } else if cursor > 0 {
-                    self.prompt_selection_anchor = Some(cursor - 1);
-                    self.prompt_replace_selection("");
-                }
-            }
-            KeyCode::Delete => {
-                if self.prompt_selection().is_some() {
-                    self.prompt_replace_selection("");
-                } else if cursor < length {
-                    self.prompt_selection_anchor = Some(cursor + 1);
-                    self.prompt_replace_selection("");
-                }
-            }
-            KeyCode::Char(character) if !control && !key.modifiers.contains(KeyModifiers::ALT) => {
-                self.prompt_replace_selection(&character.to_string());
-            }
-            _ => {}
+                SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+            },
         }
         Ok(())
     }
@@ -30300,23 +30370,29 @@ fn draw_inactive_workspace_panes(
     }
 }
 
-fn title_prompt_line(state: &AppState, mode: char) -> Line<'static> {
-    let mut spans = vec![Span::raw(format!(" {mode} "))];
-    let cursor = state.prompt_cursor_index();
-    let selection = state.prompt_selection();
-    for (index, grapheme) in state.prompt.graphemes(true).enumerate() {
+fn single_line_field_line(
+    text: &str,
+    cursor: usize,
+    anchor: Option<usize>,
+    prefix: &str,
+    focused: bool,
+) -> Line<'static> {
+    let mut spans = vec![Span::raw(prefix.to_owned())];
+    let cursor = single_line_cursor(text, cursor);
+    let selection = single_line_selection(text, cursor, anchor);
+    for (index, grapheme) in text.graphemes(true).enumerate() {
         let selected = selection.is_some_and(|(start, end)| start <= index && index < end);
         let mut style = if selected {
             Style::default().fg(Color::Black).bg(Color::Cyan)
         } else {
             Style::default()
         };
-        if index == cursor {
+        if focused && index == cursor {
             style = style.add_modifier(Modifier::REVERSED);
         }
         spans.push(Span::styled(grapheme.to_owned(), style));
     }
-    if cursor == grapheme_count(&state.prompt) {
+    if focused && cursor == grapheme_count(text) {
         spans.push(Span::styled(
             " ",
             Style::default().add_modifier(Modifier::REVERSED),
@@ -31535,7 +31611,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .unwrap_or(&s.prompt);
             f.render_widget(
                 Paragraph::new(if matches!(s.mode, Some('T' | 'J' | 'U')) {
-                    title_prompt_line(s, mode)
+                    single_line_field_line(
+                        &s.prompt,
+                        s.prompt_cursor,
+                        s.prompt_selection_anchor,
+                        &format!(" {mode} "),
+                        true,
+                    )
                 } else {
                     Line::from(format!(" {mode} {prompt_text}_"))
                 }),
@@ -35845,7 +35927,9 @@ fn draw_new_project_dialog(
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
-            Constraint::Length(2),
+            // The bordered editor needs an inner row in addition to its two
+            // borders; a height of two silently hid the project title.
+            Constraint::Length(3),
             Constraint::Length(1),
             Constraint::Length(2),
             Constraint::Length(1),
@@ -35854,10 +35938,12 @@ fn draw_new_project_dialog(
         .split(inner);
     f.render_widget(Paragraph::new("Title"), rows[0]);
     f.render_widget(
-        Paragraph::new(format!(
-            "{}{}",
-            browser.name,
-            if browser.focus == 2 { "▏" } else { "" }
+        Paragraph::new(single_line_field_line(
+            &browser.name,
+            browser.name_cursor,
+            browser.name_selection_anchor,
+            "",
+            browser.focus == 2,
         ))
         .block(Block::default().borders(Borders::ALL))
         .style(if browser.focus == 2 {
@@ -35915,7 +36001,7 @@ fn draw_new_project_dialog(
         rows[4],
     );
     let instructions = if message.is_empty() {
-        "Type a title · Tab changes choice · Enter selects · Esc cancels"
+        "Edit title · arrows/Home/End · Ctrl+A select all · Tab changes choice · Enter selects · Esc cancels"
     } else {
         message
     };
@@ -42726,7 +42812,14 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(state.prompt_selection(), Some((4, 8)));
+        assert_eq!(
+            single_line_selection(
+                &state.prompt,
+                state.prompt_cursor,
+                state.prompt_selection_anchor
+            ),
+            Some((4, 8))
+        );
         for character in "Poème".chars() {
             handle(
                 &mut state,
@@ -61646,6 +61739,7 @@ mod tests {
         state
             .start_file_browser(FileBrowserPurpose::NewProject)
             .unwrap();
+        assert_eq!(state.file_browser.as_ref().unwrap().name, "My Novel");
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -61662,6 +61756,7 @@ mod tests {
         assert!(!rendered.contains("Folder contents"));
         assert!(!rendered.contains("Selected path:"));
         assert!(rendered.contains("Title"));
+        assert!(rendered.contains("My Novel"), "{rendered}");
         assert!(rendered.contains("Fiction"));
         assert!(rendered.contains("Non-fiction"));
         assert!(rendered.contains("Create"));

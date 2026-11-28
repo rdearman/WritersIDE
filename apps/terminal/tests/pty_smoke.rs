@@ -1980,7 +1980,7 @@ fn full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty() {
         String::from_utf8_lossy(&result.stderr)
     );
 
-    let project_path = home.join("My Novel");
+    let project_path = home.join("My Story Draft");
     let mut app = WriterApp::open_project(&project_path).unwrap();
     assert_eq!(app.get_project().unwrap().book_type, BookType::Fiction);
     let scenes = app.list_scenes(false).unwrap();
