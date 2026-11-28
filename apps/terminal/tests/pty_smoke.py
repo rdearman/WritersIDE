@@ -222,6 +222,7 @@ def main():
     cursor_timeout_delayed = modes == ["cursor-timeout-delayed"]
     cursor_timeout_missing = modes == ["cursor-timeout-missing"]
     mouse_input_isolation = modes == ["mouse-input-isolation"]
+    outline_mouse_selection = modes == ["outline-mouse-selection"]
     chapter_removal = modes in (
         ["chapter-removal"],
         ["chapter-removal-target"],
@@ -958,11 +959,56 @@ def main():
             print("PTY cursor-report check passed: delayed/missing terminal replies cannot block or terminate screen resize.")
             return
 
+        if outline_mouse_selection:
+            if not wait_for_screen_fragments((b"Outline", b"First Chapter", b"Second Chapter"), timeout=5.0):
+                show_outline_tree_presentation()
+            rows = terminal_snapshot(output, 24, 80)
+            target_row = next(
+                (index for index, row in enumerate(rows) if "Second Chapter" in row),
+                None,
+            )
+            if target_row is None:
+                raise AssertionError("Second Chapter was not visible in the outline: " + repr(rows))
+            target_column = rows[target_row].find("Second Chapter")
+            os.write(
+                master,
+                f"\x1b[<0;{target_column + 1};{target_row + 1}M".encode("ascii"),
+            )
+            if not wait_for_screen_fragments((b"Selected outline item",), timeout=2.0):
+                raise AssertionError("outline mouse click did not select a document")
+            deadline = time.monotonic() + 2.0
+            selected_row = ""
+            while time.monotonic() < deadline:
+                rows = terminal_snapshot(output, 24, 80)
+                selected_row = next(
+                    (row for row in rows if "Second Chapter" in row and "▸" in row),
+                    "",
+                )
+                if selected_row:
+                    break
+                read_for(0.05)
+            if not selected_row:
+                raise AssertionError(
+                    "mouse click did not move outline selection to Second Chapter: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after outline mouse selection")
+            print("PTY outline mouse selection passed: clicking a visible hierarchy row selects that item.")
+            return
+
         if mouse_input_isolation:
             if not wait_for_screen_fragments((b"Editor", b"Arrival", b"Preserve this prose."), timeout=5.0):
                 raise AssertionError("the manuscript editor did not open before mouse-input isolation")
-            if b"?1000h" in output or b"?1006h" in output:
-                raise AssertionError("mouse reporting was enabled in the ordinary manuscript editor")
+            if b"?1000h" not in output or b"?1006h" not in output:
+                raise AssertionError("terminal mouse reporting was not enabled in the manuscript editor")
             # Inject complete reports and reports delivered in separate PTY
             # reads. Real terminals may split CSI input across reads, so the
             # parser must not leak the continuation bytes into prose.
@@ -986,7 +1032,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("mouse-report isolation workflow did not exit cleanly")
-            print("PTY mouse-input isolation passed: ordinary editor mode does not enable terminal mouse reporting and complete or fragmented SGR press/release/wheel reports do not contaminate prose.")
+            print("PTY mouse-input isolation passed: complete or fragmented SGR reports do not contaminate prose while terminal mouse reporting is active.")
             return
         if backup_archive:
             start = len(output)

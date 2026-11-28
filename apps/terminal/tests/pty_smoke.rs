@@ -307,6 +307,39 @@ fn sgr_mouse_reports_do_not_contaminate_manuscript_text_through_the_production_p
 
 #[cfg(target_os = "linux")]
 #[test]
+fn mouse_click_selects_an_outline_item_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Mouse Project");
+    let mut app = WriterApp::create_project(&project, "Outline Mouse Project").unwrap();
+    let first = app.create_chapter(None, "First Chapter", 0).unwrap();
+    app.create_scene(first, "First Scene", 0).unwrap();
+    let second = app.create_chapter(None, "Second Chapter", 1).unwrap();
+    app.create_scene(second, "Second Scene", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("outline-mouse-selection")
+        .output()
+        .expect("select a manuscript heading with mouse input through a Linux PTY");
+    assert!(
+        result.status.success(),
+        "outline mouse-selection PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn named_snapshot_compare_and_selective_restore_work_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Outline mouse selection — 28 November 2026
+
+Terminal mouse capture now remains enabled across workspaces. Clicking a pane
+focuses it through the shared pane controller; clicking a visible row in the
+unified Outline selects the corresponding manuscript item. This is limited to
+pane focus and Outline row selection: mouse cursor placement or drag selection
+in manuscript prose is still not implemented. A production PTY checks that a
+click selects the intended second chapter, and the fragmented SGR-input PTY
+confirms mouse events still never enter manuscript text.
+
+Verification after this change: the full terminal package run reported 396
+unit tests, 3 author workflows and 68 PTYs passing after the Screen rerun; the one protected corpus
+test was explicitly ignored by default and then passed separately. GNU Screen's
+PTY failed in the sandbox due to its temporary socket bind and passed on an
+authorised rerun. Formatting, warnings-denied workspace Clippy, and the complete
+workspace test suite had passed immediately before this terminal-only change.
+The focused production mouse tests and post-change workspace Clippy passed.
+
 ## Alpha 48 rejection repairs — 28 November 2026
 
 The first corrective batch after Alpha 48 consolidates the manuscript Outline
@@ -33,12 +51,12 @@ socket access. One ignored private test in the general PTY suite remains an
 explicit opt-in; the ArrowMaking one was run directly. No Alpha 49 bundle has
 been packaged yet.
 
-Outstanding Alpha 48 requirements include mouse selection and cursor placement
-in ordinary editor/outliner panes, and generic duplicate/move-to operations for
-all compatible hierarchy node types. The menu consolidation is implemented
-only for the operations whose existing services and safe workflows are
-available; these remaining gaps must not be presented as completed. Human UAT
-remains open under #77 and the linked issues.
+Outstanding Alpha 48 requirements include mouse cursor placement and drag
+selection in manuscript prose, and generic duplicate/move-to operations for all
+compatible hierarchy node types. The menu consolidation is implemented only
+for the operations whose existing services and safe workflows are available;
+these remaining gaps must not be presented as completed. Human UAT remains open
+under #77 and the linked issues.
 
 ## Outline scene metadata inspector — 28 November 2026
 

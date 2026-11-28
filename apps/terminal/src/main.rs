@@ -28511,7 +28511,10 @@ fn run(
     let mut auto_snapshot_check = Instant::now();
     let mut mouse_capture_enabled = false;
     loop {
-        let needs_mouse_capture = s.workspace == Workspace::PlanningBoards;
+        // Keep the terminal mouse protocol active in every workspace so pane
+        // focus and supported view interactions receive their events. Views
+        // that have no mouse action simply ignore them.
+        let needs_mouse_capture = true;
         if needs_mouse_capture != mouse_capture_enabled {
             if needs_mouse_capture {
                 execute!(t.backend_mut(), crossterm::event::EnableMouseCapture)?;
@@ -28607,14 +28610,17 @@ fn run(
                     clear_terminal_for_redraw(t)?;
                 }
                 Event::Mouse(mouse) => {
-                    let save_view = matches!(
-                        mouse.kind,
-                        MouseEventKind::ScrollUp
-                            | MouseEventKind::ScrollDown
-                            | MouseEventKind::ScrollLeft
-                            | MouseEventKind::ScrollRight
-                    );
-                    if let Err(error) = handle_planning_board_mouse(s, mouse) {
+                    let save_view = s.workspace == Workspace::PlanningBoards
+                        && matches!(
+                            mouse.kind,
+                            MouseEventKind::ScrollUp
+                                | MouseEventKind::ScrollDown
+                                | MouseEventKind::ScrollLeft
+                                | MouseEventKind::ScrollRight
+                        );
+                    if let Err(error) = handle_author_mouse(s, mouse)
+                        .and_then(|()| handle_planning_board_mouse(s, mouse))
+                    {
                         s.message = error.to_string();
                     }
                     if save_view && let Err(error) = s.save_session() {
@@ -32676,6 +32682,112 @@ fn zoom_planning_bounds(bounds: [f64; 2], focus: f64, scale: f64) -> [f64; 2] {
         focus + (bounds[0] - focus) * scale,
         focus + (bounds[1] - focus) * scale,
     ]
+}
+
+/// Route mouse clicks through the shared pane tree before the focused view
+/// handles them. The unified Outline uses the same row ordering as its
+/// keyboard navigation, so a click changes the selected authoring item
+/// without bypassing the view's normal commands or persistence paths.
+fn handle_author_mouse(
+    state: &mut AppState,
+    mouse: MouseEvent,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+        return Ok(());
+    }
+    if state.mode.is_some() || state.scrivener_import.is_some() {
+        return Ok(());
+    }
+
+    if let Some(layout) = state.pane_layout.clone() {
+        let bounds = state.pane_bounds;
+        if let Some((pane_id, _)) =
+            layout
+                .rectangles(bounds, 18, 6)
+                .into_iter()
+                .find(|(_, rect)| {
+                    mouse.column >= rect.x
+                        && mouse.column < rect.x.saturating_add(rect.width)
+                        && mouse.row >= rect.y
+                        && mouse.row < rect.y.saturating_add(rect.height)
+                })
+            && pane_id != layout.focused()
+            && !state.focus_manual_pane(pane_id)
+        {
+            return Ok(());
+        }
+    }
+
+    if state.workspace != Workspace::Outline {
+        return Ok(());
+    }
+
+    let pane_bounds = state.pane_bounds;
+    let active_area = if let Some(layout) = state.pane_layout.as_ref() {
+        let Some((_, rect)) = layout
+            .rectangles(pane_bounds, 18, 6)
+            .into_iter()
+            .find(|(id, _)| *id == layout.focused())
+        else {
+            return Ok(());
+        };
+        Rect::new(
+            rect.x.saturating_add(1),
+            rect.y.saturating_add(1),
+            rect.width.saturating_sub(2),
+            rect.height.saturating_sub(2),
+        )
+    } else {
+        Rect::new(
+            pane_bounds.x,
+            pane_bounds.y,
+            pane_bounds.width,
+            pane_bounds.height,
+        )
+    };
+    let direction = pane_direction(active_area.width as usize);
+    let ratio = if direction == Direction::Horizontal {
+        state.horizontal_split_ratio
+    } else {
+        state.vertical_split_ratio
+    };
+    let list_area = Layout::default()
+        .direction(direction)
+        .constraints([
+            Constraint::Percentage(ratio),
+            Constraint::Percentage(100 - ratio),
+        ])
+        .split(active_area)[0];
+    if mouse.column < list_area.x
+        || mouse.column >= list_area.x.saturating_add(list_area.width)
+        || mouse.row <= list_area.y
+        || mouse.row
+            >= list_area
+                .y
+                .saturating_add(list_area.height)
+                .saturating_sub(1)
+    {
+        return Ok(());
+    }
+
+    let visible_rows = list_area.height.saturating_sub(2) as usize;
+    if visible_rows == 0 {
+        return Ok(());
+    }
+    let row = mouse.row.saturating_sub(list_area.y).saturating_sub(1) as usize;
+    if row >= visible_rows {
+        return Ok(());
+    }
+    let offset = state
+        .selected
+        .saturating_sub(visible_rows.saturating_sub(1));
+    let selected = offset.saturating_add(row);
+    let item_count = outline_rows(state).len();
+    if selected < item_count {
+        state.selected = selected;
+        state.message = "Selected outline item".into();
+    }
+    Ok(())
 }
 
 fn handle_planning_board_mouse(
