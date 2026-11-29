@@ -3865,3 +3865,25 @@ This is automated verification only. Alpha 48's human-reported defects remain
 open for retest, and full interactive parity for every view/pane is not
 claimed. The next UAT candidate should use fresh isolated preferences and
 synthetic projects and keep the two previous numbered bundles only.
+
+### Alpha UAT 53 — Alpha 48 usability corrections — 29 November 2026
+
+Frozen Linux x86_64 bundle: `test-builds/alpha-uat-53-3180fda/`, built from
+source commit `3180fda5ef6898e87920c93298fd2a6bd2ca6848`. Launch the synthetic
+fiction project from the repository root with:
+
+```sh
+cd test-builds/alpha-uat-53-3180fda
+./run.sh "The Glassmaker's Compass"
+```
+
+Use `./run.sh "Chapter-Based Sample"` for non-fiction. Preferences and sample
+projects are isolated within the bundle; private manuscripts and publications
+are not included. The release binary rendered the selected fiction project in
+an 80×24 PTY and exited cleanly on Ctrl+Q. Both sample databases passed
+`PRAGMA integrity_check`; `SHA256SUMS` passed. Build details and executable
+hashes are in `BUILD-MANIFEST.md`; the concise Alpha 48 retest steps are in
+`UAT-CHECKLIST.md`. The first-run tutorial is marked seen only within these
+sample-bundle preferences so the launch command opens its chosen sample
+directly. Human acceptance remains pending. Alpha UAT 51 and 52 are the only
+older numbered bundles retained; Alpha UAT 50 was removed to reduce disk use.
