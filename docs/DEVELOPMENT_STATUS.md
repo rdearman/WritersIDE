@@ -3850,3 +3850,18 @@ outline-rename PTY in the full run and the new promote/demote PTY. The full PTY
 suite has not yet been rerun with this harness correction. Formatting,
 warnings-denied terminal Clippy and `git diff --check` passed. Human UAT
 remains open.
+
+### Alpha 48 outline-key correction verification — 29 November 2026
+
+The complete serial workspace suite passed on source commit `1bd1cd0` after
+the Generic Delete PTY was decoupled from Shift+Insert setup. Totals for the
+terminal package were 404 unit tests, 3 author-workflow tests, and 80
+production PTYs passed; one protected local ArrowMaking PTY was ignored because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was not configured. All other workspace
+tests and doc tests passed. `cargo fmt --all -- --check` and
+`cargo clippy --offline --workspace --all-targets -- -D warnings` passed.
+
+This is automated verification only. Alpha 48's human-reported defects remain
+open for retest, and full interactive parity for every view/pane is not
+claimed. The next UAT candidate should use fresh isolated preferences and
+synthetic projects and keep the two previous numbered bundles only.
