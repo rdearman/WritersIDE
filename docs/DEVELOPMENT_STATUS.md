@@ -1,5 +1,47 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 51 — post Alpha 48 authoring corrections — 29 November 2026
+
+Frozen Linux x86_64 bundle: `test-builds/alpha-uat-51-08a6c9d/`, built from
+`08a6c9d501744e1b6eb0a4d96c18d8ad58604be2`. Launch the fiction sample with:
+
+```sh
+cd test-builds/alpha-uat-51-08a6c9d
+./run.sh "The Glassmaker's Compass"
+```
+
+Use `./run.sh "Chapter-Based Sample"` for the non-fiction project. The bundle
+contains isolated preferences and disposable sample projects. Both project
+databases pass `PRAGMA integrity_check`; all bundle checksums pass. A release
+binary launch was exercised in an 80×24 PTY, showing the sample manuscript and
+exiting cleanly. The executable SHA-256 is recorded in the bundle manifest.
+
+Verification on the frozen source commit: formatting and workspace Clippy with
+warnings denied passed. The serial workspace suite passed, including 398
+terminal unit tests, 3 author-workflow tests, and 70 production PTY tests; one
+protected local ArrowMaking import PTY was ignored because its private fixture
+path was not configured. The loopback-only Ollama test passed on the authorised
+socket-enabled rerun. Human acceptance remains pending.
+
+Alpha 48 findings addressed by automated implementation/regression evidence:
+Outline menus consolidate author-facing Rename, Move To…, Change Outline
+Type…, Delete, Include / Exclude and Set Status actions; Shift+Insert and
+Ctrl+Shift+Insert create chapters and sections via actual terminal input;
+project-title and rename fields support in-place editing; panes retain distinct
+interactive document/cursor state; external text opens read-only and selected
+text can be copied into manuscript prose; chapter insertion order is covered;
+and empty chapter/section prose opens as attached editable content. Scene and
+outline pointer selection are covered, and visible unwrapped editor text
+supports mouse selection.
+
+Remaining implementation gaps for the broader approved authoring backlog:
+outline-branch Duplicate is not implemented, Move To does not yet handle
+prose-only content units, and mouse cursor placement/selection on wrapped editor
+lines is intentionally not guessed. These limitations are called out in the
+candidate checklist. Human UAT remains open; this build does not establish
+sustained usability or publication acceptance. Alpha UAT 50 is the sole older
+Alpha bundle retained.
+
 ## Post Alpha UAT 50 authoring corrections — 29 November 2026
 
 Commits `78928c6` through `89434bf` add selectable/copyable text in read-only
