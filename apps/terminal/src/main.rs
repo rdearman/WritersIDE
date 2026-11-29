@@ -18878,8 +18878,9 @@ impl AppState {
                 Some("Return to the active Outline before deleting an item")
             } else if self.workspace == Workspace::Cards
                 && selected_scene_for_workspace(self).is_none()
+                && self.selected_card_chapter.is_none()
             {
-                Some("Select a scene to delete")
+                Some("Select a scene or chapter heading to delete")
             } else if self.workspace == Workspace::Outline
                 && outline_rows(self).get(self.selected).is_none()
             {
@@ -20287,7 +20288,25 @@ impl AppState {
             return Ok(());
         }
         if self.workspace == Workspace::Cards {
-            return self.begin_scene_removal(false);
+            if selected_scene_for_workspace(self).is_some() {
+                return self.begin_scene_removal(false);
+            }
+            if let Some((id, _)) = self.selected_card_chapter {
+                // Scene Cards selects chapter headers as well as scenes. Route
+                // generic Delete to the same recoverable structural removal
+                // flow used by tree Outline.
+                self.workspace = Workspace::Outline;
+                if let Some(index) = outline_rows(self).iter().position(|row| {
+                    matches!(row, OutlineRow::Section { id: row_id, .. } | OutlineRow::Chapter { id: row_id, .. } if *row_id == id)
+                }) {
+                    self.selected = index;
+                    return self.begin_structural_node_removal(false);
+                }
+                self.message = "The selected outline item is no longer available".into();
+                return Ok(());
+            }
+            self.message = "Select a scene or chapter heading to delete".into();
+            return Ok(());
         }
         match outline_rows(self).get(self.selected) {
             Some(OutlineRow::Scene(_)) => self.begin_scene_removal(false),
@@ -43760,6 +43779,53 @@ mod tests {
         );
         assert_eq!(state.selected_card_chapter, Some((chapter, true)));
         assert_eq!(state.workspace, Workspace::Cards);
+    }
+
+    #[test]
+    fn generic_delete_action_routes_a_selected_cards_chapter_to_recoverable_removal() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter To Remove", 0).unwrap();
+        let scene = app.create_scene(chapter, "Retained Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Cards;
+        state.selected_card_chapter = Some((chapter, true));
+
+        let delete = command_by_id("document.delete-selected").unwrap();
+        assert_eq!(state.command_disabled_reason(delete), None);
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        let entries = state.menu_visible_entries();
+        state.menu.as_mut().unwrap().selected = entries
+            .iter()
+            .position(|entry| entry.id == "document.delete-selected")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Chapter { id, .. }) if *id == chapter
+        ));
+        assert_eq!(
+            state
+                .pending_structural_node_removal
+                .as_ref()
+                .map(|dialog| dialog.id),
+            Some(chapter)
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == chapter)
+        );
+        assert!(state.app.get_scene(scene).is_ok());
     }
 
     #[test]

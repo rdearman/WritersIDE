@@ -203,6 +203,7 @@ def main():
     prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
+    delete_card_chapter = modes == ["delete-card-chapter"]
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     inspect_unicode = modes == ["inspect-unicode"]
@@ -269,6 +270,7 @@ def main():
         or prose_move
         or outline_insert_shortcuts
         or convert_card_outline_item
+        or delete_card_chapter
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3189,6 +3191,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Scene Cards conversion")
             print("PTY Scene Cards conversion passed: selected chapter changed type and remained selected by identity.")
+            return
+
+        if delete_card_chapter:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+                read_for(0.3)
+            show_scene_cards_presentation()
+            os.write(master, b"\x1b[2;2~")  # Shift+Insert creates/selects a chapter.
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+                raise AssertionError(
+                    "Scene Cards did not expose New Chapter; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"Chapter To Remove\r")
+            if not wait_for_screen_fragments((b"Chapter To Remove",), timeout=3.0):
+                raise AssertionError("Scene Cards did not create the chapter to delete")
+            start = open_outline_menu()
+            select_visible_menu_item("Delete")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Delete Heading", b"Chapter To Remove", b"Esc cancels"), start, timeout=3.0):
+                raise AssertionError(
+                    "generic Delete from Scene Cards did not open the structural removal dialogue; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")  # verify cancellation is non-destructive
+            if not wait_for_screen_fragments((b"Chapter To Remove",), start, timeout=3.0):
+                raise AssertionError("cancelling generic chapter deletion lost the selected outline item")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after cancelling chapter deletion")
+            print("PTY generic Delete passed: Scene Cards chapter opened recoverable removal and Esc cancelled safely.")
             return
 
         if convert_outline_item:

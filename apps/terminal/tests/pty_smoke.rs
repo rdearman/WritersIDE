@@ -124,6 +124,43 @@ fn scene_cards_can_change_a_chapter_type_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn generic_delete_opens_structural_removal_for_a_scene_cards_chapter() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Cards Delete Project");
+    WriterApp::create_project(&project, "Scene Cards Delete").unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("delete-card-chapter")
+        .output()
+        .expect("delete a selected Scene Cards chapter through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Scene Cards Delete PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .any(|node| node.title == "Chapter To Remove"),
+        "Escape from the generic Delete dialogue leaves the chapter intact"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_duplicate_preserves_scene_content_metadata_and_exclusion_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

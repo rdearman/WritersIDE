@@ -3814,3 +3814,17 @@ project state.
 Verification: the Scene Cards conversion production PTY and existing Outline
 conversion production PTY passed. Terminal Clippy with warnings denied,
 workspace formatting and diff checks passed. Human UAT remains open.
+
+### Generic Delete from Scene Cards — 29 November 2026
+
+The generic Outline > Delete action previously treated every Scene Cards
+selection as a scene, even when the selected item was a chapter heading. It now
+routes scenes to reversible scene removal and chapter headings to the shared
+structural-removal dialogue, returning to tree Outline with the same heading
+selected. The production PTY selects Delete from the visible Outline menu and
+checks that Esc cancels without removing the chapter; a state test verifies
+that the selected chapter identity is the target.
+
+Verification: focused command-state and production PTY tests, terminal Clippy
+with warnings denied, formatting and diff checks passed. Human UAT remains
+open.
