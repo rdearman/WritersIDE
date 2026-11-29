@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## View menu pane-action discoverability — 29 November 2026
+
+Pane-management actions in View remain listed before any split has been made.
+Actions that require another pane show an unavailable reason instead of being
+hidden, removing the discoverability loop while retaining direct menu access.
+The menu-list regression, all five View-menu unit tests, the production PTY
+split/navigation workflow, formatting and workspace Clippy with warnings denied
+passed. The full workspace suite has not yet been rerun after this change.
+
 ## Structural branch duplication — 29 November 2026
 
 Outline > Duplicate now supports selected sections and chapters in both the

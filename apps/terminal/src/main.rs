@@ -18576,11 +18576,7 @@ impl AppState {
                 .pane_layout
                 .as_ref()
                 .is_some_and(|layout| layout.pane_count() > 1)
-                || multiple_references;
-            let can_split = self
-                .pane_layout
-                .as_ref()
-                .is_none_or(|layout| layout.pane_count() < 4);
+                || has_references;
             direct.retain(|command| match command.id {
                 "view.formatting-marks" => editor,
                 "view.rendered-markdown" => self.workspace == Workspace::Reading,
@@ -18590,25 +18586,25 @@ impl AppState {
                 "view.reference-outline"
                 | "view.reference-timeline"
                 | "view.reference-diagnostics" => editor,
-                "window.maximize" => editor || multiple_windows,
-                "window.split-side-by-side" | "window.split-top-bottom" => can_split,
-                "window.grow" | "window.shrink" => multiple_windows,
-                "window.next"
+                // Keep pane operations discoverable in the single-pane state.
+                // Their disabled reasons explain what must happen first; hiding
+                // them until after the first split made the View menu circular.
+                "window.maximize"
+                | "window.split-side-by-side"
+                | "window.split-top-bottom"
+                | "window.grow"
+                | "window.shrink"
+                | "window.next"
                 | "window.previous"
                 | "window.focus-up"
                 | "window.focus-down"
                 | "window.focus-left"
                 | "window.focus-right"
-                | "window.move-reference-earlier"
-                | "window.move-reference-later" => {
-                    if command.id.starts_with("window.move-reference") {
-                        editor && multiple_references
-                    } else {
-                        multiple_windows
-                    }
+                | "window.close"
+                | "window.only" => true,
+                "window.move-reference-earlier" | "window.move-reference-later" => {
+                    editor && multiple_references
                 }
-                "window.close" => has_references || multiple_windows,
-                "window.only" => multiple_windows,
                 "window.return-to-writing" => editor && self.reference_focused,
                 // The visible maximize action becomes the matching restore
                 // action while maximized. Keep the stable restore command in
@@ -18784,15 +18780,27 @@ impl AppState {
         {
             return Some("Save a window layout first");
         }
-        if matches!(
-            spec.id,
-            "window.split-side-by-side" | "window.split-top-bottom"
-        ) && self.workspace == Workspace::Editor
-            && self.editing_scene.is_none()
-            && self.editing_content_unit.is_none()
-            && self.assembly_draft.is_none()
-        {
-            return Some("Open a manuscript document before splitting the editor");
+        let pane_count = self
+            .pane_layout
+            .as_ref()
+            .map_or(1 + self.reference_panes.len(), |layout| layout.pane_count());
+        match spec.id {
+            "window.split-side-by-side" | "window.split-top-bottom" if pane_count >= 4 => {
+                return Some("All four visible panes are already in use");
+            }
+            "window.grow" | "window.shrink" if pane_count <= 1 => {
+                return Some("Split the view before resizing a pane");
+            }
+            "window.next" | "window.previous" | "window.focus-up" | "window.focus-down"
+            | "window.focus-left" | "window.focus-right" | "window.close" | "window.only"
+                if pane_count <= 1 =>
+            {
+                return Some("Open a second pane first");
+            }
+            "window.maximize" if pane_count <= 1 && !self.editor_focus_mode => {
+                return Some("Open a second pane before maximising a pane");
+            }
+            _ => {}
         }
         if spec.id == "research.restore-reference" {
             return if self.workspace != Workspace::Reading || !self.reading_removed_list {
@@ -57209,23 +57217,21 @@ mod tests {
                             | "window.switch-view"
                             | "window.split-side-by-side"
                             | "window.split-top-bottom"
+                            | "window.grow"
+                            | "window.shrink"
+                            | "window.next"
+                            | "window.previous"
+                            | "window.focus-up"
+                            | "window.focus-down"
+                            | "window.focus-left"
+                            | "window.focus-right"
+                            | "window.close"
+                            | "window.only"
                             | "window.maximize"
                             | "window.save-layout"
                             | "window.load-layout"
                     )
                 });
-                if state
-                    .pane_layout
-                    .as_ref()
-                    .is_some_and(|layout| layout.pane_count() > 1)
-                    || state.reference_panes.len() > 1
-                {
-                    let maximize = expected
-                        .iter()
-                        .position(|id| *id == "window.maximize")
-                        .unwrap_or(expected.len());
-                    expected.splice(maximize..maximize, ["window.grow", "window.shrink"]);
-                }
             }
             if top != OUTLINE_MENU_INDEX && category != &"Tools" && category != &"Help" {
                 expected.push("command.palette-open");
@@ -64747,8 +64753,29 @@ mod tests {
         assert!(has_action(&state, "view.formatting-marks"));
         assert!(has_action(&state, "view.reference-outline"));
         assert!(has_action(&state, "window.maximize"));
-        assert!(!has_action(&state, "window.close"));
-        assert!(!has_action(&state, "window.next"));
+        for id in [
+            "window.split-side-by-side",
+            "window.split-top-bottom",
+            "window.close",
+            "window.only",
+            "window.next",
+            "window.previous",
+            "window.focus-up",
+            "window.focus-down",
+            "window.focus-left",
+            "window.focus-right",
+            "window.grow",
+            "window.shrink",
+        ] {
+            assert!(has_action(&state, id), "single-pane View menu hides {id}");
+        }
+        for id in ["window.close", "window.only", "window.next", "window.grow"] {
+            let command = command_by_id(id).unwrap();
+            assert!(
+                state.command_disabled_reason(command).is_some(),
+                "{id} remains visible but explains why it is unavailable"
+            );
+        }
 
         activate(&mut state, "view.reference-outline");
         assert_eq!(state.reference_panes.len(), 1);
@@ -64758,7 +64785,7 @@ mod tests {
         assert!(has_action(&state, "view.toggle-references"));
         assert!(has_action(&state, "window.return-to-writing"));
         assert!(has_action(&state, "window.close"));
-        assert!(!has_action(&state, "window.next"));
+        assert!(has_action(&state, "window.next"));
 
         activate(&mut state, "window.return-to-writing");
         assert!(!state.reference_focused);
@@ -64792,7 +64819,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(!ids.contains(&"view.formatting-marks"));
         assert!(!ids.contains(&"view.reference-outline"));
-        assert!(!ids.contains(&"window.maximize"));
+        assert!(ids.contains(&"window.maximize"));
         assert!(ids.contains(&"window.split-side-by-side"));
         assert!(ids.contains(&"window.split-top-bottom"));
         assert!(ids.contains(&"window.switch-view"));
