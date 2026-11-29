@@ -7,7 +7,11 @@ Actions that require another pane show an unavailable reason instead of being
 hidden, removing the discoverability loop while retaining direct menu access.
 The menu-list regression, all five View-menu unit tests, the production PTY
 split/navigation workflow, formatting and workspace Clippy with warnings denied
-passed. The full workspace suite has not yet been rerun after this change.
+passed. The subsequent full offline serial workspace run passed (404 terminal
+unit tests, 3 author-workflow tests and 81 production PTYs; one protected local
+corpus PTY skipped because its opt-in path was unset). The three intermittent
+PTY failures observed on the earlier commit all passed in the complete rerun.
+Run log: `target/workspace-cc3c591.log` (exit status 0).
 
 ## Structural branch duplication — 29 November 2026
 
@@ -27,10 +31,11 @@ three failed intermittently: Scene Cards Shift+Insert creation, the menu-driven
 New Section workflow, and project-dictionary spelling review opening Grammar
 Settings instead of results. All three subsequently passed in isolation. The
 PTY harness now waits for the menu category and Scene Cards render before
-sending the next action; after that change, all three targeted PTY reruns passed,
-as did formatting and warnings-as-errors workspace Clippy. The full workspace
-suite has not yet been rerun after this harness hardening, so it is not yet
-verified green. Human acceptance of the outliner and Alpha 48/49 remains open.
+sending the next action; after that change, the complete workspace rerun on
+`cc3c591` passed 404 terminal unit tests, 3 author-workflow tests and 81
+production PTYs; one protected local corpus PTY was skipped because its opt-in
+path was unset. Formatting and warnings-as-errors workspace Clippy also pass.
+Human acceptance of the outliner and Alpha 48/49 remains open.
 
 ## Menu context correction — 29 November 2026
 
