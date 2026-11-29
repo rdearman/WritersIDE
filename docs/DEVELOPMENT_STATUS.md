@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Format menu consolidation — 29 November 2026
+
+Added the normative `Format` root between `Insert` and `Navigate` and moved
+bold, italic, paragraph indentation, reflow and case operations out of `Edit`.
+The Edit menu retains selection, clipboard, undo/redo and search operations.
+Production PTY coverage opens Format, activates Indent Paragraph, saves, exits
+and confirms the tab-indented prose after reopening. Focused menu inventory and
+formatting tests also pass. This is an implementation increment; human UAT is
+still required, and the broader Alpha 48 authoring defects remain open.
+
+Final verification passed on 29 November: `cargo fmt --all -- --check`,
+`cargo clippy --offline --workspace --all-targets -- -D warnings`, and
+`cargo test --offline --workspace -- --test-threads=1` (with the previously
+authorised loopback permission for the Ollama test). The workspace run passed
+all unit, integration, workflow and PTY tests; the PTY suite reports 73 passed
+and one protected local-corpus test ignored because its fixture path was not
+configured.
+
 ## Outline scene duplication increment — 29 November 2026
 
 Outline > Duplicate now makes an adjacent copy of the selected scene. It has a

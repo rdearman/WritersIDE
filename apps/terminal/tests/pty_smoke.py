@@ -191,6 +191,7 @@ def main():
     )
     prefix_startup = modes == ["prefix-startup"]
     edit_menu = modes == ["edit-menu"]
+    format_menu = modes == ["format-menu"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
@@ -446,7 +447,7 @@ def main():
         menu_start = len(output)
         os.write(master, b"\x1b[21~")  # F10
         read_for(0.2)
-        os.write(master, b"\x1b[C" * 4)  # View
+        os.write(master, b"\x1b[C" * 5)  # View
         if wait_for_screen_fragments((b"Show Scene Cards",), menu_start, timeout=2.0):
             os.write(master, b"\r")
         elif wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=2.0):
@@ -475,7 +476,7 @@ def main():
         menu_start = len(output)
         os.write(master, b"\x1b[21~")  # F10
         read_for(0.2)
-        os.write(master, b"\x1b[C" * 4)  # View
+        os.write(master, b"\x1b[C" * 5)  # View
         if wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=2.0):
             select_visible_menu_item("Show Outline Tree")
             os.write(master, b"\r")
@@ -638,7 +639,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Switch View",), menu_start, timeout=3.0):
                 raise AssertionError("View menu did not offer Switch View in a split editor")
             select_visible_menu_item("Switch View…")
@@ -662,7 +663,7 @@ def main():
             cards_menu_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Show Scene Cards",), cards_menu_start, timeout=3.0):
                 raise AssertionError("View menu did not offer Scene Cards in the split Outline")
             select_visible_menu_item("Show Scene Cards")
@@ -675,7 +676,7 @@ def main():
             cards_outline_menu = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Show Outline Tree",), cards_outline_menu, timeout=3.0):
                 raise AssertionError("View menu did not offer Outline from split Scene Cards")
             select_visible_menu_item("Show Outline Tree")
@@ -688,7 +689,7 @@ def main():
             character_view_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Switch View",), character_view_start, timeout=3.0):
                 raise AssertionError("Switch View disappeared in a split Outline")
             select_visible_menu_item("Switch View…")
@@ -710,7 +711,7 @@ def main():
             return_outline_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             select_visible_menu_item("Switch View…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Switch View >",), return_outline_start, timeout=3.0):
@@ -726,7 +727,7 @@ def main():
             outline_view_menu = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Split Side by Side",), outline_view_menu, timeout=3.0):
                 raise AssertionError("View > Split Side by Side disappeared in the Outline workspace")
             select_visible_menu_item("Split Side by Side")
@@ -1649,7 +1650,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 5)  # Review menu root
+            os.write(master, b"\x1b[C" * 6)  # Review menu root
             read_for(0.2)
             select_visible_menu_item("Spell Check")
             os.write(master, b"\r")
@@ -1749,7 +1750,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 5)  # Review
+            os.write(master, b"\x1b[C" * 6)  # Review
             select_visible_menu_item("Grammar Check")
             read_for(0.2)  # let the menu selection redraw before dispatching Enter
             os.write(master, b"\r")
@@ -1812,7 +1813,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1f")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 3)
+            os.write(master, b"\x1b[C" * 4)
             selected_outline = False
             for _ in range(16):
                 if wait_for_screen_fragments(("▸ Outline".encode(),), menu_start, timeout=0.12):
@@ -2036,7 +2037,7 @@ def main():
             start = len(output)
             os.write(master, b"\x1b[21~")  # F10, then View menu
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Split Side by Side",), start, timeout=2.0):
                 raise AssertionError("single-pane View menu did not offer Split Side by Side")
             select_visible_menu_item("Split Side by Side")
@@ -2047,7 +2048,7 @@ def main():
             start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Show Scene Cards",), start, timeout=2.0):
                 raise AssertionError("focused pane could not choose Scene Cards")
             select_visible_menu_item("Show Scene Cards")
@@ -2075,7 +2076,7 @@ def main():
             start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Switch View",), start, timeout=2.0):
                 raise AssertionError("lone Scene Cards pane did not offer Switch View")
             select_visible_menu_item("Switch View…")
@@ -2183,7 +2184,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)  # select View
+            os.write(master, b"\x1b[C" * 5)  # select View
             if not wait_for_screen_fragments((b"Show Scene Cards",), menu_start, timeout=3.0) and not wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=3.0):
                 raise AssertionError("View menu did not expose the active outline presentation command")
             first_view_label = "Show Scene Cards" if "Show Scene Cards" in "".join(terminal_snapshot(output, 24, 80)) else "Show Outline Tree"
@@ -2192,7 +2193,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             expected_view_label = "Show Outline Tree" if first_view_label == "Show Scene Cards" else "Show Scene Cards"
             if not wait_for_screen_fragments((expected_view_label.encode("utf-8"),), menu_start, timeout=3.0):
                 raise AssertionError("View menu label did not change after switching outline presentation")
@@ -2218,7 +2219,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10, then View
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Scene Cards", b"Arrival"), menu_start, timeout=4.0):
@@ -2227,7 +2228,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)
+            os.write(master, b"\x1b[C" * 5)
             if not wait_for_screen_fragments((b"Switch View",), menu_start, timeout=2.0):
                 raise AssertionError("View menu hid Switch View outside the manuscript editor")
             select_visible_menu_item("Switch View…")
@@ -2345,7 +2346,7 @@ def main():
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 3)  # Navigate
+            os.write(master, b"\x1b[C" * 4)  # Navigate
             selected_outline = False
             for _ in range(16):
                 if wait_for_screen_fragments(("▸ Outline".encode(),), menu_start, timeout=0.15):
@@ -2676,7 +2677,7 @@ def main():
             save_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)  # View
+            os.write(master, b"\x1b[C" * 5)  # View
             select_visible_menu_item("Save Layout")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -2697,7 +2698,7 @@ def main():
             load_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)  # View
+            os.write(master, b"\x1b[C" * 5)  # View
             select_visible_menu_item("Load Layout")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -2774,7 +2775,7 @@ def main():
             split_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)  # View
+            os.write(master, b"\x1b[C" * 5)  # View
             if not wait_for_screen_fragments(
                 (b"Window Commands", b"Ctrl+\\"), split_start, timeout=2.0
             ):
@@ -2942,7 +2943,7 @@ def main():
             focus_start = len(output)
             os.write(master, b"\x1b[21~")  # F10: menu fallback
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)  # View
+            os.write(master, b"\x1b[C" * 5)  # View
             select_visible_menu_item("Next Window")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Focused next window",), focus_start, timeout=3.0):
@@ -2986,7 +2987,7 @@ def main():
             if wait_for_workspace_title("Editor", timeout=0.2):
                 os.write(master, b"\x1b[21~")
                 read_for(0.2)
-                os.write(master, b"\x1b[C" * 3)  # Navigate
+                os.write(master, b"\x1b[C" * 4)  # Navigate
                 select_visible_menu_item("Outline")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Outline", timeout=3.0):
@@ -3216,6 +3217,34 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after sentence deletion")
             print("PTY Delete Sentence passed: one line removed from a four-line unpunctuated passage.")
+            return
+
+        if format_menu:
+            os.write(master, b"\x1b")  # dismiss first-run onboarding
+            read_for(0.25)
+            format_start = open_global_menu_category("Format")
+            select_visible_menu_item("Indent Paragraph")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Paragraph indented",), format_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Format > Indent Paragraph did not dispatch; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x13")  # Save
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("Format-menu change was not saved")
+            os.write(master, b"\x11")  # Quit
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Format-menu action")
+            print("PTY Format menu passed: visible menu action indented and saved the manuscript paragraph.")
             return
 
         if edit_menu:
@@ -3827,7 +3856,7 @@ def main():
             # removal dialogue. The source file itself must remain untouched.
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 3 + b"\x1b[B" * 2 + b"\r")
+            os.write(master, b"\x1b[C" * 4 + b"\x1b[B" * 2 + b"\r")
             if not wait_for_fragments(
                 (b"Field", b"Notes", b"ReferenceLibrary"), timeout=3.0
             ):
@@ -3868,7 +3897,7 @@ def main():
             # not leak internal command help into the manuscript panes.
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 6 + b"\x1b[B\r")  # Publish > Compile / Export
+            os.write(master, b"\x1b[C" * 7 + b"\x1b[B\r")  # Publish > Compile / Export
             browser_start = len(output)
             if not wait_for_fragments(
                 (b"Selectedpath:", b".docx", b"EnterCompile"),
@@ -4350,7 +4379,7 @@ def main():
                     "F10 did not open the File menu; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            os.write(master, b"\x1b[C" * 3)  # Navigate menu
+            os.write(master, b"\x1b[C" * 4)  # Navigate menu
             if not wait_for_fragments(
                 (b"PreviousPosition", b"Outline"),
                 menu_start,
@@ -4468,7 +4497,7 @@ def main():
         if section_removal_delete or section_removal_rehome:
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 3 + b"\x1b[B" + b"\r")
+            os.write(master, b"\x1b[C" * 4 + b"\x1b[B" + b"\r")
             if not wait_for_screen_fragments(
                 (b"Outline", b"PartOne", b"Subsection"), timeout=3.0
             ):
@@ -4578,7 +4607,7 @@ def main():
             reference_workspace_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
-            os.write(master, b"\x1b[C" * 3 + b"\x1b[B" * 2 + b"\r")
+            os.write(master, b"\x1b[C" * 4 + b"\x1b[B" * 2 + b"\r")
             if not wait_for_fragments(
                 (b"Field", b"Notes", b"ReferenceLibrary"),
                 reference_workspace_start,
@@ -4683,7 +4712,7 @@ def main():
         # text leakage is observable in the reconstructed terminal screen.
         os.write(master, b"\x1b[21~")  # F10
         read_for(0.2)
-        os.write(master, b"\x1b[C" * 3)  # Navigate
+        os.write(master, b"\x1b[C" * 4)  # Navigate
         select_visible_menu_item("Reference")
         os.write(master, b"\r")
         if not wait_for_screen_fragments((b"Reference Library",), timeout=3.0):

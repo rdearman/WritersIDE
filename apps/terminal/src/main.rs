@@ -1189,13 +1189,15 @@ struct SceneOpenPicker {
     selected: usize,
 }
 
-const MENU_CATEGORIES: [&str; 10] = [
-    "File", "Edit", "Insert", "Navigate", "View", "Review", "Publish", "Tools", "Help", "Outline",
+const MENU_CATEGORIES: [&str; 11] = [
+    "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
+    "Outline",
 ];
-const MENU_CATEGORY_COMMAND_IDS: [&str; 10] = [
+const MENU_CATEGORY_COMMAND_IDS: [&str; 11] = [
     "menu.file",
     "menu.edit",
     "menu.insert",
+    "menu.format",
     "menu.navigate",
     "menu.view",
     "menu.review",
@@ -1204,7 +1206,7 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 10] = [
     "menu.help",
     "menu.scene",
 ];
-const MENU_COMMON_COMMANDS: [&[&str]; 10] = [
+const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
     &[
         "file.new-project",
         "file.open-project",
@@ -1243,14 +1245,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 10] = [
         "search.find-previous",
         "search.find-panel",
         "search.replace-panel",
-        "edit.bold-selection",
-        "edit.italic-selection",
-        "edit.indent",
-        "edit.unindent",
-        "edit.reflow-paragraph",
-        "edit.uppercase",
-        "edit.lowercase",
-        "edit.title-case",
         "research.remove-reference",
         "comment.create",
     ],
@@ -1263,6 +1257,16 @@ const MENU_COMMON_COMMANDS: [&[&str]; 10] = [
         "link.create",
         "link.delete",
         "edit.snippet-insert",
+    ],
+    &[
+        "edit.bold-selection",
+        "edit.italic-selection",
+        "edit.indent",
+        "edit.unindent",
+        "edit.reflow-paragraph",
+        "edit.uppercase",
+        "edit.lowercase",
+        "edit.title-case",
     ],
     &[
         "view.editor",
@@ -1373,14 +1377,18 @@ const MENU_COMMON_COMMANDS: [&[&str]; 10] = [
     ],
 ];
 
-const OUTLINE_MENU_INDEX: usize = 9;
+const FORMAT_MENU_INDEX: usize = 3;
+const NAVIGATE_MENU_INDEX: usize = 4;
+const VIEW_MENU_INDEX: usize = 5;
+const PUBLISH_MENU_INDEX: usize = 7;
+const OUTLINE_MENU_INDEX: usize = 10;
 
 fn menu_category_available(state: &AppState, index: usize) -> bool {
     if index == OUTLINE_MENU_INDEX {
         return is_manuscript_outliner(state.workspace);
     }
     // The compact card presentation leaves Publish to the command search.
-    !(state.workspace == Workspace::Cards && index == 6)
+    !(state.workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
 }
 
 fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
@@ -2136,6 +2144,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "Publish" => "Open Publish Menu",
                     "Tools" => "Open Tools Menu",
                     "Help" => "Open Help Menu",
+                    "Format" => "Open Format Menu",
                     "Outline" => "Open Outline Menu",
                     "View" => "Open View Menu",
                     _ => "Open Menu",
@@ -2143,7 +2152,11 @@ fn command_registry() -> Vec<CommandSpec> {
                 description: "Open this top-level menu directly",
                 category: "Menu",
                 default_shortcuts: &[],
-                mnemonic: category.chars().next(),
+                mnemonic: if index == FORMAT_MENU_INDEX {
+                    Some('o')
+                } else {
+                    category.chars().next()
+                },
                 palette_aliases: &[],
                 palette_prefix: None,
                 takes_arguments: false,
@@ -2968,7 +2981,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.bold-selection",
             label: "Bold Selection",
             description: "Apply or remove bold formatting on the selected prose",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["bold", "strong text"],
@@ -2983,7 +2996,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.italic-selection",
             label: "Italic Selection",
             description: "Apply or remove italic formatting on the selected prose",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["italic", "emphasis"],
@@ -3253,7 +3266,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.indent",
             label: "Indent Paragraph",
             description: "Indent the selected paragraphs or the current paragraph",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["indent", "increase indent"],
@@ -3268,7 +3281,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.unindent",
             label: "Unindent Paragraph",
             description: "Remove one indentation level from the selected paragraphs or current paragraph",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["unindent", "decrease indent", "outdent"],
@@ -3283,7 +3296,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.reflow-paragraph",
             label: "Reflow Paragraph",
             description: "Wrap the selected paragraphs or current paragraph to a readable width",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["wrap paragraph", "format paragraph"],
@@ -3298,7 +3311,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.uppercase",
             label: "UPPERCASE",
             description: "Change the selected text or current paragraph to uppercase",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["change case upper"],
@@ -3313,7 +3326,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.lowercase",
             label: "lowercase",
             description: "Change the selected text or current paragraph to lowercase",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["change case lower"],
@@ -3328,7 +3341,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "edit.title-case",
             label: "Title Case",
             description: "Capitalise the first letter of each word in the selected text or current paragraph",
-            category: "Edit",
+            category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["change case title"],
@@ -5883,6 +5896,18 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         || id.starts_with("edit.text-expansion")
     {
         "Tools"
+    } else if matches!(
+        id,
+        "edit.bold-selection"
+            | "edit.italic-selection"
+            | "edit.indent"
+            | "edit.unindent"
+            | "edit.reflow-paragraph"
+            | "edit.uppercase"
+            | "edit.lowercase"
+            | "edit.title-case"
+    ) {
+        "Format"
     } else if id == "scene.create"
         || id == "scene.subchapter"
         || (id.starts_with("scene.") && id != "scene.open")
@@ -18352,7 +18377,7 @@ impl AppState {
             "series.restore-selected-book" => in_removed_series_books,
             _ => true,
         });
-        if menu_index == 3 {
+        if menu_index == NAVIGATE_MENU_INDEX {
             for command in &mut direct {
                 if command.id == "scene.open" {
                     command.label = "Open Scene in Focused Pane…";
@@ -18360,7 +18385,7 @@ impl AppState {
                 }
             }
         }
-        if menu_index == 4 {
+        if menu_index == VIEW_MENU_INDEX {
             let editor = self.workspace == Workspace::Editor;
             let has_references = !self.reference_panes.is_empty();
             let multiple_references = self.reference_panes.len() > 1;
@@ -56197,8 +56222,8 @@ mod tests {
         assert_eq!(
             MENU_CATEGORIES,
             [
-                "File", "Edit", "Insert", "Navigate", "View", "Review", "Publish", "Tools", "Help",
-                "Outline",
+                "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish",
+                "Tools", "Help", "Outline",
             ]
         );
         for category in MENU_CATEGORIES {
@@ -56306,7 +56331,7 @@ mod tests {
                     )
                 })
                 .collect::<Vec<_>>();
-            if top == 4 {
+            if top == VIEW_MENU_INDEX {
                 expected.retain(|id| {
                     matches!(
                         *id,
@@ -60423,7 +60448,7 @@ mod tests {
             0,
             "wrong action keeps menu context"
         );
-        for _ in 0..3 {
+        for _ in 0..4 {
             handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
@@ -60437,7 +60462,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.workspace, Workspace::Dashboard);
-        assert_eq!(state.menu.unwrap().top, 3);
+        assert_eq!(state.menu.unwrap().top, NAVIGATE_MENU_INDEX);
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         assert_eq!(tutorial_next_action(&state), Some("outline"));
         handle(
@@ -60671,7 +60696,7 @@ mod tests {
             KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
         )
         .unwrap();
-        for _ in 0..3 {
+        for _ in 0..4 {
             handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
@@ -61158,7 +61183,7 @@ mod tests {
             KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
         )
         .unwrap();
-        for _ in 0..4 {
+        for _ in 0..5 {
             handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
@@ -63337,7 +63362,7 @@ mod tests {
     }
 
     #[test]
-    fn edit_menu_formatting_actions_indent_reflow_change_case_and_undo() {
+    fn format_menu_actions_indent_reflow_change_case_and_undo() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -63353,13 +63378,13 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
 
-        let run_edit_menu = |state: &mut AppState, command_id: &str| {
-            state.open_menu_category(1);
+        let run_menu = |state: &mut AppState, menu_index: usize, command_id: &str| {
+            state.open_menu_category(menu_index);
             let selected = state
                 .menu_visible_entries()
                 .iter()
                 .position(|command| command.id == command_id)
-                .unwrap_or_else(|| panic!("{command_id} is absent from the Edit menu"));
+                .unwrap_or_else(|| panic!("{command_id} is absent from menu {menu_index}"));
             state.menu.as_mut().unwrap().selected = selected;
             state
                 .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -63367,38 +63392,38 @@ mod tests {
         };
 
         state.cursor = (0, 0);
-        run_edit_menu(&mut state, "edit.indent");
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.indent");
         assert!(
             state.editor[0].starts_with("\tthe FIRST"),
             "{} / {:?}",
             state.message,
             state.editor
         );
-        run_edit_menu(&mut state, "edit.unindent");
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.unindent");
         assert_eq!(state.editor[0], "the FIRST line wraps");
 
         state.editor_selection = Some((0, 0));
         state.cursor = (0, 9);
-        run_edit_menu(&mut state, "edit.uppercase");
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.uppercase");
         assert_eq!(state.editor[0], "THE FIRST line wraps");
-        run_edit_menu(&mut state, "edit.undo");
+        run_menu(&mut state, 1, "edit.undo");
         assert_eq!(state.editor[0], "the FIRST line wraps");
 
         state.editor_selection = None;
         state.cursor = (0, 0);
-        run_edit_menu(&mut state, "edit.title-case");
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.title-case");
         assert_eq!(state.editor[0], "The First Line Wraps");
-        run_edit_menu(&mut state, "edit.lowercase");
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.lowercase");
         assert_eq!(state.editor[0], "the first line wraps");
 
         let long_line = format!("{} second line", "word ".repeat(18).trim_end());
         state.editor = vec![long_line.clone()];
         state.cursor = (0, 0);
         state.editor_selection = None;
-        run_edit_menu(&mut state, "edit.reflow-paragraph");
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.reflow-paragraph");
         assert!(state.editor.len() > 1);
         assert_eq!(state.editor.join(" ").split_whitespace().count(), 20);
-        run_edit_menu(&mut state, "edit.undo");
+        run_menu(&mut state, 1, "edit.undo");
         assert_eq!(state.editor.join("\n"), long_line);
     }
 
@@ -64276,14 +64301,14 @@ mod tests {
 
         let bold = command_by_id("edit.bold-selection").unwrap();
         let italic = command_by_id("edit.italic-selection").unwrap();
-        assert_eq!(bold.category, "Edit");
-        assert_eq!(italic.category, "Edit");
-        let edit_menu = MENU_CATEGORIES
+        assert_eq!(bold.category, "Format");
+        assert_eq!(italic.category, "Format");
+        let format_menu = MENU_CATEGORIES
             .iter()
-            .position(|category| *category == "Edit")
+            .position(|category| *category == "Format")
             .unwrap();
-        assert!(MENU_COMMON_COMMANDS[edit_menu].contains(&bold.id));
-        assert!(MENU_COMMON_COMMANDS[edit_menu].contains(&italic.id));
+        assert!(MENU_COMMON_COMMANDS[format_menu].contains(&bold.id));
+        assert!(MENU_COMMON_COMMANDS[format_menu].contains(&italic.id));
         assert!(bold.default_shortcuts.is_empty());
         assert!(italic.default_shortcuts.is_empty());
 
