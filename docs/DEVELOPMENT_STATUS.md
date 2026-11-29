@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 52 — outline and authoring corrections — 29 November 2026
+
+Frozen Linux x86_64 build from commit
+`9c7dc253cf6cb0463e081eccbf7b7129cf7b42f5` is at
+`test-builds/alpha-uat-52-9c7dc25/`. Launch the fiction sample with:
+
+```sh
+cd test-builds/alpha-uat-52-9c7dc25
+./run.sh "The Glassmaker's Compass"
+```
+
+Use `./run.sh "Chapter-Based Sample"` for non-fiction. This candidate has
+isolated preferences and disposable sample projects; private source manuscripts
+are not included. Both sample databases pass SQLite integrity checks, the
+checksums in `SHA256SUMS` pass, and the release binary rendered the sample
+manuscript and exited cleanly in an 80×24 PTY. Binary hashes and tested commit
+are in `BUILD-MANIFEST.md`; `UAT-CHECKLIST.md` includes the newly added prose
+Move To workflow. Human acceptance is pending. Alpha UAT 50 and 51 are the two
+older bundles retained.
+
 ## Post Alpha UAT 51 — prose document Move To — 29 November 2026
 
 The live outline Move To action now also rehomes visible section-prose
@@ -13,8 +33,7 @@ Verification: storage persistence/compatibility test, focused terminal outline
 regression, and a production Linux PTY which selects a section prose document,
 moves it through Outline > Move To, saves, closes, reopens and verifies its
 owner, order, identity and text all passed. Formatting, workspace Clippy with
-warnings denied and `git diff --check` passed. A full workspace run is pending
-for this new code checkpoint. Prose in a chapter is attached to its chapter
+warnings denied and `git diff --check` passed. The complete serial workspace suite subsequently passed on this checkpoint: 398 terminal unit tests, 104 storage tests, 3 author-workflow tests and 71 production PTYs; one protected local-corpus test remains opt-in and was skipped because its path was not configured. Prose in a chapter is attached to its chapter
 heading and is moved with that heading; the standalone Move To chooser is for
 separately addressable section prose documents.
 
