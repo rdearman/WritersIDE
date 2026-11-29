@@ -196,6 +196,7 @@ def main():
     find_replace_focus = modes == ["find-replace-focus"]
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
+    structural_move = modes == ["structural-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
@@ -256,6 +257,7 @@ def main():
         or search_outline_restore
         or mouse_input_isolation
         or editor_mouse_selection
+        or structural_move
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3023,6 +3025,46 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after same-chapter selection")
             print("PTY Move Scene to Chapter passed: same-chapter choice is a clear no-op, without losing order.")
+            return
+
+        if structural_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Chapter One" in row, "up"):
+                raise AssertionError(
+                    "the chapter branch to move was not selectable; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            start = open_outline_menu()
+            select_visible_menu_item("Move To…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Move", b"Top level"), start, timeout=3.0):
+                raise AssertionError(
+                    "Move To did not show valid structural destinations; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[B" * 3)  # Top level → Part One → Part One A → Part Two.
+            read_for(0.3)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Moved", b"Chapter One"), start, timeout=3.0):
+                read_for(0.4)
+            screen = "\n".join(terminal_snapshot(output, 24, 80))
+            if "Chapter One" not in screen or "Arrival" not in screen:
+                raise AssertionError("moved branch did not remain visible; screen: " + repr(screen))
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("structural Move To workflow did not save")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after structural Move To")
+            print("PTY structural Move To passed: chapter branch reparented through Outline > Move To.")
             return
 
         if convert_outline_item:

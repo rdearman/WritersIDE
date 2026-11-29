@@ -32,7 +32,7 @@ use ratatui::{
     },
 };
 use story_app::WriterApp;
-use story_core::{SceneId, SceneStatus};
+use story_core::{NodeId, SceneId, SceneStatus};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -40,6 +40,7 @@ pub mod onboarding;
 pub mod pane_layout;
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
+type OutlineMoveDestinations = Vec<(Option<NodeId>, String)>;
 
 const MAX_OSC52_PAYLOAD_BYTES: usize = 100 * 1024;
 
@@ -382,6 +383,7 @@ struct AppState {
     selected: usize,
     selected_card_chapter: Option<(story_core::NodeId, bool)>,
     scene_move_target: Option<SceneId>,
+    structural_move_target: Option<NodeId>,
     editor: Vec<String>,
     editing_scene: Option<SceneId>,
     editing_content_unit: Option<story_core::ContentUnitId>,
@@ -8908,6 +8910,7 @@ impl AppState {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -10891,9 +10894,9 @@ impl AppState {
             .unwrap_or(if direction < 0 { chapters.len() } else { 0 });
         let target = if self.selected_card_chapter.is_some() {
             if direction < 0 {
-                index.checked_sub(1)
+                Some((index + chapters.len() - 1) % chapters.len())
             } else {
-                (index + 1 < chapters.len()).then_some(index + 1)
+                Some((index + 1) % chapters.len())
             }
         } else {
             Some(index.min(chapters.len() - 1))
@@ -18643,8 +18646,16 @@ impl AppState {
         if spec.id == "scene.status" && selected_scene_for_workspace(self).is_none() {
             return Some("Select a scene in the manuscript Outline first");
         }
-        if spec.id == "scene.move" && selected_scene_for_workspace(self).is_none() {
-            return Some("Select a scene in the manuscript Outline first");
+        if spec.id == "scene.move"
+            && selected_scene_for_workspace(self).is_none()
+            && !(self.workspace == Workspace::Outline
+                && matches!(
+                    outline_rows(self).get(self.selected),
+                    Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+                )
+                || self.workspace == Workspace::Cards && self.selected_card_chapter.is_none())
+        {
+            return Some("Select a scene, section or chapter in the manuscript Outline first");
         }
         if spec.id == "scene.restore" {
             return if self.workspace != Workspace::Cards || !self.removed_scenes_list {
@@ -19567,6 +19578,37 @@ impl AppState {
     }
 
     fn start_scene_move(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let structural_node = match self.workspace {
+            Workspace::Outline => match outline_rows(self).get(self.selected) {
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
+                _ => None,
+            },
+            Workspace::Cards => self.selected_card_chapter.map(|(chapter, _)| chapter),
+            _ => None,
+        };
+        if let Some(node) = structural_node {
+            let destinations = self.structural_move_destinations(node)?;
+            self.structural_move_target = Some(node);
+            self.scene_move_target = None;
+            self.selected = 0;
+            self.mode = Some('M');
+            self.prompt =
+                "↑/↓ choose destination · Enter moves the whole branch · Esc cancels".into();
+            self.message = format!(
+                "Move “{}” into: {}",
+                self.app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .find(|candidate| candidate.id == node)
+                    .map_or_else(|| "selected item".to_owned(), |candidate| candidate.title),
+                destinations
+                    .iter()
+                    .map(|(_, label)| label.as_str())
+                    .collect::<Vec<_>>()
+                    .join("  |  ")
+            );
+            return Ok(());
+        }
         let Some(scene) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before choosing Move Scene".into();
             return Ok(());
@@ -19595,6 +19637,90 @@ impl AppState {
                 .collect::<Vec<_>>()
                 .join("  |  ")
         );
+        Ok(())
+    }
+
+    fn structural_move_destinations(
+        &self,
+        moving: NodeId,
+    ) -> Result<OutlineMoveDestinations, Box<dyn std::error::Error>> {
+        let nodes = self.app.list_structural_nodes()?;
+        let Some(source) = nodes.iter().find(|node| node.id == moving) else {
+            return Err("selected outline item no longer exists".into());
+        };
+        let mut descendants = BTreeSet::new();
+        let mut frontier = vec![moving];
+        while let Some(parent) = frontier.pop() {
+            for child in nodes.iter().filter(|node| node.parent_id == Some(parent)) {
+                if descendants.insert(child.id) {
+                    frontier.push(child.id);
+                }
+            }
+        }
+        let mut destinations = vec![(None, "Top level".to_owned())];
+        destinations.extend(outline_rows(self).into_iter().filter_map(|row| {
+            let OutlineRow::Section { id, .. } = row else {
+                return None;
+            };
+            if id == moving || descendants.contains(&id) {
+                return None;
+            }
+            nodes
+                .iter()
+                .find(|node| node.id == id)
+                .map(|node| (Some(node.id), format!("Section: {}", node.title)))
+        }));
+        // A chapter can be moved into a section or to the top level. Sections
+        // can be nested in sections. The storage service rejects cycles and
+        // chapter parents as a final integrity check.
+        if source.kind != "section" && source.kind != "chapter" {
+            return Err("this outline item cannot be moved as a structural branch".into());
+        }
+        Ok(destinations)
+    }
+
+    fn commit_structural_move_to_selected_destination(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let moving = self
+            .structural_move_target
+            .ok_or("no outline item is selected for moving")?;
+        let destinations = self.structural_move_destinations(moving)?;
+        let (parent, destination_label) = destinations
+            .get(self.selected)
+            .cloned()
+            .ok_or("no valid destination is selected")?;
+        let nodes = self.app.list_structural_nodes()?;
+        let source = nodes
+            .iter()
+            .find(|node| node.id == moving)
+            .ok_or("selected outline item no longer exists")?;
+        let title = source.title.clone();
+        let card_included = self
+            .selected_card_chapter
+            .map(|(_, included)| included)
+            .unwrap_or(true);
+        let position = nodes
+            .iter()
+            .filter(|node| node.parent_id == parent && node.id != moving)
+            .count() as u32;
+        self.app.move_structural_node(moving, parent, position)?;
+        self.refresh()?;
+        if self.workspace == Workspace::Cards {
+            self.selected_card_chapter = Some((moving, card_included));
+        } else {
+            self.selected = outline_rows(self)
+                .iter()
+                .position(|row| {
+                    matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == moving)
+                })
+                .unwrap_or(self.selected);
+        }
+        self.structural_move_target = None;
+        self.mode = None;
+        self.prompt.clear();
+        self.message =
+            format!("Moved “{title}” to {destination_label} · branch and identities preserved");
         Ok(())
     }
 
@@ -40539,6 +40665,37 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if s.mode == Some('M') {
+            if s.structural_move_target.is_some() {
+                let moving = s.structural_move_target.unwrap();
+                let destinations = s.structural_move_destinations(moving)?;
+                match k.code {
+                    KeyCode::Esc => {
+                        s.structural_move_target = None;
+                        s.mode = None;
+                        s.prompt.clear();
+                        s.message = "Move cancelled · outline structure was not changed".into();
+                    }
+                    KeyCode::Up if !destinations.is_empty() => {
+                        s.selected = s.selected.saturating_sub(1);
+                        let label = &destinations[s.selected].1;
+                        s.message =
+                            format!("Move branch into “{label}” · Enter moves · Esc cancels");
+                    }
+                    KeyCode::Down if !destinations.is_empty() => {
+                        s.selected = (s.selected + 1).min(destinations.len() - 1);
+                        let label = &destinations[s.selected].1;
+                        s.message =
+                            format!("Move branch into “{label}” · Enter moves · Esc cancels");
+                    }
+                    KeyCode::Enter if !destinations.is_empty() => {
+                        if let Err(error) = s.commit_structural_move_to_selected_destination() {
+                            s.message = format!("Outline item was not moved: {error}");
+                        }
+                    }
+                    _ => {}
+                }
+                return Ok(false);
+            }
             let chapters = s
                 .app
                 .list_structural_nodes()?
@@ -43555,6 +43712,117 @@ mod tests {
             "Argument with evidence."
         );
         assert!(reopened_state.app.list_scenes(false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let first_section = app.create_section("Part One", 0).unwrap();
+        let second_section = app.create_section("Part Two", 1).unwrap();
+        let nested_section = app.create_section("Part One A", 2).unwrap();
+        app.move_structural_node(nested_section, Some(first_section), 0)
+            .unwrap();
+        let chapter = app
+            .create_chapter(Some(nested_section), "Chapter One", 0)
+            .unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The train arrived in the rain.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        let first_section_destinations = state.structural_move_destinations(first_section).unwrap();
+        assert_eq!(
+            first_section_destinations
+                .iter()
+                .map(|(_, label)| label.as_str())
+                .collect::<Vec<_>>(),
+            ["Top level", "Section: Part Two"],
+            "a section cannot be moved into itself or its descendant branch"
+        );
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+
+        state.dispatch_registered_command_id("scene.move").unwrap();
+        assert_eq!(state.mode, Some('M'));
+        assert_eq!(state.structural_move_target, Some(chapter));
+        // Destination list follows the visible outline: Top level, Part One,
+        // Part One A, Part Two.
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        let moved_chapter = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == chapter)
+            .unwrap();
+        assert_eq!(moved_chapter.parent_id, Some(second_section));
+        assert_eq!(state.structural_move_target, None);
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert!(
+            matches!(outline_rows(&state).get(state.selected), Some(OutlineRow::Chapter { id, .. }) if *id == chapter)
+        );
+        assert_eq!(
+            state.app.get_scene(scene).unwrap().chapter_id,
+            Some(chapter)
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "The train arrived in the rain."
+        );
+
+        let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
+        assert_eq!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            Some(second_section)
+        );
+        assert_eq!(
+            reopened.load_scene_text(scene).unwrap().0,
+            "The train arrived in the rain."
+        );
+        let mut cards_state = AppState::new(reopened, default_bindings());
+        cards_state.switch(Workspace::Cards);
+        cards_state.selected_card_chapter = Some((chapter, true));
+        cards_state
+            .dispatch_registered_command_id("scene.move")
+            .unwrap();
+        assert_eq!(cards_state.structural_move_target, Some(chapter));
+        handle(
+            &mut cards_state,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(cards_state.structural_move_target, None);
+        assert_eq!(
+            cards_state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            Some(second_section),
+            "cancelling Move To must leave the chapter hierarchy unchanged"
+        );
     }
 
     #[test]
@@ -49439,6 +49707,7 @@ mod tests {
             selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec!["text".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
@@ -53792,6 +54061,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec!["alpha".into(), "beta".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
@@ -53977,6 +54247,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec!["hello".into()],
             editing_scene: None,
             editing_content_unit: None,
@@ -54270,6 +54541,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new(), "next".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
@@ -54459,6 +54731,7 @@ mod tests {
             selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -54798,6 +55071,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -54987,6 +55261,7 @@ mod tests {
             selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -56871,6 +57146,7 @@ mod tests {
             selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -57277,6 +57553,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -58930,6 +59207,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -59130,6 +59408,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -59382,6 +59661,7 @@ mod tests {
             selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
+            structural_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,

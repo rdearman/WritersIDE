@@ -1,5 +1,36 @@
 # Writer's IDE Development Status
 
+## Post Alpha UAT 50 authoring corrections — 29 November 2026
+
+Commits `78928c6` through `89434bf` add selectable/copyable text in read-only
+external reference panes, correct chapter insertion after the selected sibling,
+and make project titles, rename fields and direct file-browser paths editable
+in place with a grapheme-aware cursor and WIDE clipboard operations. The
+single-line inputs support cursor and word movement, selection, deletion and
+paste; the New Project title field now has sufficient height to render its
+editable line and hints.
+
+The Outline **Move To…** action now also supports moving selected sections and
+chapters into the top level or a valid visible section destination. Chapter
+headers in Scene Cards use the same destination chooser. The move appends within
+the destination, rejects self/descendant destinations, preserves subtree IDs
+and prose, keeps selection with the moved chapter, and can be cancelled without
+changing the outline. Scenes retain their chapter destination chooser. Direct
+Move To for prose-only content units and a complete Duplicate operation for
+outline branches remain outstanding. Shift+Up/Down chapter-boundary navigation
+in Scene Cards now wraps in both directions, matching its advertised behaviour
+and regression test.
+
+The full serial workspace suite passed after these changes: 398 terminal unit
+tests, 3 author-workflow tests and 70 production PTYs passed; one protected
+ArrowMaking corpus PTY is opt-in and was ignored in this general run. Focused
+tests also passed for external-reference copying, selected-sibling chapter
+insertion, Unicode in-place title/path editing, and structural Move To through
+the production PTY with close/reopen verification. `cargo fmt --all -- --check`,
+workspace Clippy with warnings denied and `git diff --check` passed. Human
+acceptance remains open. Alpha UAT 50 remains frozen at its original commit and
+has not been modified.
+
 ## Alpha UAT 50 — Alpha 48 authoring corrections — 28 November 2026
 
 Frozen Linux x86_64 candidate from commit
