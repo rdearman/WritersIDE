@@ -3200,8 +3200,12 @@ def main():
                 os.write(master, b"\x1b")
                 read_for(0.3)
             show_scene_cards_presentation()
-            os.write(master, b"\x1b[2;2~")  # Shift+Insert creates/selects a chapter.
-            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+            creation_start = open_outline_menu()
+            select_visible_menu_item("New Chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"New chapter", b"Enter creates"), creation_start, timeout=3.0
+            ):
                 raise AssertionError(
                     "Scene Cards did not expose New Chapter; screen: "
                     + repr(terminal_snapshot(output, 24, 80))

@@ -3842,8 +3842,11 @@ Verification: 404 terminal unit tests and all three author-workflow tests
 passed. In the 81-test production PTY suite, 79 passed, one private arrow-making
 workflow was ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset, and
 the pre-existing generic Delete PTY failed to create its initial chapter in
-that full run. It passed when rerun independently. The outline-rename PTY
-passed in the full run. The new Scene Cards promote/demote PTY and persistence
-check passed. Formatting, warnings-denied terminal Clippy and `git diff
---check` passed. Human UAT remains open; the isolated pass does not erase the
-intermittent Generic Delete PTY failure.
+that full run. The cause was test coupling: the deletion workflow used
+Shift+Insert to create its target, overlapping the separate shortcut test.
+The test now creates that chapter through the visible Outline menu and then
+tests Delete. The revised Generic Delete PTY passed independently, as did the
+outline-rename PTY in the full run and the new promote/demote PTY. The full PTY
+suite has not yet been rerun with this harness correction. Formatting,
+warnings-denied terminal Clippy and `git diff --check` passed. Human UAT
+remains open.
