@@ -154,6 +154,7 @@ def main():
     no_function_authoring = modes == ["no-function-authoring"]
     scene_rename = modes == ["scene-rename"]
     heading_rename = modes == ["heading-rename"]
+    card_chapter_rename = modes == ["card-chapter-rename"]
     previous_position = modes == ["previous-position"]
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
@@ -2027,6 +2028,39 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after the heading rename")
             print("PTY heading rename passed: Outline menu saved a prefilled section or chapter heading.")
+            return
+        if card_chapter_rename:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Old Chapter" in row, "up"):
+                raise AssertionError("the chapter heading was not selectable in Outline")
+            show_scene_cards_presentation()
+            if not wait_for_screen_fragments((b"Old Chapter", b"Opening"), timeout=3.0):
+                raise AssertionError("Scene Cards did not retain the selected chapter heading")
+            open_outline_menu()
+            select_visible_menu_item("Rename")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Old Chapter", b"Rename chapter", b"Enter saves"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "generic Rename was unavailable for the selected Scene Cards chapter: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x01New Chapter Name\r")
+            if not wait_for_screen_fragments((b"New Chapter Name",), timeout=3.0):
+                raise AssertionError("renamed chapter was not visible in Scene Cards")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after renaming the Scene Cards chapter")
+            print("PTY generic Rename passed for a selected chapter heading in Scene Cards.")
             return
         if last_scene_card_pane:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):

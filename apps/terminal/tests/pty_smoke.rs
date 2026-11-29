@@ -1718,6 +1718,46 @@ fn outline_heading_rename_from_the_outline_menu_is_persistent_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn generic_rename_from_scene_cards_applies_to_the_selected_chapter_heading() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Cards Chapter Rename");
+    let mut app = WriterApp::create_project(&project, "Cards Chapter Rename").unwrap();
+    let chapter = app.create_chapter(None, "Old Chapter", 0).unwrap();
+    app.create_scene(chapter, "Opening", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("card-chapter-rename")
+        .output()
+        .expect("rename the selected chapter header in Scene Cards through the production PTY");
+    assert!(
+        result.status.success(),
+        "Scene Cards chapter rename PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let renamed = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == chapter)
+        .unwrap();
+    assert_eq!(renamed.title, "New Chapter Name");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn date_time_insertion_dispatches_from_the_production_menu_and_persists_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

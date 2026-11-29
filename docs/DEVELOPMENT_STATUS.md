@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## Generic Rename in Scene Cards — 29 November 2026
+
+Outline > Rename now applies to a selected chapter heading in the Scene Cards
+presentation as well as to selected scenes. The action retains the chapter's
+stable identity and inclusion state, returns to the same card heading, and
+persists its title. A focused state regression and production PTY exercise the
+visible menu action and verify the renamed chapter after reopening.
+
+Verification: `cargo fmt --all -- --check`, workspace Clippy with warnings
+denied, and the full serial workspace suite passed. Results include 399
+terminal unit tests, 3 end-to-end author workflows, and 74 production PTYs
+passed; one protected private-corpus PTY was ignored because its opt-in fixture
+path was not configured. The suite required the previously authorised local
+loopback socket permission for the Ollama mock-server test. Human UAT remains
+open; this is a targeted consistency fix, not acceptance of the outliner.
+
 ## Format menu consolidation — 29 November 2026
 
 Added the normative `Format` root between `Insert` and `Navigate` and moved

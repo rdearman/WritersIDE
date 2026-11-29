@@ -18634,8 +18634,9 @@ impl AppState {
                 Some("Restore the selected item before renaming it")
             } else if self.workspace == Workspace::Cards
                 && selected_scene_for_workspace(self).is_none()
+                && self.selected_card_chapter.is_none()
             {
-                Some("Select a scene to rename")
+                Some("Select a scene or chapter heading to rename")
             } else if self.workspace == Workspace::Outline
                 && outline_rows(self).get(self.selected).is_none()
             {
@@ -19896,7 +19897,24 @@ impl AppState {
 
     fn start_selected_outline_rename(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.workspace == Workspace::Cards {
-            self.start_scene_rename();
+            if selected_scene_for_workspace(self).is_some() {
+                self.start_scene_rename();
+            } else if let Some((id, _)) = self.selected_card_chapter {
+                let title = self
+                    .app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .find(|candidate| candidate.id == id)
+                    .map(|node| node.title)
+                    .ok_or("selected chapter no longer exists")?;
+                self.mode = Some('J');
+                self.prompt = title;
+                self.prompt_cursor = grapheme_count(&self.prompt);
+                self.prompt_selection_anchor = None;
+                self.message = "Rename chapter · arrows/Home/End edit · Ctrl+A select all · Enter saves · Esc cancels".into();
+            } else {
+                self.message = "Select a scene or chapter heading to rename".into();
+            }
             return Ok(());
         }
         match outline_rows(self).get(self.selected).cloned() {
@@ -20909,23 +20927,34 @@ impl AppState {
                     "Heading title unchanged · enter a title or press Esc to cancel".into();
                 return Ok(());
             }
-            let node_id = match outline_rows(self).get(self.selected) {
-                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => *id,
-                _ => {
-                    self.message = "Select a section or chapter in Outline first".into();
-                    return Ok(());
-                }
+            let card_chapter = (self.workspace == Workspace::Cards)
+                .then_some(self.selected_card_chapter)
+                .flatten();
+            let node_id = match card_chapter {
+                Some((id, _)) => id,
+                None => match outline_rows(self).get(self.selected) {
+                    Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => *id,
+                    _ => {
+                        self.message = "Select a section or chapter in Outline first".into();
+                        return Ok(());
+                    }
+                },
             };
             let result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 self.app.rename_structural_node(node_id, &cmd)?;
                 self.refresh()?;
-                self.selected = outline_rows(self)
-                    .iter()
-                    .position(|row| {
-                        matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == node_id)
-                    })
-                    .unwrap_or(0);
-                self.message = format!("Renamed heading to “{cmd}”");
+                if self.workspace == Workspace::Cards {
+                    self.selected_card_chapter = Some((node_id, card_chapter.unwrap().1));
+                    self.message = format!("Renamed chapter to “{cmd}”");
+                } else {
+                    self.selected = outline_rows(self)
+                        .iter()
+                        .position(|row| {
+                            matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == node_id)
+                        })
+                        .unwrap_or(0);
+                    self.message = format!("Renamed heading to “{cmd}”");
+                }
                 Ok(())
             })();
             if let Err(error) = result {
@@ -43236,6 +43265,63 @@ mod tests {
                 .title,
             "The Turning Point"
         );
+    }
+
+    #[test]
+    fn generic_rename_action_also_renames_a_selected_cards_chapter_heading() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Old Chapter", 0).unwrap();
+        app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Cards;
+        state.selected_card_chapter = Some((chapter, true));
+
+        let rename = command_by_id("document.rename-heading").unwrap();
+        assert_eq!(state.command_disabled_reason(rename), None);
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        let entries = state.menu_visible_entries();
+        state.menu.as_mut().unwrap().selected = entries
+            .iter()
+            .position(|entry| entry.id == "document.rename-heading")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.mode, Some('J'));
+        assert_eq!(state.prompt, "Old Chapter");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        for character in "New Chapter Name".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        assert_eq!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .title,
+            "New Chapter Name"
+        );
+        assert_eq!(state.selected_card_chapter, Some((chapter, true)));
+        assert_eq!(state.workspace, Workspace::Cards);
     }
 
     #[test]
