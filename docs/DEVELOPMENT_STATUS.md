@@ -1,15 +1,16 @@
 # Writer's IDE Development Status
 
-## Current checkpoint — Unicode insertion policy model — 29 November 2026
+## Current checkpoint — Unicode policy controls and paste application — 29 November 2026
 
-Issue #78 now has a typed project-local policy foundation: Preserve, Review
-(the default), and Normalise only when every finding has an unambiguous safe
-replacement. Per-language overrides inherit through BCP 47 parent tags and
-validate before writing. The policy is stored atomically under the project and
-survives relocation. Core policy and app persistence tests pass; focused
-warnings-denied Clippy and formatting pass. This does not yet expose the policy
-through an author dialogue or apply it at insertion boundaries; those remain
-the next implementation work. No manuscript text is changed by this service.
+Issue #78's Preserve, Review (default), and safe Normalise policy is now
+available through Tools > Unicode Input Policy. Authors can choose the project
+default or language overrides, including inheritance. The active policy is
+applied to clipboard paste and external-text insertion. A production Linux PTY
+configures Normalise through the visible menu, copies unusual whitespace from
+the manuscript, deletes and pastes it, and verifies the normalised text and
+policy survive reopening. Focused dialogue/insertion tests and PTY passed.
+Import, AI, external-change boundaries, and generated-format text validation
+remain outstanding. Alpha UAT 54 remains frozen.
 
 ## Current checkpoint — pane outline selection follows document identity — 29 November 2026
 

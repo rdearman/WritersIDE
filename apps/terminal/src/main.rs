@@ -354,6 +354,20 @@ struct UnicodeScopePicker {
 }
 
 #[derive(Clone, Debug)]
+enum UnicodePolicyDialogStage {
+    Scope,
+    Policy { language: Option<String> },
+}
+
+#[derive(Clone, Debug)]
+struct UnicodePolicyDialog {
+    policy: story_core::unicode_hygiene::UnicodeHygienePolicy,
+    languages: Vec<String>,
+    stage: UnicodePolicyDialogStage,
+    selected: usize,
+}
+
+#[derive(Clone, Debug)]
 struct UnicodePasteReview {
     source_text: String,
     safe_text: Option<String>,
@@ -471,6 +485,7 @@ struct AppState {
     scene_open_picker: Option<SceneOpenPicker>,
     scene_status_picker: Option<SceneStatusPicker>,
     unicode_scope_picker: Option<UnicodeScopePicker>,
+    unicode_policy_dialog: Option<UnicodePolicyDialog>,
     unicode_paste_review: Option<UnicodePasteReview>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
@@ -633,6 +648,7 @@ struct RenderContextKey {
     structural_conversion: bool,
     bulk_node_insert: bool,
     unicode_paste_review: bool,
+    unicode_policy_dialog: bool,
     reference_focused: bool,
     editor_focus_mode: bool,
     references_hidden: bool,
@@ -658,6 +674,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         structural_conversion: state.structural_conversion.is_some(),
         bulk_node_insert: state.bulk_node_insert.is_some(),
         unicode_paste_review: state.unicode_paste_review.is_some(),
+        unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
         reference_focused: state.reference_focused,
         editor_focus_mode: state.editor_focus_mode,
         references_hidden: state.reference_panes_hidden,
@@ -1391,6 +1408,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
     &[
         "command.palette-open",
         "analysis.inspect-unicode",
+        "analysis.unicode-policy",
         "research.create",
         "research.remove-reference",
         "research.removed-references",
@@ -4271,6 +4289,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("analysis.coverage-remove", "Remove Coverage Rule", "Remove a coverage requirement by ID", "Plot", "coverage-remove", true),
         legacy_command("analysis.spellcheck", "Spell Check", "Check the current manuscript document with a local dictionary", "Review", "spellcheck", true),
         legacy_command("analysis.inspect-unicode", "Inspect Unicode", "Find unusual whitespace and invisible characters in the open manuscript document", "Tools", "unicode-inspect", false),
+        legacy_command("analysis.unicode-policy", "Unicode Input Policy…", "Choose how this project handles unusual characters pasted into manuscript text", "Tools", "unicode-policy", false),
         legacy_command("analysis.thesaurus", "Thesaurus", "Look up synonyms in an installed offline thesaurus", "Review", "thesaurus", true),
         legacy_command("proofread.grammar-check", "Grammar Check", "Check the current scene or manuscript using the offline grammar engine", "Review", "grammar-check", false),
         legacy_command("proofread.grammar-settings", "Grammar Settings", "Enable or disable proofreading categories, change severity, or exclude terms", "Review", "grammar-settings", false),
@@ -9151,6 +9170,7 @@ impl AppState {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -14497,6 +14517,132 @@ impl AppState {
         });
         self.menu = None;
         self.message = "Inspect Unicode · ↑/↓ scope · Enter scans · Esc cancels".into();
+    }
+    fn open_unicode_policy_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let policy = self.app.unicode_hygiene_policy()?;
+        let project = self.app.get_project()?;
+        let mut languages = BTreeSet::from([project.language_code.clone()]);
+        for scene in self.app.list_scenes(false)? {
+            languages.insert(scene.scene.effective_language_code(&project).to_owned());
+        }
+        for unit in self.app.list_content_units(false)? {
+            languages.insert(unit.effective_language_code(&project).to_owned());
+        }
+        languages.extend(policy.language_overrides.keys().cloned());
+        self.unicode_policy_dialog = Some(UnicodePolicyDialog {
+            policy,
+            languages: languages.into_iter().collect(),
+            stage: UnicodePolicyDialogStage::Scope,
+            selected: 0,
+        });
+        self.menu = None;
+        self.message =
+            "Unicode Input Policy · choose project default or a document language".into();
+        Ok(())
+    }
+    fn handle_unicode_policy_dialog_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = self.unicode_policy_dialog.take() else {
+            return Ok(());
+        };
+        let choices = match &dialog.stage {
+            UnicodePolicyDialogStage::Scope => 1 + dialog.languages.len(),
+            UnicodePolicyDialogStage::Policy { language: Some(_) } => 4,
+            UnicodePolicyDialogStage::Policy { language: None } => 3,
+        };
+        match key.code {
+            KeyCode::Esc => match dialog.stage {
+                UnicodePolicyDialogStage::Scope => {
+                    self.message = "Unicode input policy unchanged".into();
+                    return Ok(());
+                }
+                UnicodePolicyDialogStage::Policy { .. } => {
+                    dialog.stage = UnicodePolicyDialogStage::Scope;
+                    dialog.selected = 0;
+                    self.unicode_policy_dialog = Some(dialog);
+                    return Ok(());
+                }
+            },
+            KeyCode::Up | KeyCode::BackTab => {
+                dialog.selected = dialog.selected.saturating_sub(1);
+                self.unicode_policy_dialog = Some(dialog);
+                return Ok(());
+            }
+            KeyCode::Down | KeyCode::Tab => {
+                dialog.selected = (dialog.selected + 1).min(choices.saturating_sub(1));
+                self.unicode_policy_dialog = Some(dialog);
+                return Ok(());
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {}
+            _ => {
+                self.unicode_policy_dialog = Some(dialog);
+                return Ok(());
+            }
+        }
+
+        match dialog.stage {
+            UnicodePolicyDialogStage::Scope => {
+                let language = dialog
+                    .selected
+                    .checked_sub(1)
+                    .and_then(|index| dialog.languages.get(index).cloned());
+                let current = language
+                    .as_ref()
+                    .and_then(|language| dialog.policy.language_overrides.get(language).copied());
+                dialog.selected = current.map_or_else(
+                    || {
+                        if language.is_some() {
+                            3
+                        } else {
+                            unicode_policy_choice_index(dialog.policy.default)
+                        }
+                    },
+                    unicode_policy_choice_index,
+                );
+                dialog.stage = UnicodePolicyDialogStage::Policy { language };
+                self.unicode_policy_dialog = Some(dialog);
+            }
+            UnicodePolicyDialogStage::Policy { language } => {
+                let policy_choice_count = if language.is_some() { 4 } else { 3 };
+                if dialog.selected >= policy_choice_count {
+                    if let Some(language) = language.as_ref() {
+                        dialog.policy.language_overrides.remove(language);
+                    }
+                } else {
+                    let selected_policy = unicode_policy_from_choice(dialog.selected);
+                    if let Some(language) = language.as_ref() {
+                        dialog
+                            .policy
+                            .language_overrides
+                            .insert(language.clone(), selected_policy);
+                    } else {
+                        dialog.policy.default = selected_policy;
+                    }
+                }
+                match self.app.set_unicode_hygiene_policy(&dialog.policy) {
+                    Ok(()) => {
+                        let scope = match language.as_ref() {
+                            Some(language) => format!("{language} override"),
+                            None => "project default".into(),
+                        };
+                        self.message = format!(
+                            "Unicode input policy saved · {scope}: {}",
+                            if dialog.selected >= policy_choice_count {
+                                "inherit project default"
+                            } else {
+                                unicode_policy_label(unicode_policy_from_choice(dialog.selected))
+                            }
+                        );
+                    }
+                    Err(error) => {
+                        self.message = format!("Could not save Unicode input policy: {error}");
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     fn selected_unicode_branch(
         &self,
@@ -20001,6 +20147,11 @@ impl AppState {
                     }
                     if spec.id == "analysis.inspect-unicode" {
                         self.open_unicode_scope_picker();
+                        self.record_recent_command(spec.id);
+                        return Ok(());
+                    }
+                    if spec.id == "analysis.unicode-policy" {
+                        self.open_unicode_policy_dialog()?;
                         self.record_recent_command(spec.id);
                         return Ok(());
                     }
@@ -28792,6 +28943,49 @@ impl AppState {
         }
         let language = self.active_editor_language();
         let findings = story_core::unicode_hygiene::inspect(text, language.as_deref());
+        if findings.is_empty() {
+            return self.insert_text_direct_undoably(text, success);
+        }
+        let policy = match self.app.unicode_hygiene_policy() {
+            Ok(policy) => policy,
+            Err(error) => {
+                self.message = format!("Could not read Unicode input policy: {error}");
+                return false;
+            }
+        };
+        match policy.policy_for_language(language.as_deref()) {
+            story_core::unicode_hygiene::UnicodeInputPolicy::Preserve => {
+                return self.insert_text_direct_undoably(
+                    text,
+                    &format!("{success} · unusual text preserved"),
+                );
+            }
+            story_core::unicode_hygiene::UnicodeInputPolicy::Normalise
+                if findings
+                    .iter()
+                    .all(|finding| finding.suggested_replacement.is_some()) =>
+            {
+                let ranges = findings
+                    .iter()
+                    .map(|finding| finding.byte_range.clone())
+                    .collect::<Vec<_>>();
+                match story_core::unicode_hygiene::apply_selected(text, &findings, &ranges) {
+                    Ok(normalised) => {
+                        return self.insert_text_direct_undoably(
+                            &normalised,
+                            &format!("{success} · safe whitespace normalised by project policy"),
+                        );
+                    }
+                    Err(error) => {
+                        self.message =
+                            format!("Unicode text could not be safely normalised: {error}");
+                        return false;
+                    }
+                }
+            }
+            story_core::unicode_hygiene::UnicodeInputPolicy::Review
+            | story_core::unicode_hygiene::UnicodeInputPolicy::Normalise => {}
+        }
         if !findings.is_empty() {
             let safe_ranges = findings
                 .iter()
@@ -33244,6 +33438,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.unicode_scope_picker.is_some() {
         draw_unicode_scope_picker_overlay(f, s);
     }
+    if s.unicode_policy_dialog.is_some() {
+        draw_unicode_policy_dialog_overlay(f, s);
+    }
     draw_spelling_suggestions_overlay(f, s);
     if s.manuscript_status_settings.is_some() {
         draw_manuscript_status_settings_overlay(f, s);
@@ -33607,6 +33804,88 @@ fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         })
         .collect::<Vec<_>>();
     lines.push(Line::from("↑/↓ choose · Enter inspect · Esc cancel"));
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_unicode_policy_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.unicode_policy_dialog else {
+        return;
+    };
+    let area = f.area();
+    let width = area.width.saturating_sub(4).min(68);
+    let line_count = match &dialog.stage {
+        UnicodePolicyDialogStage::Scope => 1 + dialog.languages.len(),
+        UnicodePolicyDialogStage::Policy { language: Some(_) } => 4,
+        UnicodePolicyDialogStage::Policy { language: None } => 3,
+    };
+    let height = (line_count as u16 + 4).min(area.height.saturating_sub(2));
+    if width < 32 || height < 5 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Unicode Input Policy ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let labels = match &dialog.stage {
+        UnicodePolicyDialogStage::Scope => std::iter::once(format!(
+            "Project default · {}",
+            unicode_policy_label(dialog.policy.default)
+        ))
+        .chain(dialog.languages.iter().map(|language| {
+            let label = dialog
+                .policy
+                .language_overrides
+                .get(language)
+                .copied()
+                .map_or("Inherit project default", unicode_policy_label);
+            format!("{language} · {label}")
+        }))
+        .collect::<Vec<_>>(),
+        UnicodePolicyDialogStage::Policy { language } => {
+            let mut choices = vec![
+                unicode_policy_label(story_core::unicode_hygiene::UnicodeInputPolicy::Preserve)
+                    .to_owned(),
+                unicode_policy_label(story_core::unicode_hygiene::UnicodeInputPolicy::Review)
+                    .to_owned(),
+                unicode_policy_label(story_core::unicode_hygiene::UnicodeInputPolicy::Normalise)
+                    .to_owned(),
+            ];
+            if language.is_some() {
+                choices.push("Inherit project default".into());
+            }
+            choices
+        }
+    };
+    let mut lines = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            Line::from(Span::styled(
+                format!(
+                    "{} {label}",
+                    if index == dialog.selected { "▸" } else { " " }
+                ),
+                if index == dialog.selected {
+                    Style::default().fg(Color::White).bg(Color::Blue)
+                } else {
+                    Style::default()
+                },
+            ))
+        })
+        .collect::<Vec<_>>();
+    lines.push(Line::from(match dialog.stage {
+        UnicodePolicyDialogStage::Scope => "↑/↓ or Tab choose · Enter continue · Esc close",
+        UnicodePolicyDialogStage::Policy { .. } => "↑/↓ choose · Enter save · Esc back",
+    }));
     f.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -34527,6 +34806,32 @@ fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
         UnicodeInspectionScope::CurrentDocument => "Current document",
         UnicodeInspectionScope::SelectedBranch => "Selected branch",
         UnicodeInspectionScope::EntireManuscript => "Entire manuscript",
+    }
+}
+
+fn unicode_policy_choice_index(policy: story_core::unicode_hygiene::UnicodeInputPolicy) -> usize {
+    match policy {
+        story_core::unicode_hygiene::UnicodeInputPolicy::Preserve => 0,
+        story_core::unicode_hygiene::UnicodeInputPolicy::Review => 1,
+        story_core::unicode_hygiene::UnicodeInputPolicy::Normalise => 2,
+    }
+}
+
+fn unicode_policy_from_choice(index: usize) -> story_core::unicode_hygiene::UnicodeInputPolicy {
+    match index {
+        0 => story_core::unicode_hygiene::UnicodeInputPolicy::Preserve,
+        2 => story_core::unicode_hygiene::UnicodeInputPolicy::Normalise,
+        _ => story_core::unicode_hygiene::UnicodeInputPolicy::Review,
+    }
+}
+
+fn unicode_policy_label(policy: story_core::unicode_hygiene::UnicodeInputPolicy) -> &'static str {
+    match policy {
+        story_core::unicode_hygiene::UnicodeInputPolicy::Preserve => "Preserve unusual text",
+        story_core::unicode_hygiene::UnicodeInputPolicy::Review => "Review before insertion",
+        story_core::unicode_hygiene::UnicodeInputPolicy::Normalise => {
+            "Normalise only unambiguous whitespace"
+        }
     }
 }
 
@@ -40809,6 +41114,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.unicode_paste_review.is_some() {
         s.handle_unicode_paste_review_key(k);
+        return Ok(false);
+    }
+    if s.unicode_policy_dialog.is_some() {
+        s.handle_unicode_policy_dialog_key(k)?;
         return Ok(false);
     }
     if let Some(settings) = s.manuscript_status_settings.as_mut() {
@@ -50559,6 +50868,49 @@ mod tests {
     }
 
     #[test]
+    fn unicode_policy_dialog_saves_language_override_and_applies_explicit_insertion_policy() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let language = app.get_project().unwrap().language_code;
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        state.open_unicode_policy_dialog().unwrap();
+        state
+            .handle_unicode_policy_dialog_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_unicode_policy_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_unicode_policy_dialog_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_unicode_policy_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+
+        let policy = state.app.unicode_hygiene_policy().unwrap();
+        assert_eq!(
+            policy.language_overrides.get(&language),
+            Some(&story_core::unicode_hygiene::UnicodeInputPolicy::Normalise)
+        );
+        assert!(state.insert_text_undoably("A\u{00a0}B", "Pasted text"));
+        assert_eq!(state.editor.join("\n"), "A B");
+        assert!(state.unicode_paste_review.is_none());
+
+        let mut preserve = state.app.unicode_hygiene_policy().unwrap();
+        preserve.default = story_core::unicode_hygiene::UnicodeInputPolicy::Preserve;
+        preserve.language_overrides.remove(&language);
+        state.app.set_unicode_hygiene_policy(&preserve).unwrap();
+        assert!(state.insert_text_undoably("C\u{200b}D", "Pasted text"));
+        assert_eq!(state.editor.join("\n"), "A BC\u{200b}D");
+        assert!(state.unicode_paste_review.is_none());
+    }
+
+    #[test]
     fn pasted_text_is_reviewed_before_unicode_cleanup_and_preserves_literal_code() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("Paste Review");
@@ -51684,6 +52036,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -56050,6 +56403,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -56240,6 +56594,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -56538,6 +56893,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -56732,6 +57088,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57076,6 +57433,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57270,6 +57628,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -59166,6 +59525,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -59577,6 +59937,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -61231,6 +61592,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -61436,6 +61798,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -61693,6 +62056,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_policy_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,

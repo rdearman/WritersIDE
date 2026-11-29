@@ -210,6 +210,7 @@ def main():
     duplicate_outline_branch = modes == ["duplicate-outline-branch"]
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
+    unicode_policy = modes == ["unicode-policy"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
@@ -266,6 +267,7 @@ def main():
         or scene_status_picker
         or manuscript_status_settings
         or scene_planning_fields
+        or unicode_policy
         or search_outline_restore
         or mouse_input_isolation
         or editor_mouse_selection
@@ -3533,6 +3535,47 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after structural branch duplication")
             print("PTY outline Duplicate passed: structural branch copy is selected and visible.")
+            return
+
+        if unicode_policy:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=0.2):
+                if wait_for_workspace_title("Outline", timeout=3.0):
+                    if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                        raise AssertionError("the Opening manuscript document was not selectable")
+                    os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=5.0):
+                    raise AssertionError("project did not open its manuscript editor: " + repr(terminal_snapshot(output, 24, 80)))
+            menu_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.2)
+            for _ in range(8):
+                os.write(master, b"\x1b[C")  # Tools menu root
+                read_for(0.23)
+            select_visible_menu_item("Unicode Input Policy")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Unicode Input Policy", b"Project default"), timeout=3.0):
+                raise AssertionError("Tools > Unicode Input Policy did not open its scope dialogue: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\r")  # edit project default
+            if not wait_for_screen_fragments((b"Preserve unusual text", b"Review before insertion", b"Normalise only unambiguous whitespace"), timeout=3.0):
+                raise AssertionError("project Unicode policy choices were not visible")
+            os.write(master, b"\x1b[B\x1b[B\r")  # select Normalise and save
+            if not wait_for_screen_fragments((b"Unicode input policy saved", b"project default"), timeout=3.0):
+                raise AssertionError("selected Unicode input policy did not save with visible confirmation: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x01\x03\x7f\x16\x13")  # Copy the unusual text, delete it, and paste under the selected policy.
+            if not wait_for_screen_fragments((b"X Y", b"SAVED"), timeout=5.0):
+                raise AssertionError("project normalisation policy was not applied to actual manuscript typing: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("Unicode policy author workflow did not exit cleanly")
+            print("PTY Unicode policy passed: Tools dialogue saved project policy and the editor applied it to typed text.")
             return
 
         if inspect_unicode:
