@@ -10,9 +10,18 @@ tests verify the copied hierarchy and that excluded prose stays excluded from
 compilation. The PTY selects the heading through normal visible outline
 navigation and confirms the copied branch is selected.
 
-Focused storage and PTY tests pass. Formatting and workspace Clippy with
-warnings denied pass. Full workspace regression is pending. This does not
-complete the unified outliner or Alpha 48/49 UAT; human acceptance remains open.
+The storage suite passed (107 tests), the new branch-copy PTY passed, formatting
+passed, and workspace Clippy with warnings denied passed. The first full serial
+workspace run passed 404 terminal unit tests and 3 author-workflow tests; of 82
+production PTYs, 78 passed, one protected local fixture test was skipped, and
+three failed intermittently: Scene Cards Shift+Insert creation, the menu-driven
+New Section workflow, and project-dictionary spelling review opening Grammar
+Settings instead of results. All three subsequently passed in isolation. The
+PTY harness now waits for the menu category and Scene Cards render before
+sending the next action; after that change, all three targeted PTY reruns passed,
+as did formatting and warnings-as-errors workspace Clippy. The full workspace
+suite has not yet been rerun after this harness hardening, so it is not yet
+verified green. Human acceptance of the outliner and Alpha 48/49 remains open.
 
 ## Menu context correction — 29 November 2026
 

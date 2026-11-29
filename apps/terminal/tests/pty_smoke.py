@@ -469,6 +469,9 @@ def main():
             raise AssertionError("View menu did not identify the active Outline presentation")
         if not wait_for_screen_fragments((b"Included", b"Excluded"), menu_start, timeout=3.0):
             raise AssertionError("Scene Cards presentation did not render its Included and Excluded collections")
+        # Do not queue the next author action against the render that opened
+        # the view; wait through its normal input/render interval first.
+        read_for(0.22)
 
     def show_outline_tree_presentation():
         """Open the unified Outline through the visible View menu."""
@@ -1660,11 +1663,7 @@ def main():
                 raise AssertionError("project did not open in an authoring workspace; screen: " + repr(terminal_snapshot(output, 24, 80)))
             if not wait_for_workspace_title("Editor", timeout=3.0):
                 raise AssertionError("the Arrival document did not open")
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 6)  # Review menu root
-            read_for(0.2)
+            menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Spell Check")
             os.write(master, b"\r")
             if review_spellcheck_dictionary_recheck:
@@ -3880,9 +3879,13 @@ def main():
                 read_for(0.3)
             show_scene_cards_presentation()
 
+            read_for(0.22)
             os.write(master, b"\x1b[2;2~")  # Shift+Insert: New Chapter
-            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
-                raise AssertionError("Shift+Insert was not dispatched from Scene Cards")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=5.0):
+                raise AssertionError(
+                    "Shift+Insert was not dispatched from Scene Cards; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"Chapter Alpha\r")
             if not wait_for_screen_fragments((b"Chapter Alpha",), timeout=3.0):
                 raise AssertionError("Shift+Insert did not create Chapter Alpha")
