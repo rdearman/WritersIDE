@@ -1,5 +1,26 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — pane outline selection follows document identity — 29 November 2026
+
+Independent Outline and Scene Cards panes now preserve selection by stable
+chapter, section, scene, prose-unit or card-chapter identity. Pane focus
+restoration resolves that identity against the current hierarchy instead of
+trusting a row number that may have shifted after structural edits. The
+identity is also included in the project session snapshot, so split-pane
+selection survives close and reopen. A production PTY inserts and reorders a
+scene in pane 1, returns to pane 2, opens the previously selected scene and
+verifies the resulting manuscript order and saved prose. A state regression
+also verifies selection restoration after session reopen.
+
+Verification: workspace `cargo fmt --all -- --check` and Clippy with warnings
+denied passed. `cargo test --workspace --offline -- --test-threads=1` passed
+with the previously authorised loopback socket permission for the Ollama test:
+407 terminal unit tests, 3 integrated author workflows and 82 production PTYs
+passed; one protected local-corpus PTY was ignored because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. The focused pane PTY passed
+independently. Human UAT remains open. Next: continue full functional parity
+for independently focused panes and shared contextual command dispatch.
+
 ## Current checkpoint — explicit Unicode review at paste boundaries — 29 November 2026
 
 Clipboard paste and external text insertion now use the shared Unicode hygiene

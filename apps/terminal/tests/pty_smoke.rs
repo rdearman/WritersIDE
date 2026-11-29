@@ -2382,6 +2382,16 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
         reopened.load_scene_text(second_scene).unwrap().0,
         " The second pane retained its newly opened scene. Mira found the sealed letter."
     );
+    let reopened_scenes = reopened.list_scenes(false).unwrap();
+    let interlude_position = reopened_scenes
+        .iter()
+        .position(|row| row.scene.title == "Interlude")
+        .expect("the scene inserted and moved through the primary pane persists");
+    let later_position = reopened_scenes
+        .iter()
+        .position(|row| row.scene.id == second_scene)
+        .expect("the independently selected Later scene persists");
+    assert!(interlude_position < later_position);
     assert!(!reopened.scene_is_included(scene).unwrap());
     let nodes = reopened.list_structural_nodes().unwrap();
     assert!(nodes.iter().any(|node| node.title == "Chapter One"));

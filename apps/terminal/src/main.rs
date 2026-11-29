@@ -540,6 +540,7 @@ struct AppState {
     primary_pane_scroll: usize,
     primary_pane_workspace: Workspace,
     primary_pane_selected: usize,
+    primary_pane_selection_key: Option<String>,
     window_prefix_active: bool,
     window_layout_picker: Option<WindowLayoutPickerState>,
     reference_layout: ReferenceLayout,
@@ -721,6 +722,7 @@ struct ReferencePane {
     layout_id: Option<u64>,
     workspace: Workspace,
     selected: usize,
+    selection_key: Option<String>,
     source_key: String,
     scene_id: Option<SceneId>,
     title: String,
@@ -1470,6 +1472,8 @@ struct SessionSnapshot {
     primary_pane_workspace: Workspace,
     #[serde(default)]
     primary_pane_selected: usize,
+    #[serde(default)]
+    primary_pane_selection_key: Option<String>,
     cursor: (usize, usize),
     scroll: usize,
     selected: usize,
@@ -1539,6 +1543,8 @@ struct SessionSnapshot {
     reference_workspaces: Vec<Workspace>,
     #[serde(default)]
     reference_selections: Vec<usize>,
+    #[serde(default)]
+    reference_selection_keys: Vec<Option<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -9164,6 +9170,7 @@ impl AppState {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -9951,6 +9958,13 @@ impl AppState {
             primary_pane_scroll: self.primary_pane_scroll,
             primary_pane_workspace: self.primary_pane_workspace,
             primary_pane_selected: self.primary_pane_selected,
+            primary_pane_selection_key: if !self.reference_focused
+                && is_manuscript_outliner(self.workspace)
+            {
+                outliner_selection_key(self)
+            } else {
+                self.primary_pane_selection_key.clone()
+            },
             cursor: if self.reference_focused {
                 self.active_reference_pane()
                     .filter(|pane| pane.shared_scene)
@@ -10021,6 +10035,21 @@ impl AppState {
                 .reference_panes
                 .iter()
                 .map(|pane| pane.selected)
+                .collect(),
+            reference_selection_keys: self
+                .reference_panes
+                .iter()
+                .enumerate()
+                .map(|(index, pane)| {
+                    if self.reference_focused
+                        && index == self.active_reference
+                        && is_manuscript_outliner(self.workspace)
+                    {
+                        outliner_selection_key(self)
+                    } else {
+                        pane.selection_key.clone()
+                    }
+                })
                 .collect(),
             reference_follow_modes: self
                 .reference_panes
@@ -10164,6 +10193,7 @@ impl AppState {
         self.primary_pane_scroll = snapshot.primary_pane_scroll;
         self.primary_pane_workspace = snapshot.primary_pane_workspace;
         self.primary_pane_selected = snapshot.primary_pane_selected;
+        self.primary_pane_selection_key = snapshot.primary_pane_selection_key.clone();
         if self.editing_scene.is_some()
             && let Some((start, end)) = snapshot.narrowed_passage
         {
@@ -10460,6 +10490,11 @@ impl AppState {
                         .get(index)
                         .copied()
                         .unwrap_or(0),
+                    selection_key: snapshot
+                        .reference_selection_keys
+                        .get(index)
+                        .cloned()
+                        .flatten(),
                     source_key: value.clone(),
                     scene_id,
                     title,
@@ -10618,6 +10653,17 @@ impl AppState {
         } else {
             self.selected = snapshot.selected.min(self.scenes.len().saturating_sub(1));
         }
+        let focused_pane = self
+            .pane_layout
+            .as_ref()
+            .map_or(1, |layout| layout.focused());
+        let focused_selection_key = if focused_pane == 1 {
+            self.primary_pane_selection_key.clone()
+        } else {
+            self.active_reference_pane()
+                .and_then(|pane| pane.selection_key.clone())
+        };
+        self.restore_outliner_selection_key(focused_selection_key.as_deref());
         if stale_reference {
             self.message =
                 "Previous session restored; one removed scene or reading reference was skipped"
@@ -14176,6 +14222,9 @@ impl AppState {
             self.primary_pane_scroll = self.scroll;
             self.primary_pane_workspace = self.workspace;
             self.primary_pane_selected = self.selected;
+            if is_manuscript_outliner(self.workspace) {
+                self.primary_pane_selection_key = outliner_selection_key(self);
+            }
             let title = if self.workspace == Workspace::Editor {
                 self.editing_scene
                     .and_then(|id| self.app.get_scene(id).ok().map(|row| row.scene.title))
@@ -14202,6 +14251,7 @@ impl AppState {
                 layout_id: Some(new_id),
                 workspace: self.workspace,
                 selected: self.selected,
+                selection_key: outliner_selection_key(self),
                 source_key,
                 scene_id,
                 title: format!("{title} · second view"),
@@ -15305,6 +15355,75 @@ impl AppState {
         self.reference_focused = true;
         self.record_tutorial_action("reference-focus");
     }
+    fn restore_outliner_selection_key(&mut self, key: Option<&str>) {
+        let Some(key) = key else { return };
+        let Some((kind, identity)) = key.split_once(':') else {
+            return;
+        };
+        if self.workspace == Workspace::Outline {
+            let rows = outline_rows(self);
+            let row = match kind {
+                "section" | "chapter" => identity
+                    .parse::<uuid::Uuid>()
+                    .ok()
+                    .map(story_core::NodeId)
+                    .and_then(|id| {
+                        rows.iter().position(|row| match row {
+                            OutlineRow::Section { id: row_id, .. }
+                            | OutlineRow::Chapter { id: row_id, .. } => *row_id == id,
+                            _ => false,
+                        })
+                    }),
+                "scene" => identity
+                    .parse::<uuid::Uuid>()
+                    .ok()
+                    .map(SceneId)
+                    .and_then(|id| rows.iter().position(|row| *row == OutlineRow::Scene(id))),
+                "content-unit" => identity
+                    .parse::<uuid::Uuid>()
+                    .ok()
+                    .map(story_core::ContentUnitId)
+                    .and_then(|id| {
+                        rows.iter()
+                            .position(|row| *row == OutlineRow::ContentUnit(id))
+                    }),
+                _ => None,
+            };
+            if let Some(row) = row {
+                self.selected = row;
+            }
+        } else if self.workspace == Workspace::Cards {
+            if let Some(rest) = key.strip_prefix("card-chapter:") {
+                if let Some((id, included)) = rest.rsplit_once(':')
+                    && let (Ok(id), Some(included)) = (
+                        id.parse::<uuid::Uuid>(),
+                        match included {
+                            "included" => Some(true),
+                            "excluded" => Some(false),
+                            _ => None,
+                        },
+                    )
+                {
+                    let node_id = story_core::NodeId(id);
+                    if self.app.list_structural_nodes().is_ok_and(|nodes| {
+                        nodes
+                            .iter()
+                            .any(|node| node.id == node_id && node.kind == "chapter")
+                    }) {
+                        self.selected_card_chapter = Some((node_id, included));
+                    }
+                }
+            } else if kind == "scene"
+                && let Ok(id) = identity.parse::<uuid::Uuid>()
+                && let Some(index) = scene_card_ids(self)
+                    .iter()
+                    .position(|scene| *scene == SceneId(id))
+            {
+                self.selected = index;
+                self.selected_card_chapter = None;
+            }
+        }
+    }
     fn focus_manual_pane(&mut self, pane_id: u64) -> bool {
         let previous_workspace = self.workspace;
         let previous_pane = if self.reference_focused {
@@ -15363,12 +15482,20 @@ impl AppState {
             }
         }
         if previous_pane != pane_id {
+            let selection_key =
+                is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
             if previous_pane == 1 {
                 self.primary_pane_workspace = previous_workspace;
                 self.primary_pane_selected = self.selected;
+                if let Some(selection_key) = selection_key {
+                    self.primary_pane_selection_key = selection_key;
+                }
             } else if let Some(pane) = self.reference_panes.get_mut(self.active_reference) {
                 pane.workspace = previous_workspace;
                 pane.selected = self.selected;
+                if let Some(selection_key) = selection_key {
+                    pane.selection_key = selection_key;
+                }
             }
         }
         if let Some(layout) = self.pane_layout.as_mut() {
@@ -15387,8 +15514,15 @@ impl AppState {
             self.active_reference_pane()
                 .map_or(self.selected, |pane| pane.selected)
         };
+        let target_selection_key = if pane_id == 1 {
+            self.primary_pane_selection_key.clone()
+        } else {
+            self.active_reference_pane()
+                .and_then(|pane| pane.selection_key.clone())
+        };
         self.workspace = target_workspace;
         self.selected = target_selection;
+        self.restore_outliner_selection_key(target_selection_key.as_deref());
         if self.workspace == Workspace::Editor && previous_pane != pane_id {
             // A second view of the same scene keeps its own cursor in the
             // reference-pane slot. Scroll is independently stored directly
@@ -15566,6 +15700,7 @@ impl AppState {
                     layout_id: Some(focused),
                     workspace: Workspace::Editor,
                     selected: self.selected,
+                    selection_key: None,
                     source_key,
                     scene_id,
                     title,
@@ -15608,6 +15743,7 @@ impl AppState {
                 layout_id,
                 workspace: Workspace::Editor,
                 selected: self.selected,
+                selection_key: None,
                 source_key,
                 scene_id,
                 title,
@@ -15629,6 +15765,7 @@ impl AppState {
                 layout_id,
                 workspace: Workspace::Editor,
                 selected: self.selected,
+                selection_key: None,
                 source_key,
                 scene_id,
                 title,
@@ -38144,6 +38281,30 @@ fn selected_scene_for_workspace(s: &AppState) -> Option<SceneId> {
     }
 }
 
+fn outliner_selection_key(s: &AppState) -> Option<String> {
+    match s.workspace {
+        Workspace::Outline => match outline_rows(s).get(s.selected)? {
+            OutlineRow::Section { id, .. } => Some(format!("section:{id}")),
+            OutlineRow::Chapter { id, .. } => Some(format!("chapter:{id}")),
+            OutlineRow::Scene(id) => Some(format!("scene:{id}")),
+            OutlineRow::ContentUnit(id) => Some(format!("content-unit:{id}")),
+        },
+        Workspace::Cards => {
+            if let Some((id, included)) = s.selected_card_chapter {
+                Some(format!(
+                    "card-chapter:{id}:{}",
+                    if included { "included" } else { "excluded" }
+                ))
+            } else {
+                scene_card_ids(s)
+                    .get(s.selected)
+                    .map(|id| format!("scene:{id}"))
+            }
+        }
+        _ => None,
+    }
+}
+
 fn toggle_scene_selection(s: &mut AppState, scene: SceneId) {
     if !s.selected_scenes.remove(&scene) {
         s.selected_scenes.insert(scene);
@@ -51542,6 +51703,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -55907,6 +56069,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -56096,6 +56259,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -56393,6 +56557,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -56586,6 +56751,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -56929,6 +57095,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -57122,6 +57289,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -59017,6 +59185,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -59427,6 +59596,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -61080,6 +61250,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -61284,6 +61455,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -61540,6 +61712,7 @@ mod tests {
             primary_pane_scroll: 0,
             primary_pane_workspace: Workspace::Editor,
             primary_pane_selected: 0,
+            primary_pane_selection_key: None,
             reference_layout: ReferenceLayout::Auto,
             reference_panes_hidden: false,
             reference_swapped: false,
@@ -65916,6 +66089,7 @@ mod tests {
             layout_id: Some(reference_id),
             workspace: Workspace::Editor,
             selected: 0,
+            selection_key: None,
             source_key: "outline:project".into(),
             scene_id: None,
             title: "Field Notes".into(),
@@ -65971,6 +66145,73 @@ mod tests {
     }
 
     #[test]
+    fn independent_outline_pane_restores_selection_by_identity_after_rows_shift() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let later = app.create_scene(chapter, "Later", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.selected = 0;
+        state.primary_pane_workspace = Workspace::Outline;
+
+        let mut layout = pane_layout::PaneLayout::default();
+        let second_pane = layout
+            .split(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                state.pane_bounds,
+                18,
+                6,
+            )
+            .unwrap();
+        state.reference_panes.push(ReferencePane {
+            layout_id: Some(second_pane),
+            workspace: Workspace::Outline,
+            selected: 2,
+            selection_key: Some(format!("scene:{later}")),
+            source_key: "outline:project".into(),
+            scene_id: None,
+            title: "Outline".into(),
+            content: String::new(),
+            scroll: 0,
+            follow_context: false,
+            shared_scene: false,
+            cursor: (0, 0),
+            selection_anchor: None,
+            text_selection_anchor: None,
+            proofreading: None,
+            spelling: None,
+            unicode: None,
+            thesaurus: None,
+        });
+        state.pane_layout = Some(layout);
+
+        state
+            .app
+            .create_scene(chapter, "Inserted Ahead", 1)
+            .unwrap();
+        state.refresh().unwrap();
+        assert!(state.focus_manual_pane(second_pane));
+
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(state.active_scene(), Some(later));
+        assert_eq!(state.selected, 3);
+        assert_ne!(state.active_scene(), Some(first));
+
+        state.save_session().unwrap();
+        let reopened_app = WriterApp::open_project(&project).unwrap();
+        let mut reopened = AppState::new(reopened_app, default_bindings());
+        reopened.restore_session().unwrap();
+        assert!(reopened.reference_focused);
+        assert_eq!(reopened.workspace, Workspace::Outline);
+        assert_eq!(reopened.active_scene(), Some(later));
+    }
+
+    #[test]
     fn named_window_layout_load_missing_view_or_invalid_name_leaves_layout_unchanged() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
@@ -65993,6 +66234,7 @@ mod tests {
             layout_id: Some(reference_id),
             workspace: Workspace::Editor,
             selected: 0,
+            selection_key: None,
             source_key: "research:missing-later".into(),
             scene_id: None,
             title: "Reference".into(),

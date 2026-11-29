@@ -732,12 +732,68 @@ def main():
             select_visible_menu_item("Switch View…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Switch View >",), return_outline_start, timeout=3.0):
-                raise AssertionError("Switch View could not be reopened from Characters")
+                raise AssertionError(
+                    "Switch View could not be reopened from Characters; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"Outline\r")
             if not wait_for_screen_fragments(
                 (b"Pane 2", b"Outline", b"Arrival"), return_outline_start, timeout=3.0
             ):
                 raise AssertionError("Characters pane could not return to the functional Outline")
+
+            # Pane 2 selects Later by identity. Pane 1 then inserts a scene
+            # before it; returning to pane 2 must still select Later rather
+            # than the item that inherited its old row number.
+            if not move_outline_selection_until(lambda row: "Later" in row, "down"):
+                raise AssertionError("pane 2 could not select the Later scene before leaving it")
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"Editor", b"Arrival"), timeout=3.0):
+                raise AssertionError("pane 1 did not restore its manuscript editor")
+            primary_outline_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 5)
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), primary_outline_start, timeout=3.0):
+                raise AssertionError("pane 1 could not switch to the manuscript outline")
+            os.write(master, b"Outline\r")
+            if not wait_for_screen_fragments((b"Pane 1", b"Outline", b"Arrival"), primary_outline_start, timeout=3.0):
+                raise AssertionError("pane 1 did not restore Arrival in the interactive outline")
+            insertion_start = len(output)
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New scene",), menu_start, timeout=3.0):
+                raise AssertionError("primary outline could not create a scene before the row shift")
+            os.write(master, b"Interlude\r")
+            if not wait_for_screen_fragments((b"Interlude",), insertion_start, timeout=3.0):
+                raise AssertionError("inserted scene did not appear in the primary outline")
+            reorder_start = len(output)
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Move Item Earlier")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Interlude",), reorder_start, timeout=3.0):
+                raise AssertionError("the newly created scene could not be reordered before Later")
+            os.write(master, b"\x1c2")
+            identity_restore_start = len(output)
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Later"), identity_restore_start, timeout=3.0):
+                raise AssertionError("pane 2 lost its Later selection after the outline rows shifted")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Editor", b"Later", b"Mira found the sealed letter."), identity_restore_start, timeout=3.0):
+                raise AssertionError("pane 2 restored a row number instead of the selected Later scene")
+            pane_outline_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 5)
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), pane_outline_start, timeout=3.0):
+                raise AssertionError("pane 2 could not return from Later to its outline")
+            os.write(master, b"Outline\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Later"), pane_outline_start, timeout=3.0):
+                raise AssertionError("pane 2 did not retain the Later selection after reopening Outline")
 
             # Pane management remains available from the Outline workspace
             # through the named View menu, not only while editing prose.
@@ -765,10 +821,8 @@ def main():
                 raise AssertionError("secondary pane did not restore its interactive Outline")
             os.write(master, b"\x1b[H")
             read_for(0.25)
-            os.write(master, b"\x1b[B")
-            read_for(0.25)
-            os.write(master, b"\x1b[B")
-            read_for(0.25)
+            if not move_outline_selection_until(lambda row: "Later" in row, "down"):
+                raise AssertionError("the independent Outline could not navigate to the Later scene")
             editor_start = len(output)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Editor", b"Later", b"Mira found the sealed letter."), editor_start, timeout=3.0):
