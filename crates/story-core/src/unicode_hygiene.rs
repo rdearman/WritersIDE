@@ -6,6 +6,72 @@
 
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
+
+/// Project policy for unusual whitespace encountered at a controlled text
+/// insertion boundary. Normalisation remains explicit; inspection never
+/// changes canonical manuscript text by itself.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnicodeInputPolicy {
+    /// Preserve inserted bytes without opening a review.
+    Preserve,
+    /// Pause for author review when unusual characters are present.
+    #[default]
+    Review,
+    /// Apply only fully unambiguous, source-mapped safe whitespace changes.
+    Normalise,
+}
+
+/// Project-local insertion policy, with optional document-language overrides.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UnicodeHygienePolicy {
+    pub default: UnicodeInputPolicy,
+    pub language_overrides: std::collections::BTreeMap<String, UnicodeInputPolicy>,
+}
+
+impl Default for UnicodeHygienePolicy {
+    fn default() -> Self {
+        Self {
+            default: UnicodeInputPolicy::Review,
+            language_overrides: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+impl UnicodeHygienePolicy {
+    pub fn policy_for_language(&self, language: Option<&str>) -> UnicodeInputPolicy {
+        let Some(language) = language else {
+            return self.default;
+        };
+        let mut candidate = language;
+        loop {
+            if let Some((_, policy)) = self
+                .language_overrides
+                .iter()
+                .find(|(tag, _)| tag.eq_ignore_ascii_case(candidate))
+            {
+                return *policy;
+            }
+            let Some((parent, _)) = candidate.rsplit_once('-') else {
+                break;
+            };
+            candidate = parent;
+        }
+        self.default
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for language in self.language_overrides.keys() {
+            if !super::is_valid_language_tag(language) {
+                return Err(format!("invalid BCP 47 language override '{language}'"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HygieneAction {
     /// A line ending may be normalised to the canonical LF representation.
@@ -476,6 +542,49 @@ fn classify(ch: char) -> Option<(&'static str, &'static str, HygieneAction, Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_policy_defaults_to_review_and_language_overrides_inherit_by_tag() {
+        let mut policy = UnicodeHygienePolicy::default();
+        assert_eq!(
+            policy.policy_for_language(Some("en-GB")),
+            UnicodeInputPolicy::Review
+        );
+        policy.default = UnicodeInputPolicy::Preserve;
+        policy
+            .language_overrides
+            .insert("fr".into(), UnicodeInputPolicy::Normalise);
+        policy
+            .language_overrides
+            .insert("en-GB".into(), UnicodeInputPolicy::Review);
+
+        assert_eq!(
+            policy.policy_for_language(Some("en-GB")),
+            UnicodeInputPolicy::Review
+        );
+        assert_eq!(
+            policy.policy_for_language(Some("en-GB-x-private")),
+            UnicodeInputPolicy::Review
+        );
+        assert_eq!(
+            policy.policy_for_language(Some("fr-CA")),
+            UnicodeInputPolicy::Normalise
+        );
+        assert_eq!(
+            policy.policy_for_language(Some("it-IT")),
+            UnicodeInputPolicy::Preserve
+        );
+        assert_eq!(
+            policy.policy_for_language(None),
+            UnicodeInputPolicy::Preserve
+        );
+        assert!(policy.validate().is_ok());
+
+        policy
+            .language_overrides
+            .insert("en--GB".into(), UnicodeInputPolicy::Review);
+        assert!(policy.validate().is_err());
+    }
 
     #[test]
     fn strict_english_inspection_classifies_spacing_controls_and_line_endings() {

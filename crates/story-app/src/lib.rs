@@ -550,6 +550,12 @@ pub struct ChronologyPreferences {
     pub missing_scene_time_prompt_dismissed: bool,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+struct UnicodeHygienePolicyFile {
+    version: u16,
+    policy: story_core::unicode_hygiene::UnicodeHygienePolicy,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 struct ChronologyPreferencesFile {
     version: u16,
@@ -1658,6 +1664,56 @@ impl WriterApp {
                 .store
                 .project_root()
                 .join(".writers-ide/chronology.toml"),
+            source.as_bytes(),
+        )
+    }
+    pub fn unicode_hygiene_policy(
+        &self,
+    ) -> Result<story_core::unicode_hygiene::UnicodeHygienePolicy> {
+        let path = self
+            .store
+            .project_root()
+            .join(".writers-ide/unicode-hygiene.toml");
+        let source = match fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(story_core::unicode_hygiene::UnicodeHygienePolicy::default());
+            }
+            Err(error) => {
+                return Err(AppError::Preferences(format!(
+                    "read Unicode hygiene policy: {error}"
+                )));
+            }
+        };
+        let file: UnicodeHygienePolicyFile = toml::from_str(&source).map_err(|error| {
+            AppError::Preferences(format!("invalid Unicode hygiene policy: {error}"))
+        })?;
+        if file.version != 1 {
+            return Err(AppError::Preferences(format!(
+                "unsupported Unicode hygiene policy version {}",
+                file.version
+            )));
+        }
+        file.policy.validate().map_err(AppError::Preferences)?;
+        Ok(file.policy)
+    }
+    pub fn set_unicode_hygiene_policy(
+        &mut self,
+        policy: &story_core::unicode_hygiene::UnicodeHygienePolicy,
+    ) -> Result<()> {
+        policy.validate().map_err(AppError::Preferences)?;
+        let file = UnicodeHygienePolicyFile {
+            version: 1,
+            policy: policy.clone(),
+        };
+        let source = toml::to_string_pretty(&file).map_err(|error| {
+            AppError::Preferences(format!("serialize Unicode hygiene policy: {error}"))
+        })?;
+        write_project_file_atomically(
+            &self
+                .store
+                .project_root()
+                .join(".writers-ide/unicode-hygiene.toml"),
             source.as_bytes(),
         )
     }
@@ -7226,6 +7282,43 @@ mod tests {
             reopened.chronology_preferences().unwrap(),
             prompt_preferences
         );
+    }
+
+    #[test]
+    fn unicode_hygiene_policy_is_project_local_validated_and_survives_relocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let mut policy = app.unicode_hygiene_policy().unwrap();
+        assert_eq!(
+            policy.default,
+            story_core::unicode_hygiene::UnicodeInputPolicy::Review
+        );
+        policy.default = story_core::unicode_hygiene::UnicodeInputPolicy::Preserve;
+        policy.language_overrides.insert(
+            "en-GB".into(),
+            story_core::unicode_hygiene::UnicodeInputPolicy::Review,
+        );
+        policy.language_overrides.insert(
+            "fr".into(),
+            story_core::unicode_hygiene::UnicodeInputPolicy::Normalise,
+        );
+        app.set_unicode_hygiene_policy(&policy).unwrap();
+        drop(app);
+
+        let relocated = dir.path().join("Relocated Novel");
+        fs::rename(&project, &relocated).unwrap();
+        let mut reopened = WriterApp::open_project(&relocated).unwrap();
+        assert_eq!(reopened.unicode_hygiene_policy().unwrap(), policy);
+
+        let mut invalid = policy.clone();
+        invalid.language_overrides.insert(
+            "en--GB".into(),
+            story_core::unicode_hygiene::UnicodeInputPolicy::Review,
+        );
+        assert!(reopened.set_unicode_hygiene_policy(&invalid).is_err());
+        assert_eq!(reopened.unicode_hygiene_policy().unwrap(), policy);
+        assert!(invalid.validate().is_err());
     }
 
     #[test]
