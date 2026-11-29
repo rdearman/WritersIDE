@@ -195,6 +195,63 @@ fn structural_move_to_reparents_a_chapter_branch_through_the_production_pty() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn prose_move_to_changes_heading_owner_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::ContentUnitKind;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Prose Move Project");
+    let mut app = WriterApp::create_project(&project, "Prose Move").unwrap();
+    let first = app.create_section("Part One", 0).unwrap();
+    let second = app.create_section("Part Two", 1).unwrap();
+    let prose = app
+        .create_content_unit(
+            ContentUnitKind::SectionBody,
+            "Opening prose",
+            Some(first),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(prose).unwrap();
+    app.save_content_unit_text(
+        prose,
+        Some(&hash),
+        "This prose remains attached after its move.",
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("prose-move")
+        .output()
+        .expect("move a prose document through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "prose Move To PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let moved = reopened.get_content_unit(prose).unwrap();
+    assert_eq!(moved.parent_id, Some(second));
+    assert_eq!(moved.position, 0);
+    assert_eq!(
+        reopened.load_content_unit_text(prose).unwrap().0,
+        "This prose remains attached after its move."
+    );
+}
+
+#[cfg(target_os = "linux")]
 fn lock_pty_test() -> std::sync::MutexGuard<'static, ()> {
     PTY_TEST_LOCK
         .lock()

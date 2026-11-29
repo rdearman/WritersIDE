@@ -1826,6 +1826,14 @@ impl WriterApp {
             .store
             .create_content_unit(kind, title, parent, position, target_words)?)
     }
+    pub fn move_content_unit(
+        &mut self,
+        id: ContentUnitId,
+        parent: Option<NodeId>,
+        position: u32,
+    ) -> Result<()> {
+        Ok(self.store.move_content_unit(id, parent, position)?)
+    }
     pub fn get_content_unit(&self, id: ContentUnitId) -> Result<story_storage::ContentUnitRecord> {
         Ok(self.store.get_content_unit(id)?)
     }

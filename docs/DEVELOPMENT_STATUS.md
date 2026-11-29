@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Post Alpha UAT 51 — prose document Move To — 29 November 2026
+
+The live outline Move To action now also rehomes visible section-prose
+ documents between compatible sections. The storage operation is transactional,
+ validates owner types, preserves the content-unit identity and manuscript file,
+ retains text and target words, and compacts sibling positions. Cancel leaves the
+original parent/order untouched. This change is after the frozen Alpha UAT 51
+commit and is not included in that bundle.
+
+Verification: storage persistence/compatibility test, focused terminal outline
+regression, and a production Linux PTY which selects a section prose document,
+moves it through Outline > Move To, saves, closes, reopens and verifies its
+owner, order, identity and text all passed. Formatting, workspace Clippy with
+warnings denied and `git diff --check` passed. A full workspace run is pending
+for this new code checkpoint. Prose in a chapter is attached to its chapter
+heading and is moved with that heading; the standalone Move To chooser is for
+separately addressable section prose documents.
+
 ## Alpha UAT 51 — post Alpha 48 authoring corrections — 29 November 2026
 
 Frozen Linux x86_64 bundle: `test-builds/alpha-uat-51-08a6c9d/`, built from

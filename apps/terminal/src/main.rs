@@ -384,6 +384,7 @@ struct AppState {
     selected_card_chapter: Option<(story_core::NodeId, bool)>,
     scene_move_target: Option<SceneId>,
     structural_move_target: Option<NodeId>,
+    prose_move_target: Option<story_core::ContentUnitId>,
     editor: Vec<String>,
     editing_scene: Option<SceneId>,
     editing_content_unit: Option<story_core::ContentUnitId>,
@@ -8911,6 +8912,7 @@ impl AppState {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -18651,11 +18653,15 @@ impl AppState {
             && !(self.workspace == Workspace::Outline
                 && matches!(
                     outline_rows(self).get(self.selected),
-                    Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+                    Some(
+                        OutlineRow::Section { .. }
+                            | OutlineRow::Chapter { .. }
+                            | OutlineRow::ContentUnit(_)
+                    )
                 )
                 || self.workspace == Workspace::Cards && self.selected_card_chapter.is_none())
         {
-            return Some("Select a scene, section or chapter in the manuscript Outline first");
+            return Some("Select a manuscript item that can be moved first");
         }
         if spec.id == "scene.restore" {
             return if self.workspace != Workspace::Cards || !self.removed_scenes_list {
@@ -19609,6 +19615,45 @@ impl AppState {
             );
             return Ok(());
         }
+        if let Workspace::Outline = self.workspace
+            && let Some(OutlineRow::ContentUnit(unit_id)) = outline_rows(self).get(self.selected)
+        {
+            let unit_id = *unit_id;
+            let unit = self.app.get_content_unit(unit_id)?;
+            let destinations = self.content_unit_move_destinations(unit_id)?;
+            if destinations.is_empty() {
+                self.message = match unit.kind {
+                    story_core::ContentUnitKind::ChapterBody => {
+                        "There are no other chapters to move this prose document to".into()
+                    }
+                    story_core::ContentUnitKind::SectionBody => {
+                        "There are no other sections to move this prose document to".into()
+                    }
+                    _ => "This publication matter can only be reordered within its current list"
+                        .into(),
+                };
+                return Ok(());
+            }
+            self.prose_move_target = Some(unit_id);
+            self.scene_move_target = None;
+            self.structural_move_target = None;
+            self.selected = destinations
+                .iter()
+                .position(|(node, _)| Some(*node) == unit.parent_id)
+                .unwrap_or(0);
+            self.mode = Some('M');
+            self.prompt = "↑/↓ choose destination · Enter moves prose · Esc cancels".into();
+            self.message = format!(
+                "Move ‘{}’ to: {}",
+                unit.title,
+                destinations
+                    .iter()
+                    .map(|(_, label)| label.as_str())
+                    .collect::<Vec<_>>()
+                    .join("  |  ")
+            );
+            return Ok(());
+        }
         let Some(scene) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before choosing Move Scene".into();
             return Ok(());
@@ -19677,6 +19722,57 @@ impl AppState {
             return Err("this outline item cannot be moved as a structural branch".into());
         }
         Ok(destinations)
+    }
+
+    fn content_unit_move_destinations(
+        &self,
+        moving: story_core::ContentUnitId,
+    ) -> Result<Vec<(NodeId, String)>, Box<dyn std::error::Error>> {
+        let unit = self.app.get_content_unit(moving)?;
+        let required_kind = match unit.kind {
+            story_core::ContentUnitKind::ChapterBody => "chapter",
+            story_core::ContentUnitKind::SectionBody => "section",
+            _ => return Ok(Vec::new()),
+        };
+        Ok(self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .filter(|node| node.kind == required_kind)
+            .map(|node| (node.id, node.title))
+            .collect())
+    }
+
+    fn commit_prose_move_to_selected_destination(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let moving = self.prose_move_target.ok_or("no prose document selected")?;
+        let destinations = self.content_unit_move_destinations(moving)?;
+        let (parent, title) = destinations
+            .get(self.selected)
+            .cloned()
+            .ok_or("no compatible outline destination selected")?;
+        let unit = self.app.get_content_unit(moving)?;
+        let position = self
+            .app
+            .list_content_units(false)?
+            .iter()
+            .filter(|candidate| candidate.parent_id == Some(parent) && candidate.id != moving)
+            .count() as u32;
+        self.app.move_content_unit(moving, Some(parent), position)?;
+        self.refresh()?;
+        self.selected = outline_rows(self)
+            .iter()
+            .position(|row| *row == OutlineRow::ContentUnit(moving))
+            .unwrap_or(self.selected);
+        self.prose_move_target = None;
+        self.mode = None;
+        self.prompt.clear();
+        self.message = format!(
+            "Moved ‘{}’ to ‘{title}’ · prose identity and content preserved",
+            unit.title
+        );
+        Ok(())
     }
 
     fn commit_structural_move_to_selected_destination(
@@ -40665,6 +40761,45 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if s.mode == Some('M') {
+            if let Some(moving) = s.prose_move_target {
+                let destinations = s.content_unit_move_destinations(moving)?;
+                match k.code {
+                    KeyCode::Esc => {
+                        s.prose_move_target = None;
+                        s.mode = None;
+                        s.prompt.clear();
+                        s.selected = outline_rows(s)
+                            .iter()
+                            .position(|row| *row == OutlineRow::ContentUnit(moving))
+                            .unwrap_or(s.selected);
+                        s.message = "Move cancelled · prose stayed in its original place".into();
+                    }
+                    KeyCode::Up if !destinations.is_empty() => {
+                        s.selected = s.selected.saturating_sub(1);
+                        s.message = format!(
+                            "Move prose to ‘{}’ · Enter moves · Esc cancels",
+                            destinations[s.selected].1
+                        );
+                    }
+                    KeyCode::Down if !destinations.is_empty() => {
+                        s.selected = (s.selected + 1).min(destinations.len() - 1);
+                        s.message = format!(
+                            "Move prose to ‘{}’ · Enter moves · Esc cancels",
+                            destinations[s.selected].1
+                        );
+                    }
+                    KeyCode::Enter if !destinations.is_empty() => {
+                        if let Err(error) = s.commit_prose_move_to_selected_destination() {
+                            s.prose_move_target = None;
+                            s.mode = None;
+                            s.prompt.clear();
+                            s.message = format!("Prose document was not moved: {error}");
+                        }
+                    }
+                    _ => {}
+                }
+                return Ok(false);
+            }
             if s.structural_move_target.is_some() {
                 let moving = s.structural_move_target.unwrap();
                 let destinations = s.structural_move_destinations(moving)?;
@@ -49708,6 +49843,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec!["text".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
@@ -54062,6 +54198,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec!["alpha".into(), "beta".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
@@ -54248,6 +54385,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec!["hello".into()],
             editing_scene: None,
             editing_content_unit: None,
@@ -54542,6 +54680,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new(), "next".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
@@ -54732,6 +54871,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -55072,6 +55212,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -55262,6 +55403,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -57147,6 +57289,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -57554,6 +57697,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -59208,6 +59352,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -59409,6 +59554,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
@@ -59662,6 +59808,7 @@ mod tests {
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
+            prose_move_target: None,
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,

@@ -197,6 +197,7 @@ def main():
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
+    prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
@@ -258,6 +259,7 @@ def main():
         or mouse_input_isolation
         or editor_mouse_selection
         or structural_move
+        or prose_move
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3065,6 +3067,46 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after structural Move To")
             print("PTY structural Move To passed: chapter branch reparented through Outline > Move To.")
+            return
+
+        if prose_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Opening prose" in row, "down"):
+                raise AssertionError(
+                    "the chapter prose document was not selectable in Outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            start = open_outline_menu()
+            select_visible_menu_item("Move To…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Move", b"Part One"), start, timeout=3.0):
+                raise AssertionError(
+                    "Move To did not offer compatible chapters for prose; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[B")  # Part One → Part Two.
+            read_for(0.2)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Moved", b"Part Two"), start, timeout=3.0):
+                raise AssertionError(
+                    "Move To did not confirm the prose destination; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("prose Move To workflow did not save")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after prose Move To")
+            print("PTY prose Move To passed: chapter prose moved through Outline > Move To and saved.")
             return
 
         if convert_outline_item:

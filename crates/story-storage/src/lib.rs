@@ -3431,6 +3431,141 @@ impl ProjectStore {
         transaction.commit()?;
         Ok(id)
     }
+
+    /// Rehome an editable manuscript prose document without changing its
+    /// identity, file, text, inclusion state, language, or metadata. Only
+    /// documents with compatible owners can be moved: chapter prose between
+    /// chapters, section prose between sections, and front/back matter within
+    /// their own root-level collections.
+    pub fn move_content_unit(
+        &mut self,
+        id: ContentUnitId,
+        new_parent: Option<NodeId>,
+        position: u32,
+    ) -> Result<()> {
+        let (kind, old_parent, archived): (String, Option<String>, bool) = self
+            .conn
+            .query_row(
+                "SELECT kind,parent_node_id,archived FROM content_unit WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(|_| StorageError::NotFound(format!("content unit {id}")))?;
+        if archived {
+            return Err(StorageError::Invalid(
+                "restore this prose document before moving it".into(),
+            ));
+        }
+
+        let expected_parent_kind = match kind.as_str() {
+            "chapter_body" => Some("chapter"),
+            "section_body" => Some("section"),
+            "front_matter" | "back_matter" => None,
+            other => {
+                return Err(StorageError::Invalid(format!(
+                    "unsupported prose document kind {other}"
+                )));
+            }
+        };
+        if let Some(parent) = new_parent {
+            let actual_kind: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                    [parent.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if actual_kind.as_deref() != expected_parent_kind {
+                return Err(StorageError::Invalid(match expected_parent_kind {
+                    Some("chapter") => "chapter prose can only be moved to a chapter".into(),
+                    Some("section") => "section prose can only be moved to a section".into(),
+                    _ => "front and back matter must remain at the manuscript root".into(),
+                }));
+            }
+        } else if expected_parent_kind.is_some() {
+            return Err(StorageError::Invalid(
+                "chapter and section prose must remain attached to a compatible heading".into(),
+            ));
+        }
+
+        let new_parent_text = new_parent.map(|parent| parent.to_string());
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let sibling_ids = |parent: Option<&str>, kind: &str| -> Result<Vec<String>> {
+            let mut query = if parent.is_some() {
+                tx.prepare(
+                    "SELECT id FROM content_unit WHERE parent_node_id=?1 AND archived=0 ORDER BY position,id",
+                )?
+            } else {
+                tx.prepare(
+                    "SELECT id FROM content_unit WHERE parent_node_id IS NULL AND kind=?1 AND archived=0 ORDER BY position,id",
+                )?
+            };
+            let key = parent.unwrap_or(kind);
+            Ok(query
+                .query_map([key], |row| row.get(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?)
+        };
+        let mut source = sibling_ids(old_parent.as_deref(), &kind)?;
+        source.retain(|sibling| sibling != &id.to_string());
+        let mut destination = if old_parent == new_parent_text {
+            source.clone()
+        } else {
+            sibling_ids(new_parent_text.as_deref(), &kind)?
+        };
+        destination.retain(|sibling| sibling != &id.to_string());
+        if position as usize > destination.len() {
+            return Err(StorageError::Invalid(
+                "position beyond prose document list".into(),
+            ));
+        }
+        destination.insert(position as usize, id.to_string());
+
+        let mut affected = source.clone();
+        if old_parent != new_parent_text {
+            affected.extend(destination.iter().cloned());
+        } else {
+            affected.clone_from(&destination);
+        }
+        let maximum: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(position),-1) FROM content_unit",
+            [],
+            |row| row.get(0),
+        )?;
+        let offset = maximum
+            .checked_add(affected.len() as i64)
+            .and_then(|value| value.checked_add(100))
+            .ok_or_else(|| StorageError::Invalid("prose position space exhausted".into()))?;
+        for (index, sibling) in affected.iter().enumerate() {
+            tx.execute(
+                "UPDATE content_unit SET position=?2 WHERE id=?1",
+                params![sibling, offset + index as i64],
+            )?;
+        }
+        if old_parent != new_parent_text {
+            tx.execute(
+                "UPDATE content_unit SET parent_node_id=?2,updated_at=?3 WHERE id=?1",
+                params![id.to_string(), new_parent_text, now()],
+            )?;
+            for (index, sibling) in source.iter().enumerate() {
+                tx.execute(
+                    "UPDATE content_unit SET position=?2 WHERE id=?1",
+                    params![sibling, index as i64],
+                )?;
+            }
+        }
+        for (index, sibling) in destination.iter().enumerate() {
+            tx.execute(
+                "UPDATE content_unit SET parent_node_id=?2,position=?3,updated_at=?4 WHERE id=?1",
+                params![sibling, new_parent_text, index as i64, now()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn get_content_unit(&self, id: ContentUnitId) -> Result<ContentUnitRecord> {
         let row = self.conn.query_row(
             "SELECT unit.kind,unit.title,unit.parent_node_id,unit.position,unit.target_words,unit.word_count,unit.sha256,unit.archived,unit.language_code,NOT EXISTS(SELECT 1 FROM content_unit_exclusion exclusion WHERE exclusion.content_unit_id=unit.id) FROM content_unit unit WHERE unit.id=?1",
@@ -17973,6 +18108,72 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.get_content_unit(second).unwrap().position, 1);
+    }
+
+    #[test]
+    fn moving_prose_documents_preserves_identity_content_and_order_and_rejects_wrong_owner() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let first = store
+            .create_node(None, NodeKind::Chapter, "First chapter", 0)
+            .unwrap();
+        let second = store
+            .create_node(None, NodeKind::Chapter, "Second chapter", 1)
+            .unwrap();
+        let source = store
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Opening prose",
+                Some(first),
+                0,
+                Some(900),
+            )
+            .unwrap();
+        let (_, hash) = store.load_content_unit_text(source).unwrap();
+        store
+            .save_content_unit_text(source, Some(&hash), "A paragraph moved intact.")
+            .unwrap();
+        let target_existing = store
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Existing prose",
+                Some(second),
+                0,
+                None,
+            )
+            .unwrap();
+
+        store.move_content_unit(source, Some(second), 0).unwrap();
+        let moved = store.get_content_unit(source).unwrap();
+        assert_eq!(moved.id, source);
+        assert_eq!(moved.parent_id, Some(second));
+        assert_eq!(moved.position, 0);
+        assert_eq!(moved.target_words, Some(900));
+        assert_eq!(store.get_content_unit(target_existing).unwrap().position, 1);
+        assert_eq!(
+            store.load_content_unit_text(source).unwrap().0,
+            "A paragraph moved intact."
+        );
+
+        drop(store);
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        let section = reopened
+            .create_node(None, NodeKind::Section, "A section", 2)
+            .unwrap();
+        assert!(
+            reopened
+                .move_content_unit(source, Some(section), 0)
+                .is_err()
+        );
+        assert!(reopened.move_content_unit(source, None, 0).is_err());
+        let persisted = reopened.get_content_unit(source).unwrap();
+        assert_eq!(persisted.parent_id, Some(second));
+        assert_eq!(persisted.position, 0);
+        assert_eq!(
+            reopened.load_content_unit_text(source).unwrap().0,
+            "A paragraph moved intact."
+        );
     }
 
     #[test]
