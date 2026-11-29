@@ -1,5 +1,30 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 54 — verified checkpoint — 29 November 2026
+
+Frozen Linux x86_64 bundle: `test-builds/alpha-uat-54-e4f1613/`, built from
+`e4f1613feefb6796d1bf0a91c36d5dced6ee304a`. Launch the fiction sample with:
+
+```sh
+cd test-builds/alpha-uat-54-e4f1613
+./run.sh "The Glassmaker's Compass"
+```
+
+The non-fiction sample is `./run.sh "Chapter-Based Sample"`. The bundle has
+isolated preferences and copied disposable synthetic projects; private
+manuscripts and generated publications are excluded. The release binaries were
+built offline, both sample databases pass SQLite integrity checks, checksums
+pass, and a real 80×24 PTY opened the sample, returned to Outline with Escape
+and exited cleanly with Ctrl+Q. The verified full suite is the run recorded
+below for `cc3c591` (404 terminal unit, 3 author-workflow and 81 production PTY
+tests passed; one opt-in protected corpus PTY was skipped); formatting and
+warnings-denied workspace Clippy passed. Human UAT is pending. This package
+does not claim full independent-pane parity; continue that work after packaging.
+
+At most two older Alpha bundles are retained alongside this candidate: Alpha
+52 and 53. Alpha 51 was removed from the local test-build directory to honour
+the disk-retention limit. The user's separate `UAT/` directory was not touched.
+
 ## View menu pane-action discoverability — 29 November 2026
 
 Pane-management actions in View remain listed before any split has been made.
