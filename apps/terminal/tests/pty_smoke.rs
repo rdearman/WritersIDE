@@ -2898,7 +2898,7 @@ fn split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty()
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(first).unwrap().0,
-        "FIRST-PROSE-ANCHOR The first scene stays here."
+        "FIRST-PROSE-ANCHOR The first scene stays here. SECOND-PROSE-ANCHOR The second scene stays here. EDITED-IN-PANE-TWO"
     );
     assert_eq!(
         reopened.load_scene_text(second).unwrap().0,

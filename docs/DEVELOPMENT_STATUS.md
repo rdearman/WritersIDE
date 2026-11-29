@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## Editable commands in secondary manuscript panes — 29 November 2026
+
+A focused manuscript editor in pane 2 was incorrectly treated like a read-only
+reference pane when checking whether Edit menu commands were available. A
+shared focused-editor predicate now recognises the active pane's actual
+manuscript buffer, so named selection/copy commands and Unicode inspection are
+not rejected merely because the editor is secondary. Copy shortcut routing uses
+the same distinction. The production PTY opens different scenes in two panes,
+selects and copies the complete passage in pane 2 using the Edit menu, pastes
+into pane 1, saves, and verifies both documents after reopening. The existing
+per-pane edit/save/switch assertions remain. This is a targeted improvement;
+full functional parity for every registered view is still outstanding and
+human UAT remains open.
+
+Verification: `cargo fmt --all -- --check`, workspace Clippy with warnings
+denied, and the full offline serial workspace suite passed. Results: 404
+terminal unit tests, 3 author-workflow tests and 81 production PTY tests passed;
+one protected local-corpus PTY was ignored because its fixture path was not
+configured. The newly extended independent-pane PTY passed in this full run.
+The Ollama mock test ran with the previously authorised loopback socket
+permission.
+
 ## Alpha UAT 54 — verified checkpoint — 29 November 2026
 
 Frozen Linux x86_64 bundle: `test-builds/alpha-uat-54-e4f1613/`, built from

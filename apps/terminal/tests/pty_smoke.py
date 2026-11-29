@@ -2202,10 +2202,46 @@ def main():
             if not wait_for_screen_fragments((b"EDITED-IN-PANE-TWO", b"Saved at"), timeout=4.0):
                 raise AssertionError("editing and saving in pane two did not report success")
 
-            os.write(master, b"\x1c1")
+            # Contextual editor commands must remain enabled in a real
+            # manuscript editor hosted by pane 2. A static reference pane may
+            # use the same storage structure, but it must not be mistaken for
+            # this editable scene buffer.
+            start = open_global_menu_category("Edit")
+            if not wait_for_screen_fragments((b"Select All",), start, timeout=2.0):
+                raise AssertionError("Edit > Select All was missing in pane 2")
+            if any(
+                "Select All" in row and "unavailable" in row.lower()
+                for row in terminal_snapshot(output, 24, 80)
+            ):
+                raise AssertionError("Edit > Select All was incorrectly unavailable in pane 2")
+            select_visible_menu_item("Select All")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Selected all text in the current manuscript document",), timeout=3.0):
+                raise AssertionError("Select All did not target pane 2's active manuscript")
+            start = open_global_menu_category("Edit")
+            select_visible_menu_item("Copy Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), start, timeout=3.0):
+                raise AssertionError("Edit > Copy did not copy pane 2's selected manuscript text")
+
+            os.write(master, b"\x1c")
+            if not wait_for_screen_fragments((b"Window prefix",), timeout=2.0):
+                raise AssertionError("window prefix did not activate before focusing pane 1")
+            os.write(master, b"1")
             if not wait_for_screen_fragments((b"Focused pane 1", b"FIRST-PROSE-ANCHOR"), timeout=3.0):
                 raise AssertionError("pane 1 did not restore its own scene and content")
-            os.write(master, b"\x1c2")
+            os.write(master, b"\x1b[F ")
+            os.write(master, b"\x16")
+            if not wait_for_screen_fragments((b"SECOND-PROSE-ANCHOR",), timeout=3.0):
+                raise AssertionError("clipboard copied in pane 2 could not be pasted into pane 1")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("cross-pane paste did not save from pane 1")
+
+            os.write(master, b"\x1c")
+            if not wait_for_screen_fragments((b"Window prefix",), timeout=2.0):
+                raise AssertionError("window prefix did not activate before focusing pane 2")
+            os.write(master, b"2")
             if not wait_for_screen_fragments(
                 (b"Focused pane 2", b"EDITED-IN-PANE-TWO"), timeout=3.0
             ):

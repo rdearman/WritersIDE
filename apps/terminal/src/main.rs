@@ -5525,6 +5525,7 @@ fn command_for_effective_shortcut(state: &AppState, key: KeyEvent) -> Option<Com
         // instead of routing it to the manuscript selection command.
         !(state.workspace == Workspace::Editor
             && state.reference_focused
+            && !state.active_reference_shares_open_scene()
             && command.id == "edit.copy-selection"
             && key.code == KeyCode::Char('c')
             && key.modifiers == KeyModifiers::CONTROL)
@@ -15001,6 +15002,10 @@ impl AppState {
             pane.shared_scene && pane.scene_id.is_some() && pane.scene_id == self.editing_scene
         })
     }
+    fn focused_pane_is_manuscript_editor(&self) -> bool {
+        self.workspace == Workspace::Editor
+            && (!self.reference_focused || self.active_reference_shares_open_scene())
+    }
     fn focus_main_editor(&mut self) {
         if self.reference_focused && self.active_reference_shares_open_scene() {
             let index = self.active_reference;
@@ -18642,7 +18647,7 @@ impl AppState {
             if self.workspace != Workspace::Editor {
                 return Some("Open a manuscript document first");
             }
-            if self.reference_focused {
+            if !self.focused_pane_is_manuscript_editor() {
                 return Some("Focus the manuscript pane first");
             }
             if self.editing_scene.is_none() && self.editing_content_unit.is_none() {
@@ -18706,6 +18711,7 @@ impl AppState {
                 | "edit.lowercase"
                 | "edit.title-case"
         ) && self.reference_focused
+            && !self.active_reference_shares_open_scene()
         {
             return Some("Focus the manuscript pane first");
         }
