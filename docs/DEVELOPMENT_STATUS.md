@@ -20,6 +20,8 @@ are in `BUILD-MANIFEST.md`; `UAT-CHECKLIST.md` includes the newly added prose
 Move To workflow. Human acceptance is pending. Alpha UAT 50 and 51 are the two
 older bundles retained.
 
+The attempted latest-comment read and implementation-status update for #77 could not reach `api.github.com`; the direct issue page was also unavailable to the browser fetch. No issue comment was posted from this checkpoint.
+
 ## Post Alpha UAT 51 — prose document Move To — 29 November 2026
 
 The live outline Move To action now also rehomes visible section-prose
