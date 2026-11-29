@@ -3778,7 +3778,17 @@ impl ProjectStore {
                 "duplicate manuscript file already exists".into(),
             ));
         }
-        write_synced(&destination_path, &prose)?;
+        if let Err(error) = write_synced(&destination_path, &prose) {
+            let _ = fs::remove_file(&destination_path);
+            return Err(error);
+        }
+        let destination_parent = destination_path
+            .parent()
+            .ok_or_else(|| StorageError::Invalid("content unit has no parent directory".into()))?;
+        if let Err(error) = sync_dir(destination_parent) {
+            let _ = fs::remove_file(&destination_path);
+            return Err(error);
+        }
         let operation = (|| -> Result<()> {
             let tx = self
                 .conn

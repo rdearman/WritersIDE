@@ -10,15 +10,18 @@ unchanged. Position updates include removed siblings so duplication cannot
 collide with preserved recovery entries. A storage persistence test covers
 reopen and inclusion, a terminal state test covers selection/dispatch, and a
 production PTY verifies the visible Outline action and resulting copy.
+Copy-file writes clean up partial files on failure and sync the containing
+directory for both scene and prose-document duplicates.
 
 Verification on 29 November 2026: `cargo fmt --all -- --check`, workspace
 Clippy with `-D warnings`, and `cargo test --offline --workspace --
 --test-threads=1` passed. This included 400 terminal unit tests, all three
 author-workflow integration tests, and 75 production PTY tests; the one
 protected private-corpus PTY test was skipped because its local fixture
-variable was not set. The focused storage persistence test passed again after
-the final file-cleanup change. Duplication of chapter/section branches remains
-outstanding; human UAT is required.
+variable was not set. After the final copy-file cleanup change, formatting,
+workspace Clippy, and focused storage persistence and production PTY tests
+passed again. Duplication of chapter/section branches remains outstanding;
+human UAT is required.
 
 ## Generic Rename in Scene Cards — 29 November 2026
 
