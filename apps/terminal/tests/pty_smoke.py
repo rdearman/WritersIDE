@@ -208,7 +208,8 @@ def main():
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     duplicate_outline_branch = modes == ["duplicate-outline-branch"]
-    inspect_unicode = modes == ["inspect-unicode"]
+    inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"])
+    inspect_unicode_all = modes == ["inspect-unicode-all"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
@@ -3449,6 +3450,29 @@ def main():
                 read_for(0.23)
             select_visible_menu_item("Inspect Unicode")
             os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inspect Unicode", b"Current document"), timeout=3.0):
+                raise AssertionError("Unicode inspection scope chooser did not open")
+            if inspect_unicode_all:
+                os.write(master, b"\x1b[B\x1b[B")  # Entire manuscript
+                read_for(0.15)
+            os.write(master, b"\r")
+            if inspect_unicode_all:
+                if not wait_for_screen_fragments((b"Unicode Inspection", b"Later Scene", b"U+200B"), menu_start, timeout=5.0):
+                    raise AssertionError("whole-manuscript inspection lost the finding's source document: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Pane 1", b"Later Scene", b"hidden"), timeout=3.0):
+                    raise AssertionError("whole-manuscript finding did not navigate to its source scene: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"\x11")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after whole-manuscript Unicode navigation")
+                print("PTY Unicode whole-manuscript scope passed: finding retained its source and navigated to the correct scene.")
+                return
             if not wait_for_screen_fragments((b"Unicode Inspection", b"U+00A0", b"U+200B"), menu_start, timeout=5.0):
                 raise AssertionError("Tools > Inspect Unicode did not show findings: " + repr(terminal_snapshot(output, 24, 80)))
             os.write(master, b"n")

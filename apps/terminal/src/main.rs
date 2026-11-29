@@ -340,6 +340,19 @@ struct SceneStatusPicker {
     selected: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum UnicodeInspectionScope {
+    CurrentDocument,
+    SelectedBranch,
+    EntireManuscript,
+}
+
+#[derive(Clone, Debug)]
+struct UnicodeScopePicker {
+    choices: Vec<UnicodeInspectionScope>,
+    selected: usize,
+}
+
 #[derive(Clone, Debug)]
 struct ManuscriptStatusSettings {
     definitions: Vec<story_core::ManuscriptStatusDefinition>,
@@ -444,6 +457,7 @@ struct AppState {
     bulk_node_insert: Option<BulkNodeInsertDialog>,
     scene_open_picker: Option<SceneOpenPicker>,
     scene_status_picker: Option<SceneStatusPicker>,
+    unicode_scope_picker: Option<UnicodeScopePicker>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
     command_bindings: CommandBindings,
@@ -733,13 +747,25 @@ struct SpellCheckReview {
 
 #[derive(Clone, Debug)]
 struct UnicodeReview {
-    scene_id: Option<SceneId>,
-    content_unit_id: Option<story_core::ContentUnitId>,
-    language: String,
-    source_text: String,
-    findings: Vec<story_core::unicode_hygiene::UnicodeHygieneFinding>,
+    documents: Vec<UnicodeReviewDocument>,
+    findings: Vec<UnicodeReviewFinding>,
     selected: usize,
     preview: Option<std::ops::Range<usize>>,
+}
+
+#[derive(Clone, Debug)]
+struct UnicodeReviewDocument {
+    title: String,
+    language: String,
+    source_text: String,
+    scene_id: Option<SceneId>,
+    content_unit_id: Option<story_core::ContentUnitId>,
+}
+
+#[derive(Clone, Debug)]
+struct UnicodeReviewFinding {
+    document: usize,
+    finding: story_core::unicode_hygiene::UnicodeHygieneFinding,
 }
 
 #[derive(Clone, Debug)]
@@ -5614,6 +5640,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.structural_conversion.is_some()
         || state.bulk_node_insert.is_some()
         || state.scene_status_picker.is_some()
+        || state.unicode_scope_picker.is_some()
         || state.manuscript_status_settings.is_some();
     let modal_is_open = modal_is_open || tutorial_modal_open;
     if let Some(help) = command_for_effective_shortcut(state, key)
@@ -9100,6 +9127,7 @@ impl AppState {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -14383,6 +14411,204 @@ impl AppState {
         pane.scroll = review.selected;
         true
     }
+    fn open_unicode_scope_picker(&mut self) {
+        let current = self.workspace == Workspace::Editor
+            && (self.editing_scene.is_some() || self.editing_content_unit.is_some());
+        let branch = self.selected_unicode_branch().is_some();
+        let mut choices = Vec::new();
+        if current {
+            choices.push(UnicodeInspectionScope::CurrentDocument);
+        }
+        if branch {
+            choices.push(UnicodeInspectionScope::SelectedBranch);
+        }
+        choices.push(UnicodeInspectionScope::EntireManuscript);
+        self.unicode_scope_picker = Some(UnicodeScopePicker {
+            selected: 0,
+            choices,
+        });
+        self.menu = None;
+        self.message = "Inspect Unicode · ↑/↓ scope · Enter scans · Esc cancels".into();
+    }
+    fn selected_unicode_branch(
+        &self,
+    ) -> Option<(
+        Option<story_core::NodeId>,
+        Option<SceneId>,
+        Option<story_core::ContentUnitId>,
+    )> {
+        match self.workspace {
+            Workspace::Outline => match outline_rows(self).get(self.selected)? {
+                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                    Some((Some(*id), None, None))
+                }
+                OutlineRow::Scene(scene) => Some((None, Some(*scene), None)),
+                OutlineRow::ContentUnit(unit) => Some((None, None, Some(*unit))),
+            },
+            Workspace::Cards => {
+                if let Some((chapter, _)) = self.selected_card_chapter {
+                    Some((Some(chapter), None, None))
+                } else {
+                    selected_scene_for_workspace(self).map(|scene| (None, Some(scene), None))
+                }
+            }
+            Workspace::Editor => {
+                if let Some(scene) = self.editing_scene {
+                    Some((None, Some(scene), None))
+                } else {
+                    self.editing_content_unit
+                        .map(|unit| (None, None, Some(unit)))
+                }
+            }
+            _ => None,
+        }
+    }
+    fn finish_unicode_scope_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(scope) = self
+            .unicode_scope_picker
+            .as_ref()
+            .and_then(|picker| picker.choices.get(picker.selected))
+            .copied()
+        else {
+            self.message = "Choose a Unicode inspection scope".into();
+            return Ok(());
+        };
+        self.unicode_scope_picker = None;
+        let documents = self.unicode_inspection_documents(scope)?;
+        let findings = unicode_findings(&documents);
+        let title = format!("Unicode Inspection · {}", unicode_scope_label(scope));
+        let body = unicode_review_text(&documents, &findings, 0);
+        self.open_reference_buffer("unicode:scope".into(), None, title.clone(), body);
+        if let Some(pane) = self.active_reference_pane_mut() {
+            pane.unicode = Some(UnicodeReview {
+                documents,
+                findings,
+                selected: 0,
+                preview: None,
+            });
+        }
+        self.reference_focused = true;
+        let count = self
+            .active_reference_pane()
+            .and_then(|pane| pane.unicode.as_ref())
+            .map_or(0, |review| review.findings.len());
+        self.message = format!(
+            "Unicode inspection complete · {} · {count} finding(s) · manuscript unchanged",
+            unicode_scope_label(scope)
+        );
+        Ok(())
+    }
+    fn unicode_inspection_documents(
+        &self,
+        scope: UnicodeInspectionScope,
+    ) -> Result<Vec<UnicodeReviewDocument>, Box<dyn std::error::Error>> {
+        let project = self.app.get_project()?;
+        if scope == UnicodeInspectionScope::CurrentDocument {
+            let document = if let Some(scene) = self.editing_scene {
+                let record = self.app.get_scene(scene)?;
+                let language = record.scene.effective_language_code(&project).to_owned();
+                UnicodeReviewDocument {
+                    title: record.scene.title,
+                    language,
+                    source_text: self.editor.join("\n"),
+                    scene_id: Some(scene),
+                    content_unit_id: None,
+                }
+            } else if let Some(unit) = self.editing_content_unit {
+                let record = self.app.get_content_unit(unit)?;
+                UnicodeReviewDocument {
+                    title: record.title,
+                    language: record
+                        .language_code
+                        .unwrap_or_else(|| project.language_code.clone()),
+                    source_text: self.editor.join("\n"),
+                    scene_id: None,
+                    content_unit_id: Some(unit),
+                }
+            } else {
+                return Err("open a manuscript document before inspecting Unicode".into());
+            };
+            return Ok(vec![document]);
+        }
+
+        let (branch_node, branch_scene, branch_unit) =
+            if scope == UnicodeInspectionScope::SelectedBranch {
+                self.selected_unicode_branch()
+                    .ok_or("select a manuscript branch in Outline first")?
+            } else {
+                (None, None, None)
+            };
+        let mut branch_nodes = BTreeSet::new();
+        if let Some(root) = branch_node {
+            branch_nodes.insert(root);
+            loop {
+                let before = branch_nodes.len();
+                for node in self.app.list_structural_nodes()? {
+                    if !node.archived
+                        && node
+                            .parent_id
+                            .is_some_and(|parent| branch_nodes.contains(&parent))
+                    {
+                        branch_nodes.insert(node.id);
+                    }
+                }
+                if branch_nodes.len() == before {
+                    break;
+                }
+            }
+        }
+        let mut documents = Vec::new();
+        for record in self.app.list_scenes(false)? {
+            let scene = record.scene;
+            let in_scope = scope == UnicodeInspectionScope::EntireManuscript
+                || branch_scene == Some(scene.id)
+                || record
+                    .chapter_id
+                    .is_some_and(|chapter| branch_nodes.contains(&chapter));
+            if !in_scope {
+                continue;
+            }
+            let (saved, _) = self.app.load_scene_text(scene.id)?;
+            let source_text = if self.editing_scene == Some(scene.id) {
+                self.editor.join("\n")
+            } else {
+                saved
+            };
+            documents.push(UnicodeReviewDocument {
+                language: scene.effective_language_code(&project).to_owned(),
+                title: scene.title,
+                source_text,
+                scene_id: Some(scene.id),
+                content_unit_id: None,
+            });
+        }
+        for record in self.app.list_content_units(false)? {
+            let in_scope = scope == UnicodeInspectionScope::EntireManuscript
+                || branch_unit == Some(record.id)
+                || record
+                    .parent_id
+                    .is_some_and(|parent| branch_nodes.contains(&parent));
+            if !in_scope {
+                continue;
+            }
+            let (saved, _) = self.app.load_content_unit_text(record.id)?;
+            let source_text = if self.editing_content_unit == Some(record.id) {
+                self.editor.join("\n")
+            } else {
+                saved
+            };
+            documents.push(UnicodeReviewDocument {
+                title: record.title,
+                language: record
+                    .language_code
+                    .unwrap_or_else(|| project.language_code.clone()),
+                source_text,
+                scene_id: None,
+                content_unit_id: Some(record.id),
+            });
+        }
+        Ok(documents)
+    }
     fn select_unicode_finding(&mut self, forward: bool) -> bool {
         let Some(pane) = self.active_reference_pane_mut() else {
             return false;
@@ -14399,7 +14625,7 @@ impl AppState {
             (review.selected + review.findings.len() - 1) % review.findings.len()
         };
         pane.scroll = review.selected;
-        pane.content = unicode_review_text(&review.findings, review.selected);
+        pane.content = unicode_review_text(&review.documents, &review.findings, review.selected);
         true
     }
     fn preview_unicode_finding(&mut self) -> bool {
@@ -14409,15 +14635,20 @@ impl AppState {
         let Some(review) = pane.unicode.as_mut() else {
             return false;
         };
-        let Some(finding) = review.findings.get(review.selected) else {
+        let Some(entry) = review.findings.get(review.selected) else {
             return false;
         };
+        let Some(document) = review.documents.get(entry.document) else {
+            return false;
+        };
+        let finding = &entry.finding;
         let Some(replacement) = finding.suggested_replacement.as_deref() else {
             return false;
         };
         review.preview = Some(finding.byte_range.clone());
         pane.content = format!(
-            "Unicode change preview · one occurrence\n\n{} {} at line {}, column {}\nCurrent: {:?}\nProposed: {:?}\n\nEnter apply · Esc cancel",
+            "Unicode change preview · {} · one occurrence\n\n{} {} at line {}, column {}\nCurrent: {:?}\nProposed: {:?}\n\nEnter apply · Esc cancel",
+            document.title,
             finding.code_point,
             finding.name,
             finding.line,
@@ -14438,7 +14669,7 @@ impl AppState {
         if review.preview.take().is_none() {
             return false;
         }
-        pane.content = unicode_review_text(&review.findings, review.selected);
+        pane.content = unicode_review_text(&review.documents, &review.findings, review.selected);
         pane.scroll = review.selected;
         true
     }
@@ -14449,16 +14680,20 @@ impl AppState {
         let Some(review) = &pane.unicode else {
             return Ok(());
         };
-        let Some(finding) = review.findings.get(review.selected).cloned() else {
+        let Some(entry) = review.findings.get(review.selected).cloned() else {
             self.message = "No Unicode finding is selected".into();
+            return Ok(());
+        };
+        let Some(document) = review.documents.get(entry.document).cloned() else {
+            self.message = "Unicode result has lost its source document".into();
             return Ok(());
         };
         if review.preview.is_some() {
             return self.apply_unicode_preview();
         }
-        let source = review.source_text.clone();
-        let scene_id = review.scene_id;
-        let content_unit_id = review.content_unit_id;
+        let finding = entry.finding;
+        let scene_id = document.scene_id;
+        let content_unit_id = document.content_unit_id;
         if self.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
                 || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
@@ -14477,7 +14712,7 @@ impl AppState {
             self.open_content_unit(unit)?;
         }
         let text = self.editor.join("\n");
-        if text != source {
+        if text != document.source_text {
             self.message = "Unicode result is stale · inspect the current document again".into();
             return Ok(());
         }
@@ -14495,8 +14730,8 @@ impl AppState {
         self.cursor = start;
         self.ensure_editor_cursor_visible();
         self.message = format!(
-            "Selected {} {} at line {}, column {} · manuscript unchanged",
-            finding.code_point, finding.name, finding.line, finding.column
+            "Selected {} {} in {} at line {}, column {} · manuscript unchanged",
+            document.title, finding.code_point, finding.name, finding.line, finding.column
         );
         Ok(())
     }
@@ -14510,11 +14745,17 @@ impl AppState {
         let Some(range) = review.preview.clone() else {
             return Ok(());
         };
-        let source = review.source_text.clone();
-        let language = review.language.clone();
-        let findings = review.findings.clone();
-        let scene_id = review.scene_id;
-        let content_unit_id = review.content_unit_id;
+        let Some(entry) = review.findings.get(review.selected).cloned() else {
+            self.message = "No Unicode finding is selected".into();
+            return Ok(());
+        };
+        let Some(document) = review.documents.get(entry.document).cloned() else {
+            self.message = "Unicode result has lost its source document".into();
+            return Ok(());
+        };
+        let source = document.source_text.clone();
+        let scene_id = document.scene_id;
+        let content_unit_id = document.content_unit_id;
         if self.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
                 || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
@@ -14536,13 +14777,17 @@ impl AppState {
             self.message = "Unicode preview is stale · inspect the current document again".into();
             return Ok(());
         }
-        let updated = story_core::unicode_hygiene::apply_selected(&source, &findings, &[range])
-            .map_err(std::io::Error::other)?;
+        let updated = story_core::unicode_hygiene::apply_selected(
+            &source,
+            std::slice::from_ref(&entry.finding),
+            &[range],
+        )
+        .map_err(std::io::Error::other)?;
         let old_range = self
             .active_reference_pane()
             .and_then(|pane| pane.unicode.as_ref())
             .and_then(|review| review.findings.get(review.selected))
-            .map(|finding| finding.byte_range.clone())
+            .map(|finding| finding.finding.byte_range.clone())
             .unwrap_or(0..0);
         self.push_undo();
         self.editor = updated.lines().map(str::to_owned).collect();
@@ -14557,11 +14802,12 @@ impl AppState {
         if let Some(pane) = self.active_reference_pane_mut()
             && let Some(review) = pane.unicode.as_mut()
         {
-            review.source_text = updated.clone();
-            review.findings = story_core::unicode_hygiene::inspect(&updated, Some(&language));
+            review.documents[entry.document].source_text = updated.clone();
+            review.findings = unicode_findings(&review.documents);
             review.selected = review.selected.min(review.findings.len().saturating_sub(1));
             review.preview = None;
-            pane.content = unicode_review_text(&review.findings, review.selected);
+            pane.content =
+                unicode_review_text(&review.documents, &review.findings, review.selected);
             pane.scroll = review.selected;
         }
         self.message =
@@ -18643,17 +18889,6 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
-        if spec.id == "analysis.inspect-unicode" {
-            if self.workspace != Workspace::Editor {
-                return Some("Open a manuscript document first");
-            }
-            if !self.focused_pane_is_manuscript_editor() {
-                return Some("Focus the manuscript pane first");
-            }
-            if self.editing_scene.is_none() && self.editing_content_unit.is_none() {
-                return Some("Open a manuscript document first");
-            }
-        }
         if matches!(
             spec.id,
             "edit.cut-selection"
@@ -18710,8 +18945,7 @@ impl AppState {
                 | "edit.uppercase"
                 | "edit.lowercase"
                 | "edit.title-case"
-        ) && self.reference_focused
-            && !self.active_reference_shares_open_scene()
+        ) && !self.focused_pane_is_manuscript_editor()
         {
             return Some("Focus the manuscript pane first");
         }
@@ -19584,62 +19818,7 @@ impl AppState {
                         return Ok(());
                     }
                     if spec.id == "analysis.inspect-unicode" {
-                        self.menu = None;
-                        let project = self.app.get_project()?;
-                        let (title, language, scene_id, content_unit_id) = if let Some(scene) =
-                            self.editing_scene.or_else(|| self.active_scene())
-                        {
-                            let scene = self.app.get_scene(scene)?.scene;
-                            (
-                                scene.title.clone(),
-                                scene.effective_language_code(&project).to_owned(),
-                                Some(scene.id),
-                                None,
-                            )
-                        } else if let Some(content_unit) = self.editing_content_unit {
-                            let unit = self.app.get_content_unit(content_unit)?;
-                            (
-                                unit.title,
-                                unit.language_code
-                                    .unwrap_or_else(|| project.language_code.clone()),
-                                None,
-                                Some(content_unit),
-                            )
-                        } else {
-                            return Err(
-                                "open a manuscript document before inspecting Unicode".into()
-                            );
-                        };
-                        let source_text = self.editor.join("\n");
-                        let findings =
-                            story_core::unicode_hygiene::inspect(&source_text, Some(&language));
-                        let body = unicode_review_text(&findings, 0);
-                        self.open_reference_buffer(
-                            "unicode:current".into(),
-                            None,
-                            format!("Unicode Inspection · {title} · {language}"),
-                            body,
-                        );
-                        if let Some(pane) = self.active_reference_pane_mut() {
-                            pane.unicode = Some(UnicodeReview {
-                                scene_id,
-                                content_unit_id,
-                                language,
-                                source_text,
-                                findings,
-                                selected: 0,
-                                preview: None,
-                            });
-                        }
-                        self.reference_focused = true;
-                        let count = self
-                            .active_reference_pane()
-                            .and_then(|pane| pane.unicode.as_ref())
-                            .map(|review| review.findings.len())
-                            .unwrap_or_default();
-                        self.message = format!(
-                            "Unicode inspection complete · {title} · {count} finding(s) · manuscript unchanged"
-                        );
+                        self.open_unicode_scope_picker();
                         self.record_recent_command(spec.id);
                         return Ok(());
                     }
@@ -32769,6 +32948,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.scene_status_picker.is_some() {
         draw_scene_status_picker_overlay(f, s);
     }
+    if s.unicode_scope_picker.is_some() {
+        draw_unicode_scope_picker_overlay(f, s);
+    }
     draw_spelling_suggestions_overlay(f, s);
     if s.manuscript_status_settings.is_some() {
         draw_manuscript_status_settings_overlay(f, s);
@@ -33003,6 +33185,53 @@ fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         })
         .collect::<Vec<_>>();
     lines.push(Line::from("↑/↓ choose · Enter set · Esc cancel"));
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(picker) = &s.unicode_scope_picker else {
+        return;
+    };
+    let area = f.area();
+    let width = area.width.saturating_sub(4).min(54);
+    let height = (picker.choices.len() as u16 + 4).min(area.height.saturating_sub(2));
+    if width < 26 || height < 5 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Inspect Unicode ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let mut lines = picker
+        .choices
+        .iter()
+        .enumerate()
+        .map(|(index, scope)| {
+            let selected = index == picker.selected;
+            Line::from(Span::styled(
+                format!(
+                    "{} {}",
+                    if selected { "▸" } else { " " },
+                    unicode_scope_label(*scope)
+                ),
+                if selected {
+                    Style::default().fg(Color::White).bg(Color::Blue)
+                } else {
+                    Style::default()
+                },
+            ))
+        })
+        .collect::<Vec<_>>();
+    lines.push(Line::from("↑/↓ choose · Enter inspect · Esc cancel"));
     f.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -33916,8 +34145,29 @@ fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
         .join("\n")
 }
 
+fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
+    match scope {
+        UnicodeInspectionScope::CurrentDocument => "Current document",
+        UnicodeInspectionScope::SelectedBranch => "Selected branch",
+        UnicodeInspectionScope::EntireManuscript => "Entire manuscript",
+    }
+}
+
+fn unicode_findings(documents: &[UnicodeReviewDocument]) -> Vec<UnicodeReviewFinding> {
+    documents
+        .iter()
+        .enumerate()
+        .flat_map(|(document, source)| {
+            story_core::unicode_hygiene::inspect(&source.source_text, Some(&source.language))
+                .into_iter()
+                .map(move |finding| UnicodeReviewFinding { document, finding })
+        })
+        .collect()
+}
+
 fn unicode_review_text(
-    findings: &[story_core::unicode_hygiene::UnicodeHygieneFinding],
+    documents: &[UnicodeReviewDocument],
+    findings: &[UnicodeReviewFinding],
     selected: usize,
 ) -> String {
     if findings.is_empty() {
@@ -33926,7 +34176,9 @@ fn unicode_review_text(
     findings
         .iter()
         .enumerate()
-        .map(|(index, finding)| {
+        .filter_map(|(index, entry)| {
+            let document = documents.get(entry.document)?;
+            let finding = &entry.finding;
             let action = match finding.action {
                 story_core::unicode_hygiene::HygieneAction::NormalizeLineEnding => {
                     "normalise line ending"
@@ -33940,15 +34192,16 @@ fn unicode_review_text(
                 }
                 story_core::unicode_hygiene::HygieneAction::Inspect => "inspect; no automatic edit",
             };
-            format!(
-                "{} {} {} · line {}, column {} · {}",
+            Some(format!(
+                "{} {} · {} {} · line {}, column {} · {}",
                 if index == selected { "›" } else { " " },
+                document.title,
                 finding.code_point,
                 finding.name,
                 finding.line,
                 finding.column,
                 action
-            )
+            ))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -40304,6 +40557,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
             }
             KeyCode::Enter | KeyCode::Char(' ') => s.finish_scene_status_picker()?,
+            _ => {}
+        }
+        return Ok(false);
+    }
+    if s.unicode_scope_picker.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.unicode_scope_picker = None;
+                s.message = "Unicode inspection cancelled · manuscript unchanged".into();
+            }
+            KeyCode::Up | KeyCode::Down => {
+                if let Some(picker) = s.unicode_scope_picker.as_mut()
+                    && !picker.choices.is_empty()
+                {
+                    picker.selected = if k.code == KeyCode::Up {
+                        (picker.selected + picker.choices.len() - 1) % picker.choices.len()
+                    } else {
+                        (picker.selected + 1) % picker.choices.len()
+                    };
+                }
+            }
+            KeyCode::Enter => s.finish_unicode_scope_picker()?,
             _ => {}
         }
         return Ok(false);
@@ -49813,6 +50088,8 @@ mod tests {
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
+        assert!(state.unicode_scope_picker.is_some());
+        state.finish_unicode_scope_picker().unwrap();
         assert!(state.reference_focused);
         assert_eq!(state.editor.join("\n"), original);
         let review = state
@@ -49874,6 +50151,41 @@ mod tests {
             state.app.load_scene_text(scene).unwrap().0,
             state.editor.join("\n")
         );
+    }
+
+    #[test]
+    fn unicode_inspection_scopes_respect_the_selected_outline_branch() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Unicode"), "Unicode").unwrap();
+        let first_chapter = app.create_chapter(None, "First Chapter", 0).unwrap();
+        let first_scene = app.create_scene(first_chapter, "First Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(first_scene).unwrap();
+        app.save_scene_text(first_scene, Some(&hash), "Keep\u{200B}this finding.")
+            .unwrap();
+        let second_chapter = app.create_chapter(None, "Second Chapter", 1).unwrap();
+        let second_scene = app.create_scene(second_chapter, "Second Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(second_scene).unwrap();
+        app.save_scene_text(second_scene, Some(&hash), "Another\u{200B}finding.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == first_chapter))
+            .unwrap();
+        let branch = state
+            .unicode_inspection_documents(UnicodeInspectionScope::SelectedBranch)
+            .unwrap();
+        assert_eq!(branch.len(), 1);
+        assert_eq!(branch[0].title, "First Scene");
+        assert_eq!(unicode_findings(&branch).len(), 1);
+
+        let manuscript = state
+            .unicode_inspection_documents(UnicodeInspectionScope::EntireManuscript)
+            .unwrap();
+        assert_eq!(manuscript.len(), 2);
+        assert_eq!(unicode_findings(&manuscript).len(), 2);
     }
 
     #[test]
@@ -50923,6 +51235,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -55286,6 +55599,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -55473,6 +55787,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -55768,6 +56083,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -55959,6 +56275,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -56300,6 +56617,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -56491,6 +56809,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -58384,6 +58703,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -58792,6 +59112,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -60443,6 +60764,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -60645,6 +60967,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -60899,6 +61222,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            unicode_scope_picker: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,

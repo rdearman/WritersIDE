@@ -467,6 +467,55 @@ fn inspect_unicode_normalises_only_the_explicit_occurrence_through_the_productio
 
 #[cfg(target_os = "linux")]
 #[test]
+fn whole_manuscript_unicode_findings_navigate_to_the_correct_document_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Unicode Manuscript Scope");
+    let mut app = WriterApp::create_project(&project, "Unicode Manuscript Scope").unwrap();
+    let first_chapter = app.create_chapter(None, "First Chapter", 0).unwrap();
+    let first_scene = app.create_scene(first_chapter, "Opening Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(first_scene).unwrap();
+    app.save_scene_text(first_scene, Some(&hash), "Ordinary prose.")
+        .unwrap();
+    let second_chapter = app.create_chapter(None, "Second Chapter", 1).unwrap();
+    let second_scene = app.create_scene(second_chapter, "Later Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(second_scene).unwrap();
+    app.save_scene_text(second_scene, Some(&hash), "A hidden\u{200B}character.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("inspect-unicode-all")
+        .output()
+        .expect("inspect the whole manuscript through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "whole-manuscript Unicode PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(second_scene).unwrap().0,
+        "A hidden\u{200B}character."
+    );
+    assert_eq!(
+        reopened.load_scene_text(first_scene).unwrap().0,
+        "Ordinary prose."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn choosing_a_scenes_current_chapter_does_not_fail_or_change_order_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

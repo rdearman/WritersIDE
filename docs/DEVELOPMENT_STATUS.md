@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — Unicode review scopes verified — 29 November 2026
+
+Issue #78's current-document Unicode inspector is being extended to offer
+Current Document, Selected Branch and Entire Manuscript scopes. The workflow
+uses a named scope chooser, keeps each finding associated with its source
+document, navigates to the matching editor passage and only changes text after
+an explicit preview/apply action. Dirty editor text is included for the active
+document; inspecting and navigating do not modify the manuscript. Regression
+coverage includes selected-branch filtering, whole-manuscript navigation in a
+production Linux PTY, and the existing explicit normalisation workflow.
+
+The full serial workspace suite passed: 405 terminal unit tests, all 3 author
+workflows, and 82 of 83 production PTYs passed; the protected local corpus PTY
+was skipped because its opt-in path was unset. All workspace crate and doc tests
+passed. `cargo fmt --all -- --check`, terminal Clippy with warnings denied and
+`git diff --check` passed. Remaining #78 work includes import/paste/AI whitespace
+policy and publication preflight. GitHub API access failed with a connection
+error; issue comments have not yet been updated. Next, continue pane parity and
+contextual command corrections while retaining the verified #78 scope work.
+
 ## Editable commands in secondary manuscript panes — 29 November 2026
 
 A focused manuscript editor in pane 2 was incorrectly treated like a read-only
@@ -21,6 +41,28 @@ one protected local-corpus PTY was ignored because its fixture path was not
 configured. The newly extended independent-pane PTY passed in this full run.
 The Ollama mock test ran with the previously authorised loopback socket
 permission.
+
+## Unicode hygiene inspection scopes — 29 November 2026
+
+The Tools > Inspect Unicode workflow now lets an author inspect the current
+document, the selected outline branch or the entire manuscript. Each finding
+retains its source document and language. Enter returns to and selects the
+reported source range; normalisation remains an explicit preview followed by
+apply and save. Unsaved prose for the current editor document is included in
+the scan, and inspection itself does not modify manuscript content. Branch
+selection is limited to descendants of the selected structural item.
+
+Verification: the full offline serial workspace suite passed, including 405
+terminal unit tests, all 3 end-to-end author workflow tests, and 82 of 83
+production PTYs; the opt-in protected ArrowMaking corpus PTY was skipped because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. The suite also includes the
+current-document preview/cancel/apply journey, branch-scope filtering and
+whole-manuscript result navigation. `cargo fmt --all -- --check`, terminal
+Clippy with `-D warnings`, and `git diff --check` passed. Real-project
+publication preflight and import/paste whitespace policies remain outstanding
+for #78. Human UAT remains open. The next implementation task is to continue
+production-pane parity and contextual command coverage rather than treating
+this verification milestone as completion.
 
 ## Alpha UAT 54 — verified checkpoint — 29 November 2026
 
