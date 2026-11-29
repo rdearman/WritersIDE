@@ -203,6 +203,7 @@ def main():
     convert_outline_item = modes == ["convert-outline-item"]
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
+    inspect_unicode = modes == ["inspect-unicode"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
@@ -3237,6 +3238,51 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after prose duplication")
             print("PTY outline Duplicate passed: prose document copy is selected and visible.")
+            return
+
+        if inspect_unicode:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=0.2):
+                if wait_for_workspace_title("Outline", timeout=3.0):
+                    if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                        raise AssertionError("the Opening manuscript document was not selectable")
+                    os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=5.0):
+                    raise AssertionError("project did not open its manuscript editor")
+            menu_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.2)
+            # The application polls one key event at a time. Drain each root
+            # navigation key before sending the next so terminal load cannot
+            # leave a queue of Right events that moves away from Tools while
+            # the menu item selector is operating.
+            for _ in range(8):
+                os.write(master, b"\x1b[C")  # Tools menu root
+                read_for(0.23)
+            select_visible_menu_item("Inspect Unicode")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Unicode Inspection", b"U+00A0", b"U+200B"), menu_start, timeout=5.0):
+                raise AssertionError("Tools > Inspect Unicode did not show findings: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"n")
+            if not wait_for_screen_fragments((b"Unicode change preview", b"Current:", b"Proposed:"), timeout=3.0):
+                raise AssertionError("selected Unicode occurrence did not open a preview")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"U+00A0", b"U+200B"), timeout=3.0):
+                raise AssertionError("cancelling Unicode preview did not confirm no change: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"n\r")
+            if not wait_for_screen_fragments((b"An odd", b"U+200B", b"[SAVED]"), timeout=5.0):
+                raise AssertionError("explicit Unicode normalisation did not save with feedback: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after Unicode inspection")
+            print("PTY Unicode workflow passed: inspect, preview/cancel, apply and save.")
             return
 
         if delete_sentence:

@@ -3757,3 +3757,28 @@ Verification: focused direct-path and New Project rendering unit tests, the
 full fiction-creation PTY, warnings-denied terminal Clippy, formatting and diff
 checks passed. Specialized search/metadata dialogues are still separate; no
 claim of universal dialogue consolidation is made.
+
+### Unicode hygiene inspection in the terminal — 29 November 2026
+
+`Tools > Inspect Unicode` now scans the open manuscript document and opens
+navigable findings in a separate reference pane. Findings show the code point,
+Unicode name and source location. A safe whitespace change can be previewed
+for one occurrence, cancelled without changing the manuscript, or explicitly
+applied as an undoable edit. The operation preserves language-specific
+spacing and leaves review-only characters unchanged. The production PTY test
+inspects a synthetic document containing NBSP and zero-width space, cancels a
+preview, normalises only the selected NBSP, then verifies the saved document
+after reopening. Menu navigation in the PTY test waits for each root key so
+it cannot queue delayed menu transitions.
+
+Verification: terminal unit tests passed (401/401); integrated author workflow
+tests passed (3/3). The 77-test PTY batch had 74 passes, one protected local
+fixture test ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset, and
+two failures under parallel PTY load. Both failures (Unicode menu navigation
+and cross-document clipboard) passed when rerun individually; Unicode menu
+root navigation was made sequential in the harness. Workspace formatting and
+warnings-denied Clippy passed. The attempted full workspace test command was
+interrupted during the terminal test phase and is not recorded as a complete
+workspace pass. Human UAT remains required. The change is a partial foundation
+for #78; manuscript-wide scope, ingestion boundaries and project policy remain
+outstanding.

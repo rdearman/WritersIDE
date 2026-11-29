@@ -703,6 +703,7 @@ struct ReferencePane {
     text_selection_anchor: Option<(usize, usize)>,
     proofreading: Option<ProofreadingReview>,
     spelling: Option<SpellCheckReview>,
+    unicode: Option<UnicodeReview>,
     thesaurus: Option<ThesaurusReview>,
 }
 
@@ -728,6 +729,17 @@ struct SpellCheckReview {
     suggestions: Vec<String>,
     selected_suggestion: usize,
     choosing_suggestion: bool,
+}
+
+#[derive(Clone, Debug)]
+struct UnicodeReview {
+    scene_id: Option<SceneId>,
+    content_unit_id: Option<story_core::ContentUnitId>,
+    language: String,
+    source_text: String,
+    findings: Vec<story_core::unicode_hygiene::UnicodeHygieneFinding>,
+    selected: usize,
+    preview: Option<std::ops::Range<usize>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1334,6 +1346,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
     ],
     &[
         "command.palette-open",
+        "analysis.inspect-unicode",
         "research.create",
         "research.removed-references",
         "research.restore-reference",
@@ -4208,6 +4221,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("analysis.coverage-list", "List Coverage Rules", "List project-local coverage requirements", "Plot", "coverage-list", false),
         legacy_command("analysis.coverage-remove", "Remove Coverage Rule", "Remove a coverage requirement by ID", "Plot", "coverage-remove", true),
         legacy_command("analysis.spellcheck", "Spell Check", "Check the current manuscript document with a local dictionary", "Review", "spellcheck", true),
+        legacy_command("analysis.inspect-unicode", "Inspect Unicode", "Find unusual whitespace and invisible characters in the open manuscript document", "Tools", "unicode-inspect", false),
         legacy_command("analysis.thesaurus", "Thesaurus", "Look up synonyms in an installed offline thesaurus", "Review", "thesaurus", true),
         legacy_command("proofread.grammar-check", "Grammar Check", "Check the current scene or manuscript using the offline grammar engine", "Review", "grammar-check", false),
         legacy_command("proofread.grammar-settings", "Grammar Settings", "Enable or disable proofreading categories, change severity, or exclude terms", "Review", "grammar-settings", false),
@@ -10426,6 +10440,7 @@ impl AppState {
                     text_selection_anchor: None,
                     proofreading: None,
                     spelling: None,
+                    unicode: None,
                     thesaurus: None,
                 });
             } else {
@@ -14204,6 +14219,7 @@ impl AppState {
                 text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
+                unicode: None,
                 thesaurus: None,
             }
         } else {
@@ -14413,6 +14429,191 @@ impl AppState {
         };
         pane.scroll = review.selected;
         true
+    }
+    fn select_unicode_finding(&mut self, forward: bool) -> bool {
+        let Some(pane) = self.active_reference_pane_mut() else {
+            return false;
+        };
+        let Some(review) = &mut pane.unicode else {
+            return false;
+        };
+        if review.findings.is_empty() || review.preview.is_some() {
+            return true;
+        }
+        review.selected = if forward {
+            (review.selected + 1) % review.findings.len()
+        } else {
+            (review.selected + review.findings.len() - 1) % review.findings.len()
+        };
+        pane.scroll = review.selected;
+        pane.content = unicode_review_text(&review.findings, review.selected);
+        true
+    }
+    fn preview_unicode_finding(&mut self) -> bool {
+        let Some(pane) = self.active_reference_pane_mut() else {
+            return false;
+        };
+        let Some(review) = pane.unicode.as_mut() else {
+            return false;
+        };
+        let Some(finding) = review.findings.get(review.selected) else {
+            return false;
+        };
+        let Some(replacement) = finding.suggested_replacement.as_deref() else {
+            return false;
+        };
+        review.preview = Some(finding.byte_range.clone());
+        pane.content = format!(
+            "Unicode change preview · one occurrence\n\n{} {} at line {}, column {}\nCurrent: {:?}\nProposed: {:?}\n\nEnter apply · Esc cancel",
+            finding.code_point,
+            finding.name,
+            finding.line,
+            finding.column,
+            finding.matched,
+            replacement
+        );
+        pane.scroll = 0;
+        true
+    }
+    fn cancel_unicode_preview(&mut self) -> bool {
+        let Some(pane) = self.active_reference_pane_mut() else {
+            return false;
+        };
+        let Some(review) = pane.unicode.as_mut() else {
+            return false;
+        };
+        if review.preview.take().is_none() {
+            return false;
+        }
+        pane.content = unicode_review_text(&review.findings, review.selected);
+        pane.scroll = review.selected;
+        true
+    }
+    fn jump_to_selected_unicode_finding(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pane) = self.active_reference_pane() else {
+            return Ok(());
+        };
+        let Some(review) = &pane.unicode else {
+            return Ok(());
+        };
+        let Some(finding) = review.findings.get(review.selected).cloned() else {
+            self.message = "No Unicode finding is selected".into();
+            return Ok(());
+        };
+        if review.preview.is_some() {
+            return self.apply_unicode_preview();
+        }
+        let source = review.source_text.clone();
+        let scene_id = review.scene_id;
+        let content_unit_id = review.content_unit_id;
+        if self.dirty
+            && ((scene_id.is_some() && self.editing_scene != scene_id)
+                || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
+        {
+            self.message =
+                "Save the current document before navigating to the Unicode finding".into();
+            return Ok(());
+        }
+        if let Some(scene) = scene_id {
+            if self.editing_scene != Some(scene) {
+                self.open_scene(scene)?;
+            }
+        } else if let Some(unit) = content_unit_id
+            && self.editing_content_unit != Some(unit)
+        {
+            self.open_content_unit(unit)?;
+        }
+        let text = self.editor.join("\n");
+        if text != source {
+            self.message = "Unicode result is stale · inspect the current document again".into();
+            return Ok(());
+        }
+        let Some(start) = editor_position_from_byte(&text, finding.byte_range.start) else {
+            self.message = "Unicode result no longer points to a valid text position".into();
+            return Ok(());
+        };
+        let Some(end) = editor_position_from_byte(&text, finding.byte_range.end) else {
+            self.message = "Unicode result no longer points to a valid text boundary".into();
+            return Ok(());
+        };
+        self.reference_focused = false;
+        self.switch(Workspace::Editor);
+        self.editor_selection = Some(end);
+        self.cursor = start;
+        self.ensure_editor_cursor_visible();
+        self.message = format!(
+            "Selected {} {} at line {}, column {} · manuscript unchanged",
+            finding.code_point, finding.name, finding.line, finding.column
+        );
+        Ok(())
+    }
+    fn apply_unicode_preview(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pane) = self.active_reference_pane() else {
+            return Ok(());
+        };
+        let Some(review) = &pane.unicode else {
+            return Ok(());
+        };
+        let Some(range) = review.preview.clone() else {
+            return Ok(());
+        };
+        let source = review.source_text.clone();
+        let language = review.language.clone();
+        let findings = review.findings.clone();
+        let scene_id = review.scene_id;
+        let content_unit_id = review.content_unit_id;
+        if self.dirty
+            && ((scene_id.is_some() && self.editing_scene != scene_id)
+                || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
+        {
+            self.message = "Save the current document before applying this Unicode change".into();
+            return Ok(());
+        }
+        if let Some(scene) = scene_id {
+            if self.editing_scene != Some(scene) {
+                self.open_scene(scene)?;
+            }
+        } else if let Some(unit) = content_unit_id
+            && self.editing_content_unit != Some(unit)
+        {
+            self.open_content_unit(unit)?;
+        }
+        let current = self.editor.join("\n");
+        if current != source {
+            self.message = "Unicode preview is stale · inspect the current document again".into();
+            return Ok(());
+        }
+        let updated = story_core::unicode_hygiene::apply_selected(&source, &findings, &[range])
+            .map_err(std::io::Error::other)?;
+        let old_range = self
+            .active_reference_pane()
+            .and_then(|pane| pane.unicode.as_ref())
+            .and_then(|review| review.findings.get(review.selected))
+            .map(|finding| finding.byte_range.clone())
+            .unwrap_or(0..0);
+        self.push_undo();
+        self.editor = updated.lines().map(str::to_owned).collect();
+        if self.editor.is_empty() {
+            self.editor.push(String::new());
+        }
+        self.cursor = editor_position_from_byte(&updated, old_range.start.min(updated.len()))
+            .unwrap_or(self.cursor);
+        self.editor_selection = None;
+        self.dirty = true;
+        self.save()?;
+        if let Some(pane) = self.active_reference_pane_mut()
+            && let Some(review) = pane.unicode.as_mut()
+        {
+            review.source_text = updated.clone();
+            review.findings = story_core::unicode_hygiene::inspect(&updated, Some(&language));
+            review.selected = review.selected.min(review.findings.len().saturating_sub(1));
+            review.preview = None;
+            pane.content = unicode_review_text(&review.findings, review.selected);
+            pane.scroll = review.selected;
+        }
+        self.message =
+            "Selected Unicode whitespace normalised · saved · Undo can restore the original".into();
+        Ok(())
     }
     fn ignore_selected_spelling_occurrence(&mut self) -> bool {
         let Some(pane) = self.active_reference_pane_mut() else {
@@ -15156,6 +15357,7 @@ impl AppState {
                     text_selection_anchor: None,
                     proofreading: None,
                     spelling: None,
+                    unicode: None,
                     thesaurus: None,
                 };
                 self.active_reference = index;
@@ -15197,6 +15399,7 @@ impl AppState {
                 text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
+                unicode: None,
                 thesaurus: None,
             };
             self.active_reference = index;
@@ -15217,6 +15420,7 @@ impl AppState {
                 text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
+                unicode: None,
                 thesaurus: None,
             });
             self.active_reference = self.reference_panes.len() - 1;
@@ -18459,6 +18663,17 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if spec.id == "analysis.inspect-unicode" {
+            if self.workspace != Workspace::Editor {
+                return Some("Open a manuscript document first");
+            }
+            if self.reference_focused {
+                return Some("Focus the manuscript pane first");
+            }
+            if self.editing_scene.is_none() && self.editing_content_unit.is_none() {
+                return Some("Open a manuscript document first");
+            }
+        }
         if matches!(
             spec.id,
             "edit.cut-selection"
@@ -19346,6 +19561,66 @@ impl AppState {
                         let title = self.app.get_scene(scene)?.scene.title;
                         self.message = format!(
                             "Grammar check started · {title} · results will appear in the reference pane"
+                        );
+                        self.record_recent_command(spec.id);
+                        return Ok(());
+                    }
+                    if spec.id == "analysis.inspect-unicode" {
+                        self.menu = None;
+                        let project = self.app.get_project()?;
+                        let (title, language, scene_id, content_unit_id) = if let Some(scene) =
+                            self.editing_scene.or_else(|| self.active_scene())
+                        {
+                            let scene = self.app.get_scene(scene)?.scene;
+                            (
+                                scene.title.clone(),
+                                scene.effective_language_code(&project).to_owned(),
+                                Some(scene.id),
+                                None,
+                            )
+                        } else if let Some(content_unit) = self.editing_content_unit {
+                            let unit = self.app.get_content_unit(content_unit)?;
+                            (
+                                unit.title,
+                                unit.language_code
+                                    .unwrap_or_else(|| project.language_code.clone()),
+                                None,
+                                Some(content_unit),
+                            )
+                        } else {
+                            return Err(
+                                "open a manuscript document before inspecting Unicode".into()
+                            );
+                        };
+                        let source_text = self.editor.join("\n");
+                        let findings =
+                            story_core::unicode_hygiene::inspect(&source_text, Some(&language));
+                        let body = unicode_review_text(&findings, 0);
+                        self.open_reference_buffer(
+                            "unicode:current".into(),
+                            None,
+                            format!("Unicode Inspection · {title} · {language}"),
+                            body,
+                        );
+                        if let Some(pane) = self.active_reference_pane_mut() {
+                            pane.unicode = Some(UnicodeReview {
+                                scene_id,
+                                content_unit_id,
+                                language,
+                                source_text,
+                                findings,
+                                selected: 0,
+                                preview: None,
+                            });
+                        }
+                        self.reference_focused = true;
+                        let count = self
+                            .active_reference_pane()
+                            .and_then(|pane| pane.unicode.as_ref())
+                            .map(|review| review.findings.len())
+                            .unwrap_or_default();
+                        self.message = format!(
+                            "Unicode inspection complete · {title} · {count} finding(s) · manuscript unchanged"
                         );
                         self.record_recent_command(spec.id);
                         return Ok(());
@@ -32069,6 +32344,11 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let pane_hint: String = if s.workspace == Workspace::Editor {
                 if s.reference_focused
                     && s.active_reference_pane()
+                        .is_some_and(|pane| pane.unicode.is_some())
+                {
+                    "↑/↓ finding · Enter jump · N normalise preview · Esc manuscript".into()
+                } else if s.reference_focused
+                    && s.active_reference_pane()
                         .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
@@ -32273,6 +32553,11 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else if s.workspace == Workspace::Editor {
                 if s.reference_focused
                     && s.active_reference_pane()
+                        .is_some_and(|pane| pane.unicode.is_some())
+                {
+                    "↑/↓ findings · Enter: jump · N: normalise preview · Esc: manuscript".into()
+                } else if s.reference_focused
+                    && s.active_reference_pane()
                         .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
@@ -32291,6 +32576,18 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             };
             let menu_hint = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
             let actions = if s.reference_focused
+                && let Some(pane) = s.active_reference_pane()
+                && let Some(review) = pane.unicode.as_ref()
+            {
+                if review.preview.is_some() {
+                    "Unicode preview · Enter apply · Esc cancel".into()
+                } else {
+                    format!(
+                        "Unicode {} finding(s) · Enter jump · N preview normalise · Esc manuscript",
+                        review.findings.len()
+                    )
+                }
+            } else if s.reference_focused
                 && let Some(pane) = s.active_reference_pane()
                 && let Some(review) = pane.thesaurus.as_ref()
             {
@@ -33542,6 +33839,44 @@ fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
             format!(
                 "{} · line {}, column {}",
                 occurrence.word, occurrence.line, occurrence.column
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn unicode_review_text(
+    findings: &[story_core::unicode_hygiene::UnicodeHygieneFinding],
+    selected: usize,
+) -> String {
+    if findings.is_empty() {
+        return "No unusual Unicode whitespace or controls found. Manuscript unchanged.".into();
+    }
+    findings
+        .iter()
+        .enumerate()
+        .map(|(index, finding)| {
+            let action = match finding.action {
+                story_core::unicode_hygiene::HygieneAction::NormalizeLineEnding => {
+                    "normalise line ending"
+                }
+                story_core::unicode_hygiene::HygieneAction::ReplaceWithSpace => {
+                    "replace with ordinary space"
+                }
+                story_core::unicode_hygiene::HygieneAction::Remove => "remove if unintended",
+                story_core::unicode_hygiene::HygieneAction::Review => {
+                    "review; preserve unless intentional change"
+                }
+                story_core::unicode_hygiene::HygieneAction::Inspect => "inspect; no automatic edit",
+            };
+            format!(
+                "{} {} {} · line {}, column {} · {}",
+                if index == selected { "›" } else { " " },
+                finding.code_point,
+                finding.name,
+                finding.line,
+                finding.column,
+                action
             )
         })
         .collect::<Vec<_>>()
@@ -41589,7 +41924,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         .into();
         return Ok(false);
     }
-    if s.workspace == Workspace::Editor && s.reference_focused && k.code == KeyCode::Esc {
+    if s.workspace == Workspace::Editor
+        && s.reference_focused
+        && k.code == KeyCode::Esc
+        && !s
+            .active_reference_pane()
+            .and_then(|pane| pane.unicode.as_ref())
+            .is_some_and(|review| review.preview.is_some())
+    {
         s.focus_main_editor();
         s.message = "Manuscript editor focused".into();
         return Ok(false);
@@ -41611,6 +41953,57 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     {
         s.replace_thesaurus_selection()?;
         return Ok(false);
+    }
+    if s.workspace == Workspace::Editor
+        && s.reference_focused
+        && s.active_reference_pane()
+            .is_some_and(|pane| pane.unicode.is_some())
+    {
+        let preview = s
+            .active_reference_pane()
+            .and_then(|pane| pane.unicode.as_ref())
+            .is_some_and(|review| review.preview.is_some());
+        if preview {
+            match k.code {
+                KeyCode::Esc => {
+                    s.cancel_unicode_preview();
+                    s.message = "Unicode normalisation cancelled · manuscript unchanged".into();
+                }
+                KeyCode::Enter => s.apply_unicode_preview()?,
+                _ => {}
+            }
+            return Ok(false);
+        }
+        match k.code {
+            KeyCode::Up | KeyCode::Down => {
+                s.select_unicode_finding(k.code == KeyCode::Down);
+                let selected = s
+                    .active_reference_pane()
+                    .and_then(|pane| pane.unicode.as_ref())
+                    .map(|review| review.selected + 1)
+                    .unwrap_or(0);
+                s.message = format!(
+                    "Unicode finding {selected} selected · Enter jump · N preview safe normalisation · Esc manuscript"
+                );
+                return Ok(false);
+            }
+            KeyCode::Enter => {
+                s.jump_to_selected_unicode_finding()?;
+                return Ok(false);
+            }
+            KeyCode::Char('n' | 'N') => {
+                if s.preview_unicode_finding() {
+                    s.message =
+                        "Review one-occurrence preview · Enter applies · Esc cancels".into();
+                } else {
+                    s.message =
+                        "This Unicode finding needs review; no safe automatic edit is available"
+                            .into();
+                }
+                return Ok(false);
+            }
+            _ => {}
+        }
     }
     if s.workspace == Workspace::Editor
         && s.reference_focused
@@ -49170,6 +49563,101 @@ mod tests {
         .unwrap();
         assert_eq!(findings[0].candidates.get("baad"), Some(&1));
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Baad word.");
+    }
+
+    #[test]
+    fn tools_inspect_unicode_opens_navigable_results_and_previews_one_safe_normalisation() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Unicode");
+        let mut app = WriterApp::create_project(&project, "Unicode").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(
+            scene,
+            Some(&hash),
+            "An\u{00A0}odd\u{200B}space and emoji 👩‍💻.",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let original = state.editor.join("\n");
+        let command = command_by_id("analysis.inspect-unicode").unwrap();
+        assert_eq!(command.category, "Tools");
+        let tools = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Tools")
+            .unwrap();
+        state.open_menu_category(tools);
+        let entries = state.menu_visible_entries();
+        state.menu.as_mut().unwrap().selected = entries
+            .iter()
+            .position(|entry| entry.id == command.id)
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.reference_focused);
+        assert_eq!(state.editor.join("\n"), original);
+        let review = state
+            .active_reference_pane()
+            .and_then(|pane| pane.unicode.as_ref())
+            .unwrap();
+        assert_eq!(review.findings.len(), 3);
+        assert!(
+            state
+                .active_reference_pane()
+                .unwrap()
+                .content
+                .contains("U+00A0")
+        );
+        assert!(
+            state
+                .active_reference_pane()
+                .unwrap()
+                .content
+                .contains("U+200B")
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(!state.reference_focused);
+        assert_eq!(state.selected_text().as_deref(), Some("\u{00A0}"));
+        state.reference_focused = true;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .active_reference_pane()
+                .unwrap()
+                .content
+                .contains("Proposed: \" \"")
+        );
+        assert_eq!(state.editor.join("\n"), original);
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.editor.join("\n"), original);
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "An odd\u{200B}space and emoji 👩‍💻.");
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            state.editor.join("\n")
+        );
     }
 
     #[test]
@@ -64569,6 +65057,7 @@ mod tests {
             text_selection_anchor: None,
             proofreading: None,
             spelling: None,
+            unicode: None,
             thesaurus: None,
         });
         layout.focus(reference_id).unwrap();
@@ -64645,6 +65134,7 @@ mod tests {
             text_selection_anchor: None,
             proofreading: None,
             spelling: None,
+            unicode: None,
             thesaurus: None,
         });
         state.pane_layout = Some(saved);
