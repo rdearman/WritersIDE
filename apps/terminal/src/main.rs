@@ -1257,8 +1257,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
         "search.find-previous",
         "search.find-panel",
         "search.replace-panel",
-        "research.remove-reference",
-        "comment.create",
     ],
     &[
         "edit.insert-date",
@@ -1333,6 +1331,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
         "revision.history",
         "revision.diff",
         "revision.snapshot",
+        "comment.create",
+        "comment.list",
     ],
     &[
         "compile.run",
@@ -1348,6 +1348,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
         "command.palette-open",
         "analysis.inspect-unicode",
         "research.create",
+        "research.remove-reference",
         "research.removed-references",
         "research.restore-reference",
         "settings.keybinding-manager",
@@ -3979,9 +3980,9 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "research.remove-reference",
-            "Move Reference to Removed",
+            "Remove Reference from Library",
             "Hide the selected reference from the library; restore it later from Removed References",
-            "Edit",
+            "Tools",
             "reading-remove",
             false,
         ),
@@ -4903,7 +4904,7 @@ fn command_registry() -> Vec<CommandSpec> {
             "comment.create",
             "Comment on Selection",
             "Attach a personal note to selected manuscript text",
-            "Edit",
+            "Review",
             "comment",
             true,
         ),
@@ -4911,7 +4912,7 @@ fn command_registry() -> Vec<CommandSpec> {
             "comment.list",
             "Scene Comments",
             "List personal notes and anchor status",
-            "Edit",
+            "Review",
             "comments",
             false,
         ),
@@ -57199,9 +57200,18 @@ mod tests {
                     "analysis.thesaurus",
                     "proofread.grammar-check",
                     "proofread.grammar-settings",
+                    "comment.create",
+                    "comment.list",
                 ] {
                     assert!(ids.contains(&id), "Review menu must expose {id}");
                 }
+            }
+            if *category == "Edit" {
+                assert!(!ids.contains(&"comment.create"));
+                assert!(!ids.contains(&"research.remove-reference"));
+            }
+            if *category == "Tools" {
+                assert!(ids.contains(&"research.remove-reference"));
             }
             assert!(
                 entries.iter().all(|command| !command.id.is_empty()),
@@ -59891,11 +59901,11 @@ mod tests {
         state.reading_document = Some(reading);
         state.reading_text = parsed.extracted_text;
 
-        let edit_menu = MENU_CATEGORIES
+        let tools_menu = MENU_CATEGORIES
             .iter()
-            .position(|item| *item == "Edit")
+            .position(|item| *item == "Tools")
             .unwrap();
-        state.open_menu_category(edit_menu);
+        state.open_menu_category(tools_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
@@ -59909,7 +59919,7 @@ mod tests {
         assert_eq!(state.app.list_reading_documents().unwrap().len(), 1);
         assert!(copied_path.exists());
 
-        state.open_menu_category(edit_menu);
+        state.open_menu_category(tools_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
@@ -59928,10 +59938,6 @@ mod tests {
         assert!(copied_path.exists());
         assert_eq!(fs::read(&source).unwrap(), original_bytes);
 
-        let tools_menu = MENU_CATEGORIES
-            .iter()
-            .position(|item| *item == "Tools")
-            .unwrap();
         state.open_menu_category(tools_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## Menu context correction — 29 November 2026
+
+Moved comment creation and comment listing from Edit to Review, and reference
+library removal from Edit to Tools. The visible menu inventory regression
+asserts these placements; the existing menu-driven reference removal/restore
+workflow still verifies recoverability and leaves the source file unchanged.
+This is a small #54 rationalisation increment, not completion of the menu
+audit or human acceptance.
+
 ## Unicode hygiene scanner foundation — 29 November 2026
 
 Issue #78 now has a reusable `story-core` scanner for selected unusual spaces,
