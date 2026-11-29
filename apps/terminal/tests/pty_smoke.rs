@@ -1566,8 +1566,12 @@ fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_p
     let source = app.create_scene(chapter, "Source Passage", 0).unwrap();
     let target = app.create_scene(chapter, "Destination Passage", 1).unwrap();
     let (_, source_hash) = app.load_scene_text(source).unwrap();
-    app.save_scene_text(source, Some(&source_hash), "MANUSCRIPT-CLIPBOARD-PASSAGE")
-        .unwrap();
+    app.save_scene_text(
+        source,
+        Some(&source_hash),
+        "MANUSCRIPT-CLIPBOARD-PASSAGE\u{00A0}\u{200B}",
+    )
+    .unwrap();
     let (_, target_hash) = app.load_scene_text(target).unwrap();
     app.save_scene_text(target, Some(&target_hash), "DESTINATION-START")
         .unwrap();
@@ -1592,11 +1596,11 @@ fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_p
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(source).unwrap().0,
-        "MANUSCRIPT-CLIPBOARD-PASSAGE"
+        "MANUSCRIPT-CLIPBOARD-PASSAGE\u{00A0}\u{200B}"
     );
     assert_eq!(
         reopened.load_scene_text(target).unwrap().0,
-        "DESTINATION-STARTMANUSCRIPT-CLIPBOARD-PASSAGEREFERENCETWO"
+        "DESTINATION-STARTMANUSCRIPT-CLIPBOARD-PASSAGE REFERENCETWO"
     );
     assert_eq!(
         std::fs::read_to_string(&external).unwrap(),

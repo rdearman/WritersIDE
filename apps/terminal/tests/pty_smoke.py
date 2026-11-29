@@ -2541,8 +2541,16 @@ def main():
             ):
                 raise AssertionError("destination manuscript document did not open")
             os.write(master, b"\x1b[1;5F\x16")  # Ctrl+End, Ctrl+V
-            if not wait_for_screen_fragments((b"MANUSCRIPT-CLIPBOARD-PASSAGE",), timeout=3.0):
-                raise AssertionError("internal clipboard did not paste into the second manuscript document")
+            if not wait_for_screen_fragments((b"Review pasted text", b"Insert unchanged"), timeout=3.0):
+                raise AssertionError(
+                    "clipboard text with unusual Unicode did not open the visible review dialogue: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[B\r")  # Explicitly choose safe spacing fixes.
+            if not wait_for_screen_fragments(
+                (b"applied 2 safe whitespace change(s)",), timeout=3.0
+            ):
+                raise AssertionError("explicit Unicode spacing choice was not confirmed to the author")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("cross-document paste was not saved")

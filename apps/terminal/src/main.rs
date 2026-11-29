@@ -354,6 +354,19 @@ struct UnicodeScopePicker {
 }
 
 #[derive(Clone, Debug)]
+struct UnicodePasteReview {
+    source_text: String,
+    safe_text: Option<String>,
+    findings: Vec<story_core::unicode_hygiene::UnicodeHygieneFinding>,
+    selected: usize,
+    success_message: String,
+    source_editor: String,
+    cursor: (usize, usize),
+    scene_id: Option<SceneId>,
+    content_unit_id: Option<story_core::ContentUnitId>,
+}
+
+#[derive(Clone, Debug)]
 struct ManuscriptStatusSettings {
     definitions: Vec<story_core::ManuscriptStatusDefinition>,
     selected: usize,
@@ -458,6 +471,7 @@ struct AppState {
     scene_open_picker: Option<SceneOpenPicker>,
     scene_status_picker: Option<SceneStatusPicker>,
     unicode_scope_picker: Option<UnicodeScopePicker>,
+    unicode_paste_review: Option<UnicodePasteReview>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
     command_bindings: CommandBindings,
@@ -617,6 +631,7 @@ struct RenderContextKey {
     snippet_preview: bool,
     structural_conversion: bool,
     bulk_node_insert: bool,
+    unicode_paste_review: bool,
     reference_focused: bool,
     editor_focus_mode: bool,
     references_hidden: bool,
@@ -641,6 +656,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         snippet_preview: state.snippet_preview.is_some(),
         structural_conversion: state.structural_conversion.is_some(),
         bulk_node_insert: state.bulk_node_insert.is_some(),
+        unicode_paste_review: state.unicode_paste_review.is_some(),
         reference_focused: state.reference_focused,
         editor_focus_mode: state.editor_focus_mode,
         references_hidden: state.reference_panes_hidden,
@@ -5641,6 +5657,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.bulk_node_insert.is_some()
         || state.scene_status_picker.is_some()
         || state.unicode_scope_picker.is_some()
+        || state.unicode_paste_review.is_some()
         || state.manuscript_status_settings.is_some();
     let modal_is_open = modal_is_open || tutorial_modal_open;
     if let Some(help) = command_for_effective_shortcut(state, key)
@@ -9128,6 +9145,7 @@ impl AppState {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -28610,15 +28628,71 @@ impl AppState {
             return;
         }
         let text = self.clipboard.clone();
-        self.push_undo();
-        self.paste_text(&text);
-        self.message = "Clipboard text pasted · Undo available".into();
+        self.insert_text_undoably(&text, "Pasted clipboard text");
+    }
+    fn active_editor_language(&self) -> Option<String> {
+        let project = self.app.get_project().ok()?;
+        if let Some(scene) = self.editing_scene {
+            return self
+                .app
+                .get_scene(scene)
+                .ok()
+                .map(|record| record.scene.effective_language_code(&project).to_owned());
+        }
+        if let Some(unit) = self.editing_content_unit {
+            return self
+                .app
+                .get_content_unit(unit)
+                .ok()
+                .map(|record| record.effective_language_code(&project).to_owned());
+        }
+        Some(project.language_code)
     }
     fn insert_text_undoably(&mut self, text: &str, success: &str) -> bool {
         if text.is_empty() {
             self.message = "The selected file is empty; manuscript text was unchanged".into();
             return false;
         }
+        let language = self.active_editor_language();
+        let findings = story_core::unicode_hygiene::inspect(text, language.as_deref());
+        if !findings.is_empty() {
+            let safe_ranges = findings
+                .iter()
+                .filter(|finding| finding.suggested_replacement.is_some())
+                .map(|finding| finding.byte_range.clone())
+                .collect::<Vec<_>>();
+            let safe_text = if safe_ranges.is_empty() {
+                None
+            } else {
+                story_core::unicode_hygiene::apply_selected(text, &findings, &safe_ranges)
+                    .ok()
+                    .filter(|normalised| normalised != text)
+            };
+            let summary = findings
+                .iter()
+                .take(4)
+                .map(|finding| format!("{} {}", finding.code_point, finding.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.unicode_paste_review = Some(UnicodePasteReview {
+                source_text: text.to_owned(),
+                safe_text,
+                findings,
+                selected: 0,
+                success_message: success.to_owned(),
+                source_editor: self.editor.join("\n"),
+                cursor: self.cursor,
+                scene_id: self.editing_scene,
+                content_unit_id: self.editing_content_unit,
+            });
+            self.message = format!(
+                "Text contains unusual spacing or invisible characters ({summary}) · review before inserting"
+            );
+            return false;
+        }
+        self.insert_text_direct_undoably(text, success)
+    }
+    fn insert_text_direct_undoably(&mut self, text: &str, success: &str) -> bool {
         let before = self.editor.join("\n");
         self.push_undo();
         self.paste_text(text);
@@ -28629,6 +28703,61 @@ impl AppState {
         } else {
             self.message = format!("{success} · Undo available");
             true
+        }
+    }
+    fn handle_unicode_paste_review_key(&mut self, key: KeyEvent) {
+        let Some(mut review) = self.unicode_paste_review.take() else {
+            return;
+        };
+        let choices = 1 + usize::from(review.safe_text.is_some());
+        match key.code {
+            KeyCode::Esc => self.message = "Text insertion cancelled; manuscript unchanged".into(),
+            KeyCode::Up | KeyCode::Down => {
+                review.selected = if choices == 1 {
+                    0
+                } else if key.code == KeyCode::Up {
+                    review.selected.saturating_sub(1)
+                } else {
+                    (review.selected + 1).min(choices - 1)
+                };
+                self.unicode_paste_review = Some(review);
+            }
+            KeyCode::Enter => {
+                if self.editor.join("\n") != review.source_editor
+                    || self.cursor != review.cursor
+                    || self.editing_scene != review.scene_id
+                    || self.editing_content_unit != review.content_unit_id
+                {
+                    self.message = "Insertion review expired because the manuscript location changed; review the text again".into();
+                    return;
+                }
+                let selected_text = if review.selected == 0 {
+                    Some(review.source_text.as_str())
+                } else {
+                    review.safe_text.as_deref()
+                };
+                let Some(selected_text) = selected_text else {
+                    self.message = "No safe spacing-only changes are available; choose Insert unchanged or cancel".into();
+                    self.unicode_paste_review = Some(review);
+                    return;
+                };
+                let applied_safe_changes = review.selected != 0;
+                if self.insert_text_direct_undoably(selected_text, &review.success_message) {
+                    if applied_safe_changes {
+                        let changes = review
+                            .findings
+                            .iter()
+                            .filter(|finding| finding.suggested_replacement.is_some())
+                            .count();
+                        self.message = format!(
+                            "{} · applied {changes} safe whitespace change(s) · Undo available",
+                            review.success_message
+                        );
+                    }
+                    self.file_browser = None;
+                }
+            }
+            _ => self.unicode_paste_review = Some(review),
         }
     }
     fn insert_current_date(&mut self) {
@@ -33009,6 +33138,88 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.help_panel.is_some() {
         draw_help_overlay(f, s);
     }
+    if s.unicode_paste_review.is_some() {
+        draw_unicode_paste_review_overlay(f, s);
+    }
+}
+
+fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
+    let Some(review) = &state.unicode_paste_review else {
+        return;
+    };
+    let area = f.area();
+    let width = area.width.saturating_sub(4).min(78);
+    let height = area.height.saturating_sub(4).min(17);
+    if width < 30 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Review pasted text · manuscript is unchanged ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Yellow));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(2),
+            Constraint::Length(3),
+        ])
+        .split(inner);
+    f.render_widget(
+        Paragraph::new(format!(
+            "The text contains {} unusual spacing or invisible character finding(s).\nChoose whether to preserve it exactly or apply only the scanner's safe spacing suggestions.",
+            review.findings.len()
+        ))
+        .wrap(Wrap { trim: false }),
+        chunks[0],
+    );
+    let findings = review
+        .findings
+        .iter()
+        .take(chunks[1].height as usize)
+        .map(|finding| {
+            Line::from(format!(
+                "{} · {} · {}:{} · {:?}",
+                finding.code_point, finding.name, finding.line, finding.column, finding.action
+            ))
+        })
+        .collect::<Vec<_>>();
+    f.render_widget(
+        Paragraph::new(findings).wrap(Wrap { trim: false }),
+        chunks[1],
+    );
+    let mut choices = vec!["Insert unchanged".to_owned()];
+    if review.safe_text.is_some() {
+        choices.push("Insert with safe spacing fixes".to_owned());
+    }
+    let choice_lines = choices
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            Line::from(Span::styled(
+                format!(
+                    "{} {choice}",
+                    if index == review.selected { "▸" } else { " " }
+                ),
+                if index == review.selected {
+                    Style::default().fg(Color::White).bg(Color::Blue)
+                } else {
+                    Style::default()
+                },
+            ))
+        })
+        .chain([Line::from("↑/↓ choose · Enter insert · Esc cancel")])
+        .collect::<Vec<_>>();
+    f.render_widget(Paragraph::new(choice_lines), chunks[2]);
 }
 
 fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -33378,6 +33589,8 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
         "Command Palette".to_owned()
     } else if state.snippet_chooser.is_some() {
         "Insert Snippet".to_owned()
+    } else if state.unicode_paste_review.is_some() {
+        "Review pasted text".to_owned()
     } else if state.special_character_picker.is_some() {
         "Special Character Picker".to_owned()
     } else if state.recent_project_picker.is_some() {
@@ -40431,6 +40644,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     let k = normalize_standard_terminal_key(s, k);
     if s.window_prefix_active {
         handle_window_prefix_key(s, k)?;
+        return Ok(false);
+    }
+    if s.unicode_paste_review.is_some() {
+        s.handle_unicode_paste_review_key(k);
         return Ok(false);
     }
     if let Some(settings) = s.manuscript_status_settings.as_mut() {
@@ -50181,6 +50398,49 @@ mod tests {
     }
 
     #[test]
+    fn pasted_text_is_reviewed_before_unicode_cleanup_and_preserves_literal_code() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Paste Review");
+        let mut app = WriterApp::create_project(&project, "Paste Review").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let source = "safe\u{00A0}space\u{200B}\n    literal\u{00A0}value";
+        state.clipboard = source.to_owned();
+        state.paste_clipboard();
+
+        assert!(state.unicode_paste_review.is_some());
+        assert_eq!(state.editor.join("\n"), "");
+        let review = state.unicode_paste_review.as_ref().unwrap();
+        assert_eq!(
+            review.safe_text.as_deref(),
+            Some("safe space\n    literal\u{00A0}value")
+        );
+        assert!(review.findings.iter().any(|finding| {
+            finding.name == "no-break space" && finding.suggested_replacement.is_none()
+        }));
+
+        state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(state.unicode_paste_review.is_none());
+        assert_eq!(
+            state.editor.join("\n"),
+            "safe space\n    literal\u{00A0}value",
+            "normalisation should change only safe prose whitespace, not indentation or literal code"
+        );
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), "");
+
+        state.clipboard = source.to_owned();
+        state.paste_clipboard();
+        state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(state.editor.join("\n"), source);
+        state.save().unwrap();
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, source);
+    }
+
+    #[test]
     fn unicode_inspection_scopes_respect_the_selected_outline_branch() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Unicode"), "Unicode").unwrap();
@@ -51263,6 +51523,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -55627,6 +55888,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -55815,6 +56077,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -56111,6 +56374,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -56303,6 +56567,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -56645,6 +56910,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -56837,6 +57103,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -58731,6 +58998,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -59140,6 +59408,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -60792,6 +61061,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -60995,6 +61265,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,
@@ -61250,6 +61521,7 @@ mod tests {
             scene_open_picker: None,
             scene_status_picker: None,
             unicode_scope_picker: None,
+            unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
             replace_preview_target: 0,

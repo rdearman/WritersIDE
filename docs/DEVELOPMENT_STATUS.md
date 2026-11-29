@@ -1,5 +1,33 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — explicit Unicode review at paste boundaries — 29 November 2026
+
+Clipboard paste and external text insertion now use the shared Unicode hygiene
+scanner with the active manuscript document's effective language. Clean text
+keeps direct-paste behaviour. If unusual spacing or invisible characters are
+found, WIDE pauses before changing the manuscript and offers Insert unchanged,
+an explicit safe-spacing option where every proposed edit is scanner-approved,
+or Cancel. The safe option preserves findings inside Markdown code and
+indentation; the default inserts the exact source. The review expires if the
+editor buffer, cursor or document identity changes. Accepted insertion is
+undoable and the file browser closes only after a successful insertion.
+
+Verification: focused state test and cross-document clipboard production PTY
+passed. The PTY copies a passage containing NBSP and a zero-width character,
+reviews the visible dialogue, explicitly chooses safe changes, then continues
+copying from a read-only external text pane and verifies persisted content.
+`cargo fmt --all -- --check`, workspace Clippy with warnings denied, and the
+full serial offline workspace suite passed: 406 terminal unit tests, 3
+author-workflow tests, 82 production PTYs; 1 protected private-corpus PTY was
+ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. The first
+unsandboxed suite attempt was blocked by the known loopback-only Ollama mock
+socket restriction; the rerun with the previously authorised socket permission
+passed. This completes only the paste/external-text boundary increment for #78;
+import/AI/external-change policy controls and generated-format validation
+remain open. Alpha UAT 54 remains frozen, unchanged and verified at the build
+record below. Continue next with functional parity of currently advertised
+views in independently focused panes and shared contextual command dispatch.
+
 ## Current checkpoint — Unicode scanner protects Markdown code — 29 November 2026
 
 Issue #78's reusable scanner now detects unusual whitespace inside fenced,
