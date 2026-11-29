@@ -44,6 +44,7 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
         .and_then(|tag| tag.split(['-', '_']).next())
         .is_some_and(|tag| tag.eq_ignore_ascii_case("fr"));
     let chars = text.char_indices().collect::<Vec<_>>();
+    let code_ranges = markdown_code_ranges(text);
     let mut findings = Vec::new();
     let mut line = 1usize;
     let mut column = 1usize;
@@ -94,6 +95,7 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
             && matches!(ch as u32, 0x00A0 | 0x202F)
             && (previous == Some('«')
                 || next.is_some_and(|next| matches!(next, ';' | ':' | '?' | '!' | '»')));
+        let protected_code = code_ranges.iter().any(|range| range.contains(&start));
         if !french_nonbreaking_layout
             && let Some((code_point, name, action, replacement)) = classify(ch)
         {
@@ -101,6 +103,11 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
                 format!("U+{cp:04X}", cp = ch as u32)
             } else {
                 code_point.to_owned()
+            };
+            let (action, replacement) = if protected_code {
+                (HygieneAction::Inspect, None)
+            } else {
+                (action, replacement)
             };
             findings.push(finding(
                 text,
@@ -114,6 +121,96 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
         index += 1;
     }
     findings
+}
+
+/// Find Markdown code regions so hygiene previews never offer automatic
+/// whitespace changes inside literal code. Such characters remain visible as
+/// informational findings for deliberate inspection.
+fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut offset = 0usize;
+    let mut fence: Option<(u8, usize)> = None;
+    for line in text.split_inclusive('\n') {
+        let content = line.strip_suffix('\n').unwrap_or(line);
+        if let Some((marker, minimum)) = fence {
+            ranges.push(offset..offset + content.len());
+            if markdown_fence_closes(content, marker, minimum) {
+                fence = None;
+            }
+        } else if let Some((marker, length)) = markdown_fence_opens(content) {
+            fence = Some((marker, length));
+            ranges.push(offset..offset + content.len());
+        } else if content.starts_with('\t') || content.starts_with("    ") {
+            ranges.push(offset..offset + content.len());
+        } else {
+            ranges.extend(inline_code_ranges(content, offset));
+        }
+        offset += line.len();
+    }
+    ranges
+}
+
+fn markdown_fence_opens(line: &str) -> Option<(u8, usize)> {
+    let bytes = line.as_bytes();
+    let mut start = 0usize;
+    while start < bytes.len() && bytes[start] == b' ' && start < 4 {
+        start += 1;
+    }
+    if start > 3 {
+        return None;
+    }
+    let marker = *bytes.get(start)?;
+    if !matches!(marker, b'`' | b'~') {
+        return None;
+    }
+    let mut end = start;
+    while bytes.get(end) == Some(&marker) {
+        end += 1;
+    }
+    (end - start >= 3).then_some((marker, end - start))
+}
+
+fn markdown_fence_closes(line: &str, marker: u8, minimum: usize) -> bool {
+    let bytes = line.as_bytes();
+    let mut start = 0usize;
+    while start < bytes.len() && bytes[start] == b' ' && start < 4 {
+        start += 1;
+    }
+    if start > 3 || bytes.get(start) != Some(&marker) {
+        return false;
+    }
+    let mut end = start;
+    while bytes.get(end) == Some(&marker) {
+        end += 1;
+    }
+    end - start >= minimum && bytes[end..].iter().all(u8::is_ascii_whitespace)
+}
+
+fn inline_code_ranges(line: &str, offset: usize) -> Vec<Range<usize>> {
+    let bytes = line.as_bytes();
+    let mut ranges = Vec::new();
+    let mut opening: Option<(usize, usize)> = None;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] != b'`' {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while bytes.get(index) == Some(&b'`') {
+            index += 1;
+        }
+        let length = index - start;
+        match opening {
+            Some((open_start, open_length)) if open_length == length => {
+                ranges.push(offset + open_start..offset + index);
+                opening = None;
+            }
+            None => opening = Some((start, length)),
+            Some(_) => {}
+        }
+    }
+    ranges
 }
 
 /// Apply only explicitly selected findings produced for this exact source.
@@ -433,6 +530,29 @@ mod tests {
         assert_eq!(findings[0].name, "no-break space");
         assert_eq!(&source[findings[0].byte_range.clone()], "\u{00A0}");
         assert!(findings[0].column > 1);
+    }
+
+    #[test]
+    fn markdown_code_regions_are_reported_without_destructive_suggestions() {
+        let source = "ordinary\u{00A0}space\n    literal\u{00A0}code\n```text\nzero\u{200B}width\n```\ninline `thin\u{202F}space`";
+        let findings = inspect(source, Some("en-GB"));
+        assert_eq!(findings.len(), 4);
+
+        let ordinary = findings
+            .iter()
+            .find(|finding| finding.code_point == "U+00A0")
+            .unwrap();
+        assert_eq!(ordinary.action, HygieneAction::ReplaceWithSpace);
+        assert_eq!(ordinary.suggested_replacement.as_deref(), Some(" "));
+
+        for finding in findings
+            .iter()
+            .filter(|finding| finding.byte_range.start > ordinary.byte_range.start)
+        {
+            assert_eq!(finding.action, HygieneAction::Inspect);
+            assert_eq!(finding.suggested_replacement, None);
+        }
+        assert!(apply_selected(source, &findings, &[findings[1].byte_range.clone()]).is_err());
     }
 
     #[test]

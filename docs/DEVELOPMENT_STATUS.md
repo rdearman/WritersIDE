@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — Unicode scanner protects Markdown code — 29 November 2026
+
+Issue #78's reusable scanner now detects unusual whitespace inside fenced,
+indented and inline Markdown code without proposing destructive automatic
+normalisation there. These findings remain inspectable, but are marked
+informational and have no suggested replacement; explicit normalisation rejects
+them. Ordinary prose outside code retains its existing safe replacement
+suggestions. The focused story-core scanner tests (7) and compile-preflight
+language/inclusion test passed; formatting, workspace Clippy with warnings
+denied, and `git diff --check` passed. The full workspace suite passed on the
+immediately preceding pane fix revision, before this scanner-only change; run
+the full suite at the next integration checkpoint. Import/paste/AI-boundary
+policies, project controls and generated-format text validation remain open.
+
 ## Current checkpoint — independent pane document targeting — 29 November 2026
 
 A new production PTY extends the secondary Outline journey: from pane 2 it opens
