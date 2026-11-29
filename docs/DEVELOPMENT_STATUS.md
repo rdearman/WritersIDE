@@ -14,7 +14,13 @@ scene order after reopen. A production PTY selects the scene, runs the named
 Outline > Duplicate action, observes the confirmation and selected copy, then
 reopens the project to verify content, identity, order and inclusion. Focused
 storage and PTY tests pass. `cargo fmt --all -- --check` and workspace Clippy
-with warnings denied pass. A complete serial workspace test run is in progress.
+with warnings denied pass. The complete serial workspace suite passed: 398
+terminal unit tests, 105 storage tests, 3 author workflow tests and 72
+production PTYs passed; one protected private-corpus PTY was skipped because
+its local fixture path was not configured. All other crate and doc tests
+passed. The first default-sandbox run stopped only at the Ollama test's
+loopback bind; the full rerun with the previously authorised socket permission
+passed.
 
 This is a partial implementation of Duplicate: duplication of selected chapter
 or section branches and standalone prose documents remains outstanding. Human
