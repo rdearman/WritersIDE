@@ -3800,3 +3800,17 @@ UAT must still confirm the physical shortcuts in the author's terminal. Other
 Alpha 48 findings (text-field consistency, independent panes, read-only source
 view, generic movement/menu consolidation) remain outstanding; no UAT gate is
 closed by this correction.
+
+### Change Outline Type from Scene Cards — 29 November 2026
+
+The generic `Change Outline Type…` command now applies to a selected chapter
+header in Scene Cards as well as to a selected section or chapter in tree
+Outline. Since Scene Cards selects chapter headers, converting one to a
+section returns to tree Outline and selects the same stable node. The dialogue
+is labelled with the author-facing command name. Regression coverage verifies
+the converted kind, unchanged identity/title, visible selection and reopened
+project state.
+
+Verification: the Scene Cards conversion production PTY and existing Outline
+conversion production PTY passed. Terminal Clippy with warnings denied,
+workspace formatting and diff checks passed. Human UAT remains open.

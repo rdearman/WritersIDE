@@ -202,6 +202,7 @@ def main():
     structural_move = modes == ["structural-move"]
     prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
+    convert_card_outline_item = modes == ["convert-card-outline-item"]
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     inspect_unicode = modes == ["inspect-unicode"]
@@ -267,6 +268,7 @@ def main():
         or structural_move
         or prose_move
         or outline_insert_shortcuts
+        or convert_card_outline_item
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3149,6 +3151,46 @@ def main():
             print("PTY prose Move To passed: chapter prose moved through Outline > Move To and saved.")
             return
 
+        if convert_card_outline_item:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+                read_for(0.3)
+            show_scene_cards_presentation()
+
+            os.write(master, b"\x1b[2;2~")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+                raise AssertionError("Scene Cards did not expose its registered New Chapter shortcut")
+            os.write(master, b"Chapter Alpha\r")
+            if not wait_for_screen_fragments((b"Chapter Alpha",), timeout=3.0):
+                raise AssertionError("Scene Cards did not create the chapter to convert")
+
+            start = open_outline_menu()
+            select_visible_menu_item("Change Outline Type…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Change Outline Type", b"Chapter Alpha", b"Section"), start, timeout=3.0
+            ):
+                raise AssertionError("Scene Cards could not open Change Outline Type for its selected chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Converted", b"Chapter Alpha", b"Section"), start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "converted section was not visible and selected after returning to Outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Scene Cards conversion")
+            print("PTY Scene Cards conversion passed: selected chapter changed type and remained selected by identity.")
+            return
+
         if convert_outline_item:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
@@ -3159,7 +3201,7 @@ def main():
             select_visible_menu_item("Change Outline Type…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Convert Outline Item", b"Part One", b"Chapter"), timeout=3.0
+                (b"Change Outline Type", b"Part One", b"Chapter"), timeout=3.0
             ):
                 raise AssertionError("conversion dialogue did not identify the selected item and destination")
             os.write(master, b"\r")

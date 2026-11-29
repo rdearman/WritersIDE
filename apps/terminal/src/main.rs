@@ -16339,24 +16339,25 @@ impl AppState {
         };
         Ok(())
     }
-    fn open_structural_conversion_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(row @ (OutlineRow::Section { .. } | OutlineRow::Chapter { .. })) =
-            outline_rows(self).get(self.selected).cloned()
-        else {
-            self.message = "Select a section or chapter in Outline first".into();
-            return Ok(());
-        };
-        let id = match row {
-            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => id,
-            _ => unreachable!(),
-        };
-        let Some(node) = self
-            .app
-            .list_structural_nodes()?
+    fn selected_convertible_structural_node(&self) -> Option<story_storage::StructuralNodeSummary> {
+        let id = match self.workspace {
+            Workspace::Cards => self.selected_card_chapter.map(|(id, _)| id),
+            Workspace::Outline => match outline_rows(self).get(self.selected) {
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
+                _ => None,
+            },
+            _ => None,
+        }?;
+        self.app
+            .list_structural_nodes()
+            .ok()?
             .into_iter()
-            .find(|node| node.id == id)
-        else {
-            self.message = "The selected outline item is no longer available".into();
+            .find(|node| node.id == id && matches!(node.kind.as_str(), "section" | "chapter"))
+    }
+
+    fn open_structural_conversion_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(node) = self.selected_convertible_structural_node() else {
+            self.message = "Select a section or chapter in Outline first".into();
             return Ok(());
         };
         let current = match node.kind.as_str() {
@@ -16373,7 +16374,7 @@ impl AppState {
             .filter(|kind| *kind != current)
             .collect();
         self.structural_conversion = Some(StructuralConversionDialog {
-            id,
+            id: node.id,
             title: node.title,
             current,
             choices,
@@ -16394,6 +16395,13 @@ impl AppState {
         match self.app.convert_structural_node(dialog.id, target) {
             Ok(()) => {
                 self.structural_conversion = None;
+                // Scene Cards selects chapter headers. If the selected
+                // chapter becomes a section, return to the tree presentation
+                // so the same stable node remains visible and selected.
+                if self.workspace == Workspace::Cards {
+                    self.workspace = Workspace::Outline;
+                    self.selected_card_chapter = None;
+                }
                 self.refresh()?;
                 self.selected = outline_rows(self)
                     .iter()
@@ -18901,14 +18909,11 @@ impl AppState {
             };
         }
         if spec.id == "document.convert-heading" {
-            return if self.workspace != Workspace::Outline {
+            return if !is_manuscript_outliner(self.workspace) {
                 Some("Open Outline first")
             } else if self.removed_structural_nodes_list || self.removed_content_units_list {
                 Some("Return to the active Outline first")
-            } else if !matches!(
-                outline_rows(self).get(self.selected),
-                Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
-            ) {
+            } else if self.selected_convertible_structural_node().is_none() {
                 Some("Select a section or chapter first")
             } else {
                 None
@@ -32749,7 +32754,7 @@ fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
     );
     f.render_widget(Clear, popup);
     let block = Block::default()
-        .title(" Convert Outline Item ")
+        .title(" Change Outline Type ")
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
@@ -44719,6 +44724,52 @@ mod tests {
         assert_eq!(node.kind, "chapter");
         assert_eq!(node.title, "Part One");
         assert!(state.structural_conversion.is_none());
+        assert!(state.message.contains("identity and position preserved"));
+    }
+
+    #[test]
+    fn scene_cards_can_change_a_selected_chapter_type_and_keep_the_same_outline_item() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter Alpha", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Cards;
+        state.selected_card_chapter = Some((chapter, true));
+
+        let command = command_by_id("document.convert-heading").unwrap();
+        assert_eq!(state.command_disabled_reason(command), None);
+        state
+            .dispatch_registered_command_id("document.convert-heading")
+            .unwrap();
+        assert!(state.structural_conversion.is_some());
+        assert!(
+            state
+                .structural_conversion
+                .as_ref()
+                .unwrap()
+                .title
+                .contains("Chapter Alpha")
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        let node = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == chapter)
+            .unwrap();
+        assert_eq!(node.kind, "section");
+        assert_eq!(node.title, "Chapter Alpha");
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Section { id, .. }) if *id == chapter
+        ));
         assert!(state.message.contains("identity and position preserved"));
     }
 

@@ -87,6 +87,43 @@ fn outline_item_conversion_preserves_identity_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn scene_cards_can_change_a_chapter_type_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Cards Conversion Project");
+    WriterApp::create_project(&project, "Scene Cards Conversion").unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("convert-card-outline-item")
+        .output()
+        .expect("change a chapter type from Scene Cards through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Scene Cards conversion PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let converted = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Chapter Alpha")
+        .expect("converted outline node keeps its title");
+    assert_eq!(converted.kind, "section");
+    assert_eq!(converted.position, 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_duplicate_preserves_scene_content_metadata_and_exclusion_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
