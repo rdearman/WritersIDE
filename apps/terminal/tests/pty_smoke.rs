@@ -87,6 +87,68 @@ fn outline_item_conversion_preserves_identity_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_duplicate_preserves_scene_content_metadata_and_exclusion_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Duplicate Project");
+    let mut app = WriterApp::create_project(&project, "Outline Duplicate").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let source = app.create_scene(chapter, "The First Page", 1).unwrap();
+    let last = app.create_scene(chapter, "Last", 2).unwrap();
+    let (_, hash) = app.load_scene_text(source).unwrap();
+    app.save_scene_text(
+        source,
+        Some(&hash),
+        "Mara opened the letter.\nThe ink was still wet.",
+    )
+    .unwrap();
+    app.set_scene_included(source, false).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("duplicate-outline-scene")
+        .output()
+        .expect("duplicate a manuscript scene through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "scene duplication PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    let copied = scenes
+        .iter()
+        .find(|record| record.scene.title == "The First Page (copy)")
+        .expect("duplicate scene is persisted after application exit");
+    assert_ne!(copied.scene.id, source);
+    assert_eq!(copied.chapter_id, Some(chapter));
+    assert_eq!(
+        scenes
+            .iter()
+            .map(|record| record.scene.id)
+            .collect::<Vec<_>>(),
+        [first, source, copied.scene.id, last]
+    );
+    assert_eq!(
+        reopened.load_scene_text(copied.scene.id).unwrap().0,
+        "Mara opened the letter.\nThe ink was still wet."
+    );
+    assert!(!reopened.scene_is_included(copied.scene.id).unwrap());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn choosing_a_scenes_current_chapter_does_not_fail_or_change_order_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

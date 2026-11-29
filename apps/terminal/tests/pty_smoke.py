@@ -199,6 +199,7 @@ def main():
     structural_move = modes == ["structural-move"]
     prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
+    duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
@@ -3142,6 +3143,35 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline conversion")
             print("PTY outline conversion passed: selected section became a chapter and persisted.")
+            return
+
+        if duplicate_outline_scene:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "The First Page" in row, "down"):
+                raise AssertionError("the scene to duplicate was not selectable")
+            start = open_outline_menu()
+            select_visible_menu_item("Duplicate")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Duplicated", b"copy"), start, timeout=3.0):
+                raise AssertionError(
+                    "Duplicate did not confirm the copied scene: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            screen = "\n".join(terminal_snapshot(output, 24, 80))
+            if "The First Page (copy)" not in screen:
+                raise AssertionError("the new scene was not selected and visible: " + repr(screen))
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after scene duplication")
+            print("PTY outline Duplicate passed: copied scene is selected and its feedback is visible.")
             return
 
         if delete_sentence:

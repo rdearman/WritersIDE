@@ -475,6 +475,19 @@ type CustomFieldStorageColumns = (
     Option<String>,
 );
 
+fn table_column_names(connection: &Connection, table: &str) -> Result<Vec<String>> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if columns.is_empty() {
+        return Err(StorageError::Invalid(format!(
+            "required project table is missing: {table}"
+        )));
+    }
+    Ok(columns)
+}
+
 #[derive(Clone, Debug)]
 pub struct GitRestoreFile {
     pub relative_path: String,
@@ -2812,6 +2825,162 @@ impl ProjectStore {
     /// Scene placement is optional in the schema; unplaced scenes stay out of Compile.
     pub fn create_unplaced_scene(&mut self, title: &str) -> Result<SceneId> {
         self.create_scene_record(None, title)
+    }
+
+    /// Create an adjacent working copy of a scene. The copy receives a new
+    /// identity and manuscript file while retaining the source prose,
+    /// authoring fields, inclusion state, and story associations.
+    pub fn duplicate_scene(&mut self, id: SceneId) -> Result<SceneId> {
+        let source_id = id.to_string();
+        let source: Option<(Option<String>, Option<u32>, String)> = self
+            .conn
+            .query_row(
+                "SELECT p.chapter_id,p.position,c.relative_path FROM scene s JOIN scene_content c ON c.scene_id=s.id LEFT JOIN scene_placement p ON p.scene_id=s.id WHERE s.id=?1 AND s.archived=0",
+                [&source_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((chapter, position, relative_source)) = source else {
+            return Err(StorageError::NotFound(format!("scene {id}")));
+        };
+        let source_path = self.safe_path(Path::new(&relative_source))?;
+        let prose = fs::read(&source_path)?;
+        let source_hash = hash_bytes(&prose);
+        let duplicate = SceneId::new();
+        let duplicate_id = duplicate.to_string();
+        let relative_destination = format!("manuscript/{duplicate}.md");
+        let destination_path = self.safe_path(Path::new(&relative_destination))?;
+        if destination_path.exists() {
+            return Err(StorageError::Conflict(
+                "duplicate manuscript file already exists".into(),
+            ));
+        }
+        write_synced(&destination_path, &prose)?;
+        let operation = (|| -> Result<()> {
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let source_columns = table_column_names(&tx, "scene")?;
+            let insert_columns = source_columns.join(",");
+            let select_columns = source_columns
+                .iter()
+                .map(|column| match column.as_str() {
+                    "id" => "?1".to_owned(),
+                    "title" => "title || ?2".to_owned(),
+                    "created_at" | "updated_at" => "?3".to_owned(),
+                    _ => column.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "INSERT INTO scene ({insert_columns}) SELECT {select_columns} FROM scene WHERE id=?4"
+            );
+            let timestamp = now();
+            tx.execute(&sql, params![duplicate_id, " (copy)", timestamp, source_id])?;
+            tx.execute(
+                "INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length,generation) VALUES(?1,?2,?3,?4,0)",
+                params![duplicate_id, relative_destination, source_hash, prose.len() as i64],
+            )?;
+
+            if let (Some(chapter), Some(source_position)) = (chapter.as_deref(), position) {
+                let mut siblings = {
+                    let mut statement = tx.prepare(
+                        "SELECT scene_id FROM scene_placement WHERE chapter_id=?1 ORDER BY position,scene_id",
+                    )?;
+                    statement
+                        .query_map([chapter], |row| row.get::<_, String>(0))?
+                        .collect::<std::result::Result<Vec<_>, _>>()?
+                };
+                let insertion = (source_position as usize + 1).min(siblings.len());
+                siblings.insert(insertion, duplicate_id.clone());
+                let offset = tx.query_row(
+                    "SELECT COALESCE(MAX(position),0)+?1 FROM scene_placement",
+                    [siblings.len() as i64 + 100],
+                    |row| row.get::<_, i64>(0),
+                )?;
+                tx.execute(
+                    "UPDATE scene_placement SET position=position+?2 WHERE chapter_id=?1",
+                    params![chapter, offset],
+                )?;
+                tx.execute(
+                    "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
+                    params![duplicate_id, chapter, offset * 2 + insertion as i64],
+                )?;
+                for (index, sibling) in siblings.iter().enumerate() {
+                    tx.execute(
+                        "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
+                        params![sibling, index as i64],
+                    )?;
+                }
+            } else {
+                let position: i64 = tx.query_row(
+                    "SELECT COALESCE(MAX(position),-1)+1 FROM unplaced_scene_order",
+                    [],
+                    |row| row.get(0),
+                )?;
+                tx.execute(
+                    "INSERT INTO unplaced_scene_order(scene_id,position) VALUES(?1,?2)",
+                    params![duplicate_id, position],
+                )?;
+            }
+
+            // These are scene-owned planning records. Passage annotations,
+            // snapshots and import provenance deliberately remain attached to
+            // the original document rather than being copied to a new draft.
+            for table in [
+                "scene_character",
+                "scene_plotline",
+                "scene_event",
+                "scene_issue",
+                "scene_character_absence",
+                "custom_field_value",
+                "custom_field_entity_ref",
+                "scene_interval_boundary",
+            ] {
+                let columns = table_column_names(&tx, table)?;
+                if columns.iter().any(|column| column == "scene_id") {
+                    let column_list = columns.join(",");
+                    let select_list = columns
+                        .iter()
+                        .map(|column| {
+                            if column == "scene_id" {
+                                "?1".to_owned()
+                            } else {
+                                column.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let sql = format!(
+                        "INSERT INTO {table} ({column_list}) SELECT {select_list} FROM {table} WHERE scene_id=?2"
+                    );
+                    tx.execute(&sql, params![duplicate_id, source_id])?;
+                }
+            }
+            let excluded: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene_exclusion WHERE scene_id=?1)",
+                [&source_id],
+                |row| row.get(0),
+            )?;
+            if excluded {
+                tx.execute(
+                    "INSERT INTO scene_exclusion(scene_id,excluded_at) VALUES(?1,?2)",
+                    params![duplicate_id, timestamp],
+                )?;
+            }
+            tx.execute(
+                "UPDATE scene_search_content SET content=(SELECT content FROM scene_search_content WHERE scene_id=?2) WHERE scene_id=?1",
+                params![duplicate_id, source_id],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })();
+        if let Err(error) = operation {
+            let _ = fs::remove_file(&destination_path);
+            return Err(error);
+        }
+        self.rebuild_scene_index()?;
+        Ok(duplicate)
     }
 
     /// Create several scenes with one database transaction and stable empty
@@ -15814,6 +15983,86 @@ mod tests {
         assert_eq!(reopened.get_scene(scene).unwrap().scene.title, "Draft");
         assert!(reopened.load_text(scene).unwrap().0.is_empty());
         assert!(reopened.set_scene_included(SceneId::new(), false).is_err());
+    }
+
+    #[test]
+    fn duplicate_scene_preserves_prose_planning_associations_inclusion_and_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let source = store.create_scene(chapter, 1, "The arrival").unwrap();
+        let third = store.create_scene(chapter, 2, "Third").unwrap();
+        let (_, hash) = store.load_text(source).unwrap();
+        store
+            .save_text(
+                source,
+                Some(&hash),
+                "Mara reached the harbour.\nThe fog lifted.",
+            )
+            .unwrap();
+        let plotline = PlotlineId::new();
+        store
+            .conn
+            .execute(
+                "INSERT INTO plotline(id,name) VALUES(?1,'The search')",
+                [plotline.to_string()],
+            )
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO scene_plotline(scene_id,plotline_id,role,share_basis_points) VALUES(?1,?2,'advances',6500)",
+                params![source.to_string(), plotline.to_string()],
+            )
+            .unwrap();
+        store.set_scene_included(source, false).unwrap();
+
+        let duplicate = store.duplicate_scene(source).unwrap();
+        assert_ne!(source, duplicate);
+        assert_eq!(
+            store.load_text(duplicate).unwrap().0,
+            "Mara reached the harbour.\nThe fog lifted."
+        );
+        let copied = store.get_scene(duplicate).unwrap();
+        assert_eq!(copied.scene.title, "The arrival (copy)");
+        assert_eq!(
+            copied.scene.status,
+            store.get_scene(source).unwrap().scene.status
+        );
+        assert!(!store.scene_is_included(duplicate).unwrap());
+        assert_eq!(
+            store
+                .conn
+                .query_row(
+                    "SELECT role || ':' || share_basis_points FROM scene_plotline WHERE scene_id=?1 AND plotline_id=?2",
+                    params![duplicate.to_string(), plotline.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "advances:6500"
+        );
+        let ordered = query_scene_ids(&store.conn, &chapter.to_string()).unwrap();
+        assert_eq!(
+            ordered,
+            vec![
+                first.to_string(),
+                source.to_string(),
+                duplicate.to_string(),
+                third.to_string()
+            ]
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.load_text(duplicate).unwrap().0,
+            "Mara reached the harbour.\nThe fog lifted."
+        );
+        assert!(!reopened.scene_is_included(duplicate).unwrap());
     }
 
     #[test]

@@ -1798,6 +1798,9 @@ impl WriterApp {
     pub fn create_scene(&mut self, chapter: NodeId, title: &str, position: u32) -> Result<SceneId> {
         Ok(self.store.create_scene(chapter, position, title)?)
     }
+    pub fn duplicate_scene(&mut self, scene: SceneId) -> Result<SceneId> {
+        Ok(self.store.duplicate_scene(scene)?)
+    }
     pub fn create_unplaced_scene(&mut self, title: &str) -> Result<SceneId> {
         Ok(self.store.create_unplaced_scene(title)?)
     }

@@ -1,5 +1,26 @@
 # Writer's IDE Development Status
 
+## Outline scene duplication increment — 29 November 2026
+
+Outline > Duplicate now makes an adjacent copy of the selected scene. It has a
+new scene identity and manuscript file, keeps the source prose, authoring fields,
+scene relationships and Included/Excluded state, and becomes selected. The
+storage operation writes the copy safely, clones the scene-owned planning
+records, and restores sibling ordering around the inserted copy. Passage
+annotations, snapshots and import provenance remain with the original draft.
+
+The storage regression verifies prose, relationship values, exclusion and
+scene order after reopen. A production PTY selects the scene, runs the named
+Outline > Duplicate action, observes the confirmation and selected copy, then
+reopens the project to verify content, identity, order and inclusion. Focused
+storage and PTY tests pass. `cargo fmt --all -- --check` and workspace Clippy
+with warnings denied pass. A complete serial workspace test run is in progress.
+
+This is a partial implementation of Duplicate: duplication of selected chapter
+or section branches and standalone prose documents remains outstanding. Human
+UAT is also pending. Do not claim the generic Duplicate acceptance criterion
+complete until those types have equivalent persistence and workflow coverage.
+
 ## Alpha UAT 52 — outline and authoring corrections — 29 November 2026
 
 Frozen Linux x86_64 build from commit

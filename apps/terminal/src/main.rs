@@ -1354,6 +1354,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 10] = [
         "scene.move",
         "document.convert-heading",
         "document.delete-selected",
+        "document.duplicate-selected",
         "scene.toggle-inclusion",
         "scene.status",
         "scene.field",
@@ -2036,6 +2037,7 @@ enum CommandAction {
     PromoteOutlineItem,
     DemoteOutlineItem,
     DeleteSelectedOutlineItem,
+    DuplicateSelectedOutlineItem,
     MoveSceneEarlier,
     MoveSceneLater,
     ArchiveSelectedScene,
@@ -3695,6 +3697,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::DeleteSelectedOutlineItem,
             task_group: "Manuscript Structure",
             menu_priority: 15,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "document.duplicate-selected",
+            label: "Duplicate",
+            description: "Make an adjacent copy of the selected scene, including its prose and planning details",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["duplicate scene", "copy scene"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::DuplicateSelectedOutlineItem,
+            task_group: "Manuscript Structure",
+            menu_priority: 16,
             advanced: false,
         },
         CommandSpec {
@@ -18622,6 +18639,20 @@ impl AppState {
                 None
             };
         }
+        if spec.id == "document.duplicate-selected" {
+            return if !is_manuscript_outliner(self.workspace) {
+                Some("Open the manuscript Outline first")
+            } else if self.removed_structural_nodes_list
+                || self.removed_content_units_list
+                || self.removed_scenes_list
+            {
+                Some("Return to the active Outline before duplicating a scene")
+            } else if selected_scene_for_workspace(self).is_none() {
+                Some("Select a scene to duplicate")
+            } else {
+                None
+            };
+        }
         if spec.id == "document.convert-heading" {
             return if self.workspace != Workspace::Outline {
                 Some("Open Outline first")
@@ -19942,6 +19973,39 @@ impl AppState {
         }
     }
 
+    fn duplicate_selected_outline_item(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if !is_manuscript_outliner(self.workspace)
+            || self.removed_structural_nodes_list
+            || self.removed_content_units_list
+            || self.removed_scenes_list
+        {
+            self.message = "Return to the active manuscript Outline to duplicate a scene".into();
+            return Ok(());
+        }
+        let Some(source) = selected_scene_for_workspace(self) else {
+            self.message = "Select a scene to duplicate".into();
+            return Ok(());
+        };
+        let source_title = self.app.get_scene(source)?.scene.title;
+        let duplicate = self.app.duplicate_scene(source)?;
+        self.refresh()?;
+        if self.workspace == Workspace::Cards {
+            self.selected = scene_card_ids(self)
+                .iter()
+                .position(|id| *id == duplicate)
+                .unwrap_or(self.selected);
+        } else {
+            self.selected = outline_rows(self)
+                .iter()
+                .position(|row| *row == OutlineRow::Scene(duplicate))
+                .unwrap_or(self.selected);
+        }
+        self.message = format!(
+            "Duplicated ‘{source_title}’ · new scene selected · content and planning details retained"
+        );
+        Ok(())
+    }
+
     fn open_scene_planning_field_picker(&mut self) {
         if selected_scene_for_workspace(self).is_none() {
             self.message =
@@ -20415,6 +20479,9 @@ impl AppState {
             CommandAction::PromoteOutlineItem => self.move_selected_outline_depth(false)?,
             CommandAction::DemoteOutlineItem => self.move_selected_outline_depth(true)?,
             CommandAction::DeleteSelectedOutlineItem => self.delete_selected_outline_item()?,
+            CommandAction::DuplicateSelectedOutlineItem => {
+                self.duplicate_selected_outline_item()?
+            }
             CommandAction::MoveSceneEarlier => self.move_scene_card(-1)?,
             CommandAction::MoveSceneLater => self.move_scene_card(1)?,
             CommandAction::ArchiveSelectedScene => self.begin_scene_removal(false)?,
