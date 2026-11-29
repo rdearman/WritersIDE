@@ -3448,6 +3448,116 @@ impl WriterApp {
         policy: &story_document::DiagnosticPolicy,
     ) -> Result<Vec<story_document::CompileDiagnostic>> {
         let mut diagnostics = story_document::deterministic_diagnostics(ir, policy);
+        let project_language = ir.language_code.as_deref().unwrap_or("en-GB");
+        for unit in &ir.units {
+            let language = unit.language_code.as_deref().unwrap_or(project_language);
+            for segment in &unit.segments {
+                let source = &segment.document.source;
+                let mut findings = story_core::unicode_hygiene::inspect(source, Some(language));
+                findings.retain(|finding| {
+                    let Some(span) = segment.language_spans.iter().find(|span| {
+                        usize::try_from(span.start_byte).ok().is_some_and(|start| {
+                            start <= finding.byte_range.start
+                                && usize::try_from(span.end_byte)
+                                    .ok()
+                                    .is_some_and(|end| finding.byte_range.end <= end)
+                        })
+                    }) else {
+                        return true;
+                    };
+                    if span.language_code == language {
+                        return true;
+                    }
+                    let Some(start) = usize::try_from(span.start_byte).ok() else {
+                        return true;
+                    };
+                    let Some(end) = usize::try_from(span.end_byte).ok() else {
+                        return true;
+                    };
+                    if end > source.len()
+                        || !source.is_char_boundary(start)
+                        || !source.is_char_boundary(end)
+                    {
+                        return true;
+                    }
+                    let local_range =
+                        (finding.byte_range.start - start)..(finding.byte_range.end - start);
+                    story_core::unicode_hygiene::inspect(
+                        &source[start..end],
+                        Some(&span.language_code),
+                    )
+                    .iter()
+                    .any(|localized| localized.byte_range == local_range)
+                });
+                let mut counts = std::collections::BTreeMap::<String, usize>::new();
+                for finding in &findings {
+                    *counts.entry(finding.code_point.clone()).or_default() += 1;
+                }
+                let mut seen = std::collections::BTreeMap::<String, usize>::new();
+                for finding in findings {
+                    *seen.entry(finding.code_point.clone()).or_default() += 1;
+                    let code = format!(
+                        "unicode-{}",
+                        finding
+                            .code_point
+                            .to_ascii_lowercase()
+                            .replace("u+", "u")
+                            .replace(' ', "-")
+                    );
+                    let severity = match finding.action {
+                        story_core::unicode_hygiene::HygieneAction::Review
+                        | story_core::unicode_hygiene::HygieneAction::Inspect => {
+                            story_document::DiagnosticSeverity::Information
+                        }
+                        story_core::unicode_hygiene::HygieneAction::NormalizeLineEnding
+                        | story_core::unicode_hygiene::HygieneAction::ReplaceWithSpace
+                        | story_core::unicode_hygiene::HygieneAction::Remove => {
+                            story_document::DiagnosticSeverity::Warning
+                        }
+                    };
+                    let remediation_hint = match finding.action {
+                        story_core::unicode_hygiene::HygieneAction::NormalizeLineEnding => {
+                            "Review the line ending; publication output uses the canonical text stream"
+                        }
+                        story_core::unicode_hygiene::HygieneAction::ReplaceWithSpace => {
+                            "Preview an explicit replacement with an ordinary space"
+                        }
+                        story_core::unicode_hygiene::HygieneAction::Remove => {
+                            "Preview removal only if this character is unintended"
+                        }
+                        story_core::unicode_hygiene::HygieneAction::Review
+                        | story_core::unicode_hygiene::HygieneAction::Inspect => {
+                            "Review the character in context; it may be intentional"
+                        }
+                    };
+                    diagnostics.push(story_document::CompileDiagnostic {
+                        code,
+                        category: "unicode-hygiene".into(),
+                        severity,
+                        effective_level: None,
+                        message: format!(
+                            "{} in '{}' at line {}, column {} (occurrence {} of {})",
+                            finding.code_point,
+                            unit.title,
+                            finding.line,
+                            finding.column,
+                            seen[&finding.code_point],
+                            counts[&finding.code_point]
+                        ),
+                        remediation_hint: Some(remediation_hint.into()),
+                        source_entity_id: Some(segment.source_entity_id.clone()),
+                        source_range: Some(story_document::SourceRange {
+                            start: finding.byte_range.start,
+                            end: finding.byte_range.end,
+                        }),
+                        generated_file: None,
+                        generated_line: None,
+                        suppressed_by: None,
+                        suppressed: false,
+                    });
+                }
+            }
+        }
         let proofreading = self.proofreading_config()?;
         for unit in &ir.units {
             for segment in &unit.segments {
@@ -8663,6 +8773,113 @@ unexpected_prose = "must not be silently discarded"
         drop(app);
         let reopened = WriterApp::open_project(&project).unwrap();
         assert_eq!(reopened.diagnostic_suppressions().unwrap()[0].id, id);
+    }
+
+    #[test]
+    fn compile_preflight_reports_navigable_unicode_findings_with_document_language() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        app.set_project_language("en-GB").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let english = app.create_scene(chapter, "English", 0).unwrap();
+        let (_, hash) = app.load_scene_text(english).unwrap();
+        app.save_scene_text(english, Some(&hash), "A\u{00A0}word with\u{200B}spacing.")
+            .unwrap();
+        let french = app.create_scene(chapter, "French", 1).unwrap();
+        app.set_scene_language(french, Some("fr-FR")).unwrap();
+        let (_, hash) = app.load_scene_text(french).unwrap();
+        app.save_scene_text(
+            french,
+            Some(&hash),
+            "«\u{00A0}bonjour\u{202F}; texte\u{202F}! »",
+        )
+        .unwrap();
+        let excluded = app.create_scene(chapter, "Excluded", 2).unwrap();
+        let (_, hash) = app.load_scene_text(excluded).unwrap();
+        app.save_scene_text(excluded, Some(&hash), "Private\u{00A0}material.")
+            .unwrap();
+        app.set_scene_included(excluded, false).unwrap();
+
+        let diagnostics = app.compile_diagnostics().unwrap();
+        let unicode = diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.category == "unicode-hygiene")
+            .collect::<Vec<_>>();
+        assert_eq!(unicode.len(), 2);
+        let nbsp = unicode
+            .iter()
+            .find(|diagnostic| diagnostic.code == "unicode-u00a0")
+            .unwrap();
+        assert_eq!(
+            nbsp.source_entity_id.as_deref(),
+            Some(english.to_string().as_str())
+        );
+        assert_eq!(nbsp.severity, story_document::DiagnosticSeverity::Warning);
+        assert_eq!(
+            nbsp.source_range,
+            Some(story_document::SourceRange { start: 1, end: 3 })
+        );
+        assert!(unicode.iter().any(|diagnostic| {
+            diagnostic.code == "unicode-u200b"
+                && diagnostic.source_entity_id.as_deref() == Some(english.to_string().as_str())
+        }));
+        assert!(!unicode.iter().any(|diagnostic| {
+            diagnostic.source_entity_id.as_deref() == Some(french.to_string().as_str())
+        }));
+        assert_eq!(
+            app.load_scene_text(english).unwrap().0,
+            "A\u{00A0}word with\u{200B}spacing."
+        );
+        assert_eq!(
+            app.load_scene_text(french).unwrap().0,
+            "«\u{00A0}bonjour\u{202F}; texte\u{202F}! »"
+        );
+
+        let recipe = story_document::EditionRecipe {
+            version: 1,
+            name: "Unicode Check".into(),
+            format: story_document::CompileFormat::Markdown,
+            assembly_id: None,
+            output: "exports/compile/unicode/manuscript.md".into(),
+            metadata_title: None,
+            metadata_author: None,
+            cover_image: None,
+            design: story_document::BookDesign::Manuscript,
+            expand_transclusions: false,
+            spellcheck: false,
+            language: None,
+            dictionary: None,
+            spelling_engine: story_document::SpellcheckEngine::default(),
+            diagnostics: story_document::DiagnosticPolicy::default(),
+            presentation: story_document::CompilePresentation::default(),
+        };
+        app.create_compile_configuration("unicode", &recipe)
+            .unwrap();
+        let build = app.compile_configuration("unicode", false).unwrap();
+        assert_eq!(build.status, "success");
+        assert!(build.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "unicode-u00a0"
+                && diagnostic.effective_level == Some(story_document::DiagnosticLevel::Warning)
+        }));
+        let output =
+            fs::read_to_string(directory.path().join("Novel").join(&recipe.output)).unwrap();
+        assert!(output.contains('\u{00A0}'));
+        assert!(!output.contains("Private"));
+
+        let mut strict = recipe.clone();
+        strict.name = "Strict Unicode Check".into();
+        strict.output = "exports/compile/unicode-strict/manuscript.md".into();
+        strict.diagnostics.warnings_as_errors = true;
+        app.create_compile_configuration("unicode-strict", &strict)
+            .unwrap();
+        let blocked = app.compile_configuration("unicode-strict", false).unwrap();
+        assert_eq!(blocked.status, "failed");
+        assert!(blocked.outputs.is_empty());
+        assert!(blocked.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "unicode-u00a0"
+                && diagnostic.effective_level == Some(story_document::DiagnosticLevel::Error)
+        }));
+        assert!(!directory.path().join("Novel").join(&strict.output).exists());
     }
 
     #[test]

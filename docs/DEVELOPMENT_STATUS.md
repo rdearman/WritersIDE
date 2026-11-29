@@ -1,6 +1,6 @@
 # Writer's IDE Development Status
 
-## Current checkpoint — Unicode review scopes verified — 29 November 2026
+## Current checkpoint — Unicode review and compile preflight — 29 November 2026
 
 Issue #78's current-document Unicode inspector is being extended to offer
 Current Document, Selected Branch and Entire Manuscript scopes. The workflow
@@ -11,14 +11,32 @@ document; inspecting and navigating do not modify the manuscript. Regression
 coverage includes selected-branch filtering, whole-manuscript navigation in a
 production Linux PTY, and the existing explicit normalisation workflow.
 
-The full serial workspace suite passed: 405 terminal unit tests, all 3 author
-workflows, and 82 of 83 production PTYs passed; the protected local corpus PTY
-was skipped because its opt-in path was unset. All workspace crate and doc tests
-passed. `cargo fmt --all -- --check`, terminal Clippy with warnings denied and
-`git diff --check` passed. Remaining #78 work includes import/paste/AI whitespace
-policy and publication preflight. GitHub API access failed with a connection
-error; issue comments have not yet been updated. Next, continue pane parity and
-contextual command corrections while retaining the verified #78 scope work.
+The Unicode scope checkpoint `c380e84` passed the full serial workspace suite.
+The current increment connects the same Unicode scanner to effective Compile
+IR diagnostics and publication preflight. Full serial verification now passes:
+405 terminal unit tests, 3 author workflows and 82 production PTYs passed; one
+protected local corpus PTY was skipped because its opt-in path was unset. All
+crate and doc tests passed, and workspace Clippy with warnings denied,
+formatting and diff checks passed. The focused compile-preflight test confirms
+language-aware Unicode findings are navigable, excluded manuscript content is
+omitted, generated Markdown preserves source text, and strict warning policy
+blocks output without modifying prose. Remaining #78 work includes
+import/paste/AI whitespace policy, per-project policy preferences and
+generated-format text validation. Continue pane parity and contextual command
+corrections alongside the remaining Unicode work.
+
+### Unicode publication-preflight increment — in progress
+
+Compile diagnostics now call the shared core scanner over included Compile IR
+segments, use document language and honor explicit passage-language spans. Each
+finding carries a stable code, document identity and UTF-8 source range, with
+warning severity for conservative replacements and informational severity for
+ambiguous characters. Existing diagnostic overrides can promote warnings to
+errors, and French NBSP/NNBSP are preserved in their typographic context. Tests
+verify Markdown output emits a warning without rewriting prose, excluded
+private text produces neither a diagnostic nor output, and strict
+warnings-as-errors stops artifact creation. The complete serial workspace
+suite, formatting and warnings-denied Clippy pass. Human UAT remains open.
 
 ## Editable commands in secondary manuscript panes — 29 November 2026
 

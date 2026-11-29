@@ -85,7 +85,18 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
             continue;
         }
 
-        if let Some((code_point, name, action, replacement)) = classify(ch, french) {
+        let previous = index
+            .checked_sub(1)
+            .and_then(|previous| chars.get(previous))
+            .map(|(_, ch)| *ch);
+        let next = chars.get(index + 1).map(|(_, ch)| *ch);
+        let french_nonbreaking_layout = french
+            && matches!(ch as u32, 0x00A0 | 0x202F)
+            && (previous == Some('«')
+                || next.is_some_and(|next| matches!(next, ';' | ':' | '?' | '!' | '»')));
+        if !french_nonbreaking_layout
+            && let Some((code_point, name, action, replacement)) = classify(ch)
+        {
             let code_point = if code_point == "control character" {
                 format!("U+{cp:04X}", cp = ch as u32)
             } else {
@@ -167,10 +178,7 @@ fn finding(
     }
 }
 
-fn classify(
-    ch: char,
-    french: bool,
-) -> Option<(&'static str, &'static str, HygieneAction, Option<String>)> {
+fn classify(ch: char) -> Option<(&'static str, &'static str, HygieneAction, Option<String>)> {
     let cp = ch as u32;
     let space = || Some(" ".to_owned());
     let remove = || Some(String::new());
@@ -187,7 +195,6 @@ fn classify(
             HygieneAction::ReplaceWithSpace,
             space(),
         ),
-        0x202F if french => return None,
         0x202F => (
             "U+202F",
             "narrow no-break space",
@@ -248,7 +255,6 @@ fn classify(
             HygieneAction::ReplaceWithSpace,
             space(),
         ),
-        0x2007 if french => return None,
         0x2007 => (
             "U+2007",
             "figure space",
@@ -417,6 +423,16 @@ mod tests {
                 .all(|finding| finding.name != "narrow no-break space")
         );
         assert_eq!(source, "a b\t\n\r\nCafé e\u{301} 👩‍💻 Bonjour\u{202F}!");
+    }
+
+    #[test]
+    fn french_nonbreaking_spaces_are_preserved_only_in_typographic_context() {
+        let source = "«\u{00A0}bonjour\u{202F}; texte\u{00A0}ordinaire";
+        let findings = inspect(source, Some("fr-FR"));
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].name, "no-break space");
+        assert_eq!(&source[findings[0].byte_range.clone()], "\u{00A0}");
+        assert!(findings[0].column > 1);
     }
 
     #[test]
