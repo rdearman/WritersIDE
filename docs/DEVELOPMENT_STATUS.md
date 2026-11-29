@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## Unicode hygiene scanner foundation — 29 November 2026
+
+Issue #78 now has a reusable `story-core` scanner for selected unusual spaces,
+line endings, invisible characters, bidi controls and embedded controls. It
+reports exact UTF-8 ranges, code points, names and one-based locations without
+changing text. It preserves French no-break typography and classifies joiners
+as review-only; only explicit, source-validated selections can be normalised.
+Synthetic coverage verifies CRLF/CR, ordinary spaces/tabs, French punctuation,
+combining marks, emoji, joiners, bidi controls, exact control code points and
+stale-preview rejection. Core Clippy and all core tests pass (30 tests).
+
+This is a foundation only: Tools > Inspect Unicode, navigable UI results,
+ingestion/paste boundary policies, project preferences and publication
+preflight remain outstanding. Do not describe issue #78 as complete.
+
 ## Duplicate prose documents from the unified outliner — 29 November 2026
 
 The generic Outline > Duplicate action now copies a selected prose document

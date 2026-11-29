@@ -1,0 +1,449 @@
+//! Non-destructive inspection and explicitly selected normalisation of unusual
+//! whitespace and invisible Unicode characters in manuscript text.
+//!
+//! Scanning never rewrites source text. Callers can present findings for review
+//! and apply only the exact, source-validated occurrences selected by an author.
+
+use std::ops::Range;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HygieneAction {
+    /// A line ending may be normalised to the canonical LF representation.
+    NormalizeLineEnding,
+    /// Replace unusual spacing with an ordinary U+0020 space.
+    ReplaceWithSpace,
+    /// Remove an invisible character that has no semantic text role.
+    Remove,
+    /// Preserve until the author decides; this character may be meaningful.
+    Review,
+    /// Report a control or bidi character without offering a default edit.
+    Inspect,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UnicodeHygieneFinding {
+    /// UTF-8 byte range in the inspected source. CRLF findings cover both bytes.
+    pub byte_range: Range<usize>,
+    /// One-based line and Unicode-scalar column in the original source.
+    pub line: usize,
+    pub column: usize,
+    /// Exact source text covered by `byte_range`; used to reject stale previews.
+    pub matched: String,
+    pub code_point: String,
+    pub name: String,
+    pub action: HygieneAction,
+    pub suggested_replacement: Option<String>,
+}
+
+/// Inspect text without modifying it. English/default-language strict mode
+/// identifies unusual spacing for review and proposes conservative fixes.
+/// French typography is preserved by default because NBSP/NNBSP are expected
+/// before punctuation such as `;?!:`.
+pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding> {
+    let french = language
+        .and_then(|tag| tag.split(['-', '_']).next())
+        .is_some_and(|tag| tag.eq_ignore_ascii_case("fr"));
+    let chars = text.char_indices().collect::<Vec<_>>();
+    let mut findings = Vec::new();
+    let mut line = 1usize;
+    let mut column = 1usize;
+    let mut index = 0usize;
+
+    while index < chars.len() {
+        let (start, ch) = chars[index];
+        let end = chars.get(index + 1).map_or(text.len(), |(next, _)| *next);
+
+        if ch == '\r' {
+            let crlf = chars.get(index + 1).is_some_and(|(_, next)| *next == '\n');
+            let range_end = if crlf { end + 1 } else { end };
+            findings.push(finding(
+                text,
+                start..range_end,
+                line,
+                column,
+                (
+                    if crlf { "U+000D U+000A" } else { "U+000D" },
+                    if crlf {
+                        "CRLF line ending"
+                    } else {
+                        "carriage return"
+                    },
+                    HygieneAction::NormalizeLineEnding,
+                    Some("\n".into()),
+                ),
+            ));
+            line += 1;
+            column = 1;
+            index += if crlf { 2 } else { 1 };
+            continue;
+        }
+
+        if ch == '\n' {
+            line += 1;
+            column = 1;
+            index += 1;
+            continue;
+        }
+
+        if let Some((code_point, name, action, replacement)) = classify(ch, french) {
+            let code_point = if code_point == "control character" {
+                format!("U+{cp:04X}", cp = ch as u32)
+            } else {
+                code_point.to_owned()
+            };
+            findings.push(finding(
+                text,
+                start..end,
+                line,
+                column,
+                (&code_point, name, action, replacement),
+            ));
+        }
+        column += 1;
+        index += 1;
+    }
+    findings
+}
+
+/// Apply only explicitly selected findings produced for this exact source.
+/// A stale, overlapping, duplicated, or unsafe range rejects the whole edit.
+pub fn apply_selected(
+    source: &str,
+    findings: &[UnicodeHygieneFinding],
+    selected: &[Range<usize>],
+) -> Result<String, String> {
+    if selected.is_empty() {
+        return Ok(source.to_owned());
+    }
+    let mut edits = selected
+        .iter()
+        .map(|range| {
+            let finding = findings
+                .iter()
+                .find(|finding| finding.byte_range == *range)
+                .ok_or_else(|| "selected Unicode finding is no longer available".to_owned())?;
+            if range.start > range.end
+                || range.end > source.len()
+                || !source.is_char_boundary(range.start)
+                || !source.is_char_boundary(range.end)
+                || source.get(range.clone()) != Some(finding.matched.as_str())
+            {
+                return Err("manuscript changed since Unicode preview; scan again".to_owned());
+            }
+            let replacement = finding.suggested_replacement.clone().ok_or_else(|| {
+                "selected character requires review and has no safe replacement".to_owned()
+            })?;
+            Ok((range.clone(), replacement))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    edits.sort_by_key(|(range, _)| range.start);
+    if edits.windows(2).any(|pair| pair[0].0.end > pair[1].0.start) {
+        return Err("selected Unicode findings overlap".into());
+    }
+    let mut result = source.to_owned();
+    for (range, replacement) in edits.into_iter().rev() {
+        result.replace_range(range, &replacement);
+    }
+    Ok(result)
+}
+
+fn finding(
+    source: &str,
+    byte_range: Range<usize>,
+    line: usize,
+    column: usize,
+    description: (&str, &str, HygieneAction, Option<String>),
+) -> UnicodeHygieneFinding {
+    let (code_point, name, action, suggested_replacement) = description;
+    UnicodeHygieneFinding {
+        matched: source[byte_range.clone()].to_owned(),
+        byte_range,
+        line,
+        column,
+        code_point: code_point.into(),
+        name: name.into(),
+        action,
+        suggested_replacement,
+    }
+}
+
+fn classify(
+    ch: char,
+    french: bool,
+) -> Option<(&'static str, &'static str, HygieneAction, Option<String>)> {
+    let cp = ch as u32;
+    let space = || Some(" ".to_owned());
+    let remove = || Some(String::new());
+    let item = match cp {
+        0x00A0 => (
+            "U+00A0",
+            "no-break space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x1680 => (
+            "U+1680",
+            "Ogham space mark",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x202F if french => return None,
+        0x202F => (
+            "U+202F",
+            "narrow no-break space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2002 => (
+            "U+2002",
+            "en space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2003 => (
+            "U+2003",
+            "em space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2009 => (
+            "U+2009",
+            "thin space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x200A => (
+            "U+200A",
+            "hair space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2000 => (
+            "U+2000",
+            "en quad",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2001 => (
+            "U+2001",
+            "em quad",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2004 => (
+            "U+2004",
+            "three-per-em space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2005 => (
+            "U+2005",
+            "four-per-em space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2006 => (
+            "U+2006",
+            "six-per-em space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2007 if french => return None,
+        0x2007 => (
+            "U+2007",
+            "figure space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x2008 => (
+            "U+2008",
+            "punctuation space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x205F => (
+            "U+205F",
+            "medium mathematical space",
+            HygieneAction::ReplaceWithSpace,
+            space(),
+        ),
+        0x3000 => ("U+3000", "ideographic space", HygieneAction::Review, None),
+        0x200B => (
+            "U+200B",
+            "zero-width space",
+            HygieneAction::Remove,
+            remove(),
+        ),
+        0x2060 => ("U+2060", "word joiner", HygieneAction::Remove, remove()),
+        0xFEFF => (
+            "U+FEFF",
+            "zero-width no-break space / BOM",
+            HygieneAction::Remove,
+            remove(),
+        ),
+        0x200C => (
+            "U+200C",
+            "zero-width non-joiner",
+            HygieneAction::Review,
+            None,
+        ),
+        0x200D => ("U+200D", "zero-width joiner", HygieneAction::Review, None),
+        0x00AD => ("U+00AD", "soft hyphen", HygieneAction::Review, None),
+        0x061C => (
+            "U+061C",
+            "Arabic letter mark (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x200E => ("U+200E", "left-to-right mark", HygieneAction::Inspect, None),
+        0x200F => ("U+200F", "right-to-left mark", HygieneAction::Inspect, None),
+        0x2028 => ("U+2028", "line separator", HygieneAction::Review, None),
+        0x2029 => ("U+2029", "paragraph separator", HygieneAction::Review, None),
+        0x202A => (
+            "U+202A",
+            "left-to-right embedding (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x202B => (
+            "U+202B",
+            "right-to-left embedding (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x202C => (
+            "U+202C",
+            "pop directional formatting (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x202D => (
+            "U+202D",
+            "left-to-right override (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x202E => (
+            "U+202E",
+            "right-to-left override (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x2066 => (
+            "U+2066",
+            "left-to-right isolate (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x2067 => (
+            "U+2067",
+            "right-to-left isolate (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x2068 => (
+            "U+2068",
+            "first-strong isolate (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x2069 => (
+            "U+2069",
+            "pop directional isolate (bidi control)",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x0000..=0x0008 | 0x000B..=0x000C | 0x000E..=0x001F => (
+            "control character",
+            "embedded C0 control",
+            HygieneAction::Inspect,
+            None,
+        ),
+        0x007F..=0x009F => (
+            "control character",
+            "embedded C1 control",
+            HygieneAction::Inspect,
+            None,
+        ),
+        _ => return None,
+    };
+    Some(item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strict_english_inspection_classifies_spacing_controls_and_line_endings() {
+        let source = "one\u{00A0}two\u{202F}three\u{200B}\u{2060}\u{FEFF}\r\nlast\r";
+        let findings = inspect(source, Some("en-GB"));
+        assert_eq!(findings.len(), 7);
+        assert_eq!(findings[0].name, "no-break space");
+        assert_eq!(findings[0].suggested_replacement.as_deref(), Some(" "));
+        assert_eq!(findings[1].name, "narrow no-break space");
+        assert_eq!(findings[2].action, HygieneAction::Remove);
+        assert_eq!(findings[3].name, "word joiner");
+        assert_eq!(findings[4].name, "zero-width no-break space / BOM");
+        assert_eq!(findings[5].name, "CRLF line ending");
+        assert_eq!(&source[findings[5].byte_range.clone()], "\r\n");
+        assert_eq!(findings[6].line, 2);
+        assert_eq!(findings[6].name, "carriage return");
+    }
+
+    #[test]
+    fn inspection_preserves_normal_spacing_indentation_french_typography_and_graphemes() {
+        let source = "a b\t\n\r\nCafé e\u{301} 👩‍💻 Bonjour\u{202F}!";
+        let findings = inspect(source, Some("fr-FR"));
+        assert_eq!(
+            findings.len(),
+            2,
+            "only line endings and the ZWJ are reported"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.action == HygieneAction::NormalizeLineEnding)
+        );
+        let zwj = findings
+            .iter()
+            .find(|finding| finding.name == "zero-width joiner")
+            .unwrap();
+        assert_eq!(zwj.action, HygieneAction::Review);
+        assert!(zwj.suggested_replacement.is_none());
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.name != "narrow no-break space")
+        );
+        assert_eq!(source, "a b\t\n\r\nCafé e\u{301} 👩‍💻 Bonjour\u{202F}!");
+    }
+
+    #[test]
+    fn bidi_and_ambiguous_joiners_are_inspection_only_and_never_auto_removed() {
+        let findings = inspect("x\u{202E}y\u{200D}z", Some("en-GB"));
+        assert_eq!(findings.len(), 2);
+        assert_eq!(findings[0].action, HygieneAction::Inspect);
+        assert!(findings[0].suggested_replacement.is_none());
+        assert_eq!(findings[1].action, HygieneAction::Review);
+        assert!(findings[1].suggested_replacement.is_none());
+    }
+
+    #[test]
+    fn embedded_control_reports_its_exact_codepoint() {
+        let findings = inspect("a\u{0001}b", Some("en-GB"));
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].code_point, "U+0001");
+        assert_eq!(findings[0].name, "embedded C0 control");
+    }
+
+    #[test]
+    fn selected_normalisation_is_source_validated_and_changes_only_selected_occurrences() {
+        let source = "a\u{00A0}b\u{200B}c";
+        let findings = inspect(source, Some("en-GB"));
+        let normalized =
+            apply_selected(source, &findings, &[findings[1].byte_range.clone()]).unwrap();
+        assert_eq!(normalized, "a\u{00A0}bc");
+        assert!(apply_selected("changed", &findings, &[findings[0].byte_range.clone()]).is_err());
+    }
+}

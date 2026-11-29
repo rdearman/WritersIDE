@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 use unicode_segmentation::UnicodeSegmentation;
 
+pub mod unicode_hygiene;
+
 /// Expands a `${cursor}` marker while preserving its UTF-8 byte position.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SnippetExpansion {
