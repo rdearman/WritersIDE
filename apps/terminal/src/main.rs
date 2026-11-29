@@ -3715,7 +3715,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "document.duplicate-selected",
             label: "Duplicate",
-            description: "Make an adjacent copy of the selected scene, including its prose and planning details",
+            description: "Make an adjacent copy of the selected scene or prose document, retaining its text and authoring details",
             category: "Outline",
             default_shortcuts: &[],
             mnemonic: None,
@@ -18672,9 +18672,15 @@ impl AppState {
                 || self.removed_content_units_list
                 || self.removed_scenes_list
             {
-                Some("Return to the active Outline before duplicating a scene")
-            } else if selected_scene_for_workspace(self).is_none() {
-                Some("Select a scene to duplicate")
+                Some("Return to the active Outline before duplicating an item")
+            } else if selected_scene_for_workspace(self).is_none()
+                && !(self.workspace == Workspace::Outline
+                    && matches!(
+                        outline_rows(self).get(self.selected),
+                        Some(OutlineRow::ContentUnit(_))
+                    ))
+            {
+                Some("Select a scene or prose document to duplicate")
             } else {
                 None
             };
@@ -20022,29 +20028,45 @@ impl AppState {
             || self.removed_content_units_list
             || self.removed_scenes_list
         {
-            self.message = "Return to the active manuscript Outline to duplicate a scene".into();
+            self.message = "Return to the active manuscript Outline to duplicate an item".into();
             return Ok(());
         }
-        let Some(source) = selected_scene_for_workspace(self) else {
-            self.message = "Select a scene to duplicate".into();
+        if let Some(source) = selected_scene_for_workspace(self) {
+            let source_title = self.app.get_scene(source)?.scene.title;
+            let duplicate = self.app.duplicate_scene(source)?;
+            self.refresh()?;
+            if self.workspace == Workspace::Cards {
+                self.selected = scene_card_ids(self)
+                    .iter()
+                    .position(|id| *id == duplicate)
+                    .unwrap_or(self.selected);
+            } else {
+                self.selected = outline_rows(self)
+                    .iter()
+                    .position(|row| *row == OutlineRow::Scene(duplicate))
+                    .unwrap_or(self.selected);
+            }
+            self.message = format!(
+                "Duplicated ‘{source_title}’ · new scene selected · content and planning details retained"
+            );
+            return Ok(());
+        }
+        let Some(OutlineRow::ContentUnit(source)) = (self.workspace == Workspace::Outline)
+            .then(|| outline_rows(self).get(self.selected).cloned())
+            .flatten()
+        else {
+            self.message = "Select a scene or prose document to duplicate".into();
             return Ok(());
         };
-        let source_title = self.app.get_scene(source)?.scene.title;
-        let duplicate = self.app.duplicate_scene(source)?;
+        let source_title = self.app.get_content_unit(source)?.title;
+        let duplicate = self.app.duplicate_content_unit(source)?;
         self.refresh()?;
-        if self.workspace == Workspace::Cards {
-            self.selected = scene_card_ids(self)
-                .iter()
-                .position(|id| *id == duplicate)
-                .unwrap_or(self.selected);
-        } else {
-            self.selected = outline_rows(self)
-                .iter()
-                .position(|row| *row == OutlineRow::Scene(duplicate))
-                .unwrap_or(self.selected);
-        }
+        self.selected = outline_rows(self)
+            .iter()
+            .position(|row| *row == OutlineRow::ContentUnit(duplicate))
+            .unwrap_or(self.selected);
         self.message = format!(
-            "Duplicated ‘{source_title}’ · new scene selected · content and planning details retained"
+            "Duplicated ‘{source_title}’ · new prose document selected · text and inclusion retained"
         );
         Ok(())
     }
@@ -43322,6 +43344,64 @@ mod tests {
         );
         assert_eq!(state.selected_card_chapter, Some((chapter, true)));
         assert_eq!(state.workspace, Workspace::Cards);
+    }
+
+    #[test]
+    fn generic_duplicate_action_copies_a_prose_document_and_selects_the_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let source = app
+            .create_content_unit(
+                story_core::ContentUnitKind::FrontMatter,
+                "Author's Note",
+                None,
+                0,
+                Some(700),
+            )
+            .unwrap();
+        let (_, hash) = app.load_content_unit_text(source).unwrap();
+        app.save_content_unit_text(source, Some(&hash), "The chapter's prose is preserved.")
+            .unwrap();
+        app.set_content_unit_included(source, false).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::ContentUnit(source))
+            .unwrap();
+
+        let duplicate_command = command_by_id("document.duplicate-selected").unwrap();
+        assert_eq!(state.command_disabled_reason(duplicate_command), None);
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        let commands = state.menu_visible_entries();
+        state.menu.as_mut().unwrap().selected = commands
+            .iter()
+            .position(|command| command.id == "document.duplicate-selected")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+
+        let copied = state
+            .app
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .find(|unit| unit.title == "Author's Note (copy)")
+            .unwrap();
+        assert_ne!(copied.id, source);
+        assert_eq!(copied.parent_id, None);
+        assert_eq!(copied.target_words, Some(700));
+        assert!(!copied.included);
+        assert_eq!(
+            state.app.load_content_unit_text(copied.id).unwrap().0,
+            "The chapter's prose is preserved."
+        );
+        assert_eq!(
+            outline_rows(&state).get(state.selected),
+            Some(&OutlineRow::ContentUnit(copied.id))
+        );
     }
 
     #[test]

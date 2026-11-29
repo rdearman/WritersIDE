@@ -149,6 +149,69 @@ fn outline_duplicate_preserves_scene_content_metadata_and_exclusion_through_the_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_duplicate_copies_a_prose_document_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Prose Duplicate Project");
+    let mut app = WriterApp::create_project(&project, "Outline Prose Duplicate").unwrap();
+    let source = app
+        .create_content_unit(
+            story_core::ContentUnitKind::FrontMatter,
+            "Author's Note",
+            None,
+            0,
+            Some(700),
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(source).unwrap();
+    app.save_content_unit_text(source, Some(&hash), "The prose remains in both documents.")
+        .unwrap();
+    app.set_content_unit_included(source, false).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("duplicate-outline-prose")
+        .output()
+        .expect("duplicate a chapter prose document through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "prose duplication PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let units = reopened.list_content_units(false).unwrap();
+    let source_after = reopened.get_content_unit(source).unwrap();
+    let duplicate = units
+        .iter()
+        .find(|unit| unit.title == "Author's Note (copy)")
+        .expect("duplicate is persisted after close and reopen");
+    assert_ne!(duplicate.id, source);
+    assert_eq!(duplicate.parent_id, None);
+    assert_eq!(duplicate.target_words, Some(700));
+    assert!(!duplicate.included);
+    assert_eq!(
+        reopened.load_content_unit_text(duplicate.id).unwrap().0,
+        "The prose remains in both documents."
+    );
+    assert!(!source_after.included);
+    assert_eq!(
+        reopened.load_content_unit_text(source).unwrap().0,
+        "The prose remains in both documents."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn choosing_a_scenes_current_chapter_does_not_fail_or_change_order_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

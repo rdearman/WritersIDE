@@ -2855,7 +2855,17 @@ impl ProjectStore {
                 "duplicate manuscript file already exists".into(),
             ));
         }
-        write_synced(&destination_path, &prose)?;
+        if let Err(error) = write_synced(&destination_path, &prose) {
+            let _ = fs::remove_file(&destination_path);
+            return Err(error);
+        }
+        let destination_parent = destination_path
+            .parent()
+            .ok_or_else(|| StorageError::Invalid("content unit has no parent directory".into()))?;
+        if let Err(error) = sync_dir(destination_parent) {
+            let _ = fs::remove_file(&destination_path);
+            return Err(error);
+        }
         let operation = (|| -> Result<()> {
             let tx = self
                 .conn
@@ -3733,6 +3743,143 @@ impl ProjectStore {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Duplicate one prose document immediately after its source while
+    /// retaining its text, language, word target and publication inclusion.
+    /// The copy receives a new stable identity and an independent manuscript
+    /// file; the source is never modified.
+    pub fn duplicate_content_unit(&mut self, id: ContentUnitId) -> Result<ContentUnitId> {
+        let source_id = id.to_string();
+        let source: Option<(String, Option<String>, bool)> = self
+            .conn
+            .query_row(
+                "SELECT kind,parent_node_id,archived FROM content_unit WHERE id=?1",
+                [&source_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((kind, parent, archived)) = source else {
+            return Err(StorageError::NotFound(format!("content unit {id}")));
+        };
+        if archived {
+            return Err(StorageError::Invalid(
+                "restore this prose document before duplicating it".into(),
+            ));
+        }
+        let (prose, _) = self.load_content_unit_text(id)?;
+        let prose = prose.into_bytes();
+        let duplicate = ContentUnitId::new();
+        let duplicate_id = duplicate.to_string();
+        let relative_destination = PathBuf::from(format!("manuscript/content-{duplicate}.md"));
+        let destination_path = self.safe_path(&relative_destination)?;
+        if destination_path.exists() {
+            return Err(StorageError::Conflict(
+                "duplicate manuscript file already exists".into(),
+            ));
+        }
+        write_synced(&destination_path, &prose)?;
+        let operation = (|| -> Result<()> {
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let siblings = if let Some(parent) = parent.as_deref() {
+                let mut statement = tx.prepare(
+                    "SELECT id FROM content_unit WHERE parent_node_id=?1 ORDER BY position,id",
+                )?;
+                statement
+                    .query_map([parent], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+            } else {
+                let mut statement = tx.prepare(
+                    "SELECT id FROM content_unit WHERE parent_node_id IS NULL AND kind=?1 ORDER BY position,id",
+                )?;
+                statement
+                    .query_map([&kind], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+            };
+            let insertion = siblings
+                .iter()
+                .position(|sibling| sibling == &source_id)
+                .map_or(siblings.len(), |position| position + 1);
+            let mut ordered = siblings;
+            ordered.insert(insertion, duplicate_id.clone());
+            let maximum: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(position),-1) FROM content_unit",
+                [],
+                |row| row.get(0),
+            )?;
+            let offset = maximum
+                .checked_add(ordered.len() as i64)
+                .and_then(|value| value.checked_add(100))
+                .ok_or_else(|| StorageError::Invalid("prose position space exhausted".into()))?;
+            for sibling in ordered.iter().filter(|sibling| *sibling != &duplicate_id) {
+                tx.execute(
+                    "UPDATE content_unit SET position=position+?2 WHERE id=?1",
+                    params![sibling, offset],
+                )?;
+            }
+
+            let columns = table_column_names(&tx, "content_unit")?;
+            let insert_columns = columns.join(",");
+            let select_columns = columns
+                .iter()
+                .map(|column| match column.as_str() {
+                    "id" => "?1".to_owned(),
+                    "title" => "title || ?2".to_owned(),
+                    "position" => "?3".to_owned(),
+                    "relative_path" => "?4".to_owned(),
+                    "created_at" | "updated_at" => "?5".to_owned(),
+                    "generation" => "0".to_owned(),
+                    "archived" => "0".to_owned(),
+                    _ => column.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "INSERT INTO content_unit ({insert_columns}) SELECT {select_columns} FROM content_unit WHERE id=?6"
+            );
+            let temporary_position = offset + ordered.len() as i64 + 100;
+            tx.execute(
+                &sql,
+                params![
+                    duplicate_id,
+                    " (copy)",
+                    temporary_position,
+                    relative_destination.to_string_lossy(),
+                    now(),
+                    source_id
+                ],
+            )?;
+            tx.execute(
+                "INSERT INTO content_unit_search_content(content_unit_id,content) SELECT ?1,content FROM content_unit_search_content WHERE content_unit_id=?2",
+                params![duplicate_id, source_id],
+            )?;
+            let excluded: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM content_unit_exclusion WHERE content_unit_id=?1)",
+                [&source_id],
+                |row| row.get(0),
+            )?;
+            if excluded {
+                tx.execute(
+                    "INSERT INTO content_unit_exclusion(content_unit_id,excluded_at) VALUES(?1,?2)",
+                    params![duplicate_id, now()],
+                )?;
+            }
+            for (position, sibling) in ordered.iter().enumerate() {
+                tx.execute(
+                    "UPDATE content_unit SET position=?2 WHERE id=?1",
+                    params![sibling, position as i64],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        if let Err(error) = operation {
+            let _ = fs::remove_file(&destination_path);
+            return Err(error);
+        }
+        Ok(duplicate)
     }
 
     pub fn get_content_unit(&self, id: ContentUnitId) -> Result<ContentUnitRecord> {
@@ -16063,6 +16210,79 @@ mod tests {
             "Mara reached the harbour.\nThe fog lifted."
         );
         assert!(!reopened.scene_is_included(duplicate).unwrap());
+    }
+
+    #[test]
+    fn duplicate_prose_document_keeps_text_language_target_inclusion_and_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let first = store
+            .create_content_unit(ContentUnitKind::FrontMatter, "Dedication", None, 0, None)
+            .unwrap();
+        let source = store
+            .create_content_unit(
+                ContentUnitKind::FrontMatter,
+                "Author's Note",
+                None,
+                1,
+                Some(350),
+            )
+            .unwrap();
+        let third = store
+            .create_content_unit(ContentUnitKind::FrontMatter, "Preface", None, 2, None)
+            .unwrap();
+        let (_, hash) = store.load_content_unit_text(source).unwrap();
+        store
+            .save_content_unit_text(
+                source,
+                Some(&hash),
+                "This note remains independently editable.",
+            )
+            .unwrap();
+        store
+            .set_content_unit_language(source, Some("fr-FR"))
+            .unwrap();
+        store.set_content_unit_included(source, false).unwrap();
+        store.archive_content_unit(first).unwrap();
+
+        let duplicate = store.duplicate_content_unit(source).unwrap();
+        assert_ne!(source, duplicate);
+        let copied = store.get_content_unit(duplicate).unwrap();
+        assert_eq!(copied.title, "Author's Note (copy)");
+        assert_eq!(copied.kind, ContentUnitKind::FrontMatter);
+        assert_eq!(copied.target_words, Some(350));
+        assert_eq!(copied.language_code.as_deref(), Some("fr-FR"));
+        assert!(!copied.included);
+        assert_eq!(
+            store.load_content_unit_text(duplicate).unwrap().0,
+            "This note remains independently editable."
+        );
+        let order = store
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .filter(|unit| unit.kind == ContentUnitKind::FrontMatter)
+            .map(|unit| unit.id)
+            .collect::<Vec<_>>();
+        assert_eq!(order, vec![source, duplicate, third]);
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert!(reopened.get_content_unit(first).unwrap().archived);
+        assert!(!reopened.content_unit_is_included(duplicate).unwrap());
+        assert_eq!(
+            reopened.load_content_unit_text(duplicate).unwrap().0,
+            "This note remains independently editable."
+        );
+        assert_eq!(
+            reopened
+                .get_content_unit(duplicate)
+                .unwrap()
+                .language_code
+                .as_deref(),
+            Some("fr-FR")
+        );
     }
 
     #[test]

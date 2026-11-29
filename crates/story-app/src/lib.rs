@@ -1837,6 +1837,9 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.move_content_unit(id, parent, position)?)
     }
+    pub fn duplicate_content_unit(&mut self, id: ContentUnitId) -> Result<ContentUnitId> {
+        Ok(self.store.duplicate_content_unit(id)?)
+    }
     pub fn get_content_unit(&self, id: ContentUnitId) -> Result<story_storage::ContentUnitRecord> {
         Ok(self.store.get_content_unit(id)?)
     }
