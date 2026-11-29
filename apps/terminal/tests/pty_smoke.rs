@@ -2338,10 +2338,14 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
     let character = app.create_character("Mira Vale").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let second_scene = app.create_scene(chapter, "Later", 1).unwrap();
     app.link_character(scene, character, story_core::ParticipationRole::Major)
         .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The harbour was quiet at dawn.")
+        .unwrap();
+    let (_, hash) = app.load_scene_text(second_scene).unwrap();
+    app.save_scene_text(second_scene, Some(&hash), "Mira found the sealed letter.")
         .unwrap();
     drop(app);
 
@@ -2369,6 +2373,10 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
         "The harbour was quiet at dawn."
+    );
+    assert_eq!(
+        reopened.load_scene_text(second_scene).unwrap().0,
+        " The second pane retained its newly opened scene. Mira found the sealed letter."
     );
     assert!(!reopened.scene_is_included(scene).unwrap());
     let nodes = reopened.list_structural_nodes().unwrap();

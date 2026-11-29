@@ -755,8 +755,60 @@ def main():
             if not wait_for_screen_fragments((b"Pane 2", b"Outline"), outline_view_menu, timeout=3.0):
                 raise AssertionError("closing the temporary third pane did not restore the Outline pane")
 
-            # A normal named Outline action must still work while the view is
-            # occupying pane 2, with pane 1 retaining its editor context.
+            # Open a different scene from the secondary interactive Outline.
+            # Its new document identity must replace that pane's prior editor
+            # target, so leaving and returning does not silently reopen the
+            # scene that was present when the pane was first split.
+            pane_outline_start = len(output)
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Focused pane 2", b"Outline", b"Later"), pane_outline_start, timeout=3.0):
+                raise AssertionError("secondary pane did not restore its interactive Outline")
+            os.write(master, b"\x1b[H")
+            read_for(0.25)
+            os.write(master, b"\x1b[B")
+            read_for(0.25)
+            os.write(master, b"\x1b[B")
+            read_for(0.25)
+            editor_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Editor", b"Later", b"Mira found the sealed letter."), editor_start, timeout=3.0):
+                raise AssertionError(
+                    "opening a second scene from the split Outline did not enter that scene's editor; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b" The second pane retained its newly opened scene. ")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError(
+                    "the scene opened from the split Outline did not save; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Focused pane 1", b"Editor", b"Arrival"), timeout=3.0):
+                raise AssertionError("focusing pane 1 did not restore its editor workspace")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Focused pane 2", b"Later", b"retained"), timeout=3.0):
+                raise AssertionError(
+                    "focusing pane 2 did not restore the independently opened and saved scene; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+
+            # Return pane 2 to Outline and verify a named structural command
+            # remains available after switching back from an editor document.
+            pane_outline_start = len(output)
+            os.write(master, b"\x1b[21~")
+            read_for(0.15)
+            os.write(master, b"\x1b[C" * 5)
+            if not wait_for_screen_fragments((b"Switch View",), pane_outline_start, timeout=3.0):
+                raise AssertionError("View did not offer Switch View from the secondary editor")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), pane_outline_start, timeout=3.0):
+                raise AssertionError("Switch View did not open in the secondary pane")
+            os.write(master, b"Outline\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Later"), pane_outline_start, timeout=3.0):
+                raise AssertionError("secondary pane did not return to the interactive Outline")
             menu_start = open_outline_menu()
             select_visible_menu_item("New Chapter")
             os.write(master, b"\r")
@@ -765,13 +817,6 @@ def main():
             os.write(master, b"Pane Workflow Chapter\r")
             if not wait_for_screen_fragments((b"Pane Workflow Chapter",), menu_start, timeout=3.0):
                 raise AssertionError("new chapter was not visible in the focused Outline pane")
-
-            os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Focused pane 1", b"Editor", b"Arrival"), timeout=3.0):
-                raise AssertionError("focusing pane 1 did not restore its editor workspace")
-            os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Focused pane 2", b"Outline", b"Pane Workflow Chapter"), timeout=3.0):
-                raise AssertionError("focusing pane 2 did not restore its Outline workspace and selection")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

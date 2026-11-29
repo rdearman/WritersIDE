@@ -1,6 +1,22 @@
 # Writer's IDE Development Status
 
-## Current checkpoint — Unicode review and compile preflight — 29 November 2026
+## Current checkpoint — independent pane document targeting — 29 November 2026
+
+A new production PTY extends the secondary Outline journey: from pane 2 it opens
+a different scene, edits and saves it, switches to pane 1 and back, and verifies
+both manuscripts after reopening. The regression exposed stale pane identity:
+opening that scene changed the global editor buffer but left the secondary
+pane's saved target pointing to the scene it had displayed when split. Opening
+a scene now replaces the focused secondary pane's scene key, title, content,
+cursor/scroll state and workspace, so it restores the selected document. The
+expanded focused PTY passes, including save/reopen and existing secondary
+Outline-to-Chapter workflow. Full serial workspace verification passed: 405
+terminal unit tests, 3 author workflows, and 82 production PTYs passed; one
+protected private-corpus PTY was skipped because its opt-in path was unset. All
+crate/doc tests, formatting and workspace Clippy with warnings denied passed.
+This is a targeted correction; full pane parity and human UAT remain open.
+
+## Unicode review and compile preflight — 29 November 2026
 
 Issue #78's current-document Unicode inspector is being extended to offer
 Current Document, Selected Branch and Entire Manuscript scopes. The workflow

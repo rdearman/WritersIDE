@@ -17240,14 +17240,41 @@ impl AppState {
         self.saved_hash = hash;
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
-        if self
-            .pane_layout
-            .as_ref()
-            .is_none_or(|layout| layout.focused() == 1)
-        {
+        let focused_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
+        if focused_pane.is_none_or(|pane_id| pane_id == 1) {
             self.primary_pane_scene = Some(id);
             self.primary_pane_cursor = self.cursor;
             self.primary_pane_scroll = self.scroll;
+        } else if let Some(pane_id) = focused_pane {
+            // Opening a scene from a split Outline replaces that pane's
+            // reference projection with an independent manuscript buffer.
+            // Keep the pane's stable target in sync so focus changes restore
+            // the scene the author actually opened instead of the split-time
+            // scene.
+            let title = self
+                .app
+                .get_scene(id)
+                .map(|row| row.scene.title)
+                .unwrap_or_else(|_| "Manuscript".into());
+            if let Some(index) = self
+                .reference_panes
+                .iter()
+                .position(|pane| pane.layout_id == Some(pane_id))
+            {
+                let pane = &mut self.reference_panes[index];
+                pane.workspace = Workspace::Editor;
+                pane.source_key = format!("scene:{id}");
+                pane.scene_id = Some(id);
+                pane.title = title;
+                pane.content = text.clone();
+                pane.scroll = 0;
+                pane.shared_scene = true;
+                pane.cursor = self.cursor;
+                pane.selection_anchor = None;
+                pane.text_selection_anchor = None;
+                self.active_reference = index;
+                self.reference_focused = true;
+            }
         }
         self.undo_stack.clear();
         self.redo_stack.clear();
