@@ -3678,6 +3678,46 @@ fn empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_insertion_shortcuts_dispatch_from_scene_cards_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Card Shortcut Project");
+    WriterApp::create_project(&project, "Card Shortcut Project").unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("outline-insert-shortcuts")
+        .output()
+        .expect("run outline insert shortcuts from Scene Cards through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "Scene Cards insertion shortcut workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.kind == "chapter" && node.title == "Chapter Alpha")
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.kind == "section" && node.title == "Part One")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documents() {
     let _guard = lock_pty_test();
     use std::process::Command;

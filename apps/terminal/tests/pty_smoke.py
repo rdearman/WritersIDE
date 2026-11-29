@@ -160,6 +160,7 @@ def main():
     external_conflict = modes == ["external-conflict"]
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
+    outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
     revision_snapshot = modes == ["revision-snapshot"]
     revision_document = modes == ["revision-document"]
     backup_archive = modes == ["backup-archive"]
@@ -265,6 +266,7 @@ def main():
         or editor_mouse_selection
         or structural_move
         or prose_move
+        or outline_insert_shortcuts
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3720,6 +3722,40 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after status configuration")
             print("PTY manuscript status configuration passed: renamed, disabled, added and saved project statuses.")
+            return
+
+        if outline_insert_shortcuts:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+                read_for(0.3)
+            show_scene_cards_presentation()
+
+            os.write(master, b"\x1b[2;2~")  # Shift+Insert: New Chapter
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+                raise AssertionError("Shift+Insert was not dispatched from Scene Cards")
+            os.write(master, b"Chapter Alpha\r")
+            if not wait_for_screen_fragments((b"Chapter Alpha",), timeout=3.0):
+                raise AssertionError("Shift+Insert did not create Chapter Alpha")
+
+            # xterm modifier 6 is Ctrl+Shift; plus notation means modifiers
+            # are held together, with no literal plus byte in the sequence.
+            os.write(master, b"\x1b[2;6~")
+            if not wait_for_screen_fragments((b"New section", b"Enter creates"), timeout=3.0):
+                raise AssertionError("Ctrl+Shift+Insert was not dispatched from Scene Cards")
+            os.write(master, b"Part One\r")
+            if not wait_for_screen_fragments((b"Part One", b"Outline"), timeout=3.0):
+                raise AssertionError("Ctrl+Shift+Insert did not create Part One")
+
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after outline insertion shortcuts")
+            print("PTY outline shortcuts passed in Scene Cards: chapter and section inserted from real terminal key events.")
             return
 
         if chapter_creation:

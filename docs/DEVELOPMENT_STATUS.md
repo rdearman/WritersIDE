@@ -3782,3 +3782,21 @@ interrupted during the terminal test phase and is not recorded as a complete
 workspace pass. Human UAT remains required. The change is a partial foundation
 for #78; manuscript-wide scope, ingestion boundaries and project policy remain
 outstanding.
+
+### Outline insertion shortcuts in Scene Cards — 29 November 2026
+
+The approved `Shift+Insert` chapter and `Ctrl+Shift+Insert` section bindings
+were only exposed in the tree Outline presentation. The primary Scene Cards
+presentation is part of the same unified outline, so this made the shortcuts
+unavailable there. Effective outline shortcuts now apply consistently to both
+presentations and dispatch through the shared command registry. A production
+PTY test sends the actual xterm key sequences from Scene Cards, creates a
+chapter and section, exits, reopens the project and verifies both persisted
+nodes. The existing tree Outline workflow remains covered.
+
+Verification: focused shortcut unit test and Scene Cards production PTY passed;
+terminal Clippy with warnings denied, formatting and diff checks passed. Human
+UAT must still confirm the physical shortcuts in the author's terminal. Other
+Alpha 48 findings (text-field consistency, independent panes, read-only source
+view, generic movement/menu consolidation) remain outstanding; no UAT gate is
+closed by this correction.

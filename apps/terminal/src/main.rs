@@ -8147,7 +8147,7 @@ fn effective_command_shortcuts(state: &AppState, command: CommandSpec) -> Vec<St
     if !configured.is_empty() {
         return configured;
     }
-    if state.workspace == Workspace::Outline {
+    if matches!(state.workspace, Workspace::Outline | Workspace::Cards) {
         let outline_default = match command.id {
             "scene.create" => Some("Insert"),
             "structure.chapter" => Some("Shift+Insert"),
@@ -43291,6 +43291,24 @@ mod tests {
         assert!(ids.contains(&"outline.move-up"));
         assert!(!ids.contains(&"scene.subchapter"));
         assert!(!ids.contains(&"scene.move-earlier"));
+
+        // Scene Cards is the other presentation of the same Outline. Its
+        // shortcut hints and central dispatcher must expose the same chapter
+        // and section insertion bindings there as well.
+        state.menu = None;
+        state.workspace = Workspace::Cards;
+        for (id, expected) in [
+            ("structure.chapter", "Shift+Insert"),
+            ("structure.section", "Ctrl+Shift+Insert"),
+        ] {
+            let command = command_by_id(id).unwrap();
+            assert!(effective_command_shortcuts(&state, command).contains(&expected.to_owned()));
+            assert_eq!(
+                command_for_effective_shortcut(&state, parse_shortcut(expected).unwrap())
+                    .map(|command| command.id),
+                Some(id),
+            );
+        }
     }
 
     #[test]
