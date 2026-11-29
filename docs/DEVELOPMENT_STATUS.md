@@ -3828,3 +3828,22 @@ that the selected chapter identity is the target.
 Verification: focused command-state and production PTY tests, terminal Clippy
 with warnings denied, formatting and diff checks passed. Human UAT remains
 open.
+
+### Scene Cards outline keyboard consistency — 29 November 2026
+
+Scene Cards now follows the approved unified-outline bindings: Shift+Up/Down
+reorders the selected scene or chapter, while Shift+Left/Right promotes or
+demotes a selected chapter. The same central commands operate in tree Outline
+and Scene Cards; the old conflicting chapter-boundary/move handlers were
+removed. Promotion from a section to the manuscript root is now handled as a
+valid destination. Selection remains on the same chapter after the operation.
+
+Verification: 404 terminal unit tests and all three author-workflow tests
+passed. In the 81-test production PTY suite, 79 passed, one private arrow-making
+workflow was ignored because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset, and
+the pre-existing generic Delete PTY failed to create its initial chapter in
+that full run. It passed when rerun independently. The outline-rename PTY
+passed in the full run. The new Scene Cards promote/demote PTY and persistence
+check passed. Formatting, warnings-denied terminal Clippy and `git diff
+--check` passed. Human UAT remains open; the isolated pass does not erase the
+intermittent Generic Delete PTY failure.

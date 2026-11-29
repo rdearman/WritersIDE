@@ -204,6 +204,7 @@ def main():
     convert_outline_item = modes == ["convert-outline-item"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
     delete_card_chapter = modes == ["delete-card-chapter"]
+    card_outline_depth = modes == ["card-outline-depth"]
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     inspect_unicode = modes == ["inspect-unicode"]
@@ -271,6 +272,7 @@ def main():
         or outline_insert_shortcuts
         or convert_card_outline_item
         or delete_card_chapter
+        or card_outline_depth
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3228,6 +3230,35 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cancelling chapter deletion")
             print("PTY generic Delete passed: Scene Cards chapter opened recoverable removal and Esc cancelled safely.")
+            return
+
+        if card_outline_depth:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+                read_for(0.3)
+            show_scene_cards_presentation()
+            os.write(master, b"\x1b[2;2~")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+                raise AssertionError("Scene Cards did not expose New Chapter for structural keyboard workflow")
+            os.write(master, b"Opening\r")
+            if not wait_for_screen_fragments((b"Opening",), timeout=3.0):
+                raise AssertionError("Scene Cards did not create and select the chapter")
+            os.write(master, b"\x1b[1;2C")  # Shift+Right: demote under preceding section.
+            if not wait_for_screen_fragments((b"nested under the preceding section",), timeout=3.0):
+                raise AssertionError("Shift+Right did not demote the selected chapter")
+            os.write(master, b"\x1b[1;2D")  # Shift+Left: promote back to the root.
+            if not wait_for_screen_fragments((b"promoted one level",), timeout=3.0):
+                raise AssertionError("Shift+Left did not promote the selected chapter")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after outline depth changes")
+            print("PTY outline depth passed: Shift+Right demoted and Shift+Left promoted the selected chapter.")
             return
 
         if convert_outline_item:

@@ -10923,55 +10923,6 @@ impl AppState {
         self.message = "New chapter at this position · enter a title or Esc to cancel".into();
     }
 
-    fn select_card_chapter_boundary(
-        &mut self,
-        direction: isize,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let included = selected_card_collection_is_included(self);
-        let visible_chapters = scene_card_rows(self, included)
-            .iter()
-            .filter_map(|row| row.1)
-            .collect::<BTreeSet<_>>();
-        let chapters = self
-            .app
-            .list_structural_nodes()?
-            .into_iter()
-            .filter(|node| node.kind == "chapter" && visible_chapters.contains(&node.id))
-            .collect::<Vec<_>>();
-        if chapters.is_empty() {
-            self.message = "No chapter boundaries yet · Outline > New Chapter creates one".into();
-            return Ok(());
-        }
-        let selected_scene_chapter = selected_scene_for_workspace(self)
-            .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id);
-        let current = self
-            .selected_card_chapter
-            .map(|(chapter, _)| chapter)
-            .or(selected_scene_chapter);
-        let index = current
-            .and_then(|chapter| chapters.iter().position(|node| node.id == chapter))
-            .unwrap_or(if direction < 0 { chapters.len() } else { 0 });
-        let target = if self.selected_card_chapter.is_some() {
-            if direction < 0 {
-                Some((index + chapters.len() - 1) % chapters.len())
-            } else {
-                Some((index + 1) % chapters.len())
-            }
-        } else {
-            Some(index.min(chapters.len() - 1))
-        };
-        if let Some(target) = target {
-            let chapter = chapters[target].id;
-            self.selected_card_chapter = Some((chapter, included));
-            self.message = format!(
-                "Selected chapter boundary: {} · Shift+Left/Right moves the chapter",
-                chapters[target].title
-            );
-        } else {
-            self.message = "Already at the first or last chapter boundary".into();
-        }
-        Ok(())
-    }
     fn open_series_book(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.dirty {
             return Err(
@@ -17283,6 +17234,16 @@ impl AppState {
         &mut self,
         move_down: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace == Workspace::Cards {
+            if self.selected_card_chapter.is_some() {
+                return self.move_selected_card_chapter(if move_down { 1 } else { -1 });
+            }
+            if selected_scene_for_workspace(self).is_some() {
+                return self.move_scene_card(if move_down { 1 } else { -1 });
+            }
+            self.message = "Select a scene or chapter heading to move it".into();
+            return Ok(());
+        }
         match outline_rows(self).get(self.selected) {
             Some(OutlineRow::Scene(_)) => self.move_scene_card(if move_down { 1 } else { -1 }),
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
@@ -17298,9 +17259,14 @@ impl AppState {
         &mut self,
         demote: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) =
-            outline_rows(self).get(self.selected).cloned()
-        else {
+        let selected_card = self.selected_card_chapter;
+        let id = selected_card.map(|(id, _)| id).or_else(|| {
+            match outline_rows(self).get(self.selected) {
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
+                _ => None,
+            }
+        });
+        let Some(id) = id else {
             self.message = "Select a chapter or section to change its outline level".into();
             return Ok(());
         };
@@ -17309,7 +17275,7 @@ impl AppState {
             self.message = "Selected outline item no longer exists · no change made".into();
             return Ok(());
         };
-        let parent = if demote {
+        let target_parent = if demote {
             let mut sections = nodes
                 .iter()
                 .filter(|sibling| sibling.parent_id == node.parent_id && sibling.kind == "section")
@@ -17319,16 +17285,16 @@ impl AppState {
                 .into_iter()
                 .take_while(|section| section.id != id)
                 .last()
-                .map(|section| section.id)
+                .map(|section| Some(section.id))
         } else {
             node.parent_id.and_then(|parent| {
                 nodes
                     .iter()
                     .find(|candidate| candidate.id == parent)
-                    .and_then(|candidate| candidate.parent_id)
+                    .map(|candidate| candidate.parent_id)
             })
         };
-        let Some(parent) = parent else {
+        let Some(parent) = target_parent else {
             self.message = if demote {
                 "No preceding section can contain this item · no change made".into()
             } else {
@@ -17336,13 +17302,17 @@ impl AppState {
             };
             return Ok(());
         };
-        let position = self.app.next_structural_node_position(Some(parent))?;
-        self.app.move_structural_node(id, Some(parent), position)?;
+        let position = self.app.next_structural_node_position(parent)?;
+        self.app.move_structural_node(id, parent, position)?;
         self.refresh()?;
-        self.selected = outline_rows(self)
-            .iter()
-            .position(|row| matches!(row, OutlineRow::Section { id: row_id, .. } | OutlineRow::Chapter { id: row_id, .. } if *row_id == id))
-            .unwrap_or(0);
+        if let Some((_, included)) = selected_card {
+            self.selected_card_chapter = Some((id, included));
+        } else {
+            self.selected = outline_rows(self)
+                .iter()
+                .position(|row| matches!(row, OutlineRow::Section { id: row_id, .. } | OutlineRow::Chapter { id: row_id, .. } if *row_id == id))
+                .unwrap_or(0);
+        }
         self.message = if demote {
             "Outline item nested under the preceding section".into()
         } else {
@@ -18905,6 +18875,28 @@ impl AppState {
                     ))
             {
                 Some("Select a scene or prose document to duplicate")
+            } else {
+                None
+            };
+        }
+        if matches!(spec.id, "outline.promote" | "outline.demote") {
+            let selected_structural = if self.workspace == Workspace::Cards {
+                self.selected_card_chapter.is_some()
+            } else if self.workspace == Workspace::Outline {
+                matches!(
+                    outline_rows(self).get(self.selected),
+                    Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+                )
+            } else {
+                false
+            };
+            return if !is_manuscript_outliner(self.workspace) {
+                Some("Open the manuscript Outline first")
+            } else if self.removed_structural_nodes_list
+                || self.removed_content_units_list
+                || !selected_structural
+            {
+                Some("Select a section or chapter to change its outline level")
             } else {
                 None
             };
@@ -42807,16 +42799,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.resume_tutorial()?;
         }
         KeyCode::Enter if s.workspace == Workspace::Research && s.proposal_review_active => {}
-        KeyCode::Left if s.workspace == Workspace::Cards && k.modifiers == KeyModifiers::SHIFT => {
-            if let Err(error) = s.move_selected_card_chapter(-1) {
-                s.message = error.to_string();
-            }
-        }
-        KeyCode::Right if s.workspace == Workspace::Cards && k.modifiers == KeyModifiers::SHIFT => {
-            if let Err(error) = s.move_selected_card_chapter(1) {
-                s.message = error.to_string();
-            }
-        }
         KeyCode::Left if s.workspace == Workspace::Cards && k.modifiers.is_empty() => {
             if let Err(error) = s.move_scene_card(-1) {
                 s.message = error.to_string();
@@ -42853,16 +42835,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             if s.workspace == Workspace::Cards && k.modifiers.contains(KeyModifiers::CONTROL) =>
         {
             if let Err(error) = s.move_scene_card(1) {
-                s.message = error.to_string();
-            }
-        }
-        KeyCode::Up if s.workspace == Workspace::Cards && k.modifiers == KeyModifiers::SHIFT => {
-            if let Err(error) = s.select_card_chapter_boundary(-1) {
-                s.message = error.to_string();
-            }
-        }
-        KeyCode::Down if s.workspace == Workspace::Cards && k.modifiers == KeyModifiers::SHIFT => {
-            if let Err(error) = s.select_card_chapter_boundary(1) {
                 s.message = error.to_string();
             }
         }
@@ -43826,6 +43798,63 @@ mod tests {
                 .any(|node| node.id == chapter)
         );
         assert!(state.app.get_scene(scene).is_ok());
+    }
+
+    #[test]
+    fn scene_cards_shift_left_and_right_promote_and_demote_the_selected_chapter() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(None, "Opening", 1).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Cards;
+        state.selected_card_chapter = Some((chapter, true));
+
+        assert_eq!(
+            state.command_disabled_reason(command_by_id("outline.demote").unwrap()),
+            None
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            Some(section)
+        );
+        assert_eq!(state.selected_card_chapter, Some((chapter, true)));
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            None
+        );
+        assert_eq!(state.selected_card_chapter, Some((chapter, true)));
+        assert_eq!(
+            state.app.get_scene(scene).unwrap().chapter_id,
+            Some(chapter)
+        );
     }
 
     #[test]
@@ -47318,13 +47347,10 @@ mod tests {
         handle(&mut state, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.app.get_scene(unplaced_a).unwrap().chapter_id, None);
 
-        state.selected = scene_card_ids(&state)
-            .iter()
-            .position(|id| *id == placed)
-            .unwrap();
+        state.selected_card_chapter = Some((first_chapter, true));
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT),
         )
         .unwrap();
         let chapter_order = state
@@ -47336,7 +47362,7 @@ mod tests {
             .map(|node| node.id)
             .collect::<Vec<_>>();
         assert_eq!(chapter_order, [second_chapter, first_chapter]);
-        assert_eq!(selected_scene_for_workspace(&state), Some(placed));
+        assert_eq!(state.selected_card_chapter, Some((first_chapter, true)));
 
         handle(
             &mut state,
@@ -54389,29 +54415,37 @@ mod tests {
                 .any(|(_, chapter, text)| *chapter == Some(beta) && text.contains("Beta"))
         );
 
+        // Shift+Up/Down reorder outline items. At the last sibling, moving
+        // down is a no-op; moving up reorders Beta before Alpha and retains
+        // selection on Beta.
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT),
         )
         .unwrap();
-        assert_eq!(state.selected_card_chapter, Some((alpha, true)));
+        assert_eq!(state.selected_card_chapter, Some((beta, true)));
         handle(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)).unwrap();
         assert_eq!(state.selected_card_chapter, Some((beta, true)));
+        assert_eq!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .filter(|node| node.kind == "chapter")
+                .map(|node| node.title)
+                .collect::<Vec<_>>(),
+            ["Beta", "Alpha"]
+        );
 
         // An empty chapter header is a real selection target. A new scene is
-        // created in that chapter; moving the chapter block preserves IDs.
+        // created in that chapter and remains attached through reordering.
         state.start_scene_creation().unwrap();
         state.prompt = "First scene".into();
         state.mode = Some('N');
         state.command().unwrap();
         let scene = state.scenes[0].0;
         assert_eq!(state.app.get_scene(scene).unwrap().chapter_id, Some(beta));
-        state.selected_card_chapter = Some((alpha, true));
-        handle(
-            &mut state,
-            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
-        )
-        .unwrap();
         let chapters = state
             .app
             .list_structural_nodes()
