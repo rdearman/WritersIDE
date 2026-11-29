@@ -207,6 +207,7 @@ def main():
     card_outline_depth = modes == ["card-outline-depth"]
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
+    duplicate_outline_branch = modes == ["duplicate-outline-branch"]
     inspect_unicode = modes == ["inspect-unicode"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
@@ -273,6 +274,7 @@ def main():
         or convert_card_outline_item
         or delete_card_chapter
         or card_outline_depth
+        or duplicate_outline_branch
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3269,7 +3271,9 @@ def main():
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
-            if not move_outline_selection_until(lambda row: "Part One" in row, "down"):
+            os.write(master, b"\x1b")  # leave the startup/menu focus and target the outline
+            read_for(0.2)
+            if not move_outline_selection_until(lambda row: "Part One" in row, "up"):
                 raise AssertionError("the section to convert was not selectable")
             start = open_outline_menu()
             select_visible_menu_item("Change Outline Type…")
@@ -3356,6 +3360,36 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after prose duplication")
             print("PTY outline Duplicate passed: prose document copy is selected and visible.")
+            return
+
+        if duplicate_outline_branch:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Part One" in row, "up"):
+                raise AssertionError(
+                    "the structural branch was not selectable in Outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            start = open_outline_menu()
+            select_visible_menu_item("Duplicate")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Duplicated", b"contents"), start, timeout=5.0):
+                raise AssertionError(
+                    "Duplicate did not confirm the copied structural branch: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            screen = "\n".join(terminal_snapshot(output, 24, 80))
+            if "Part One (copy)" not in screen:
+                raise AssertionError("the copied structural branch was not selected and visible: " + repr(screen))
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after structural branch duplication")
+            print("PTY outline Duplicate passed: structural branch copy is selected and visible.")
             return
 
         if inspect_unicode:

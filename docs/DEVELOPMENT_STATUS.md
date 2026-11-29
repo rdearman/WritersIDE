@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## Structural branch duplication — 29 November 2026
+
+Outline > Duplicate now supports selected sections and chapters in both the
+tree and Scene Cards views. The copy receives new structural, scene and prose
+document identities, retains text, planning metadata and inclusion state, and
+is inserted next to its source. Storage persistence/reopen and production PTY
+tests verify the copied hierarchy and that excluded prose stays excluded from
+compilation. The PTY selects the heading through normal visible outline
+navigation and confirms the copied branch is selected.
+
+Focused storage and PTY tests pass. Formatting and workspace Clippy with
+warnings denied pass. Full workspace regression is pending. This does not
+complete the unified outliner or Alpha 48/49 UAT; human acceptance remains open.
+
 ## Menu context correction — 29 November 2026
 
 Moved comment creation and comment listing from Edit to Review, and reference

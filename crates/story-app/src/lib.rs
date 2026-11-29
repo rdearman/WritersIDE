@@ -1795,6 +1795,9 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.move_node(node, parent, position)?)
     }
+    pub fn duplicate_structural_node(&mut self, node: NodeId) -> Result<NodeId> {
+        Ok(self.store.duplicate_structural_node(node)?)
+    }
     pub fn create_scene(&mut self, chapter: NodeId, title: &str, position: u32) -> Result<SceneId> {
         Ok(self.store.create_scene(chapter, position, title)?)
     }

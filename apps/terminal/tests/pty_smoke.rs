@@ -325,6 +325,108 @@ fn outline_duplicate_copies_a_prose_document_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Branch Duplicate Project");
+    let mut app = WriterApp::create_project(&project, "Outline Branch Duplicate").unwrap();
+    let source = app
+        .create_structural_node(None, story_core::NodeKind::Section, "Part One", 0)
+        .unwrap();
+    let chapter = app
+        .create_structural_node(
+            Some(source),
+            story_core::NodeKind::Chapter,
+            "The Crossing",
+            0,
+        )
+        .unwrap();
+    let scene = app.create_scene(chapter, "At the quay", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Mara watched the tide turn.")
+        .unwrap();
+    app.set_scene_included(scene, false).unwrap();
+    let body = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Chapter text",
+            Some(chapter),
+            0,
+            Some(500),
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(body).unwrap();
+    app.save_content_unit_text(body, Some(&hash), "The chapter begins in prose.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("duplicate-outline-branch")
+        .output()
+        .expect("duplicate a structural branch through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "structural branch duplication PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let copy = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Part One (copy)")
+        .expect("the branch copy is persisted after close and reopen");
+    assert_ne!(copy.id, source);
+    let copied_chapter = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.parent_id == Some(copy.id))
+        .expect("the copied chapter remains under the copied section");
+    assert_ne!(copied_chapter.id, chapter);
+    let copied_scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.chapter_id == Some(copied_chapter.id))
+        .expect("the copied scene remains in the copied chapter");
+    assert_ne!(copied_scene.scene.id, scene);
+    assert!(!reopened.scene_is_included(copied_scene.scene.id).unwrap());
+    assert_eq!(
+        reopened.load_scene_text(copied_scene.scene.id).unwrap().0,
+        "Mara watched the tide turn."
+    );
+    let copied_body = reopened
+        .list_content_units(false)
+        .unwrap()
+        .into_iter()
+        .find(|unit| unit.parent_id == Some(copied_chapter.id))
+        .expect("chapter prose is duplicated with the branch");
+    assert_ne!(copied_body.id, body);
+    assert_eq!(
+        reopened.load_content_unit_text(copied_body.id).unwrap().0,
+        "The chapter begins in prose."
+    );
+    let compiled = reopened
+        .compile_artifact(story_document::CompileFormat::Markdown, false)
+        .unwrap();
+    let compiled = String::from_utf8(compiled.bytes).unwrap();
+    assert_eq!(compiled.matches("Mara watched the tide turn.").count(), 0);
+    assert!(compiled.matches("The chapter begins in prose.").count() == 2);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -18869,13 +18869,18 @@ impl AppState {
             {
                 Some("Return to the active Outline before duplicating an item")
             } else if selected_scene_for_workspace(self).is_none()
+                && !(self.workspace == Workspace::Cards && self.selected_card_chapter.is_some())
                 && !(self.workspace == Workspace::Outline
                     && matches!(
                         outline_rows(self).get(self.selected),
-                        Some(OutlineRow::ContentUnit(_))
+                        Some(
+                            OutlineRow::Section { .. }
+                                | OutlineRow::Chapter { .. }
+                                | OutlineRow::ContentUnit(_)
+                        )
                     ))
             {
-                Some("Select a scene or prose document to duplicate")
+                Some("Select a manuscript item to duplicate")
             } else {
                 None
             };
@@ -20343,11 +20348,46 @@ impl AppState {
             );
             return Ok(());
         }
+        if self.workspace == Workspace::Cards
+            && let Some((source, included)) = self.selected_card_chapter
+        {
+            let source_title = self
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .find(|node| node.id == source)
+                .map(|node| node.title)
+                .ok_or_else(|| "selected outline heading no longer exists".to_owned())?;
+            let duplicate = self.app.duplicate_structural_node(source)?;
+            self.refresh()?;
+            self.selected_card_chapter = Some((duplicate, included));
+            self.message = format!("Duplicated ‘{source_title}’ and its contents · copy selected");
+            return Ok(());
+        }
+        if self.workspace == Workspace::Outline
+            && let Some(row @ (OutlineRow::Section { .. } | OutlineRow::Chapter { .. })) =
+                outline_rows(self).get(self.selected).cloned()
+        {
+            let (source, title) = match row {
+                OutlineRow::Section { id, title, .. } | OutlineRow::Chapter { id, title, .. } => {
+                    (id, title)
+                }
+                _ => unreachable!(),
+            };
+            let duplicate = self.app.duplicate_structural_node(source)?;
+            self.refresh()?;
+            self.selected = outline_rows(self)
+                .iter()
+                .position(|row| matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == duplicate))
+                .unwrap_or(self.selected);
+            self.message = format!("Duplicated ‘{title}’ and its contents · copy selected");
+            return Ok(());
+        }
         let Some(OutlineRow::ContentUnit(source)) = (self.workspace == Workspace::Outline)
             .then(|| outline_rows(self).get(self.selected).cloned())
             .flatten()
         else {
-            self.message = "Select a scene or prose document to duplicate".into();
+            self.message = "Select a manuscript item to duplicate".into();
             return Ok(());
         };
         let source_title = self.app.get_content_unit(source)?.title;
