@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Latest frozen candidate — Alpha UAT 56 — 30 November 2026
+
+Alpha UAT 56 is frozen from clean commit `423a002d1b7ff61f171f8a07882b8d795537ee41`
+at `test-builds/alpha-uat-56-423a002/`. Launch from the repository root with:
+
+```sh
+./test-builds/alpha-uat-56-423a002/run.sh
+```
+
+The bundle contains isolated preferences and disposable synthetic fiction and
+non-fiction projects. Its start screen can resume the bundled fiction sample.
+The focused pane workflow checklist is
+`test-builds/alpha-uat-56-423a002/UAT-CHECKLIST.md`. Release build, 80×24 PTY
+startup → resume → Outline → clean exit, SHA-256 verification and both sample
+SQLite integrity checks passed. Full workspace tests, workspace Clippy,
+formatting and PTY results are recorded in the build manifest. Human UAT under
+#79 remains open. Alpha 55 and 54 are the only older Alpha bundles retained.
+
 ## Current checkpoint — conflict recovery and import/paste boundary regression — 30 November 2026
 
 External-change recovery now handles the case where another WIDE process has
