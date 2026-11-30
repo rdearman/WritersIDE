@@ -170,6 +170,7 @@ def main():
     scene_status_picker = modes == ["scene-status-picker"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
+    scene_card_pov = modes == ["scene-card-pov"]
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
     scrivener_import = modes == ["scrivener-import"]
@@ -271,6 +272,7 @@ def main():
         or scene_status_picker
         or manuscript_status_settings
         or scene_planning_fields
+        or scene_card_pov
         or unicode_policy
         or search_outline_restore
         or mouse_input_isolation
@@ -4111,6 +4113,26 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after displaying scene metadata")
             print("PTY scene custom metadata passed: typed planning values appeared in the production outline without exposing identifiers.")
+            return
+
+        if scene_card_pov:
+            menu_start = open_global_menu_category("View")
+            select_visible_menu_item("Follow Scene Card")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"POV: Mara Vale", b"Status: Not Started"), menu_start, timeout=4.0):
+                raise AssertionError("scene-card reference did not display author-facing POV and status values: " + repr(terminal_snapshot(output, 24, 80)))
+            if os.environ["WIDE_PTY_SCENE_ID"].encode("ascii") in b"".join(output.split()):
+                raise AssertionError("scene-card reference exposed an internal scene UUID")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after scene-card inspection")
+            print("PTY scene card passed: configured status and character name are visible, with no POV UUID.")
             return
 
         if scene_status_picker:

@@ -4233,3 +4233,11 @@ unchanged external bytes), the existing external-save-conflict PTY, all 107
 story-storage tests, workspace Clippy with warnings denied, and formatting.
 Alpha 54 remains frozen and unchanged. External conflict resolution itself and
 human usability remain open for UAT.
+
+### Alpha UAT 40 scene-card identity display — 30 November 2026
+
+The scene-card reference now renders the configured manuscript status label and
+the character's preferred/full name for POV instead of enum spellings and
+internal character UUIDs. A production PTY verifies the visible status/name
+and absence of the POV identifier. Focused terminal tests, warnings-denied
+terminal Clippy, formatting and diff checks passed; human UAT remains open.

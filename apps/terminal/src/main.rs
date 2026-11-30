@@ -10397,7 +10397,11 @@ impl AppState {
                     .ok()
                     .and_then(|id| {
                         let row = self.app.get_scene(id).ok()?;
-                        Some((Some(id), row.scene.title.clone(), format_scene_card(&row)))
+                        Some((
+                            Some(id),
+                            row.scene.title.clone(),
+                            format_scene_card(&self.app, &row),
+                        ))
                     }),
                 "content-unit" => source_id
                     .parse::<uuid::Uuid>()
@@ -15934,7 +15938,7 @@ impl AppState {
             format!("scene-card:{scene}"),
             Some(scene),
             row.scene.title.clone(),
-            format_scene_card(&row),
+            format_scene_card(&self.app, &row),
         );
         if let Some(pane) = self.active_reference_pane_mut() {
             pane.follow_context = true;
@@ -15961,7 +15965,7 @@ impl AppState {
             pane.source_key = format!("scene-card:{scene}");
             pane.scene_id = Some(scene);
             pane.title = row.scene.title.clone();
-            pane.content = format_scene_card(&row);
+            pane.content = format_scene_card(&self.app, &row);
             pane.scroll = pane
                 .scroll
                 .min(pane.content.lines().count().saturating_sub(1));
@@ -35868,22 +35872,33 @@ fn proofreading_review_text(review: &ProofreadingReview) -> String {
     lines.join("\n")
 }
 
-fn format_scene_card(record: &story_storage::SceneRecord) -> String {
+fn format_scene_card(app: &WriterApp, record: &story_storage::SceneRecord) -> String {
+    let statuses = app.list_manuscript_statuses().unwrap_or_default();
+    let status = manuscript_status_label(record.scene.status, &statuses);
+    let pov = record
+        .scene
+        .pov_character
+        .and_then(|id| {
+            app.get_character(id).ok().map(|character| {
+                if character.preferred_name.trim().is_empty() {
+                    character.full_name
+                } else {
+                    character.preferred_name
+                }
+            })
+        })
+        .unwrap_or_else(|| "—".into());
     format!(
-        "Scene: {}\nStatus: {:?}\nWords: {}{}\nPOV: {}\n\nSynopsis\n{}\n\nPurpose\n{}\n\nGoal\n{}\n\nOutcome\n{}",
+        "Scene: {}\nStatus: {}\nWords: {}{}\nPOV: {}\n\nSynopsis\n{}\n\nPurpose\n{}\n\nGoal\n{}\n\nOutcome\n{}",
         record.scene.title,
-        record.scene.status,
+        status,
         record.actual_words,
         record
             .scene
             .target_words
             .map(|target| format!(" / {target} target"))
             .unwrap_or_default(),
-        record
-            .scene
-            .pov_character
-            .map(|id| id.to_string())
-            .unwrap_or_else(|| "—".into()),
+        pov,
         record.scene.synopsis,
         record.scene.purpose,
         record.scene.goal,
@@ -53630,6 +53645,10 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let first = app.create_scene(chapter, "Opening", 0).unwrap();
         let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+        let pov = app.create_character("Mara Vale").unwrap();
+        let mut opening = app.get_scene(first).unwrap().scene;
+        opening.pov_character = Some(pov);
+        app.update_scene_metadata(&opening).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(first).unwrap();
         state
@@ -53638,6 +53657,13 @@ mod tests {
         assert_eq!(state.reference_panes.len(), 1);
         assert!(state.reference_panes[0].follow_context);
         assert!(state.reference_panes[0].content.contains("Scene: Opening"));
+        assert!(state.reference_panes[0].content.contains("POV: Mara Vale"));
+        assert!(
+            state.reference_panes[0]
+                .content
+                .contains("Status: Not Started")
+        );
+        assert!(!state.reference_panes[0].content.contains(&pov.to_string()));
 
         state.open_scene(second).unwrap();
         assert_eq!(state.reference_panes.len(), 1);

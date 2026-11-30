@@ -4708,3 +4708,39 @@ fn nonfiction_section_owned_prose_rehomes_through_a_real_pty() {
         "Field notes stay in the manuscript."
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn scene_card_reference_uses_author_names_and_configured_status_through_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Card Labels Project");
+    let mut app = WriterApp::create_project(&project, "Scene Card Labels").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let pov = app.create_character("Mara Vale").unwrap();
+    let mut record = app.get_scene(scene).unwrap().scene;
+    record.pov_character = Some(pov);
+    app.update_scene_metadata(&record).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("scene-card-pov")
+        .env("WIDE_PTY_SCENE_ID", scene.to_string())
+        .output()
+        .expect("render the scene-card reference through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "scene-card labels PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
