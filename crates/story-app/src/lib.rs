@@ -8,8 +8,9 @@ use std::{
 };
 use story_core::*;
 use story_storage::{
-    ApprovedKnowledgeClaim, ConflictResolution, DiagnosticSuppressionRecord, ProjectStore,
-    Result as StorageResult, SceneRecord, StorageError,
+    ApprovedKnowledgeClaim, ConflictResolution, DiagnosticSuppressionRecord,
+    ExternalManuscriptTextVersion, ProjectStore, Result as StorageResult, SceneRecord,
+    StorageError,
 };
 use thiserror::Error;
 
@@ -1543,6 +1544,11 @@ pub struct WriterApp {
     compile_recovery_notice: RefCell<Option<String>>,
 }
 impl WriterApp {
+    /// Return externally changed manuscript text for read-only review. This
+    /// does not reconcile the files with the database or alter conflict state.
+    pub fn external_manuscript_text_versions(&self) -> Result<Vec<ExternalManuscriptTextVersion>> {
+        Ok(self.store.list_external_manuscript_text_versions()?)
+    }
     pub fn user_preferences() -> Result<UserPreferences> {
         match user_preferences_path() {
             Some(path) => read_user_preferences_at(&path),
@@ -3640,7 +3646,88 @@ impl WriterApp {
         }
     }
     pub fn compile_diagnostics(&self) -> Result<Vec<story_document::CompileDiagnostic>> {
-        self.compile_diagnostics_with_policy(&story_document::DiagnosticPolicy::default())
+        match self.compile_diagnostics_with_policy(&story_document::DiagnosticPolicy::default()) {
+            Ok(diagnostics) => Ok(diagnostics),
+            Err(AppError::Storage(StorageError::Conflict(_))) => {
+                // Compilation still refuses an unresolved external edit. The
+                // diagnostic workflow can safely inspect the external bytes
+                // without adopting them, so authors can find Unicode issues
+                // before choosing which version to retain.
+                let external = self.store.list_external_manuscript_text_versions()?;
+                let mut diagnostics = Vec::new();
+                for document in external {
+                    diagnostics.push(story_document::CompileDiagnostic {
+                        code: "external-manuscript-change".into(),
+                        category: "external-change".into(),
+                        severity: story_document::DiagnosticSeverity::Warning,
+                        effective_level: None,
+                        message: format!(
+                            "External changes need review in '{}'",
+                            document.title
+                        ),
+                        remediation_hint: Some(
+                            "Review and resolve the external manuscript version before compiling; Unicode findings below inspect it without changing either version".into(),
+                        ),
+                        source_entity_id: Some(document.document_id.clone()),
+                        source_range: None,
+                        generated_file: None,
+                        generated_line: None,
+                        suppressed_by: None,
+                        suppressed: false,
+                    });
+                    let language = document.language_code.as_deref().unwrap_or("en-GB");
+                    for finding in
+                        story_core::unicode_hygiene::inspect(&document.text, Some(language))
+                    {
+                        diagnostics.push(story_document::CompileDiagnostic {
+                            code: format!(
+                                "external-unicode-{}",
+                                finding
+                                    .code_point
+                                    .to_ascii_lowercase()
+                                    .replace("u+", "u")
+                                    .replace(' ', "-")
+                            ),
+                            category: "unicode-hygiene".into(),
+                            severity: match finding.action {
+                                story_core::unicode_hygiene::HygieneAction::Review
+                                | story_core::unicode_hygiene::HygieneAction::Inspect => {
+                                    story_document::DiagnosticSeverity::Information
+                                }
+                                _ => story_document::DiagnosticSeverity::Warning,
+                            },
+                            effective_level: None,
+                            message: format!(
+                                "{} in externally changed '{}' at line {}, column {}",
+                                finding.code_point,
+                                document.title,
+                                finding.line,
+                                finding.column
+                            ),
+                            remediation_hint: Some(
+                                "Inspect the external version and choose how to resolve the save conflict; WIDE has not normalised it".into(),
+                            ),
+                            source_entity_id: Some(document.document_id.clone()),
+                            source_range: Some(story_document::SourceRange {
+                                start: finding.byte_range.start,
+                                end: finding.byte_range.end,
+                            }),
+                            generated_file: None,
+                            generated_line: None,
+                            suppressed_by: None,
+                            suppressed: false,
+                        });
+                    }
+                }
+                if diagnostics.is_empty() {
+                    return Err(AppError::Storage(StorageError::Conflict(
+                        "external manuscript modification could not be read for inspection".into(),
+                    )));
+                }
+                Ok(diagnostics)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub fn add_diagnostic_suppression(
@@ -9959,6 +10046,70 @@ unexpected_prose = "must not be silently discarded"
         let summary = app.get_import_run_summary(run).unwrap();
         assert_eq!(summary.status, "completed");
         assert!(summary.warnings.contains("Unicode import policy applied 1"));
+    }
+
+    #[test]
+    fn unicode_diagnostics_inspect_external_manuscript_changes_without_rewriting_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original prose.")
+            .unwrap();
+        let scene_external = "Externally revised\u{200b} prose.";
+        let scene_path = project.join(format!("manuscript/{scene}.md"));
+        fs::write(&scene_path, scene_external).unwrap();
+        let direct_prose = app
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, hash) = app.load_content_unit_text(direct_prose).unwrap();
+        app.save_content_unit_text(direct_prose, Some(&hash), "Original chapter prose.")
+            .unwrap();
+        let prose_external = "Externally revised\u{202f} chapter prose.";
+        let prose_path = project.join(format!("manuscript/content-{direct_prose}.md"));
+        fs::write(&prose_path, prose_external).unwrap();
+
+        let diagnostics = app.compile_diagnostics().unwrap();
+
+        assert!(diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "external-manuscript-change"
+                && diagnostic.source_entity_id.as_deref() == Some(scene.to_string().as_str())
+        }));
+        assert!(diagnostics.iter().any(|diagnostic| {
+            diagnostic.category == "unicode-hygiene"
+                && diagnostic.code == "external-unicode-u200b"
+                && diagnostic.source_entity_id.as_deref() == Some(scene.to_string().as_str())
+        }));
+        assert!(diagnostics.iter().any(|diagnostic| {
+            diagnostic.category == "unicode-hygiene"
+                && diagnostic.code == "external-unicode-u202f"
+                && diagnostic.source_entity_id.as_deref() == Some(direct_prose.to_string().as_str())
+        }));
+        assert_eq!(app.get_scene(scene).unwrap().scene.title, "Opening");
+        assert_eq!(
+            app.external_manuscript_text_versions()
+                .unwrap()
+                .into_iter()
+                .find(|document| document.document_id == scene.to_string())
+                .unwrap()
+                .text,
+            scene_external
+        );
+        assert!(app.load_scene_text(scene).is_err());
+        assert!(
+            app.compile_artifact(story_document::CompileFormat::Markdown, false)
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(scene_path).unwrap(), scene_external);
+        assert_eq!(fs::read_to_string(prose_path).unwrap(), prose_external);
     }
 
     #[test]

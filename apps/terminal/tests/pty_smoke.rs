@@ -467,6 +467,67 @@ fn inspect_unicode_normalises_only_the_explicit_occurrence_through_the_productio
 
 #[cfg(target_os = "linux")]
 #[test]
+fn unicode_review_inspects_external_text_without_adopting_it_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("External Unicode Review Project");
+    let mut app = WriterApp::create_project(&project, "External Unicode Review").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original manuscript version.")
+        .unwrap();
+    drop(app);
+
+    let manuscript = project.join(format!("manuscript/{scene}.md"));
+    let external = "External revision with an invisible\u{200b} character.";
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let run_pty = |mode: &str| {
+        Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript)
+            .output()
+            .expect("run external Unicode workflow through the production Linux PTY")
+    };
+    let seeded = run_pty("seed-session");
+    assert!(
+        seeded.status.success(),
+        "session seed PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&seeded.stdout),
+        String::from_utf8_lossy(&seeded.stderr)
+    );
+    let session = std::fs::read_to_string(project.join(".writers-ide/session.json")).unwrap();
+    assert!(
+        session.contains(&scene.to_string()),
+        "saved session omitted the scene: {session}"
+    );
+    std::fs::write(&manuscript, external).unwrap();
+    let result = run_pty("external-unicode-review");
+    assert!(
+        result.status.success(),
+        "external Unicode review PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&manuscript).unwrap(), external);
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        reopened.load_scene_text(scene).is_err(),
+        "read-only inspection must leave the external modification conflict unresolved"
+    );
+    assert_eq!(std::fs::read_to_string(&manuscript).unwrap(), external);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn unicode_policy_is_configured_and_applied_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

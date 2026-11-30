@@ -4217,3 +4217,19 @@ production PTYs passed; one protected ArrowMaking PTY was skipped because
 attempt was blocked by the Ollama test's local socket permission; the complete
 suite passed when rerun with the previously authorised loopback permission.
 Alpha 54 human acceptance remains pending.
+
+### Issue #78 — external manuscript Unicode review — 30 November 2026
+
+External manuscript changes remain conflicts for ordinary text loading, saving,
+and compilation, but authors can now inspect the external UTF-8 version without
+adopting or normalising it. Project metadata and the outline remain available;
+if the saved active document changed externally, startup restores to the outline
+with a recovery message. Tools > Inspect Unicode displays its findings in a
+visible secondary pane even when invoked from the outline.
+
+Verified the focused story-app regression, production PTY flow (including
+session reopen, external modification, visible U+200B finding, clean exit, and
+unchanged external bytes), the existing external-save-conflict PTY, all 107
+story-storage tests, workspace Clippy with warnings denied, and formatting.
+Alpha 54 remains frozen and unchanged. External conflict resolution itself and
+human usability remain open for UAT.

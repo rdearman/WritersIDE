@@ -210,6 +210,8 @@ def main():
     duplicate_outline_branch = modes == ["duplicate-outline-branch"]
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
+    external_unicode_review = modes == ["external-unicode-review"]
+    seed_session = modes == ["seed-session"]
     unicode_policy = modes == ["unicode-policy"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
@@ -280,6 +282,8 @@ def main():
         or delete_card_chapter
         or card_outline_depth
         or duplicate_outline_branch
+        or external_unicode_review
+        or seed_session
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -605,6 +609,22 @@ def main():
         )
 
     try:
+        if seed_session:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("session seed did not open the manuscript editor")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("session seed did not exit cleanly")
+            return
+
         if prefix_startup:
             # Wait only until RawModeGuard has changed the PTY's line
             # discipline, then queue 0x1C before waiting for the application
@@ -3695,6 +3715,41 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after Unicode inspection")
             print("PTY Unicode workflow passed: inspect, preview/cancel, apply and save.")
+            return
+
+        if external_unicode_review:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("project did not open its manuscript outline: " + repr(terminal_snapshot(output, 24, 80)) + "\nraw tail: " + repr(output[-3000:]))
+            menu_start = len(output)
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Inspect Unicode")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inspect Unicode", b"Selected branch"), timeout=3.0):
+                raise AssertionError("Unicode scope chooser did not open from the manuscript outline")
+            os.write(master, b"\x1b[B")
+            read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Pane 2", b"Opening", b"U+200B"),
+                menu_start,
+                timeout=6.0,
+            ):
+                raise AssertionError(
+                    "read-only Unicode inspection did not show the externally modified version: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after external Unicode review")
+            print("PTY external Unicode review passed: the external version was inspected read-only and the editor exited cleanly.")
             return
 
         if delete_sentence:

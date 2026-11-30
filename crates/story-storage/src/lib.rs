@@ -580,6 +580,14 @@ pub struct RecoveryConflict {
     pub scene_id: String,
     pub recovery_path: PathBuf,
 }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalManuscriptTextVersion {
+    pub document_type: String,
+    pub document_id: String,
+    pub title: String,
+    pub language_code: Option<String>,
+    pub text: String,
+}
 #[derive(Clone, Debug)]
 pub struct BrokenLink {
     pub link_id: LinkId,
@@ -4445,11 +4453,11 @@ impl ProjectStore {
         let st = read_time(row.7, row.8, row.9, &row.10)?;
         let et = read_time(row.11, row.12, row.13, &row.14)?;
         let content = fs::read(self.safe_path(&self.content_path(id)?)?)?;
-        if hash_bytes(&content) != row.21 {
-            return Err(StorageError::Conflict(format!(
-                "external manuscript modification for scene {id}"
-            )));
-        }
+        // Scene metadata and outline structure remain readable when an
+        // external editor changes the manuscript file. Text loading and saves
+        // still enforce the stored content hash and report the conflict; this
+        // metadata projection lets the application open the project and guide
+        // the author to a safe resolution path.
         let text = String::from_utf8_lossy(&content);
         let project = self.get_project()?;
         let scene_policy = row
@@ -4554,6 +4562,52 @@ impl ProjectStore {
         )?;
         tx.commit()?;
         Ok(())
+    }
+    /// Read externally changed manuscript files for diagnostics without
+    /// reconciling, normalising, or adopting them. Ordinary loading continues
+    /// to reject these files until the author resolves the save conflict.
+    pub fn list_external_manuscript_text_versions(
+        &self,
+    ) -> Result<Vec<ExternalManuscriptTextVersion>> {
+        let rows = {
+            let mut statement = self.conn.prepare(
+                "SELECT kind,id,title,relative_path,expected_hash,language_code FROM (SELECT 'scene' AS kind,s.id AS id,s.title AS title,c.relative_path AS relative_path,c.sha256 AS expected_hash,COALESCE(s.language_code,p.language_code) AS language_code FROM scene s JOIN scene_content c ON c.scene_id=s.id CROSS JOIN project p WHERE s.archived=0 UNION ALL SELECT 'content-unit' AS kind,u.id AS id,u.title AS title,u.relative_path AS relative_path,u.sha256 AS expected_hash,COALESCE(u.language_code,p.language_code) AS language_code FROM content_unit u CROSS JOIN project p WHERE u.archived=0) ORDER BY kind,title,id",
+            )?;
+            statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let mut external = Vec::new();
+        for (document_type, document_id, title, relative_path, expected_hash, language_code) in rows
+        {
+            let path = self.safe_path(Path::new(&relative_path))?;
+            let bytes = fs::read(path)?;
+            if hash_bytes(&bytes) == expected_hash {
+                continue;
+            }
+            let text = String::from_utf8(bytes).map_err(|error| {
+                StorageError::Config(format!(
+                    "externally changed manuscript document {title:?} is not valid UTF-8: {error}"
+                ))
+            })?;
+            external.push(ExternalManuscriptTextVersion {
+                document_type,
+                document_id,
+                title,
+                language_code: Some(language_code),
+                text,
+            });
+        }
+        Ok(external)
     }
     pub fn list_scenes(&self, include_archived: bool) -> Result<Vec<SceneRecord>> {
         let sql = "WITH RECURSIVE node_order(id,path) AS (SELECT id,printf('%010d/',position) FROM structural_node WHERE parent_id IS NULL UNION ALL SELECT n.id,o.path||printf('%010d/',n.position) FROM structural_node n JOIN node_order o ON n.parent_id=o.id) SELECT s.id FROM scene s LEFT JOIN scene_placement p ON p.scene_id=s.id LEFT JOIN node_order n ON n.id=p.chapter_id LEFT JOIN unplaced_scene_order u ON u.scene_id=s.id WHERE (?1=1 OR s.archived=0) ORDER BY CASE WHEN p.scene_id IS NULL THEN 0 ELSE 1 END,CASE WHEN p.scene_id IS NULL THEN u.position ELSE NULL END,n.path,p.position,s.created_at,s.id";

@@ -10171,6 +10171,13 @@ impl AppState {
         };
         self.refresh()?;
         let mut stale_reference = false;
+        let externally_changed_documents = self
+            .app
+            .external_manuscript_text_versions()?
+            .into_iter()
+            .map(|document| (document.document_type, document.document_id))
+            .collect::<BTreeSet<_>>();
+        let mut active_document_needs_external_review = false;
         if let Some(node) = snapshot
             .narrowed_node
             .as_deref()
@@ -10218,12 +10225,19 @@ impl AppState {
             .map(SceneId)
         {
             if self.scenes.iter().any(|scene| scene.0 == scene_id) {
-                self.open_scene(scene_id)?;
-                self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
-                self.cursor.1 = snapshot
-                    .cursor
-                    .1
-                    .min(grapheme_count(&self.editor[self.cursor.0]));
+                if externally_changed_documents.contains(&("scene".into(), scene_id.to_string())) {
+                    stale_reference = true;
+                    active_document_needs_external_review = true;
+                    self.editing_scene = None;
+                    self.editor = vec![String::new()];
+                } else {
+                    self.open_scene(scene_id)?;
+                    self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
+                    self.cursor.1 = snapshot
+                        .cursor
+                        .1
+                        .min(grapheme_count(&self.editor[self.cursor.0]));
+                }
             } else {
                 stale_reference = true;
                 self.editing_scene = None;
@@ -10235,7 +10249,14 @@ impl AppState {
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
             .map(story_core::ContentUnitId)
         {
-            if self.app.get_content_unit(content_id).is_ok() {
+            if externally_changed_documents
+                .contains(&("content-unit".into(), content_id.to_string()))
+            {
+                stale_reference = true;
+                active_document_needs_external_review = true;
+                self.editing_content_unit = None;
+                self.editor = vec![String::new()];
+            } else if self.app.get_content_unit(content_id).is_ok() {
                 self.open_content_unit(content_id)?;
                 self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
                 self.cursor.1 = snapshot
@@ -10687,11 +10708,15 @@ impl AppState {
                 self.reading_text.clear();
             }
         }
-        self.workspace = Workspace::ALL
-            .iter()
-            .copied()
-            .find(|workspace| workspace.title().eq_ignore_ascii_case(&snapshot.workspace))
-            .unwrap_or(Workspace::Dashboard);
+        self.workspace = if active_document_needs_external_review {
+            Workspace::Outline
+        } else {
+            Workspace::ALL
+                .iter()
+                .copied()
+                .find(|workspace| workspace.title().eq_ignore_ascii_case(&snapshot.workspace))
+                .unwrap_or(Workspace::Dashboard)
+        };
         if matches!(self.workspace, Workspace::Outline | Workspace::Search) {
             let rows = outline_rows(self);
             if let Some(scene) = snapshot
@@ -10735,6 +10760,9 @@ impl AppState {
             self.message =
                 "Previous session restored; one removed scene or reading reference was skipped"
                     .into();
+        }
+        if active_document_needs_external_review {
+            self.message = "The last active manuscript document has external changes. Opened the outline without adopting either version; use Tools > Inspect Unicode for read-only review, then resolve the document conflict before editing or compiling.".into();
         }
         Ok(())
     }
@@ -14770,6 +14798,9 @@ impl AppState {
         let title = format!("Unicode Inspection · {}", unicode_scope_label(scope));
         let body = unicode_review_text(&documents, &findings, 0);
         self.open_reference_buffer("unicode:scope".into(), None, title.clone(), body);
+        if self.pane_layout.is_none() {
+            self.ensure_manual_pane_layout()?;
+        }
         if let Some(pane) = self.active_reference_pane_mut() {
             pane.unicode = Some(UnicodeReview {
                 documents,
@@ -14795,24 +14826,40 @@ impl AppState {
     ) -> Result<Vec<UnicodeReviewDocument>, Box<dyn std::error::Error>> {
         let project = self.app.get_project()?;
         if scope == UnicodeInspectionScope::CurrentDocument {
+            let external_versions = self
+                .app
+                .external_manuscript_text_versions()?
+                .into_iter()
+                .map(|version| {
+                    let key = (version.document_type.clone(), version.document_id.clone());
+                    (key, version)
+                })
+                .collect::<BTreeMap<_, _>>();
             let document = if let Some(scene) = self.editing_scene {
                 let record = self.app.get_scene(scene)?;
                 let language = record.scene.effective_language_code(&project).to_owned();
+                let external = external_versions.get(&("scene".to_owned(), scene.to_string()));
                 UnicodeReviewDocument {
                     title: record.scene.title,
                     language,
-                    source_text: self.editor.join("\n"),
+                    source_text: external
+                        .map(|version| version.text.clone())
+                        .unwrap_or_else(|| self.editor.join("\n")),
                     scene_id: Some(scene),
                     content_unit_id: None,
                 }
             } else if let Some(unit) = self.editing_content_unit {
                 let record = self.app.get_content_unit(unit)?;
+                let external =
+                    external_versions.get(&("content-unit".to_owned(), unit.to_string()));
                 UnicodeReviewDocument {
                     title: record.title,
                     language: record
                         .language_code
                         .unwrap_or_else(|| project.language_code.clone()),
-                    source_text: self.editor.join("\n"),
+                    source_text: external
+                        .map(|version| version.text.clone())
+                        .unwrap_or_else(|| self.editor.join("\n")),
                     scene_id: None,
                     content_unit_id: Some(unit),
                 }
@@ -14829,6 +14876,18 @@ impl AppState {
             } else {
                 (None, None, None)
             };
+        // Normal document loaders intentionally reject external modifications.
+        // Unicode inspection is read-only, so use a separately identified
+        // external snapshot when one exists and never adopt it into the buffer.
+        let external_versions = self
+            .app
+            .external_manuscript_text_versions()?
+            .into_iter()
+            .map(|version| {
+                let key = (version.document_type.clone(), version.document_id.clone());
+                (key, version)
+            })
+            .collect::<BTreeMap<_, _>>();
         let mut branch_nodes = BTreeSet::new();
         if let Some(root) = branch_node {
             branch_nodes.insert(root);
@@ -14859,8 +14918,15 @@ impl AppState {
             if !in_scope {
                 continue;
             }
-            let (saved, _) = self.app.load_scene_text(scene.id)?;
-            let source_text = if self.editing_scene == Some(scene.id) {
+            let external = external_versions.get(&("scene".to_owned(), scene.id.to_string()));
+            let (saved, _) = if let Some(external) = external {
+                (external.text.clone(), String::new())
+            } else {
+                self.app.load_scene_text(scene.id)?
+            };
+            let source_text = if external.is_some() {
+                saved
+            } else if self.editing_scene == Some(scene.id) {
                 self.editor.join("\n")
             } else {
                 saved
@@ -14882,8 +14948,16 @@ impl AppState {
             if !in_scope {
                 continue;
             }
-            let (saved, _) = self.app.load_content_unit_text(record.id)?;
-            let source_text = if self.editing_content_unit == Some(record.id) {
+            let external =
+                external_versions.get(&("content-unit".to_owned(), record.id.to_string()));
+            let (saved, _) = if let Some(external) = external {
+                (external.text.clone(), String::new())
+            } else {
+                self.app.load_content_unit_text(record.id)?
+            };
+            let source_text = if external.is_some() {
+                saved
+            } else if self.editing_content_unit == Some(record.id) {
                 self.editor.join("\n")
             } else {
                 saved
