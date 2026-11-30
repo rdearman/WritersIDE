@@ -3193,6 +3193,10 @@ fn full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty() {
         app.load_scene_text(scenes[0].scene.id).unwrap().0,
         "First passage."
     );
+    // The second production process must be able to acquire the exclusive
+    // project writer lock; release the verification handle from this test
+    // process before starting it.
+    drop(app);
 
     let resumed = Command::new("python3")
         .arg(&harness)

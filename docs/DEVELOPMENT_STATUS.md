@@ -17,7 +17,7 @@ debounced session checkpoint bounded to two seconds. Manuscript autosave now
 uses a short debounce with a two-second maximum protection deadline, so
 continuous typing cannot postpone it. Unix project stores hold an exclusive
 OS writer lock for their lifetime; a second WIDE process receives an actionable
-already-open error. The complete story-storage suite passes (112 tests), and
+already-open error. The complete story-storage suite passes (113 tests), and
 focused terminal PTYs verify the sidebar, spell-check focus and bounded autosave
 paths. The UAT packaging script built commit `11d4873` from a clean archive,
 verified two sample databases and its SHA-256 manifest, and launched in a PTY;
@@ -25,6 +25,25 @@ the startup chooser resumed the seeded sample and Ctrl+Q exited cleanly. That
 packaging check used `/tmp/wide-uat-package-test/alpha-uat-902-11d4873` and is
 not a release candidate. Full workspace verification remains pending. Human
 UAT remains required, especially for Windows Terminal over SSH.
+
+Save As now releases the validation copy's exclusive lock before reopening it
+after promotion. The rename preserves the lock-file inode, so retaining the
+validation handle incorrectly blocked WIDE from opening the permanent copy.
+The three temporary-project promotion/Save As tests pass. Tests now use the
+author-facing Enter control with the correct focused field rather than the
+superseded F5 shortcut. A full terminal run excluding the long sustained-typing
+stress case completed 416 of 417 tests successfully; the sole failure was a
+New Project test that sent only one Enter instead of traversing the title,
+book-type and Create controls. That test has since passed after correction.
+Formatting and warnings-denied Clippy pass. The 3 integrated production
+author-workflow tests pass. A production PTY rerun reported 92 passed, 2
+failures and 1 private-corpus skip: the first failure was a test process that
+kept its own project lock while starting a second WIDE process, and that
+workflow now passes after releasing the verification handle; the second was a
+timing-sensitive history feedback assertion that passed when run alone. The
+long sustained-typing unit stress case exceeded 60 seconds and was excluded
+from the 416-test terminal run. Full workspace rerun remains pending. Do not
+interpret this checkpoint as release acceptance.
 
 Independent UAT packaging is available through [`tools/package_uat.sh`](../tools/package_uat.sh),
 with commands documented in [`BUILDING_UAT.md`](BUILDING_UAT.md). The script

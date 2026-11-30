@@ -5669,12 +5669,9 @@ def main():
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             menu_start = len(output)
-            os.write(master, b"\x10")  # Open Project through the shared command registry
-            if not wait_for_screen_fragments((b"Search commands",), menu_start, timeout=3.0):
-                raise AssertionError("Open Project could not be discovered after reopening the project")
-            os.write(master, b"Open Project")
-            if not wait_for_screen_fragments((b"Open Project",), menu_start, timeout=3.0):
-                raise AssertionError("command palette did not find Open Project")
+            os.write(master, b"\x1b[21~")  # F10 opens the named File menu.
+            read_for(0.2)
+            select_visible_menu_item("Open Project")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Open Project", b"Projects"), menu_start, timeout=5.0):
                 raise AssertionError(

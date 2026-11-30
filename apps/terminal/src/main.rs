@@ -11709,6 +11709,11 @@ impl AppState {
         }
         let copied = WriterApp::open_project(&prepared)?;
         copied.validate_project()?;
+        // Release the prepared copy's exclusive project lock before opening
+        // it again at its permanent path. The subsequent rename preserves the
+        // lock file inode, so keeping this handle alive would make the reopen
+        // look like a competing WIDE writer.
+        drop(copied);
         fs::rename(&prepared, destination)?;
         fs::File::open(parent)?.sync_all()?;
         let copied = WriterApp::open_project(destination)?;
@@ -47004,16 +47009,17 @@ mod tests {
             browser.current_dir = root.path().to_owned();
             browser.entries = file_browser_entries(root.path()).unwrap();
             browser.name = "Saved Novel".into();
+            browser.focus = 2;
         }
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
         assert!(state.temporary_project);
-        assert!(state.file_browser.is_none());
+        assert!(state.file_browser.is_none(), "{}", state.message);
         let reopened = WriterApp::open_project(destination).unwrap();
         assert_eq!(reopened.get_project().unwrap().title, "Temporary");
         assert_eq!(
@@ -47045,7 +47051,13 @@ mod tests {
         assert!(state.file_browser.is_some());
         state.file_browser.as_mut().unwrap().name = "A New Project".into();
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
         assert_eq!(state.app.get_project().unwrap().title, "A New Project");
@@ -47147,9 +47159,11 @@ mod tests {
         {
             let browser = state.file_browser.as_mut().unwrap();
             browser.name = "Existing".into();
+            browser.new_project_book_type = Some(story_core::BookType::Fiction);
+            browser.focus = 5;
         }
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
         assert_eq!(state.app.get_project().unwrap().title, "Existing");
@@ -66109,12 +66123,13 @@ mod tests {
         browser.current_dir = parent.clone();
         browser.entries = file_browser_entries(&parent).unwrap();
         browser.name = "Saved Novel".into();
+        browser.focus = 2;
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
         assert!(state.file_browser.as_ref().unwrap().overwrite_confirmed);
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
         let destination = parent.join("Saved Novel");
@@ -66308,11 +66323,12 @@ mod tests {
         browser.current_dir = directory.path().to_owned();
         browser.entries = file_browser_entries(directory.path()).unwrap();
         browser.name = "Saved Copy".into();
+        browser.focus = 2;
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
         state
-            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
         let destination = directory.path().join("Saved Copy");
