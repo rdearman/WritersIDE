@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## Latest frozen candidate — Alpha UAT 58 — 30 November 2026
+
+Alpha UAT 58 is frozen from `0da5bbbe3e8d20dec03cc2b3a33d18309d9d6754`
+at `test-builds/alpha-uat-58-0da5bbb/`. Launch from the repository root with:
+
+```sh
+./test-builds/alpha-uat-58-0da5bbb/run.sh
+```
+
+This candidate removes F6/Shift+F6 pane-navigation defaults and directional
+prefix navigation. It verifies prefix+Tab/Shift+Tab, numbered focus, mouse
+focus, preserved contextual F6 behaviour, and rejection of arrow keys as pane
+commands. The exact release source was built from a clean Git archive. Bundle
+SHA-256 verification, both sample SQLite integrity checks, and an isolated
+80×24 PTY launch → Resume Last Project → Outline → clean exit passed. Full
+workspace tests, 93 production PTYs (one private-corpus PTY skipped),
+warnings-denied Clippy and formatting passed at the verified checkpoint;
+focused unit and production PTY checks passed after the final hint/test-harness
+updates. Windows Terminal over SSH still requires author verification. Human
+acceptance under #79 remains open. Alpha 56 and 57 are the only older numbered
+bundles retained.
+
 ## Latest frozen candidate — Alpha UAT 57 — 30 November 2026
 
 Alpha UAT 57 is frozen from clean commit
