@@ -36,6 +36,13 @@ content-unit identity is included in the session snapshot, matching the
 secondary pane source identities. This keeps non-fiction chapter prose
 independent across panes and application restarts.
 
+When pane 1 is not focused, its renderer resolves the pane's own scene or
+content-unit identity (or its own workspace/scratch buffer) instead of falling
+through to the focused editor widget. This prevents a visible buffer/input
+target mismatch. Focus cycling remains available through the configured
+Ctrl+Backslash prefix followed by Tab/Shift+Tab, with F6/Shift+F6 alternatives;
+the terminal-host-intercepted simultaneous Ctrl+Tab chords are not advertised.
+
 ## Ownership and lifecycle
 
 Each pane is either `Author` owned or `ApplicationTemporary` with an activity

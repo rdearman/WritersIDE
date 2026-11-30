@@ -4480,3 +4480,32 @@ Six spelling/recovery/Unicode PTY failures remain, plus one intermittent
 split-save failure that passed alone; the Screen/tmux nested PTY/socket test is
 blocked by sandbox restrictions. A fresh full workspace + PTY rerun remains
 the next verification gate. Human UAT under #79 remains open.
+
+### Issue #79 UAT 55 follow-up — 30 November 2026
+
+The latest #79 comments add three checks: closing/replacing temporary result
+panes must not leave a surviving pane with mismatched content and input
+handler; the Scenes/Outline list must visibly identify focus and be reachable
+from an editor pane; pane cycling must use Ctrl+Backslash then Tab/Shift+Tab,
+not simultaneous Ctrl+Tab chords intercepted by terminal hosts. Active compact
+view hints and the normative key requirements now use the prefix sequence or
+F6 fallback. The pane PTY now sends separate prefix + Tab and prefix +
+Shift+Tab input events and observes focus changes.
+
+The committed full terminal rerun completed with 415 unit tests and all 3
+author-workflow tests passing; 86 production PTYs passed, 7 failed and 1
+protected-corpus PTY was skipped. The pane-setup PTYs and independent
+scene-edit PTY now pass in the full run. Six remaining failures concern the
+project spelling dictionary, spell correction selection/reopen, two temporary
+project recovery cases, and whole-manuscript Unicode navigation. The seventh
+failure is the Screen/tmux wrapper test, whose nested socket/PTY creation is
+denied by this sandbox. The new pane rendering fix ensures an inactive pane 1
+reads its own scene/direct-prose identity and buffer rather than the focused
+editor cache; a rendered TestBackend regression verifies two distinct
+nonfiction chapter bodies occupy their own screen panes. The temporary-pane
+lifecycle test now closes a review tool pane and checks the surviving
+author-owned pane's identity/content and absence of stale spelling actions.
+Those focused tests, terminal Clippy, formatting/diff checks and the production
+clipboard PTY with actual prefix+Tab/Shift+Tab input pass. A fresh complete test
+run after these latest source changes is still required. No human acceptance
+or UAT release is claimed.

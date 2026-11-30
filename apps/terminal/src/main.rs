@@ -32736,33 +32736,83 @@ fn draw_manual_pane_layout(
                 f.render_widget(pane, area);
                 continue;
             }
-            if let Some(scene_id) = state
-                .pane_states
-                .pane_one()
-                .scene_id
-                .filter(|_| layout.focused() != 1)
-            {
-                let title = state
-                    .app
-                    .get_scene(scene_id)
-                    .map(|row| row.scene.title)
-                    .unwrap_or_else(|_| "Unavailable manuscript".into());
-                let text = state
-                    .app
-                    .load_scene_text(scene_id)
-                    .map(|(text, _)| text)
-                    .unwrap_or_else(|_| "This manuscript document is unavailable".into());
-                let pane = Paragraph::new(
-                    text.lines()
-                        .skip(state.pane_states.pane_one().scroll)
-                        .map(Line::from)
-                        .collect::<Vec<_>>(),
-                )
-                .wrap(Wrap { trim: false })
-                .block(
+            if layout.focused() != 1 {
+                let primary = state.pane_states.pane_one();
+                let (title, text) = if primary.workspace != Workspace::Editor {
+                    (
+                        primary.workspace.title().to_owned(),
+                        workspace_reference_text(state, primary.workspace),
+                    )
+                } else if let Some(value) = primary.source_key.strip_prefix("scene:") {
+                    match value
+                        .parse::<uuid::Uuid>()
+                        .map(SceneId)
+                        .ok()
+                        .and_then(|id| {
+                            let row = state.app.get_scene(id).ok()?;
+                            let text = if state.editing_scene == Some(id) {
+                                state.editor.join("\n")
+                            } else {
+                                state.app.load_scene_text(id).ok()?.0
+                            };
+                            Some((row.scene.title, text))
+                        }) {
+                        Some((title, text)) => (format!("Editor — {title}"), text),
+                        None => (
+                            "Unavailable manuscript".into(),
+                            "This manuscript document is unavailable".into(),
+                        ),
+                    }
+                } else if let Some(value) = primary.source_key.strip_prefix("content-unit:") {
+                    match value
+                        .parse::<uuid::Uuid>()
+                        .map(story_core::ContentUnitId)
+                        .ok()
+                        .and_then(|id| {
+                            let row = state.app.get_content_unit(id).ok()?;
+                            let text = if state.editing_content_unit == Some(id) {
+                                state.editor.join("\n")
+                            } else {
+                                state.app.load_content_unit_text(id).ok()?.0
+                            };
+                            Some((row.title, text))
+                        }) {
+                        Some((title, text)) => (format!("Editor — {title}"), text),
+                        None => (
+                            "Unavailable manuscript".into(),
+                            "This manuscript document is unavailable".into(),
+                        ),
+                    }
+                } else {
+                    (
+                        primary.title.clone(),
+                        if primary.source_key == "manuscript-editor"
+                            && (state.editing_scene.is_some()
+                                || state.editing_content_unit.is_some())
+                        {
+                            state.editor.join("\n")
+                        } else {
+                            primary.content.clone()
+                        },
+                    )
+                };
+                let cursor_row = primary.cursor.0;
+                let lines = text
+                    .lines()
+                    .enumerate()
+                    .skip(primary.scroll)
+                    .map(|(row, line)| {
+                        Line::from(format!(
+                            "{}{}",
+                            if row == cursor_row { "> " } else { "  " },
+                            line
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                let pane = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
                     Block::default()
                         .title(truncate_display_cells(
-                            &format!("Pane 1 · Editor — {title}"),
+                            &format!("Pane 1 · {title}"),
                             area.width.saturating_sub(4) as usize,
                         ))
                         .borders(Borders::ALL),
@@ -33613,7 +33663,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .block(
                 Block::default()
                     .title(if compact_single_pane && s.pane_states.focused_id == 1 {
-                        format!("{editor_title} · compact · Ctrl-Tab for references")
+                        format!("{editor_title} · compact · Ctrl+\\ then Tab / F6")
                     } else {
                         editor_title
                     })
@@ -33691,7 +33741,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .block(
                 Block::default()
                     .title(format!(
-                        "{} · {} · {} · {} · compact single pane · Ctrl-Tab",
+                        "{} · {} · {} · {} · compact single pane · Ctrl+\\ then Tab / F6",
                         reference.title,
                         index + 1,
                         if reference.follow_context {
@@ -33827,9 +33877,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                 },
                                 if index == s.pane_states.focused_secondary_index {
                                     if s.pane_states.focused_id != 1 {
-                                        " · active · Ctrl-Tab focus"
+                                        " · active · Ctrl+\\ then Tab / F6"
                                     } else {
-                                        " · selected · Ctrl-Tab focus"
+                                        " · selected · Ctrl+\\ then Tab / F6"
                                     }
                                 } else {
                                     ""
@@ -52846,10 +52896,15 @@ mod tests {
     #[test]
     fn temporary_pane_lifecycle_removes_only_obsolete_application_panes() {
         let directory = tempfile::tempdir().unwrap();
-        let app =
+        let mut app =
             WriterApp::create_project(directory.path().join("Lifecycle"), "Lifecycle").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The manuscript remains here.")
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.workspace = Workspace::Editor;
+        state.open_scene(scene).unwrap();
         let mut layout = pane_layout::PaneLayout::default();
         let bounds = pane_layout::PaneRect {
             x: 0,
@@ -52921,6 +52976,24 @@ mod tests {
             thesaurus_pane.ownership,
             PaneOwnership::ApplicationTemporary { .. }
         ));
+
+        // Explicitly closing the currently focused tool pane removes its
+        // interaction state along with its display. Its surviving pane keeps
+        // its own source identity and content rather than inheriting the
+        // retired spelling/thesaurus handler.
+        assert!(state.focus_manual_pane(spell_id));
+        state.close_focused_window().unwrap();
+        assert!(state.pane_states.get(spell_id).is_none());
+        assert_eq!(
+            state.pane_states.get(author_id).unwrap().source_key,
+            "external-text:notes.txt"
+        );
+        assert_eq!(
+            state.pane_states.get(author_id).unwrap().content,
+            "Retain this buffer"
+        );
+        assert_eq!(state.pane_states.additional().len(), 1);
+        assert!(!state.select_spelling_occurrence(true));
 
         // Returning to Outline retires the current temporary activity pane but
         // preserves the author pane and its content.
@@ -53050,12 +53123,24 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "Primary manuscript text.");
         assert_eq!(state.cursor, (0, 1));
 
+        // Ctrl+Tab is consumed by common terminal hosts. Cycling remains
+        // reachable as two distinct input events through the approved prefix.
+        handle(&mut state, decoded_ctrl_backslash).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.pane_states.focused_id, second);
+        handle(&mut state, decoded_ctrl_backslash).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.pane_states.focused_id, 1);
+
         for (id, expected) in [("window.next", "F6"), ("window.previous", "Shift+F6")] {
-            assert!(
-                effective_command_shortcuts(&state, command_by_id(id).unwrap())
-                    .iter()
-                    .any(|shortcut| shortcut == expected),
-                "{id} should advertise {expected}"
+            assert_eq!(
+                effective_command_shortcuts(&state, command_by_id(id).unwrap()),
+                [expected],
+                "{id} should advertise only its direct fallback"
             );
         }
         assert_eq!(
@@ -53145,6 +53230,31 @@ mod tests {
         assert_eq!(state.editing_content_unit, Some(second));
         assert_eq!(state.editor.join("\n"), "Second chapter edit.");
         assert_eq!(state.cursor, (0, 7));
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered_rows = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(160)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>();
+        let first_column = rendered_rows
+            .iter()
+            .find_map(|row| row.find("First chapter text."))
+            .expect("pane 1 must render its own chapter prose while unfocused");
+        let second_column = rendered_rows
+            .iter()
+            .find_map(|row| row.find("Second chapter edit."))
+            .expect("the focused pane must render its own chapter prose");
+        assert!(first_column < 80, "pane 1 content must stay on its side");
+        assert!(second_column >= 80, "pane 2 content must stay on its side");
+        let output = rendered_rows.join("\n");
+        assert!(output.contains("Pane 1 · Editor — Chapter One prose"));
+        assert!(output.contains("Pane 2 · focused · Chapter Two prose"));
+
         state.save_session().unwrap();
 
         let reopened = WriterApp::open_project(&project).unwrap();

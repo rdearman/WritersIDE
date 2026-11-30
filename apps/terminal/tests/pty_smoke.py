@@ -834,7 +834,7 @@ def main():
             os.write(master, b"\x01\x03")  # Ctrl+A, Ctrl+C
             if not wait_for_screen_fragments((b"Copied",), timeout=2.0):
                 raise AssertionError("copying selected external reference text did not report success")
-            os.write(master, b"\x1c1")
+            os.write(master, b"\x1c\t")  # Prefix, then an independent Tab event.
             if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
                 raise AssertionError("focusing pane 1 changed its original document buffer")
             os.write(master, b"\x1b[F")  # End
@@ -859,7 +859,7 @@ def main():
 
             # Focus cycling must return to the unchanged read-only source, and
             # closing that pane must reveal the saved project pane again.
-            os.write(master, b"\x1c3")
+            os.write(master, b"\x1c\x1b[Z")  # Prefix, then an independent Shift+Tab event.
             if not wait_for_screen_fragments((b"Pane 3", b"Copied from the external", b"reference."), timeout=3.0):
                 raise AssertionError("returning to pane 3 lost or modified the external buffer")
             os.write(master, b"\x1cX")
