@@ -9136,6 +9136,41 @@ unexpected_prose = "must not be silently discarded"
         }));
     }
 
+    #[test]
+    fn generated_docx_and_odt_scan_rendered_xml_without_mutating_prose() {
+        if std::process::Command::new("pandoc")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, expected_hash) = app.load_scene_text(scene).unwrap();
+        let source = "Before\u{200b}After";
+        app.save_scene_text(scene, Some(&expected_hash), source)
+            .unwrap();
+
+        for (format, generated_file) in [
+            (story_document::CompileFormat::Docx, "word/document.xml"),
+            (story_document::CompileFormat::Odt, "content.xml"),
+        ] {
+            let artifact = app.compile_artifact(format, false).unwrap();
+            assert!(
+                artifact.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "generated-u200b"
+                        && diagnostic.generated_file.as_deref() == Some(generated_file)
+                        && diagnostic.generated_line.is_some()
+                }),
+                "{format:?} output did not expose the U+200B finding"
+            );
+            assert_eq!(app.load_scene_text(scene).unwrap().0, source);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn generated_pdf_text_is_validated_with_the_optional_local_extractor() {

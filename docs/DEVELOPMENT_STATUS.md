@@ -4342,6 +4342,14 @@ Calibre is installed. Its focused run passed with Calibre 9.17.0. The
 historical MOBI/reference discrepancies and human publication acceptance
 remain open.
 
+The generated archive extraction path also has a renderer-backed DOCX/ODT
+regression: both formats are compiled from a synthetic manuscript containing
+U+200B, the shared scanner reports the finding against the correct package
+part, and canonical prose remains unchanged. The focused test passed with
+local Pandoc; all 79 `story-app` tests now pass. The full workspace suite
+passed immediately before this test-only addition at `0301d1b`; workspace
+warnings-denied Clippy and formatting are being rerun for this checkpoint.
+
 ### Alpha UAT 40 scene-card identity display — 30 November 2026
 
 The scene-card reference now renders the configured manuscript status label and
