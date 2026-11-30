@@ -574,6 +574,7 @@ fn acquire_project_lock(root: &Path) -> Result<File> {
     let path = root.join(".writers-ide/wide-project.lock");
     let file = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(path)?;
