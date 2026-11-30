@@ -11,8 +11,14 @@ production CLI from committed synthetic text inputs, serializes package runs,
 builds in a private staging directory, runs startup/resume/sample/clean-exit
 PTY smoke checks and checksums, then atomically promotes the complete bundle.
 It never removes or overwrites existing bundles. Validation and full regression
-are in progress; do not describe the updated packager as verified until the
-empty-output-root test and complete test suite finish.
+passed an empty-output-root build at commit `667c896`: isolated offline release
+build, two generated sample databases with successful integrity checks,
+packaged startup/resume/open/clean-exit PTY smoke, checksums before and after,
+and atomic promotion to
+`/tmp/wide-uat-empty-retry.Sy9ObM/alpha-uat-900-667c896`. The preceding run
+failed its incorrect title assertion and left no numbered candidate or staging
+directory. The complete workspace regression and hosted GitHub workflow run
+remain outstanding.
 
 The eight independent reports in `docs/audit/` have now been read. They
 confirm the #79 pane defect at the state-ownership level, identify Unix-only
