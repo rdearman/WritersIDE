@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — external reference actions use the Edit menu — 30 November 2026
+
+Read-only external text panes now support Edit > Select All and Edit > Copy
+Selection through the same registered command dispatch used by manuscript
+views. Cut, paste, deletion and formatting remain unavailable in the source
+pane. Copy transfers the selected reference text to WIDE's internal clipboard,
+which remains usable after focusing a manuscript pane. The production PTY
+selects all and copies a selected passage through the visible menu, pastes it
+into a manuscript document, saves/reopens it, and verifies the external source
+file is unchanged.
+
+Verification: focused terminal state regression and production Linux PTY
+passed; terminal Clippy with warnings denied and workspace formatting passed.
+Commit `1793de2` is pushed. This is a narrow pane-context correction, not full
+functional parity for every view. Human UAT remains open. Continue the
+outstanding Issue #78 import/AI/external-change policy integration and generated
+format validation, alongside independent-pane and editor parity work.
+
 ## Current checkpoint — semantic manuscript editing is the default — 30 November 2026
 
 New projects now open in the rendered Markdown word-processor view by default;
