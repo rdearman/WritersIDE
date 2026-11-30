@@ -68,11 +68,20 @@ def finish(pid, master):
     raise AssertionError("application did not exit after explicit discard")
 
 
+def skip_startup_chooser_if_present(master):
+    try:
+        wait_for(master, b"Welcome to Writer's IDE", timeout=2)
+    except AssertionError:
+        return
+    os.write(master, b"\x1b")
+
+
 def main():
     binary, home, *modes = sys.argv[1:]
     simulate_hangup = modes == ["hangup"]
     os.makedirs(os.path.join(home, "tmp"), exist_ok=True)
     pid, master = spawn(binary, home)
+    skip_startup_chooser_if_present(master)
     wait_for(master, b"checkpoint.")
     if simulate_hangup:
         os.write(master, b"SIGHUP draft.")
@@ -101,6 +110,7 @@ def main():
         os.close(master)
 
     pid, master = spawn(binary, home)
+    skip_startup_chooser_if_present(master)
     if simulate_hangup:
         recovered = wait_for(master, b"SIGHUP draft.")
         if b"checkpoint." not in recovered:

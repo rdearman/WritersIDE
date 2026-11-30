@@ -891,6 +891,7 @@ struct ThesaurusReview {
 
 #[derive(Clone, Debug)]
 struct SpellCheckReview {
+    document_title: String,
     scene_id: Option<SceneId>,
     content_unit_id: Option<story_core::ContentUnitId>,
     language: String,
@@ -2494,7 +2495,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "file.open-text",
             label: "Open Text File…",
-            description: "Open a UTF-8 text, Markdown, or Org file read-only in a reference pane",
+            description: "Open a UTF-8 text, Markdown, or Org file read-only in the focused pane where safe",
             category: "File",
             default_shortcuts: &[],
             mnemonic: None,
@@ -15072,7 +15073,7 @@ impl AppState {
         } else {
             (review.selected + review.occurrences.len() - 1) % review.occurrences.len()
         };
-        pane.scroll = review.selected;
+        pane.scroll = review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET;
         true
     }
     fn open_unicode_scope_picker(&mut self) {
@@ -15793,8 +15794,12 @@ impl AppState {
         review.selected_suggestion = 0;
         review.choosing_suggestion = false;
         review.jumped_to_source = false;
-        pane.content = spelling_review_text(&review.occurrences);
-        pane.scroll = review.selected;
+        pane.content = spelling_review_pane_text(
+            &review.document_title,
+            &review.language,
+            &review.occurrences,
+        );
+        pane.scroll = review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET;
         true
     }
     fn add_selected_spelling_word_to_project_dictionary(
@@ -15835,12 +15840,24 @@ impl AppState {
         pane.content = if added {
             format!(
                 "Added ‘{word}’ to this project's dictionary. Manuscript unchanged.\n\n{}",
-                spelling_review_text(&review.occurrences)
+                spelling_review_pane_text(
+                    &review.document_title,
+                    &review.language,
+                    &review.occurrences
+                )
             )
         } else {
-            spelling_review_text(&review.occurrences)
+            spelling_review_pane_text(
+                &review.document_title,
+                &review.language,
+                &review.occurrences,
+            )
         };
-        pane.scroll = review.selected;
+        pane.scroll = if added {
+            0
+        } else {
+            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
+        };
         Ok(added)
     }
     fn set_spelling_review_notice(&mut self, notice: &str) {
@@ -15850,7 +15867,14 @@ impl AppState {
         let Some(review) = &pane.spelling else {
             return;
         };
-        pane.content = format!("{notice}\n\n{}", spelling_review_text(&review.occurrences));
+        pane.content = format!(
+            "{notice}\n\n{}",
+            spelling_review_pane_text(
+                &review.document_title,
+                &review.language,
+                &review.occurrences
+            )
+        );
         pane.scroll = 0;
     }
     fn jump_to_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -16416,6 +16440,9 @@ impl AppState {
                 // editor cache. Read-only references and tool buffers own
                 // their cursor and scroll directly in PaneState; copying the
                 // manuscript cache over them loses their independent state.
+                if pane.source_key.starts_with("scratch-buffer:") {
+                    pane.content = self.editor.join("\n");
+                }
                 if pane.shared_scene
                     || pane.source_key.starts_with("scene:")
                     || pane.source_key.starts_with("content-unit:")
@@ -16798,7 +16825,13 @@ impl AppState {
             && self.pane_states.get(layout.focused()).is_some_and(|pane| {
                 matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
                     || (reuse_focused_author_pane
-                        && matches!(pane.ownership, PaneOwnership::Author))
+                        && matches!(pane.ownership, PaneOwnership::Author)
+                        // Scratch buffers have no backing document to recover
+                        // after their pane changes views. Reuse a scratch pane
+                        // only while it is genuinely empty; otherwise create a
+                        // new pane so the author's text remains available.
+                        && (!pane.source_key.starts_with("scratch-buffer:")
+                            || (!self.dirty && pane.content.is_empty())))
             })
         {
             let focused = layout.focused();
@@ -16965,7 +16998,7 @@ impl AppState {
             format!("External · {title} · read-only"),
             text,
             PaneOwnership::Author,
-            false,
+            true,
         );
         self.focus_secondary_pane();
         self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then an arrow changes pane".into();
@@ -21290,16 +21323,17 @@ impl AppState {
                             .as_ref()
                             .map(|finding| spelling_occurrences(&text, &finding.candidates))
                             .unwrap_or_default();
-                        let body = spelling_review_text(&occurrences);
+                        let body = spelling_review_pane_text(&title, &language, &occurrences);
                         self.open_temporary_activity_buffer(
                             "review-language-tools",
                             "spellcheck:current".into(),
                             None,
-                            format!("Spell Check · {title} · {language}"),
+                            "Spell Check".into(),
                             body,
                         );
                         if let Some(pane) = self.focused_secondary_pane_mut() {
                             pane.spelling = Some(SpellCheckReview {
+                                document_title: title.clone(),
                                 scene_id,
                                 content_unit_id,
                                 language,
@@ -36144,6 +36178,19 @@ fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+const SPELLING_REVIEW_RESULT_LINE_OFFSET: usize = 3;
+
+fn spelling_review_pane_text(
+    document_title: &str,
+    language: &str,
+    occurrences: &[SpellCheckOccurrence],
+) -> String {
+    format!(
+        "Source document: {document_title}\nLanguage: {language}\n\n{}",
+        spelling_review_text(occurrences)
+    )
 }
 
 fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
@@ -52069,10 +52116,20 @@ mod tests {
         state.open_reference_buffer(
             "spellcheck:current".into(),
             Some(scene),
-            "Spell Check · Opening · en-GB".into(),
-            "Baad · line 1, column 1".into(),
+            "Spell Check".into(),
+            spelling_review_pane_text(
+                "Opening",
+                "en-GB",
+                &[SpellCheckOccurrence {
+                    word: "Baad".into(),
+                    byte_range: 0..4,
+                    line: 1,
+                    column: 1,
+                }],
+            ),
         );
         state.focused_secondary_pane_mut().unwrap().spelling = Some(SpellCheckReview {
+            document_title: "Opening".into(),
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -52133,10 +52190,11 @@ mod tests {
         state.open_reference_buffer(
             "spellcheck:current".into(),
             Some(scene),
-            "Spell Check · Opening · en-GB".into(),
-            spelling_review_text(&occurrences),
+            "Spell Check".into(),
+            spelling_review_pane_text("Opening", "en-GB", &occurrences),
         );
         state.focused_secondary_pane_mut().unwrap().spelling = Some(SpellCheckReview {
+            document_title: "Opening".into(),
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -52164,7 +52222,11 @@ mod tests {
         assert!(review.occurrences[0].byte_range.start > 0);
         assert_eq!(
             pane.content,
-            spelling_review_text(&review.occurrences),
+            spelling_review_pane_text(
+                &review.document_title,
+                &review.language,
+                &review.occurrences
+            ),
             "the visible result list follows the remaining spelling findings"
         );
         assert!(state.message.contains("ignored for this review"));
@@ -66790,6 +66852,68 @@ mod tests {
         );
         state.save().unwrap();
         assert_eq!(fs::read(&external).unwrap(), original);
+    }
+
+    #[test]
+    fn external_text_reuses_focused_pane_without_discarding_populated_scratch() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("reference.txt");
+        fs::write(&source, "Read-only reference text").unwrap();
+
+        let make_state = |name: &str| {
+            let mut app = WriterApp::create_project(directory.path().join(name), name).unwrap();
+            let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+            let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+            let mut state = AppState::new(app, default_bindings());
+            state.open_scene(scene).unwrap();
+            state.pane_bounds = pane_layout::PaneRect {
+                x: 0,
+                y: 0,
+                width: 160,
+                height: 48,
+            };
+            state
+                .split_focused_window(pane_layout::Orientation::Vertical)
+                .unwrap();
+            let scratch_id = *state
+                .pane_layout
+                .as_ref()
+                .unwrap()
+                .panes()
+                .iter()
+                .find(|id| **id != 1)
+                .unwrap();
+            assert!(state.focus_manual_pane(scratch_id));
+            (state, scratch_id)
+        };
+
+        let (mut empty_state, scratch_id) = make_state("EmptyScratch");
+        empty_state.open_external_text_file(&source).unwrap();
+        assert_eq!(empty_state.pane_states.additional().len(), 1);
+        let pane = empty_state.pane_states.get(scratch_id).unwrap();
+        assert_eq!(pane.pane_id, scratch_id);
+        assert_eq!(
+            pane.source_key,
+            format!("external-text:{}", source.display())
+        );
+        assert_eq!(pane.content, "Read-only reference text");
+
+        let (mut populated_state, scratch_id) = make_state("PopulatedScratch");
+        populated_state.editor = vec!["Keep this scratch text".into()];
+        populated_state.dirty = true;
+        populated_state.open_external_text_file(&source).unwrap();
+        assert_eq!(populated_state.pane_states.additional().len(), 2);
+        assert_eq!(
+            populated_state.pane_states.get(scratch_id).unwrap().content,
+            "Keep this scratch text"
+        );
+        assert!(
+            populated_state
+                .pane_states
+                .additional()
+                .iter()
+                .any(|pane| pane.source_key == format!("external-text:{}", source.display()))
+        );
     }
 
     #[test]

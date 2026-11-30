@@ -4509,3 +4509,23 @@ Those focused tests, terminal Clippy, formatting/diff checks and the production
 clipboard PTY with actual prefix+Tab/Shift+Tab input pass. A fresh complete test
 run after these latest source changes is still required. No human acceptance
 or UAT release is claimed.
+
+### Focused-buffer replacement and pane context — 30 November 2026
+
+Review of the external-text PTY found that opening a source file from Pane 2
+always created Pane 3. The workflow now reuses the already focused author pane
+when it is safe to replace that view; it retains the pane ID and leaves the
+other manuscript pane untouched. A non-empty or actively edited scratch buffer
+is preserved and causes a new pane to be used instead. Focus transitions now
+checkpoint scratch text into its owning pane, fixing a data-loss path exposed
+by this test. Spelling review panes use a concise title and show source document
+and language in their content so narrow split headers do not hide context. The
+staging-recovery PTY now explicitly dismisses the first-run chooser before
+asserting recovery.
+
+Targeted unit/PTY verification passed for focused-pane external-file reuse,
+non-empty scratch preservation, external clipboard transfer and manuscript
+save, spelling correction/dictionary flows, Unicode result navigation, and
+abrupt-exit/SIGHUP recovery. These focused runs do not replace the pending full
+workspace and terminal regression suites. #79 human UAT remains open; no new
+UAT build is claimed.

@@ -801,7 +801,8 @@ def main():
                 raise AssertionError("new scratch pane stole focus or inherited the source buffer")
 
             # Explicitly focus pane 2, then open an external Org file into that
-            # focused pane through File > Open Text File.
+            # already-focused, empty pane through File > Open Text File. Opening
+            # another buffer should not create an unnecessary third pane.
             os.write(master, b"\x1c2")
             if not wait_for_screen_fragments((b"Pane 2", b"Scratch buffer", b"focused"), timeout=3.0):
                 raise AssertionError("direct pane focus did not activate the empty scratch buffer")
@@ -822,12 +823,21 @@ def main():
             read_for(0.15)
             os.write(master, b"\r")  # Confirm opening the read-only text buffer.
             if not wait_for_screen_fragments(
-                (b"Pane 3", b"Copied from the external", b"reference."), timeout=4.0
+                (b"Pane 2", b"Copied from the external", b"reference."), timeout=4.0
             ):
                 raise AssertionError(
                     "external text did not open read-only in the focused pane; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            external_screen = terminal_snapshot(output, screen_rows, screen_columns)
+            if any("Pane 3" in row for row in external_screen):
+                raise AssertionError("opening a file in the focused pane created an unnecessary third pane")
+            left_region = "\n".join(row[: screen_columns // 2] for row in external_screen)
+            right_region = "\n".join(row[screen_columns // 2 :] for row in external_screen)
+            if "Original manuscript passage" not in left_region:
+                raise AssertionError("opening a different buffer replaced the unrelated manuscript pane")
+            if "Copied from the external reference" not in right_region:
+                raise AssertionError("the focused pane did not display the selected external file")
 
             # Copy the source in the read-only pane using WIDE's internal
             # clipboard, then paste into the separate manuscript buffer.
@@ -860,14 +870,11 @@ def main():
             # Focus cycling must return to the unchanged read-only source, and
             # closing that pane must reveal the saved project pane again.
             os.write(master, b"\x1c\x1b[Z")  # Prefix, then an independent Shift+Tab event.
-            if not wait_for_screen_fragments((b"Pane 3", b"Copied from the external", b"reference."), timeout=3.0):
-                raise AssertionError("returning to pane 3 lost or modified the external buffer")
+            if not wait_for_screen_fragments((b"Pane 2", b"Copied from the external", b"reference."), timeout=3.0):
+                raise AssertionError("returning to pane 2 lost or modified the external buffer")
             os.write(master, b"\x1cX")
-            if not wait_for_screen_fragments((b"Pane 2", b"Scratch buffer", b"focused"), timeout=3.0):
-                raise AssertionError("closing the external-file pane did not preserve the other author-created pane")
-            os.write(master, b"\x1cX")  # Explicitly close the author-created scratch pane.
             if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
-                raise AssertionError("explicitly closing pane 2 did not restore the manuscript pane")
+                raise AssertionError("closing the external-file pane did not restore the manuscript pane")
 
             # Escape back to the outline, then test the named vertical split
             # and two independently selected Outline views.
@@ -2481,7 +2488,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 os.write(master, b"d")
-                if not wait_for_screen_fragments((b"to this project's dictionary", b"Manuscript unchanged"), timeout=5.0):
+                if not wait_for_screen_fragments((b"Added", b"Manuscript unchanged", b"Source document: Arrival", b"Language: en-GB"), timeout=5.0):
                     raise AssertionError("Add to Project Dictionary did not confirm the update; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 if "Baad · line" in "\n".join(terminal_snapshot(output, 24, 80)):
                     raise AssertionError("adding a word did not remove its current spelling findings")
@@ -4382,7 +4389,7 @@ def main():
                 read_for(0.15)
             os.write(master, b"\r")
             if inspect_unicode_all:
-                if not wait_for_screen_fragments((b"Unicode Inspection", b"Later Scene", b"U+200B"), menu_start, timeout=5.0):
+                if not wait_for_screen_fragments((b"Pane 2", b"Later Scene", b"U+200B"), menu_start, timeout=5.0):
                     raise AssertionError("whole-manuscript inspection lost the finding's source document: " + repr(terminal_snapshot(output, 24, 80)))
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Pane 1", b"Later Scene", b"hidden"), timeout=3.0):
