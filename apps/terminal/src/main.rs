@@ -1318,7 +1318,7 @@ fn tutorial_required_actions(
         ("reference-open", "Open View > Open Outline Reference"),
         (
             "reference-focus",
-            r"Move focus with Ctrl+\ then an arrow or pane number; F6 / Shift+F6 also cycles",
+            r"Move focus with Ctrl+\ then Tab or a pane number; click a pane to focus it",
         ),
     ];
     const SEARCH: [(&str, &str); 1] = [("search", "Search for a word in the sample manuscript")];
@@ -1490,10 +1490,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
         "window.shrink",
         "window.next",
         "window.previous",
-        "window.focus-up",
-        "window.focus-down",
-        "window.focus-left",
-        "window.focus-right",
         "window.move-reference-earlier",
         "window.move-reference-later",
         "window.close",
@@ -2265,7 +2261,6 @@ enum CommandAction {
     WindowResize(bool),
     WindowPrefix,
     WindowFocusNext(bool),
-    WindowFocusDirection(pane_layout::Direction),
     WindowClose,
     WindowOnly,
     WriteSelectedChapter,
@@ -4920,34 +4915,6 @@ fn command_registry() -> Vec<CommandSpec> {
             CommandAction::WindowFocusNext(true),
             6,
         ),
-        window_command(
-            "window.focus-up",
-            "Focus Pane Above",
-            "Move keyboard focus to the nearest visible pane above",
-            CommandAction::WindowFocusDirection(pane_layout::Direction::Up),
-            7,
-        ),
-        window_command(
-            "window.focus-down",
-            "Focus Pane Below",
-            "Move keyboard focus to the nearest visible pane below",
-            CommandAction::WindowFocusDirection(pane_layout::Direction::Down),
-            8,
-        ),
-        window_command(
-            "window.focus-left",
-            "Focus Pane to the Left",
-            "Move keyboard focus to the nearest visible pane to the left",
-            CommandAction::WindowFocusDirection(pane_layout::Direction::Left),
-            9,
-        ),
-        window_command(
-            "window.focus-right",
-            "Focus Pane to the Right",
-            "Move keyboard focus to the nearest visible pane to the right",
-            CommandAction::WindowFocusDirection(pane_layout::Direction::Right),
-            10,
-        ),
         legacy_command(
             "window.move-reference-earlier",
             "Move Reference Earlier",
@@ -5710,8 +5677,6 @@ fn window_command(
 ) -> CommandSpec {
     let default_shortcuts: &'static [&'static str] = match id {
         "window.prefix" => &[r"Ctrl+\"],
-        "window.next" => &["F6"],
-        "window.previous" => &["Shift+F6"],
         _ => &[],
     };
     CommandSpec {
@@ -5899,7 +5864,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         && let Some(command) = command_for_effective_shortcut(state, key)
         && (command.action == CommandAction::WindowPrefix
             || command.action == CommandAction::Save
-            || (state.workspace == Workspace::Editor && is_global_pane_command(command)))
+            || is_global_pane_command(command))
     {
         return Some(command);
     }
@@ -5916,8 +5881,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
                 && (matches!(
                     command.action,
                     CommandAction::WindowPrefix | CommandAction::Save
-                ) || (state.workspace == Workspace::Editor
-                    && is_global_pane_command(*command))))
+                ) || is_global_pane_command(*command)))
     })
 }
 
@@ -5952,7 +5916,6 @@ fn is_global_pane_command(command: CommandSpec) -> bool {
             | CommandAction::WindowPrefix
             | CommandAction::WindowResize(_)
             | CommandAction::WindowFocusNext(_)
-            | CommandAction::WindowFocusDirection(_)
             | CommandAction::WindowClose
             | CommandAction::WindowOnly
     ) || command.id == "window.maximize"
@@ -14890,42 +14853,6 @@ impl AppState {
         }
         Ok(())
     }
-    fn focus_window_direction(
-        &mut self,
-        direction: pane_layout::Direction,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
-            self.ensure_manual_pane_layout()?;
-        }
-        let Some(layout) = self.pane_layout.as_mut() else {
-            self.message = "Open a second pane before moving focus directionally".into();
-            return Ok(());
-        };
-        let moved = layout.focus_direction(direction, self.pane_bounds, 18, 6);
-        let focused = layout.focused();
-        if !self.focus_manual_pane(focused) {
-            return Ok(());
-        }
-        self.message = if moved {
-            match direction {
-                pane_layout::Direction::Up => "Focused pane above",
-                pane_layout::Direction::Down => "Focused pane below",
-                pane_layout::Direction::Left => "Focused pane to the left",
-                pane_layout::Direction::Right => "Focused pane to the right",
-            }
-            .into()
-        } else {
-            match direction {
-                pane_layout::Direction::Up => "No pane above the focused pane",
-                pane_layout::Direction::Down => "No pane below the focused pane",
-                pane_layout::Direction::Left => "No pane to the left of the focused pane",
-                pane_layout::Direction::Right => "No pane to the right of the focused pane",
-            }
-            .into()
-        };
-        self.save_session()?;
-        Ok(())
-    }
     fn focus_window_number(&mut self, number: u8) -> Result<(), Box<dyn std::error::Error>> {
         if number == 1 && self.pane_layout.is_none() {
             self.focus_main_editor();
@@ -17001,7 +16928,7 @@ impl AppState {
             true,
         );
         self.focus_secondary_pane();
-        self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then an arrow changes pane".into();
+        self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then Tab changes pane".into();
         Ok(())
     }
     fn open_compile_results_reference(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -20286,10 +20213,6 @@ impl AppState {
                 | "window.shrink"
                 | "window.next"
                 | "window.previous"
-                | "window.focus-up"
-                | "window.focus-down"
-                | "window.focus-left"
-                | "window.focus-right"
                 | "window.close"
                 | "window.only" => true,
                 "window.move-reference-earlier" | "window.move-reference-later" => {
@@ -20479,8 +20402,7 @@ impl AppState {
             "window.grow" | "window.shrink" if pane_count <= 1 => {
                 return Some("Split the view before resizing a pane");
             }
-            "window.next" | "window.previous" | "window.focus-up" | "window.focus-down"
-            | "window.focus-left" | "window.focus-right" | "window.close" | "window.only"
+            "window.next" | "window.previous" | "window.close" | "window.only"
                 if pane_count <= 1 =>
             {
                 return Some("Open a second pane first");
@@ -22488,9 +22410,6 @@ impl AppState {
             }
             CommandAction::WindowResize(grow) => self.resize_focused_window(grow)?,
             CommandAction::WindowFocusNext(reverse) => self.focus_window_next(reverse)?,
-            CommandAction::WindowFocusDirection(direction) => {
-                self.focus_window_direction(direction)?
-            }
             CommandAction::WindowClose => self.close_focused_window()?,
             CommandAction::WindowOnly => self.keep_only_focused_window()?,
             CommandAction::WriteSelectedChapter => self.write_selected_chapter()?,
@@ -32543,7 +32462,7 @@ fn tutorial_expected_action_hint(state: &AppState) -> String {
         Some("cards") => "Choose View > Show Scene Cards".into(),
         Some("reference-open") => "Open View > Open Outline Reference".into(),
         Some("reference-focus") => {
-            r"Press Ctrl+\, then an arrow to move between panes; F6 / Shift+F6 also cycles".into()
+            r"Press Ctrl+\, then Tab to cycle panes or a number to focus that pane; click a pane to focus it".into()
         }
         Some("search") => "Search for a word in the sample manuscript".into(),
         Some("compile") => "Open Publish > Compile, choose EPUB with Alt+F and save it".into(),
@@ -33697,7 +33616,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .block(
                 Block::default()
                     .title(if compact_single_pane && s.pane_states.focused_id == 1 {
-                        format!("{editor_title} · compact · Ctrl+\\ then Tab / F6")
+                        format!("{editor_title} · compact · Ctrl+\\ then Tab")
                     } else {
                         editor_title
                     })
@@ -33775,7 +33694,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .block(
                 Block::default()
                     .title(format!(
-                        "{} · {} · {} · {} · compact single pane · Ctrl+\\ then Tab / F6",
+                        "{} · {} · {} · {} · compact single pane · Ctrl+\\ then Tab",
                         reference.title,
                         index + 1,
                         if reference.follow_context {
@@ -33911,9 +33830,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                 },
                                 if index == s.pane_states.focused_secondary_index {
                                     if s.pane_states.focused_id != 1 {
-                                        " · active · Ctrl+\\ then Tab / F6"
+                                        " · active · Ctrl+\\ then Tab"
                                     } else {
-                                        " · selected · Ctrl+\\ then Tab / F6"
+                                        " · selected · Ctrl+\\ then Tab"
                                     }
                                 } else {
                                     ""
@@ -34385,13 +34304,16 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         .is_some_and(|pane| pane.proofreading.is_some())
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
-                } else if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
-                    r"Ctrl+\ then arrow · F6 panes".into()
                 } else {
                     "Esc outline".into()
                 }
             } else {
                 workspace_action_hint(s)
+            };
+            let pane_hint = if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
+                format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
+            } else {
+                pane_hint
             };
             let status = if s.window_prefix_active {
                 r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
@@ -34594,13 +34516,16 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         .is_some_and(|pane| pane.proofreading.is_some())
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
-                } else if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
-                    r"Ctrl+\ then arrow / F6: panes · Esc: Outline".into()
                 } else {
                     "Esc: Outline".into()
                 }
             } else {
                 workspace_action_hint(s)
+            };
+            let pane_hint = if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
+                format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
+            } else {
+                pane_hint
             };
             let menu_hint = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
             let actions = if s.pane_states.focused_id != 1
@@ -35416,7 +35341,7 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
             "Help: {} opens or closes this panel; Esc returns to the previous focus",
             effective_shortcut_label(state, "help.context", "Help menu / command palette")
         ),
-        r"Writing: Ctrl+\ then an arrow moves between panes; 1–4 selects one; F6 / Shift+F6 cycles; Esc returns to Outline".to_owned(),
+        r"Writing: Ctrl+\ then Tab cycles panes; 1–4 focuses a pane; click a pane to focus it; Esc returns to Outline".to_owned(),
         "Navigation: outside manuscript editing, Tab cycles Manuscript → Outline → Reference and Shift+Tab goes back. In the editor, Tab inserts indentation; Esc returns to Outline.".to_owned(),
         format!(
             "Save: {} · current buffer is {}",
@@ -42487,18 +42412,6 @@ fn handle_window_prefix_key(
     }
 
     let action_result = match key.code {
-        KeyCode::Up if key.modifiers.is_empty() => {
-            state.focus_window_direction(pane_layout::Direction::Up)
-        }
-        KeyCode::Down if key.modifiers.is_empty() => {
-            state.focus_window_direction(pane_layout::Direction::Down)
-        }
-        KeyCode::Left if key.modifiers.is_empty() => {
-            state.focus_window_direction(pane_layout::Direction::Left)
-        }
-        KeyCode::Right if key.modifiers.is_empty() => {
-            state.focus_window_direction(pane_layout::Direction::Right)
-        }
         KeyCode::Char(number @ '1'..='4') if key.modifiers.is_empty() => {
             state.focus_window_number(number as u8 - b'0')
         }
@@ -42526,13 +42439,13 @@ fn handle_window_prefix_key(
                         title: "Window Management".into(),
                         lines: vec![
                             r"Prefix: Ctrl+\ (Control and Backslash together; terminal byte 0x1C)".into(),
-                            r"After the prefix: Up/Down/Left/Right focuses the nearest pane".into(),
+                            r"After the prefix: Tab cycles panes; 1–4 focuses a numbered pane".into(),
                             "1–4 focuses the pane with that stable number".into(),
                             "Tab / Shift+Tab focuses the next / previous pane".into(),
                             "H / V splits horizontally / vertically".into(),
                             "X closes the focused pane · M maximises/restores it".into(),
                             "P selects a saved workspace layout · Esc cancels the prefix".into(),
-                            "Alternatives: View menu, F6 and Shift+F6; numbers are shown in pane titles".into(),
+                            "Click a pane to focus it; pane numbers remain stable while open".into(),
                             "On conventional terminals Ctrl+\\ arrives as Ctrl+4; those two physical chords share byte 0x1C".into(),
                         ],
                         scroll: 0,
@@ -42547,7 +42460,10 @@ fn handle_window_prefix_key(
     };
     if let Err(error) = action_result {
         state.message = if error.to_string() == "unsupported window command" {
-            "Window command not recognised · no action taken".into()
+            format!(
+                "Window command not recognised (received {}) · no action taken",
+                format_key_event(key)
+            )
         } else {
             format!("Window command could not be completed: {error}")
         };
@@ -52942,7 +52858,8 @@ mod tests {
 
         let panel = context_help_panel(&state);
         assert!(panel.lines.iter().any(|line| {
-            line.contains(r"Ctrl+\ then an arrow") && line.contains("F6 / Shift+F6 cycles")
+            line.contains(r"Ctrl+\ then Tab cycles panes")
+                && line.contains("click a pane to focus it")
         }));
         assert!(panel.lines.iter().any(|line| {
             line.contains("Tab inserts indentation") && line.contains("Esc leaves for Outline")
@@ -53173,12 +53090,19 @@ mod tests {
         );
 
         handle(&mut state, KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state.pane_states.focused_id, 1,
+            "F6 is not a default pane command"
+        );
+        handle(&mut state, decoded_ctrl_backslash).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.pane_states.focused_id, second);
         assert_eq!(state.editor.join("\n"), "Scratch notes stay in pane two.");
         assert_eq!(state.cursor, (0, 7));
+        handle(&mut state, decoded_ctrl_backslash).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::F(6), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE),
         )
         .unwrap();
         assert_eq!(state.pane_states.focused_id, 1);
@@ -53198,11 +53122,10 @@ mod tests {
         .unwrap();
         assert_eq!(state.pane_states.focused_id, 1);
 
-        for (id, expected) in [("window.next", "F6"), ("window.previous", "Shift+F6")] {
-            assert_eq!(
-                effective_command_shortcuts(&state, command_by_id(id).unwrap()),
-                [expected],
-                "{id} should advertise only its direct fallback"
+        for id in ["window.next", "window.previous"] {
+            assert!(
+                effective_command_shortcuts(&state, command_by_id(id).unwrap()).is_empty(),
+                "{id} must not advertise a default F-key pane binding"
             );
         }
         assert_eq!(
@@ -53210,10 +53133,6 @@ mod tests {
             vec![r"Ctrl+\"]
         );
         for id in [
-            "window.focus-up",
-            "window.focus-down",
-            "window.focus-left",
-            "window.focus-right",
             "window.split-side-by-side",
             "window.split-top-bottom",
             "window.close",
@@ -53363,6 +53282,55 @@ mod tests {
             assert!(!state.window_prefix_active);
             assert!(state.message.contains("cancelled"));
         }
+    }
+
+    #[test]
+    fn pane_prefix_cycles_focus_while_a_reference_workspace_is_focused() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        state.focus_window_number(2).unwrap();
+        state
+            .switch_view_in_focused_window(Workspace::Research)
+            .unwrap();
+        assert_eq!(state.workspace, Workspace::Research);
+        let research_pane = state.pane_states.focused_id;
+        let original_source = state.focused_secondary_pane().unwrap().source_key.clone();
+
+        let prefix = KeyEvent::new(KeyCode::Char('4'), KeyModifiers::CONTROL);
+        for expected in [1, research_pane] {
+            handle(&mut state, prefix).unwrap();
+            assert!(state.window_prefix_active);
+            handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+            assert_eq!(state.pane_states.focused_id, expected);
+        }
+        assert_eq!(state.workspace, Workspace::Research);
+        assert_eq!(
+            state.focused_secondary_pane().unwrap().source_key,
+            original_source,
+            "cycling back to Research must retain the independent view buffer"
+        );
+        for id in ["window.next", "window.previous"] {
+            assert!(
+                effective_command_shortcuts(&state, command_by_id(id).unwrap()).is_empty(),
+                "{id} must not have a default F6 pane-navigation shortcut"
+            );
+        }
+        state.command_bindings.push((
+            KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE),
+            "window.next".into(),
+        ));
+        handle(&mut state, KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state.pane_states.focused_id, 1,
+            "an explicit author keymap may still bind F6 to pane focus"
+        );
     }
 
     #[test]
@@ -60382,10 +60350,6 @@ mod tests {
                             | "window.shrink"
                             | "window.next"
                             | "window.previous"
-                            | "window.focus-up"
-                            | "window.focus-down"
-                            | "window.focus-left"
-                            | "window.focus-right"
                             | "window.close"
                             | "window.only"
                             | "window.maximize"
@@ -68108,10 +68072,6 @@ mod tests {
             "window.only",
             "window.next",
             "window.previous",
-            "window.focus-up",
-            "window.focus-down",
-            "window.focus-left",
-            "window.focus-right",
             "window.grow",
             "window.shrink",
         ] {

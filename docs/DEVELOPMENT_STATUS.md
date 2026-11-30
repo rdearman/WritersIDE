@@ -3512,7 +3512,12 @@ through one global command path, with regression coverage for focus and
 independent pane state. This direct Alt+Arrow default was superseded by the
 author's later Ctrl+Backslash prefix proposal below.
 
-### Window prefix compatibility and notation — active implementation
+### Window prefix compatibility and notation — historical implementation record
+
+**Superseded by the UAT 57/#79 author decision recorded below:** directional
+pane focus and F6/Shift+F6 pane-navigation defaults are not approved. The
+following paragraphs describe the earlier implementation and its historical
+test evidence, not the current pane-navigation contract.
 
 The author subsequently proposed a GNU Screen-style prefix, replacing direct
 Alt+Arrow pane navigation as the default. WIDE now uses Ctrl+Backslash followed
@@ -4580,3 +4585,41 @@ ArrowMaking PTY was skipped because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was
 unset. The Screen/tmux wrapper PTY passed. Workspace warnings-denied Clippy,
 `cargo fmt --all -- --check` and `git diff --check` passed. Human UAT under #79
 remains open; no UAT build is claimed.
+
+### UAT 57 pane-navigation correction — 30 November 2026
+
+The author explicitly rejected directional pane navigation and removed F6 /
+Shift+F6 as pane-navigation defaults. The normative controls are Ctrl+Backslash
+then Tab/Shift+Tab, Ctrl+Backslash then pane number, and mouse click. F6 remains
+available for unrelated contextual operations such as Find and Replace. The
+prior prefix-arrow implementation and its passing assertions followed stale
+UAT 40/design wording; they did not match the later #79 author decision.
+
+Dispatch audit found that registered global pane commands were additionally
+gated on `Workspace::Editor`. This prevented default global routing when a
+Research or other non-editor view occupied the focused pane. That workspace
+gate has been removed. Ctrl+Backslash remains handled before view-specific
+handlers; an unsupported prefix key is consumed and reported with its decoded
+key name, giving the next UAT a simple way to distinguish “prefix not received”
+from “following key not received”. A Linux PTY test had already sent the exact
+0x1C then Tab sequence from Spell Check and changed focus successfully, so the
+Windows Terminal over SSH failure remains unreproduced here and is not
+dismissed. UAT 57's executable is confirmed built from the pane-refactor source
+at `274cf24`; the binary checksum matches the workspace release executable.
+
+Regression updates remove directional prefix focus expectations, verify those
+sequences do not change focus/content, exercise prefix+Tab through Research and
+Spell Check panes, assert no default F6 pane shortcut, and retain the existing
+production mouse-click focus/copy path. The focused unit tests passed (help
+guidance, prefix cycling from a Research view, and Find/Replace F6 behavior).
+Focused production PTYs passed for split navigation, independent Research/editor
+contexts, spelling correction, and external-file clipboard use; the pane-buffer
+workflow also passed. The full workspace regression suite passed before the
+last status-hint-only edit (417 terminal unit tests; 93 PTYs passed, 1 private
+corpus PTY skipped; workspace tests and Clippy passed). Formatting and diff
+checks pass after the final edit. Re-running split navigation exposed an old
+PTY setup that tried to dismiss the new-user startup chooser with Escape; it
+now explicitly chooses Resume Last Project, and the split and Research PTYs
+pass with that corrected journey. Windows Terminal over SSH remains a human
+verification item: Linux PTYs and installed Screen/tmux wrappers pass, but
+those results do not establish behavior in the author's Windows Terminal host.

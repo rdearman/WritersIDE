@@ -1490,6 +1490,19 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
 
+            # Pane cycling belongs to the shared application layer, so it
+            # remains available while a non-editor workspace occupies pane 2.
+            os.write(master, b"\x1c\t")
+            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0) or not wait_for_pane_title(
+                1, "Editor", timeout=3.0
+            ):
+                raise AssertionError("prefix + Tab could not leave a Research pane")
+            os.write(master, b"\x1c\t")
+            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0) or not wait_for_pane_title(
+                2, "Research", timeout=3.0
+            ):
+                raise AssertionError("prefix + Tab could not return to the Research pane")
+
             start = open_global_menu_category("Research")
             select_visible_menu_item("New Research Note")
             os.write(master, b"\r")
@@ -2467,6 +2480,25 @@ def main():
                     "Spell Check did not show results for the open document; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            # F6 is not a pane-navigation or spelling-suggestion default.
+            # The shared prefix must still cycle away from and back to this
+            # application-created Spell Check pane without losing its results.
+            before_f6 = "\n".join(terminal_snapshot(output, 24, 80))
+            os.write(master, b"\x1b[17~")
+            read_for(0.25)
+            after_f6 = "\n".join(terminal_snapshot(output, 24, 80))
+            if "Spelling Suggestions" in after_f6:
+                raise AssertionError("F6 unexpectedly opened spelling suggestions")
+            if before_f6 and "Spell Check" not in after_f6:
+                raise AssertionError("F6 unexpectedly changed the active spelling view")
+            os.write(master, b"\x1c\t")
+            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0):
+                raise AssertionError("Ctrl+Backslash then Tab could not leave the Spell Check pane")
+            os.write(master, b"\x1c\t")
+            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0) or not wait_for_screen_fragments(
+                (b"Spell Check", b"Arrival"), timeout=3.0
+            ):
+                raise AssertionError("pane cycling did not restore the independent Spell Check results")
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Wrng" in screen:
                 raise AssertionError("Spell Check included a different scene instead of the current document")
@@ -3646,8 +3678,14 @@ def main():
             return
 
         if split_navigation:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")  # dismiss the first-run welcome panel
+            # The application now deliberately shows its startup chooser to
+            # new users. Select the first, explicit Resume Last Project action
+            # instead of dismissing the chooser with Escape (which is no
+            # longer a valid way to reach the project).
+            if wait_for_screen_fragments(
+                (b"Welcome to Writer's IDE", b"Resume Last Project"), timeout=1.0
+            ):
+                os.write(master, b"\r")
             if not wait_for_screen_fragments((b"PANE-LINE-00",), timeout=5.0):
                 raise AssertionError(
                     "the opening document was not visible before splitting; current screen: "
@@ -3756,13 +3794,16 @@ def main():
                 return start
 
             send_window_prefix()  # prefix-only input is observably active before the next key
-            os.write(master, b"\x1b[D")  # separate event: Left focuses the adjacent pane
-            if not wait_for_screen_fragments((b"Focused pane to the left",), focus_start, timeout=3.0):
-                raise AssertionError("Ctrl+Backslash, Left did not focus the left pane")
-            read_for(0.2)
+            os.write(master, b"\x1b[D")  # Arrows are manuscript/navigation keys, not prefix commands.
+            if not wait_for_screen_fragments((b"Window command not recognised", b"received Left"), focus_start, timeout=3.0):
+                raise AssertionError("a rejected directional prefix sequence was not safely consumed")
             rows = terminal_snapshot(output, 24, 80)
-            if "PANE-LINE-30" not in "\n".join(rows):
-                raise AssertionError("focus change reset the second pane viewport; screen: " + repr(rows))
+            if "Pane 2 · focused" not in "\n".join(rows) or "PANE-LINE-30" not in "\n".join(rows):
+                raise AssertionError("invalid prefix input changed pane focus or content: " + repr(rows))
+            focus_start = send_window_prefix()
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Focused next window",), focus_start, timeout=3.0):
+                raise AssertionError("Ctrl+Backslash, Tab did not focus the next pane after invalid input")
             os.write(master, b"\x1b[6~")  # Page Down in the first/editor window
             read_for(0.3)
             rows = terminal_snapshot(output, 24, 80)
@@ -3772,11 +3813,6 @@ def main():
                     "scrolling the first window changed the second window or did not move independently; screen: "
                     + repr(rows)
                 )
-
-            focus_start = send_window_prefix()
-            os.write(master, b"\x1b[C")  # separate event: Right
-            if not wait_for_screen_fragments((b"Focused pane to the right",), focus_start, timeout=3.0):
-                raise AssertionError("Ctrl+Backslash, Right did not focus the right pane")
 
             focus_start = send_window_prefix()
             os.write(master, b"\t")
@@ -3796,13 +3832,9 @@ def main():
             if not wait_for_screen_fragments((b"Focused pane 3",), focus_start, timeout=3.0):
                 raise AssertionError("new pane 3 did not receive direct focus")
             focus_start = send_window_prefix()
-            os.write(master, b"\x1b[A")
-            if not wait_for_screen_fragments((b"Focused pane above",), focus_start, timeout=3.0):
-                raise AssertionError("Ctrl+Backslash, Up did not focus the pane above")
-            focus_start = send_window_prefix()
-            os.write(master, b"\x1b[B")
-            if not wait_for_screen_fragments((b"Focused pane below",), focus_start, timeout=3.0):
-                raise AssertionError("Ctrl+Backslash, Down did not focus the pane below")
+            os.write(master, b"\x1b[C")
+            if not wait_for_screen_fragments((b"Window command not recognised", b"received Right"), focus_start, timeout=3.0):
+                raise AssertionError("Right Arrow was accepted as an unauthorised pane command")
 
             layout_start = send_window_prefix()
             os.write(master, b"p")
@@ -3863,15 +3895,6 @@ def main():
             if not wait_for_screen_fragments((b"layout restored",), operation_start, timeout=3.0):
                 raise AssertionError("prefix followed by M did not restore the pane layout")
             focus_start = len(output)
-            os.write(master, b"\x1b[17~")  # F6: next pane
-            if not wait_for_screen_fragments((b"Focused next window",), focus_start, timeout=3.0):
-                raise AssertionError("F6 did not move focus to the next pane")
-            focus_start = len(output)
-            os.write(master, b"\x1b[17;2~")  # Shift+F6: previous pane
-            if not wait_for_screen_fragments((b"Focused previous window",), focus_start, timeout=3.0):
-                raise AssertionError("Shift+F6 did not move focus to the previous pane")
-
-            focus_start = len(output)
             os.write(master, b"\x1b[21~")  # F10: menu fallback
             read_for(0.2)
             os.write(master, b"\x1b[C" * 5)  # View
@@ -3912,7 +3935,7 @@ def main():
                 raise AssertionError("application shutdown did not restore terminal signal handling")
             if restored[6][termios.VQUIT] != b"\x1c":
                 raise AssertionError("application shutdown did not restore the terminal VQUIT byte")
-            print("PTY window-prefix workflow passed: raw-mode ASCII 0x1C, directions, pane numbers, help/cancel, split/close/maximise, F6/menu fallback, independent scrolling, and termios restoration.")
+            print("PTY window-prefix workflow passed: raw-mode ASCII 0x1C, Tab cycling, numbered focus, rejected arrows, help/cancel, split/close/maximise, mouse focus, independent scrolling, and termios restoration.")
             return
 
         if same_chapter_move:
