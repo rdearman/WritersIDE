@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — independent secondary workspace author workflow — 30 November 2026
+
+A production Linux PTY now verifies that a secondary pane can switch from its
+own Scene Two editor to Research, use the visible contextual Research menu to
+create a note, restore the same scene editor, edit and save it, while pane 1
+continues to show its distinct Scene One. The reopened project retains both
+the independent manuscript contents and the Research note. This extends the
+existing split-pane coverage; it does not claim complete human acceptance of
+all pane types or workflows.
+
+Verification: `cargo fmt --all -- --check` and workspace Clippy with warnings
+denied passed. The complete terminal crate run passed 412 unit tests, 3
+integrated author workflows, and 88 production PTYs; the remaining Screen/tmux
+PTY passed on an authorised standalone rerun after sandbox socket denial. One
+protected private corpus PTY was skipped because its opt-in path was unset.
+Human UAT remains open. Alpha UAT 54 remains
+frozen at its recorded source commit with verified checksums.
+
 ## Current checkpoint — optional local PDF text validation — 30 November 2026
 
 Issue #78 generated-publication inspection now extracts text from PDF artifacts

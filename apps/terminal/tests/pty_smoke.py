@@ -189,6 +189,7 @@ def main():
     three_pane_author_journey = modes == ["three-pane-author-journey"]
     three_pane_reopen = modes == ["three-pane-reopen"]
     research_context_menu = modes == ["research-context-menu"]
+    split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
@@ -271,6 +272,7 @@ def main():
         or three_pane_author_journey
         or three_pane_reopen
         or research_context_menu
+        or split_research_context
         or no_function_authoring
         or rendered_markdown_default
         or cross_document_clipboard
@@ -1109,6 +1111,83 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after the Research contextual workflow")
             print("PTY contextual Research workflow passed: visible root menu created a persistent research note.")
+            return
+
+        if split_research_context:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable before splitting the workspace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"PRIMARY-PANE-ANCHOR",), timeout=3.0):
+                raise AssertionError("Scene One did not open in the primary pane")
+
+            start = open_global_menu_category("View")
+            select_visible_menu_item("Split Side by Side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Editor"), start, timeout=3.0):
+                raise AssertionError("the secondary editor pane did not open")
+
+            start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene Two"), start, timeout=3.0):
+                raise AssertionError("the secondary pane could not select a distinct scene")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"SECONDARY-PANE-ANCHOR"), start, timeout=3.0):
+                raise AssertionError("Scene Two did not become the secondary pane's document")
+
+            start = open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
+                raise AssertionError("the secondary pane could not open Switch View")
+            os.write(master, b"Research\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Research"), timeout=3.0):
+                raise AssertionError(
+                    "Research did not open in the focused secondary pane; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+
+            start = open_global_menu_category("Research")
+            select_visible_menu_item("New Research Note")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Create a research note",), start, timeout=3.0):
+                raise AssertionError("the secondary Research context did not expose its note dialogue")
+            os.write(master, b"Secondary Pane Research\r")
+            if not wait_for_screen_fragments((b"Created research note", b"Secondary Pane Research"), start, timeout=3.0):
+                raise AssertionError("the secondary pane's Research menu did not create its note")
+
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Focused pane 1", b"Editor", b"PRIMARY-PANE-ANCHOR"), timeout=3.0):
+                raise AssertionError("pane 1 lost its independent editor while pane 2 was in Research")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Focused pane 2", b"Research", b"Secondary Pane Research"), timeout=3.0):
+                raise AssertionError("pane 2 did not restore its independent Research workspace")
+
+            start = open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
+                raise AssertionError("the secondary pane could not return to its scene editor")
+            os.write(master, b"Editor\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"SECONDARY-PANE-ANCHOR"), start, timeout=3.0):
+                raise AssertionError("the secondary pane did not restore Scene Two after Research")
+            os.write(master, b"\x1b[F SECONDARY-EDITOR-EDIT\x13")
+            if not wait_for_screen_fragments((b"SECONDARY-EDITOR-EDIT", b"Saved at"), timeout=4.0):
+                raise AssertionError("the secondary editor did not accept and save its own document edit")
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"PRIMARY-PANE-ANCHOR"), timeout=3.0):
+                raise AssertionError("returning from pane 2 changed pane 1's independent document")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the mixed-workspace pane workflow did not exit cleanly")
+            print("PTY mixed-workspace pane workflow passed: independent editors and contextual Research actions coexist across focus changes.")
             return
 
         if no_function_authoring:

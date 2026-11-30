@@ -2686,6 +2686,63 @@ fn production_pty_contextual_research_menu_creates_a_persistent_note() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_secondary_research_workspace_keeps_independent_editor_contexts() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Secondary Research Pane");
+    let mut app = WriterApp::create_project(&project, "Secondary Research Pane").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+    for (scene, prose) in [
+        (first, "PRIMARY-PANE-ANCHOR."),
+        (second, "SECONDARY-PANE-ANCHOR."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("split-research-context")
+        .output()
+        .expect("run the mixed editor/Research workspace journey in a production Linux PTY");
+    assert!(
+        result.status.success(),
+        "mixed workspace pane PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "PRIMARY-PANE-ANCHOR."
+    );
+    assert_eq!(
+        reopened.load_scene_text(second).unwrap().0,
+        "SECONDARY-PANE-ANCHOR. SECONDARY-EDITOR-EDIT"
+    );
+    assert!(
+        reopened
+            .list_research_items()
+            .unwrap()
+            .iter()
+            .any(|item| item.title == "Secondary Pane Research"),
+        "the Research command from pane 2 should persist independently of both editor panes"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
