@@ -26,6 +26,9 @@ fn cli_board_svg_export_includes_cards_and_connectors_without_mutating_board() {
         .unwrap();
     app.connect_planning_board_items(board, source, target, "leads to")
         .unwrap();
+    // The CLI is a second WIDE process. Close the first writer before running
+    // it; the project-level lock intentionally prevents concurrent writers.
+    drop(app);
 
     let output = Command::new(env!("CARGO_BIN_EXE_writers-ide"))
         .args([
@@ -45,6 +48,7 @@ fn cli_board_svg_export_includes_cards_and_connectors_without_mutating_board() {
     assert!(svg.contains(&first_scene.to_string()));
     assert!(svg.contains(&second_scene.to_string()));
     assert!(svg.contains("leads to"));
+    let app = WriterApp::open_project(&project_path).unwrap();
     assert_eq!(app.list_planning_board_items(board).unwrap().len(), 2);
     assert_eq!(app.list_planning_board_connectors(board).unwrap().len(), 1);
 }
