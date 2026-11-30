@@ -9048,7 +9048,7 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
-    fn generated_azw3_text_round_trips_through_local_calibre_when_available() {
+    fn generated_kindle_text_round_trips_through_local_calibre_when_available() {
         use std::process::{Command, Stdio};
 
         if Command::new("pandoc").arg("--version").output().is_err()
@@ -9074,33 +9074,39 @@ unexpected_prose = "must not be silently discarded"
             .compile_artifact(story_document::CompileFormat::Epub, false)
             .unwrap();
         let source = directory.path().join("source.epub");
-        let azw3_path = directory.path().join("converted.azw3");
         let config = directory.path().join("calibre-config");
         std::fs::create_dir(&config).unwrap();
         std::fs::write(&source, epub.bytes).unwrap();
-        let conversion = Command::new("ebook-convert")
-            .arg(&source)
-            .arg(&azw3_path)
-            .env("CALIBRE_CONFIG_DIRECTORY", &config)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .expect("start local Calibre conversion");
-        assert!(
-            conversion.success(),
-            "local Calibre EPUB-to-AZW3 conversion failed"
-        );
+        for (format, extension) in [
+            (story_document::CompileFormat::Azw3, "azw3"),
+            (story_document::CompileFormat::Mobi, "mobi"),
+        ] {
+            let output_path = directory.path().join(format!("converted.{extension}"));
+            let conversion = Command::new("ebook-convert")
+                .arg(&source)
+                .arg(&output_path)
+                .env("CALIBRE_CONFIG_DIRECTORY", &config)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .expect("start local Calibre conversion");
+            assert!(
+                conversion.success(),
+                "local Calibre EPUB-to-{} conversion failed",
+                extension.to_ascii_uppercase()
+            );
 
-        let bytes = std::fs::read(azw3_path).unwrap();
-        let payloads = generated_text_payloads_with_extractors(
-            story_document::CompileFormat::Azw3,
-            &bytes,
-            std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
-            std::ffi::OsStr::new("ebook-convert"),
-        )
-        .unwrap();
-        assert_eq!(payloads.len(), 1);
-        assert!(payloads[0].1.contains("The tiny lighthouse manuscript"));
+            let bytes = std::fs::read(output_path).unwrap();
+            let payloads = generated_text_payloads_with_extractors(
+                format,
+                &bytes,
+                std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
+                std::ffi::OsStr::new("ebook-convert"),
+            )
+            .unwrap();
+            assert_eq!(payloads.len(), 1);
+            assert!(payloads[0].1.contains("The tiny lighthouse manuscript"));
+        }
     }
 
     #[test]

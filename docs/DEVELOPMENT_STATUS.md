@@ -4310,9 +4310,36 @@ Verification: all 40 `story-import` tests and all 78 `story-app` tests passed,
 including synthetic RTF Unicode, rendered RTF output, fake converter success
 and failure paths, and an actual EPUB-to-AZW3-to-text round trip through local
 Calibre. Workspace warnings-denied Clippy, formatting and diff checks passed.
-MOBI was exercised through the synthetic converter path but has not yet had a
-real-output round-trip. Private three-book regression and human publication
-acceptance remain open.
+At the point this entry was written, MOBI had only been exercised through the
+synthetic converter path. A real production MOBI round-trip is documented in
+the later 30 November regression entry below. Private three-book regression
+and human publication acceptance remain open.
+
+### Fresh three-book regression and real MOBI inspection — 30 November 2026
+
+The production real-manuscript harness completed in
+`reports/unicode-output-inspection-20261130-01/`, with imported projects and
+EPUBs under `generated/unicode-output-inspection-20261130-01/`. The fixture
+checksum manifest passed both before and after. For books 01, 02 and 03,
+respectively, all 41/41, 38/38 and 70/70 manuscript bodies matched the current
+Scrivener extraction after persistence/reopen; all 4/4, 4/4 and 10/10 research
+bodies matched; no source fingerprint changed. All three generated EPUBs
+passed EPUBCheck 4.2.6 with zero errors and warnings. Import remains marked
+incomplete and publication fidelity remains unresolved; this is not human
+acceptance.
+
+WIDE then compiled book 01 through the production CLI to
+`generated/unicode-output-inspection-20261130-01/book-01-mobi-roundtrip.mobi`.
+Calibre 9.17.0 extracted the MOBI text for the generated-artifact Unicode
+scanner, and a local EPUB-versus-MOBI text check found the complete extracted
+EPUB text as a prefix plus a 1,014-character trailing suffix from the
+conversion/extraction path. This suffix's provenance is not yet established;
+it is retained for local investigation and is not classified as manuscript
+loss. The app test `generated_kindle_text_round_trips_through_local_calibre_when_available`
+now exercises actual local EPUB-to-AZW3 and EPUB-to-MOBI conversions when
+Calibre is installed. Its focused run passed with Calibre 9.17.0. The
+historical MOBI/reference discrepancies and human publication acceptance
+remain open.
 
 ### Alpha UAT 40 scene-card identity display — 30 November 2026
 
