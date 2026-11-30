@@ -72,6 +72,13 @@ exiting with a failure status. The focused real-PTY regression passes. This
 post-candidate correction is committed separately and is not present in Alpha
 UAT 59.
 
+The other full-PTY-run failure was a boundary feedback check in Previous
+Position navigation. Its test previously sent text, palette activation,
+command query and confirmation in one burst. It now waits for the palette and
+types the command at the normal event cadence; diagnostics include the
+rendered screen and output tail. The targeted PTY passes. A full PTY rerun is
+still needed to verify stability under suite load.
+
 Before freezing another candidate, rerun the full terminal suite and resolve
 the remaining timing-sensitive previous-position PTY result. The 30 November
 full PTY run had 92 passes, 2 failures and 1 opt-in private-fixture skip; both

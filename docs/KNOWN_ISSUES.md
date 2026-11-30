@@ -33,7 +33,9 @@ the approved v1.0 scope. Human acceptance remains distinct from test results.
   runtime separately rather than treating that run as fully passing.
 - **Test stability:** the latest full production PTY run reported one
   previous-position boundary feedback failure which passed in isolation. The
-  existing WIDE behavior and test need a repeatable load-safe verification.
+  PTY now waits for the command palette and types each command before
+  confirmation; its targeted regression passes. A full-suite rerun is still
+  needed to establish load-safe reliability.
   The other PTY failure was a test retaining its own project lock while
   launching a second WIDE process; the test now drops that verification handle
   and passes independently.

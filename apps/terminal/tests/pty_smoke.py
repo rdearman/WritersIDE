@@ -5814,14 +5814,26 @@ def main():
             return
 
         if previous_position_history:
+            def run_palette_command(command):
+                palette_start = len(output)
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments(
+                    (b"Search commands",), palette_start, timeout=3.0
+                ):
+                    raise AssertionError("command palette did not open for manuscript navigation")
+                for character in command:
+                    os.write(master, character.encode("utf-8"))
+                    read_for(0.02)
+                os.write(master, b"\r")
+
             if not wait_for_screen_fragments((b"Thomas waits beside the station clock.",), timeout=3.0):
                 raise AssertionError("the initial station scene did not open")
-            os.write(master, b"\x10grep lantern-marker\r")
+            run_palette_command("grep lantern-marker")
             if not wait_for_screen_fragments((b"A unique lantern-marker glows above the market.",), timeout=4.0):
                 raise AssertionError("search did not navigate to the second scene")
             os.write(master, b"\x1b")  # Close Find while retaining the location history.
             read_for(0.2)
-            os.write(master, b"\x10return-position\r")
+            run_palette_command("return-position")
             if not wait_for_screen_fragments((b"Returned to the previous manuscript position",), timeout=3.0):
                 raise AssertionError("Previous Position did not return to the recorded scene; screen: " + repr(terminal_snapshot(output, 24, 80)) + " tail: " + repr(ANSI_CONTROL.sub(b"", output[-1600:])))
             if not wait_for_screen_fragments((b"Thomas waits beside the station clock.",), timeout=2.0):
@@ -5843,7 +5855,7 @@ def main():
                 raise AssertionError("Next Position did not return to the location left behind")
             if not wait_for_screen_fragments((b"A unique lantern-marker glows above the market.",), timeout=2.0):
                 raise AssertionError("Next Position did not restore the second scene")
-            os.write(master, b"\x10return-position\r")
+            run_palette_command("return-position")
             if not wait_for_screen_fragments((b"Returned to the previous manuscript position",), timeout=3.0):
                 raise AssertionError("Previous Position did not work after Next Position")
             if not wait_for_screen_fragments((b"Thomas waits beside the station clock.",), timeout=2.0):
@@ -5852,9 +5864,15 @@ def main():
             # The history entry is consumed once. A second attempt at the
             # boundary must remain non-fatal and preserve an in-memory edit.
             os.write(master, b"UNSAVED-PRESERVED")
-            os.write(master, b"\x10return-position\r")
+            read_for(0.22)
+            run_palette_command("return-position")
             if not wait_for_screen_fragments((b"No previous manuscript position",), timeout=3.0):
-                raise AssertionError("the history boundary did not report a nonfatal status")
+                raise AssertionError(
+                    "the history boundary did not report a nonfatal status; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "; tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
+                )
             if not wait_for_screen_fragments((b"UNSAVED-PRESERVED",), timeout=2.0):
                 raise AssertionError("failed boundary navigation discarded unsaved editor text")
             os.write(master, b"\x13")  # Ctrl+S
