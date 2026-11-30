@@ -556,6 +556,209 @@ struct UnicodeHygienePolicyFile {
     policy: story_core::unicode_hygiene::UnicodeHygienePolicy,
 }
 
+fn generated_xml_text(source: &str) -> std::result::Result<String, String> {
+    use quick_xml::events::Event;
+
+    let mut reader = quick_xml::Reader::from_str(source);
+    reader.config_mut().trim_text(false);
+    let mut text = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event)) => {
+                if matches!(event.local_name().as_ref(), b"p" | b"h" | b"li")
+                    && !text.is_empty()
+                    && !text.ends_with('\n')
+                {
+                    text.push('\n');
+                }
+            }
+            Ok(Event::Empty(event)) => match event.local_name().as_ref() {
+                b"br" | b"cr" => text.push('\n'),
+                b"tab" => text.push('\t'),
+                _ => {}
+            },
+            Ok(Event::Text(event)) => {
+                let decoded = event
+                    .xml_content(quick_xml::XmlVersion::Implicit1_0)
+                    .map_err(|error| format!("decode generated XML text: {error}"))?;
+                text.push_str(
+                    &quick_xml::escape::unescape(&decoded)
+                        .map_err(|error| format!("decode generated XML entity: {error}"))?,
+                );
+            }
+            Ok(Event::GeneralRef(event)) => {
+                let reference = event
+                    .xml_content(quick_xml::XmlVersion::Implicit1_0)
+                    .map_err(|error| format!("decode generated XML reference: {error}"))?;
+                if let Some(character) = event
+                    .resolve_char_ref()
+                    .map_err(|error| format!("decode generated XML character: {error}"))?
+                {
+                    text.push(character);
+                } else {
+                    text.push_str(
+                        &quick_xml::escape::unescape(&format!("&{reference};"))
+                            .map_err(|error| format!("decode generated XML entity: {error}"))?,
+                    );
+                }
+            }
+            Ok(Event::End(event)) if matches!(event.local_name().as_ref(), b"p" | b"h" | b"li") => {
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(error) => return Err(format!("parse generated XML: {error}")),
+        }
+    }
+    Ok(text)
+}
+
+fn generated_text_payloads(
+    format: story_document::CompileFormat,
+    bytes: &[u8],
+) -> std::result::Result<Vec<(String, String)>, String> {
+    use std::io::Read;
+
+    match format {
+        story_document::CompileFormat::PlainText
+        | story_document::CompileFormat::Markdown
+        | story_document::CompileFormat::Latex => {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|error| format!("generated text is not UTF-8: {error}"))?;
+            Ok(vec![(format.extension().to_owned(), text.to_owned())])
+        }
+        story_document::CompileFormat::Html => {
+            let xml = std::str::from_utf8(bytes)
+                .map_err(|error| format!("generated HTML is not UTF-8: {error}"))?;
+            Ok(vec![(
+                format.extension().to_owned(),
+                generated_xml_text(xml)?,
+            )])
+        }
+        story_document::CompileFormat::Epub
+        | story_document::CompileFormat::Docx
+        | story_document::CompileFormat::Odt => {
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+                .map_err(|error| format!("open generated archive: {error}"))?;
+            let mut payloads = Vec::new();
+            for index in 0..archive.len() {
+                let mut file = archive
+                    .by_index(index)
+                    .map_err(|error| format!("read generated archive entry: {error}"))?;
+                let name = file.name().to_owned();
+                let relevant = match format {
+                    story_document::CompileFormat::Epub => {
+                        name.ends_with(".xhtml") || name.ends_with(".html")
+                    }
+                    story_document::CompileFormat::Docx => matches!(
+                        name.as_str(),
+                        "word/document.xml" | "word/footnotes.xml" | "word/endnotes.xml"
+                    ),
+                    story_document::CompileFormat::Odt => name == "content.xml",
+                    _ => false,
+                };
+                if relevant {
+                    let mut xml = String::new();
+                    file.read_to_string(&mut xml)
+                        .map_err(|error| format!("read generated {name}: {error}"))?;
+                    payloads.push((name, generated_xml_text(&xml)?));
+                }
+            }
+            if payloads.is_empty() {
+                return Err(format!(
+                    "generated {} contains no readable manuscript text parts",
+                    format.extension().to_ascii_uppercase()
+                ));
+            }
+            Ok(payloads)
+        }
+        // The remaining formats need format-specific text extractors (for
+        // example a PDF text layer); never interpret their binary containers
+        // as UTF-8 prose.
+        story_document::CompileFormat::Pdf
+        | story_document::CompileFormat::Rtf
+        | story_document::CompileFormat::Azw3
+        | story_document::CompileFormat::Mobi => Ok(Vec::new()),
+    }
+}
+
+fn validate_generated_unicode(
+    artifact: &mut story_document::CompileArtifact,
+    language: Option<&str>,
+) -> Result<()> {
+    let payloads = generated_text_payloads(artifact.format, &artifact.bytes)
+        .map_err(|error| AppError::Domain(format!("could not validate generated text: {error}")))?;
+    if payloads.is_empty() {
+        artifact.diagnostics.push(story_document::CompileDiagnostic {
+            code: "generated-text-validation-unavailable".into(),
+            category: "generated-text-validation".into(),
+            severity: story_document::DiagnosticSeverity::Information,
+            effective_level: None,
+            message: format!(
+                "Generated {} text was not inspected because this format has no built-in text extractor",
+                artifact.format.extension().to_ascii_uppercase()
+            ),
+            remediation_hint: Some(
+                "Use a local format validator or inspect the publication before release".into(),
+            ),
+            source_entity_id: None,
+            source_range: None,
+            generated_file: Some(artifact.format.extension().to_owned()),
+            generated_line: None,
+            suppressed_by: None,
+            suppressed: false,
+        });
+        return Ok(());
+    }
+
+    for (file, text) in payloads {
+        for finding in story_core::unicode_hygiene::inspect(&text, language) {
+            let (severity, remediation_hint) = match finding.action {
+                story_core::unicode_hygiene::HygieneAction::Review
+                | story_core::unicode_hygiene::HygieneAction::Inspect => (
+                    story_document::DiagnosticSeverity::Information,
+                    "Review this generated character in context; it may be intentional",
+                ),
+                story_core::unicode_hygiene::HygieneAction::NormalizeLineEnding
+                | story_core::unicode_hygiene::HygieneAction::ReplaceWithSpace
+                | story_core::unicode_hygiene::HygieneAction::Remove => (
+                    story_document::DiagnosticSeverity::Warning,
+                    "Review the source and generated text; publication output is never normalised automatically",
+                ),
+            };
+            artifact
+                .diagnostics
+                .push(story_document::CompileDiagnostic {
+                    code: format!(
+                        "generated-{}",
+                        finding
+                            .code_point
+                            .to_ascii_lowercase()
+                            .replace("u+", "u")
+                            .replace(' ', "-")
+                    ),
+                    category: "generated-text-unicode-hygiene".into(),
+                    severity,
+                    effective_level: None,
+                    message: format!(
+                        "{} in generated output at text line {}, column {}",
+                        finding.code_point, finding.line, finding.column
+                    ),
+                    remediation_hint: Some(remediation_hint.into()),
+                    source_entity_id: None,
+                    source_range: None,
+                    generated_file: Some(file.clone()),
+                    generated_line: u32::try_from(finding.line).ok(),
+                    suppressed_by: None,
+                    suppressed: false,
+                });
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 struct ChronologyPreferencesFile {
     version: u16,
@@ -2488,7 +2691,7 @@ impl WriterApp {
         let input = self.processing_input_mode(expand_transclusions)?;
         let ir = story_pipeline::compile_ir(&input);
         let renderer = story_document::PandocRenderer::default();
-        renderer
+        let mut artifact = renderer
             .render_with_profile_and_metadata(
                 &ir,
                 format,
@@ -2496,7 +2699,9 @@ impl WriterApp {
                 &design,
                 metadata,
             )
-            .map_err(AppError::Domain)
+            .map_err(AppError::Domain)?;
+        validate_generated_unicode(&mut artifact, ir.language_code.as_deref())?;
+        Ok(artifact)
     }
 
     /// Render a one-off Compile request and persist a result if rendering
@@ -2592,7 +2797,7 @@ impl WriterApp {
     ) -> Result<story_document::CompileArtifact> {
         let ir = self.compile_assembly_ir(assembly)?;
         let renderer = story_document::PandocRenderer::default();
-        renderer
+        let mut artifact = renderer
             .render_with_profile_and_metadata(
                 &ir,
                 format,
@@ -2600,7 +2805,9 @@ impl WriterApp {
                 &design,
                 metadata,
             )
-            .map_err(AppError::Domain)
+            .map_err(AppError::Domain)?;
+        validate_generated_unicode(&mut artifact, ir.language_code.as_deref())?;
+        Ok(artifact)
     }
 
     /// Render a complete project-local edition recipe through the same path
@@ -2626,7 +2833,7 @@ impl WriterApp {
             story_pipeline::compile_ir(&self.processing_input_mode(recipe.expand_transclusions)?)
         };
         ir.presentation = recipe.presentation.clone();
-        story_document::PandocRenderer::default()
+        let mut artifact = story_document::PandocRenderer::default()
             .render_with_profile_and_metadata(
                 &ir,
                 recipe.format,
@@ -2634,7 +2841,9 @@ impl WriterApp {
                 &design,
                 &metadata,
             )
-            .map_err(AppError::Domain)
+            .map_err(AppError::Domain)?;
+        validate_generated_unicode(&mut artifact, ir.language_code.as_deref())?;
+        Ok(artifact)
     }
 
     /// Publish a one-off Compile result without touching canonical project files.
@@ -8335,6 +8544,117 @@ unexpected_prose = "must not be silently discarded"
         let plain = String::from_utf8(plain.bytes).unwrap();
         assert!(plain.contains("Élodie arrives."));
         assert!(!plain.contains("{lang=it-IT}"));
+    }
+
+    #[test]
+    fn generated_epub_text_is_scanned_after_xml_entity_decoding_with_language_context() {
+        use std::io::Write;
+
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut archive = zip::ZipWriter::new(&mut buffer);
+            archive
+                .start_file("EPUB/chapter.xhtml", zip::write::FileOptions::default())
+                .unwrap();
+            archive
+                .write_all(
+                    b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>A&#x200B;B</p><p>Oui&#x00A0;: bonjour</p></body></html>",
+                )
+                .unwrap();
+            archive.finish().unwrap();
+        }
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Epub,
+            media_type: story_document::CompileFormat::Epub.media_type(),
+            bytes: buffer.into_inner(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+
+        validate_generated_unicode(&mut artifact, Some("fr-FR")).unwrap();
+
+        let zero_width = artifact
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == "generated-u200b")
+            .unwrap();
+        assert_eq!(zero_width.category, "generated-text-unicode-hygiene");
+        assert_eq!(
+            zero_width.generated_file.as_deref(),
+            Some("EPUB/chapter.xhtml")
+        );
+        assert!(zero_width.generated_line.is_some());
+        assert_eq!(
+            zero_width.severity,
+            story_document::DiagnosticSeverity::Warning
+        );
+        assert!(
+            !artifact
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "generated-u00a0"),
+            "French non-breaking punctuation must remain language-aware"
+        );
+    }
+
+    #[test]
+    fn generated_unicode_validation_does_not_claim_binary_formats_were_inspected() {
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Pdf,
+            media_type: story_document::CompileFormat::Pdf.media_type(),
+            bytes: b"%PDF binary payload".to_vec(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+
+        validate_generated_unicode(&mut artifact, Some("en-GB")).unwrap();
+
+        let status = artifact.diagnostics.first().unwrap();
+        assert_eq!(status.code, "generated-text-validation-unavailable");
+        assert_eq!(
+            status.severity,
+            story_document::DiagnosticSeverity::Information
+        );
+        assert!(status.message.contains("PDF text was not inspected"));
+    }
+
+    #[test]
+    fn rendered_html_artifact_receives_generated_text_hygiene_diagnostics() {
+        if std::process::Command::new("pandoc")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let expected_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&expected_hash), "A\u{200b}B")
+            .unwrap();
+
+        for format in [
+            story_document::CompileFormat::Html,
+            story_document::CompileFormat::Epub,
+            story_document::CompileFormat::Docx,
+            story_document::CompileFormat::Odt,
+        ] {
+            let artifact = app.compile_artifact(format, false).unwrap();
+            assert!(
+                artifact
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == "generated-u200b"
+                        && diagnostic.category == "generated-text-unicode-hygiene"),
+                "post-render {} scan should report the unexpected generated zero-width character",
+                format.extension()
+            );
+        }
+        assert_eq!(app.load_scene_text(scene).unwrap().0, "A\u{200b}B");
     }
 
     #[test]

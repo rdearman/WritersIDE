@@ -1,5 +1,28 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — post-render Unicode text validation — 30 November 2026
+
+The production compile paths now scan generated Markdown/plain text/LaTeX and
+extract readable text from HTML, EPUB, DOCX and ODT before returning an
+artifact. XML entities are decoded before scanning; findings are attached to
+the generated file and output text line and do not alter canonical manuscript
+content. PDF, RTF, AZW3 and MOBI are explicitly reported as not inspected by
+this built-in text extractor rather than being treated as validated. Source
+Compile IR diagnostics remain distinct from generated-output findings.
+
+Synthetic EPUB coverage verifies entity decoding and preserves French
+non-breaking punctuation; renderer integration verifies generated HTML, EPUB,
+DOCX and ODT diagnostics while source text remains unchanged. Workspace
+formatting and warnings-denied Clippy passed. The serial workspace test run
+passed all workspace tests through 409 terminal unit tests and 3 author
+workflows; 83/84 PTYs passed and the protected corpus PTY was skipped. One
+whole-document snapshot PTY failed once because its palette query did not
+dispatch under suite load; the same test passed on immediate isolated rerun.
+Treat this as a flaky acceptance test still requiring stabilization, not as a
+clean full-suite pass. Human UAT remains open. Next Issue #78 work: review
+Unicode at import and external-change boundaries and expose validation status
+for formats without a built-in extractor.
+
 ## Current checkpoint — external reference actions use the Edit menu — 30 November 2026
 
 Read-only external text panes now support Edit > Select All and Edit > Copy
