@@ -17,8 +17,13 @@ production PTYs; one opt-in protected ArrowMaking corpus PTY was ignored
 because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. All other workspace and
 doc tests passed. `cargo fmt --all -- --check`, warnings-denied workspace
 Clippy and `git diff --check` passed. This is automated acceptance evidence;
-human UAT remains open. Next: commit this checkpoint, freeze Alpha UAT 55 from
-that commit, then continue the actionable v1.0 backlog.
+human UAT remains open. Commit `2059335` is pushed. Frozen Alpha UAT 55 is at
+`test-builds/alpha-uat-55-2059335/`, launchable with
+`cd test-builds/alpha-uat-55-2059335 && ./run.sh "The Glassmaker's Compass"`.
+The bundle checksum manifest and both SQLite integrity checks pass; a real
+80×24 PTY launch showed the sample Outline and exited cleanly. Alpha 52 was
+removed so that Alpha 53 and 54 are the only two older bundles retained.
+Continue the actionable v1.0 backlog; human UAT remains open.
 
 ## Current checkpoint — independent secondary workspace author workflow — 30 November 2026
 
