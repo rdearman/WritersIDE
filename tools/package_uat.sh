@@ -151,7 +151,11 @@ PY
 
 (
   cd "$BUNDLE"
-  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  # The application writes to its disposable sample projects and isolated
+  # preferences during normal UAT. Checksum only immutable package files so
+  # launch, editing, and saving do not make the distribution manifest stale.
+  find . -type f ! -path './data/*' ! -path './preferences/*' ! -name SHA256SUMS -print0 \
+    | sort -z | xargs -0 sha256sum > SHA256SUMS
   sha256sum --check --quiet SHA256SUMS
 )
 echo "Packaged and checksum-verified: $BUNDLE"

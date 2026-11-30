@@ -12,7 +12,9 @@ The script builds the committed `HEAD` from a clean Git archive using
 `target/` build cache. It takes synthetic sample
 projects from the newest existing numbered Alpha bundle, creates isolated
 HOME and preference directories, writes a launcher and checklist, validates
-the sample SQLite databases, and creates/checks `SHA256SUMS`. It refuses to
+the sample SQLite databases, and creates/checks `SHA256SUMS` for immutable
+package files. Writable sample projects and preferences are excluded so normal
+UAT editing does not invalidate these distribution checksums. It refuses to
 overwrite an existing bundle. After a successful default packaging run it
 retains the new bundle and no more than the two newest older numbered bundles.
 
