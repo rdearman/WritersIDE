@@ -985,6 +985,72 @@ fn first_run_startup_chooser_can_be_persistently_disabled_and_auto_resume_last_p
             String::from_utf8_lossy(&result.stderr)
         );
     }
+
+    let restored = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("startup-chooser-restored")
+        .output()
+        .expect("verify the startup tutorial offer when a project is supplied directly");
+    assert!(
+        restored.status.success(),
+        "restored-project startup chooser failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&restored.stdout),
+        String::from_utf8_lossy(&restored.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Independent Pane Workflow");
+    let mut app = WriterApp::create_project(&project, "Independent Pane Workflow").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let arrival = app.create_scene(chapter, "Arrival", 0).unwrap();
+    app.create_scene(chapter, "Later", 1).unwrap();
+    let (_, hash) = app.load_scene_text(arrival).unwrap();
+    app.save_scene_text(arrival, Some(&hash), "Original manuscript passage.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("pane-buffer-workflow")
+        .output()
+        .expect("run the complete pane/buffer author journey through the production PTY");
+    assert!(
+        result.status.success(),
+        "pane-buffer author journey failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let text = reopened.load_scene_text(arrival).unwrap().0;
+    assert!(text.contains("Original manuscript passage."));
+    assert!(text.contains("#+TITLE: Reference notes"));
+    assert!(text.contains("Copied from the external reference."));
+    assert_eq!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .filter(|node| node.title == "Chapter One")
+            .count(),
+        1,
+        "pane-local navigation must not mutate the manuscript outline"
+    );
 }
 
 #[cfg(target_os = "linux")]

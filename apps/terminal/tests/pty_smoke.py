@@ -191,6 +191,8 @@ def main():
     research_context_menu = modes == ["research-context-menu"]
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
+    pane_buffer_workflow = modes == ["pane-buffer-workflow"]
+    startup_chooser_restored = modes == ["startup-chooser-restored"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
         else "screen" if modes == ["split-navigation-screen"]
@@ -263,6 +265,9 @@ def main():
     section_removal_rehome = modes == ["section-removal-rehome"]
     os.makedirs(isolated_home, exist_ok=True)
     os.makedirs(os.path.join(isolated_home, "tmp"), exist_ok=True)
+    if pane_buffer_workflow:
+        with open(os.path.join(isolated_home, "reference.org"), "w", encoding="utf-8") as reference:
+            reference.write("#+TITLE: Reference notes\n\nCopied from the external reference.\n")
     if (
         create_fiction
         or create_nonfiction
@@ -297,6 +302,7 @@ def main():
         or external_unicode_review
         or external_unicode_adopt
         or seed_session
+        or pane_buffer_workflow
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -306,6 +312,14 @@ def main():
             state_file.write(
                 '{"version":1,"welcome_seen":true,"tutorial_dismissed":true,'
                 '"tutorial_completed":false,"active_tutorial":null}'
+            )
+    if startup_chooser_restored:
+        onboarding = os.path.join(isolated_home, "config", "writers-ide")
+        os.makedirs(onboarding, exist_ok=True)
+        with open(os.path.join(onboarding, "tutorial-state.json"), "w", encoding="utf-8") as state_file:
+            state_file.write(
+                '{"version":1,"welcome_seen":true,"show_startup_chooser":true,'
+                '"tutorial_dismissed":false,"tutorial_completed":false,"active_tutorial":null}'
             )
     if recent_projects or startup_chooser or startup_auto_resume:
         recent_path = os.environ.get("WIDE_PTY_RECENT_PROJECT")
@@ -423,6 +437,23 @@ def main():
         visible = "".join("".join(rows).split())
         return all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers)
 
+    def wait_for_pane_title(number, title, timeout=5.0):
+        """Require the requested view name in the same pane-title row."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if len(rows) > 1 and any(
+                f"Pane {number}" in heading and title in heading
+                for heading in rows[1].split("┌")[1:]
+            ):
+                return True
+            read_for(0.1)
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
+        return len(rows) > 1 and any(
+            f"Pane {number}" in heading and title in heading
+            for heading in rows[1].split("┌")[1:]
+        )
+
     def wait_for_screen_absence(marker, timeout=5.0):
         """Wait until a marker is absent from the reconstructed current screen."""
         deadline = time.monotonic() + timeout
@@ -463,6 +494,38 @@ def main():
                 return True
             os.write(master, key)
             read_for(0.12)
+        return False
+
+    def move_outline_selection_to_title(title, attempts=40):
+        """Select a visible outline node using its current rendered order."""
+        for _ in range(attempts):
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            def outline_cell(row):
+                columns = row.split("││")
+                return columns[1] if len(columns) > 2 else ""
+
+            selected_index = next(
+                (index for index, row in enumerate(rows) if outline_cell(row).strip().startswith("▸")),
+                None,
+            )
+            target_index = next(
+                (
+                    index
+                    for index, row in enumerate(rows)
+                    if title in outline_cell(row)
+                    and outline_cell(row).strip().startswith(("▸", "▾", "[ ]", "[x]"))
+                ),
+                None,
+            )
+            if selected_index is None or target_index is None:
+                return False
+            if rows[selected_index] == rows[target_index]:
+                return True
+            key = b"\x1b[A" if selected_index > target_index else b"\x1b[B"
+            os.write(master, key)
+            # The production loop polls every 200 ms; wait through a complete
+            # input/render cycle so this test never queues navigation keys.
+            read_for(0.24)
         return False
 
     def move_outline_selection_to_manuscript_root(attempts=180):
@@ -657,7 +720,7 @@ def main():
             os.write(master, b"\x1c")
         read_for(1.0)
         if prefix_startup:
-            if not wait_for_screen_fragments((b"Window prefix",), timeout=5.0):
+            if not wait_for_screen_fragments((b"Pane prefix",), timeout=5.0):
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
                 if finished_pid == child_pid and os.WIFSIGNALED(status):
                     raise AssertionError("startup Ctrl+Backslash terminated the process with a signal")
@@ -678,6 +741,193 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after the startup prefix check")
             print("PTY startup-prefix workflow passed: early ASCII 0x1C queued safely, prefix cancelled, and terminal restored.")
+            return
+        if startup_chooser_restored:
+            if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=3.0):
+                raise AssertionError(
+                    "the startup chooser was skipped while explicitly opening a restored project; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Esc did not leave the startup chooser and reveal the restored project")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after restored-project tutorial verification")
+            print("PTY startup chooser passed with an explicit restored project and persistent opt-out support.")
+            return
+        if pane_buffer_workflow:
+            set_size(master, 34, 140)
+            screen_rows, screen_columns = 34, 140
+            read_for(0.25)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.2):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=0.25):
+                show_outline_tree_presentation()
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0):
+                    raise AssertionError("the existing manuscript document did not open")
+            if not wait_for_screen_fragments((b"Original manuscript passage.",), timeout=3.0):
+                raise AssertionError("the original editor buffer was not visible before splitting")
+
+            # Split via the actual window prefix. The empty scratch pane must
+            # appear to the right while pane 1 retains keyboard focus.
+            split_start = len(output)
+            os.write(master, b"\x1cV")
+            if not wait_for_screen_fragments(
+                (b"Split side-by-side", b"Pane 1", b"focused", b"Pane 2", b"Scratch buffer"),
+                split_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "side-by-side split did not preserve pane 1 focus and create an empty scratch buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            pane_rows = terminal_snapshot(output, screen_rows, screen_columns)
+            # Inspect pane regions separately: a terminal row contains both
+            # panes, so global row text cannot establish which pane owns focus
+            # or content.
+            left_region = "\n".join(row[: screen_columns // 2] for row in pane_rows)
+            right_region = "\n".join(row[screen_columns // 2 :] for row in pane_rows)
+            if "Pane 1 · focused" not in left_region:
+                raise AssertionError("rendered pane 1 region does not show focus")
+            if "focused" in right_region or "Original manuscript passage" in right_region:
+                raise AssertionError("new scratch pane stole focus or inherited the source buffer")
+
+            # Explicitly focus pane 2, then open an external Org file into that
+            # focused pane through File > Open Text File.
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Pane 2", b"Scratch buffer", b"focused"), timeout=3.0):
+                raise AssertionError("direct pane focus did not activate the empty scratch buffer")
+            file_menu = open_global_menu_category("File")
+            select_visible_menu_item("Open Text File…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Text File", b"Folder contents"), file_menu, timeout=3.0):
+                raise AssertionError("File > Open Text File did not open the reusable browser")
+            os.write(master, b"\t")  # focus the file list
+            read_for(0.25)
+            for _ in range(4):  # visible home folders precede reference.org
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            browser_screen = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any("reference.org" in row and "▸" in row for row in browser_screen):
+                raise AssertionError("the external reference file was not selectable in the browser")
+            os.write(master, b"\r")  # Select filename into the dialogue field.
+            read_for(0.15)
+            os.write(master, b"\r")  # Confirm opening the read-only text buffer.
+            if not wait_for_screen_fragments(
+                (b"Pane 3", b"Copied from the external", b"reference."), timeout=4.0
+            ):
+                raise AssertionError(
+                    "external text did not open read-only in the focused pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            # Copy the source in the read-only pane using WIDE's internal
+            # clipboard, then paste into the separate manuscript buffer.
+            os.write(master, b"\x01\x03")  # Ctrl+A, Ctrl+C
+            if not wait_for_screen_fragments((b"Copied",), timeout=2.0):
+                raise AssertionError("copying selected external reference text did not report success")
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
+                raise AssertionError("focusing pane 1 changed its original document buffer")
+            os.write(master, b"\x1b[F")  # End
+            read_for(0.15)
+            os.write(master, b"\r")  # Start a new paragraph.
+            read_for(0.15)
+            os.write(master, b"\x16")  # Paste the internal clipboard.
+            if not wait_for_screen_fragments((b"Copied from the external reference",), timeout=3.0):
+                raise AssertionError(
+                    "the internal clipboard did not paste into the focused manuscript pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x13")  # Save.
+            if not wait_for_screen_fragments(
+                (b"Original manuscript passage.", b"Copied from the external reference", b"Saved"),
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "cross-pane paste did not edit and save the manuscript buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            # Focus cycling must return to the unchanged read-only source, and
+            # closing that pane must reveal the saved project pane again.
+            os.write(master, b"\x1c3")
+            if not wait_for_screen_fragments((b"Pane 3", b"Copied from the external", b"reference."), timeout=3.0):
+                raise AssertionError("returning to pane 3 lost or modified the external buffer")
+            os.write(master, b"\x1cX")
+            if not wait_for_screen_fragments((b"Pane 2", b"Scratch buffer", b"focused"), timeout=3.0):
+                raise AssertionError("closing the external-file pane did not preserve the other author-created pane")
+            os.write(master, b"\x1cX")  # Explicitly close the author-created scratch pane.
+            if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
+                raise AssertionError("explicitly closing pane 2 did not restore the manuscript pane")
+
+            # Escape back to the outline, then test the named vertical split
+            # and two independently selected Outline views.
+            os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the editor did not return to its originating Outline")
+            vertical_menu = open_global_menu_category("View")
+            select_visible_menu_item("Split top-to-bottom")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split top-to-bottom", b"Pane 1", b"Pane 2", b"Scratch buffer"), vertical_menu, timeout=3.0):
+                raise AssertionError("top-to-bottom split did not keep Outline focus and add a scratch buffer")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments(("Pane 2 · focused · Scratch buffer".encode(),), timeout=3.0):
+                raise AssertionError("pane 2 could not receive focus after the vertical split")
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline"), view_menu, timeout=4.0):
+                raise AssertionError("a full interactive Outline could not be opened in pane 2")
+            selection_deadline = time.monotonic() + 8.0
+            second_selection = ""
+            while time.monotonic() < selection_deadline:
+                selected_rows = [
+                    row.strip()
+                    for row in terminal_snapshot(output, screen_rows, screen_columns)
+                    if row.strip("│ ").startswith("▸")
+                ]
+                second_selection = next((row for row in selected_rows if "Later" in row), "")
+                if second_selection:
+                    break
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            if not second_selection:
+                raise AssertionError("the Outline in pane 2 could not select a different manuscript item")
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments(("Pane 1 · Outline · focused".encode(),), timeout=3.0):
+                raise AssertionError("pane 1 did not receive focus after explicit pane selection")
+            current_rows = terminal_snapshot(output, screen_rows, screen_columns)
+            pane1_start = next((row.find("Pane 1 · Outline · focused") for row in current_rows if "Pane 1 · Outline · focused" in row), -1)
+            first_selection = next(
+                (row[:pane1_start + 65].strip() for row in current_rows if pane1_start >= 0 and "Arrival" in row[:pane1_start + 65]),
+                "",
+            )
+            if not second_selection or not first_selection or second_selection == first_selection:
+                raise AssertionError(
+                    f"duplicate Outline panes did not preserve independent selections: {first_selection!r}, {second_selection!r}; "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after the pane-buffer workflow")
+            if open(os.path.join(isolated_home, "reference.org"), encoding="utf-8").read() != "#+TITLE: Reference notes\n\nCopied from the external reference.\n":
+                raise AssertionError("opening/copying external reference text modified the source file")
+            print("PTY pane-buffer workflow passed: scratch split retains focus, external text stays read-only, pane focus/copy/save/close and duplicate Outline state work.")
             return
         if three_pane_reopen:
             set_size(master, 60, 180)
@@ -723,21 +973,38 @@ def main():
             if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
                 raise AssertionError("three-pane journey could not select Scene One in the outline")
 
-            # Keep pane 1 as the outliner, then create an editor for Scene One
-            # in pane 2 through the ordinary split and Enter workflow.
+            # Keep pane 1 as the outliner. New panes intentionally start as
+            # author-owned scratch buffers, so open a manuscript document in
+            # pane 2 through the normal Navigate command.
             os.write(master, b"\x1cV")
-            if not wait_for_screen_fragments((b"Pane 2", b"Outline"), timeout=3.0):
-                raise AssertionError("the first split did not retain an interactive Outline")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("the first split did not create its independent scratch buffer")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+                raise AssertionError("pane 2 did not receive focus before choosing Scene One")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Editor", b"Scene One"), timeout=3.0):
-                raise AssertionError("Scene One did not open in pane 2")
+            if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene One"), timeout=3.0):
+                raise AssertionError("Navigate did not offer Scene One for pane 2")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Original Scene One passage.",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Scene One did not open in pane 2; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             # Split the editor and choose another document through the
             # ordinary Navigate command. Each pane must own a separate live
             # manuscript buffer, even though the initial split duplicates it.
             os.write(master, b"\x1cV")
-            if not wait_for_screen_fragments((b"Pane 3", b"Editor"), timeout=3.0):
-                raise AssertionError("splitting the editor did not create pane 3")
+            if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
+                raise AssertionError("splitting the editor did not create pane 3's independent scratch buffer")
+            os.write(master, b"\x1c3")
+            if not wait_for_screen_fragments(("Pane 3 · focused".encode(),), timeout=3.0):
+                raise AssertionError("pane 3 did not receive focus before choosing Scene Two")
             open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
             os.write(master, b"\r")
@@ -746,7 +1013,9 @@ def main():
             ):
                 raise AssertionError("Navigate did not offer independent scene selection in pane 3")
             os.write(master, b"\x1b[B\r")
-            if not wait_for_screen_fragments((b"Editor", b"Scene Two"), timeout=3.0):
+            if not wait_for_pane_title(3, "Scene Two", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Original Scene Two passage.",), timeout=3.0
+            ):
                 raise AssertionError("Scene Two did not open in pane 3")
             os.write(master, b" PANE-THREE-EDIT")
             os.write(master, b"\x13")
@@ -778,8 +1047,11 @@ def main():
             # Return to the original unified outline while the two separate
             # editor documents remain assigned to their own panes.
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Pane 1", b"Outline"), timeout=3.0):
-                raise AssertionError("pane 1 did not restore the functional Outline")
+            if not wait_for_screen_fragments((b"Focused pane 1", b"Outline"), timeout=3.0):
+                raise AssertionError(
+                    "pane 1 did not restore the functional Outline; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not wait_for_screen_fragments((b"Scene One", b"Scene Two", b"Chapter Six"), timeout=3.0):
                 raise AssertionError("the unified Outline lost manuscript structure beside two editors")
 
@@ -788,17 +1060,46 @@ def main():
             # already-created Chapter Six while their editor panes retain the
             # same document identities.
             for scene_title in ("Scene One", "Scene Two"):
-                direction = "up" if scene_title == "Scene Two" else "down"
-                if not move_outline_selection_until(lambda row, title=scene_title: title in row, direction):
-                    raise AssertionError(f"Outline could not select {scene_title} for restructuring")
+                if not move_outline_selection_to_title(scene_title):
+                    raise AssertionError(
+                        f"Outline could not select {scene_title} for restructuring; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not wait_for_screen_fragments((f"▸ [ ] {scene_title}".encode(),), timeout=0.3):
+                    visible_rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    selected_row = next(
+                        (row for row in visible_rows if row.split("││")[1].strip().startswith("▸")),
+                        "<none>",
+                    )
+                    target_row = next(
+                        (
+                            row
+                            for row in visible_rows
+                            if scene_title in row.split("││")[1]
+                            and row.split("││")[1].strip().startswith(("▸", "▾", "[ ]", "[x]"))
+                        ),
+                        "<none>",
+                    )
+                    raise AssertionError(
+                        f"the outline did not visibly select {scene_title} before opening its menu: "
+                        + repr((selected_row, target_row))
+                    )
                 move_start = open_outline_menu()
+                if not wait_for_screen_fragments((f"▸ [ ] {scene_title}".encode(),), timeout=0.3):
+                    raise AssertionError(
+                        f"opening the Outline menu changed the selected node from {scene_title}: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 select_visible_menu_item("Move To…")
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Move", b"Chapter One", b"Chapter Six"), move_start, timeout=3.0):
                     raise AssertionError(f"Move To did not offer chapter destinations for {scene_title}")
                 os.write(master, b"\x1b[B\r")  # Chapter One → Chapter Six.
                 if not wait_for_screen_fragments((b"Moved scene to Chapter Six",), move_start, timeout=3.0):
-                    raise AssertionError(f"Outline did not confirm moving {scene_title} to Chapter Six")
+                    raise AssertionError(
+                        f"Outline did not confirm moving {scene_title} to Chapter Six; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
 
             if not wait_for_screen_fragments((b"Chapter Six", b"Scene One", b"Scene Two"), timeout=3.0):
                 raise AssertionError("the Outline did not show both scenes under the destination chapter")
@@ -835,8 +1136,11 @@ def main():
             # Split the actual editor, then change only the new pane to the
             # interactive Outline workspace through the normal View menu.
             os.write(master, b"\x1cV")
-            if not wait_for_screen_fragments((b"Split side by side",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Split side-by-side",), timeout=3.0):
                 raise AssertionError("window prefix did not create the second editor pane")
+            os.write(master, b"\x1c2")  # Splitting retains focus on pane 1.
+            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+                raise AssertionError("the new pane could not receive explicit focus")
             menu_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.2)
@@ -857,6 +1161,8 @@ def main():
                     "split pane did not show a functional Outline alongside the manuscript; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if not wait_for_pane_title(2, "Outline", timeout=1.0):
+                raise AssertionError("Switch View left Pane 2 on its scratch buffer")
 
             # Scene Cards is also the full functional workspace in a pane:
             # toggle the selected scene's publication inclusion, then return
@@ -869,7 +1175,7 @@ def main():
                 raise AssertionError("View menu did not offer Scene Cards in the split Outline")
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"Scene Cards", b"Arrival"), cards_menu_start, timeout=3.0):
+            if not wait_for_pane_title(2, "Scene Cards", timeout=3.0):
                 raise AssertionError("split pane did not render the normal Scene Cards workspace")
             os.write(master, b" ")
             if not wait_for_screen_fragments((b"Excluded", b"Arrival"), cards_menu_start, timeout=3.0):
@@ -882,7 +1188,7 @@ def main():
                 raise AssertionError("View menu did not offer Outline from split Scene Cards")
             select_visible_menu_item("Show Outline Tree")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Arrival"), cards_outline_menu, timeout=3.0):
+            if not wait_for_pane_title(2, "Outline", timeout=3.0):
                 raise AssertionError("the split Scene Cards pane did not return to interactive Outline")
 
             # Switch View lists all registered workspaces. Check another
@@ -898,10 +1204,8 @@ def main():
             if not wait_for_screen_fragments((b"Switch View >",), character_view_start, timeout=3.0):
                 raise AssertionError("Switch View selector did not open in the split pane")
             os.write(master, b"Characters\r")
-            if not wait_for_screen_fragments(
-                (b"Pane 2", b"Characters", b"Mira Vale"),
-                character_view_start,
-                timeout=3.0,
+            if not wait_for_pane_title(2, "Characters", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Mira Vale",), character_view_start, timeout=3.0
             ):
                 raise AssertionError(
                     "registered Characters workspace was not functional in the split pane; screen: "
@@ -921,8 +1225,8 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"Outline\r")
-            if not wait_for_screen_fragments(
-                (b"Pane 2", b"Outline", b"Arrival"), return_outline_start, timeout=3.0
+            if not wait_for_pane_title(2, "Outline", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Arrival",), return_outline_start, timeout=3.0
             ):
                 raise AssertionError("Characters pane could not return to the functional Outline")
 
@@ -941,9 +1245,16 @@ def main():
             select_visible_menu_item("Switch View…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Switch View >",), primary_outline_start, timeout=3.0):
-                raise AssertionError("pane 1 could not switch to the manuscript outline")
+                raise AssertionError(
+                    "pane 1 could not open Switch View from the manuscript editor; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
+                )
             os.write(master, b"Outline\r")
-            if not wait_for_screen_fragments((b"Pane 1", b"Outline", b"Arrival"), primary_outline_start, timeout=3.0):
+            if not wait_for_pane_title(1, "Outline", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Arrival",), primary_outline_start, timeout=3.0
+            ):
                 raise AssertionError("pane 1 did not restore Arrival in the interactive outline")
             insertion_start = len(output)
             menu_start = open_outline_menu()
@@ -962,11 +1273,20 @@ def main():
                 raise AssertionError("the newly created scene could not be reordered before Later")
             os.write(master, b"\x1c2")
             identity_restore_start = len(output)
-            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Later"), identity_restore_start, timeout=3.0):
+            if not wait_for_pane_title(2, "Outline", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Later",), identity_restore_start, timeout=3.0
+            ):
                 raise AssertionError("pane 2 lost its Later selection after the outline rows shifted")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Editor", b"Later", b"Mira found the sealed letter."), identity_restore_start, timeout=3.0):
-                raise AssertionError("pane 2 restored a row number instead of the selected Later scene")
+            if not wait_for_pane_title(2, "Later", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Mira found the sealed letter.",), identity_restore_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "pane 2 restored a row number instead of the selected Later scene; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
+                )
             pane_outline_start = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
@@ -976,7 +1296,9 @@ def main():
             if not wait_for_screen_fragments((b"Switch View >",), pane_outline_start, timeout=3.0):
                 raise AssertionError("pane 2 could not return from Later to its outline")
             os.write(master, b"Outline\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"Later"), pane_outline_start, timeout=3.0):
+            if not wait_for_pane_title(2, "Outline", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Later",), pane_outline_start, timeout=3.0
+            ):
                 raise AssertionError("pane 2 did not retain the Later selection after reopening Outline")
 
             # Pane management remains available from the Outline workspace
@@ -985,9 +1307,9 @@ def main():
             os.write(master, b"\x1b[21~")
             read_for(0.15)
             os.write(master, b"\x1b[C" * 5)
-            if not wait_for_screen_fragments((b"Split Side by Side",), outline_view_menu, timeout=3.0):
-                raise AssertionError("View > Split Side by Side disappeared in the Outline workspace")
-            select_visible_menu_item("Split Side by Side")
+            if not wait_for_screen_fragments((b"Split side-by-side",), outline_view_menu, timeout=3.0):
+                raise AssertionError("View > Split side-by-side disappeared in the Outline workspace")
+            select_visible_menu_item("Split side-by-side")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Pane 3", b"Outline"), outline_view_menu, timeout=3.0):
                 raise AssertionError("Outline could not be split from its ordinary View menu")
@@ -1009,7 +1331,9 @@ def main():
                 raise AssertionError("the independent Outline could not navigate to the Later scene")
             editor_start = len(output)
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Editor", b"Later", b"Mira found the sealed letter."), editor_start, timeout=3.0):
+            if not wait_for_pane_title(2, "Later", timeout=3.0) or not wait_for_screen_fragments(
+                (b"Mira found the sealed letter.",), editor_start, timeout=3.0
+            ):
                 raise AssertionError(
                     "opening a second scene from the split Outline did not enter that scene's editor; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -1125,10 +1449,16 @@ def main():
                 raise AssertionError("Scene One did not open in the primary pane")
 
             start = open_global_menu_category("View")
-            select_visible_menu_item("Split Side by Side")
+            select_visible_menu_item("Split side-by-side")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"Editor"), start, timeout=3.0):
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
                 raise AssertionError("the secondary editor pane did not open")
+
+            # Split retains focus in the source pane. Explicitly select pane 2
+            # before opening a different scene or changing its workspace.
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Focused pane 2",), timeout=3.0):
+                raise AssertionError("the new pane did not receive focus before opening Scene Two")
 
             start = open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -1136,7 +1466,9 @@ def main():
             if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene Two"), start, timeout=3.0):
                 raise AssertionError("the secondary pane could not select a distinct scene")
             os.write(master, b"\x1b[B\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"SECONDARY-PANE-ANCHOR"), start, timeout=3.0):
+            if not wait_for_pane_title(2, "Scene Two", timeout=3.0) or not wait_for_screen_fragments(
+                (b"SECONDARY-PANE-ANCHOR",), start, timeout=3.0
+            ):
                 raise AssertionError("Scene Two did not become the secondary pane's document")
 
             start = open_global_menu_category("View")
@@ -1145,7 +1477,7 @@ def main():
             if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
                 raise AssertionError("the secondary pane could not open Switch View")
             os.write(master, b"Research\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"Research"), timeout=3.0):
+            if not wait_for_pane_title(2, "Research", timeout=3.0):
                 raise AssertionError(
                     "Research did not open in the focused secondary pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -1161,10 +1493,17 @@ def main():
                 raise AssertionError("the secondary pane's Research menu did not create its note")
 
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Focused pane 1", b"Editor", b"PRIMARY-PANE-ANCHOR"), timeout=3.0):
-                raise AssertionError("pane 1 lost its independent editor while pane 2 was in Research")
+            if not wait_for_screen_fragments((b"Focused pane 1",), timeout=3.0) or not wait_for_pane_title(
+                1, "Editor", timeout=3.0
+            ) or not wait_for_screen_fragments((b"PRIMARY-PANE-ANCHOR",), timeout=3.0):
+                raise AssertionError(
+                    "pane 1 lost its independent editor while pane 2 was in Research; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Focused pane 2", b"Research", b"Secondary Pane Research"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Focused pane 2",), timeout=3.0) or not wait_for_pane_title(
+                2, "Research", timeout=3.0
+            ) or not wait_for_screen_fragments((b"Secondary Pane Research",), timeout=3.0):
                 raise AssertionError("pane 2 did not restore its independent Research workspace")
 
             start = open_global_menu_category("View")
@@ -1173,13 +1512,17 @@ def main():
             if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
                 raise AssertionError("the secondary pane could not return to its scene editor")
             os.write(master, b"Editor\r")
-            if not wait_for_screen_fragments((b"Pane 2", b"SECONDARY-PANE-ANCHOR"), start, timeout=3.0):
+            if not wait_for_pane_title(2, "Scene Two", timeout=3.0) or not wait_for_screen_fragments(
+                (b"SECONDARY-PANE-ANCHOR",), start, timeout=3.0
+            ):
                 raise AssertionError("the secondary pane did not restore Scene Two after Research")
             os.write(master, b"\x1b[F SECONDARY-EDITOR-EDIT\x13")
             if not wait_for_screen_fragments((b"SECONDARY-EDITOR-EDIT", b"Saved at"), timeout=4.0):
                 raise AssertionError("the secondary editor did not accept and save its own document edit")
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Pane 1", b"PRIMARY-PANE-ANCHOR"), timeout=3.0):
+            if not wait_for_pane_title(1, "Editor", timeout=3.0) or not wait_for_screen_fragments(
+                (b"PRIMARY-PANE-ANCHOR",), timeout=3.0
+            ):
                 raise AssertionError("returning from pane 2 changed pane 1's independent document")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
@@ -2520,12 +2863,15 @@ def main():
             os.write(master, b"\x1b[21~")  # F10, then View menu
             read_for(0.2)
             os.write(master, b"\x1b[C" * 5)
-            if not wait_for_screen_fragments((b"Split Side by Side",), start, timeout=2.0):
-                raise AssertionError("single-pane View menu did not offer Split Side by Side")
-            select_visible_menu_item("Split Side by Side")
+            if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=2.0):
+                raise AssertionError("single-pane View menu did not offer Split side-by-side")
+            select_visible_menu_item("Split side-by-side")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Split side by side",), start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
                 raise AssertionError("View menu did not create the second pane")
+            os.write(master, b"\x1c2")  # Splitting retains focus on pane 1.
+            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+                raise AssertionError("the new pane could not receive focus for Scene Cards")
 
             start = len(output)
             os.write(master, b"\x1b[21~")
@@ -2542,17 +2888,17 @@ def main():
             # view must offer a named route back to the interactive outline.
             start = len(output)
             os.write(master, b"\x1c")  # Ctrl+Backslash is the prefix alone.
-            if not wait_for_screen_fragments((b"Window prefix",), start, timeout=2.0):
+            if not wait_for_screen_fragments((b"Pane prefix",), start, timeout=2.0):
                 raise AssertionError("window-management prefix did not activate before pane 1")
             os.write(master, b"1")  # independent second event, never a literal plus
             if not wait_for_screen_fragments((b"Focused pane 1",), start, timeout=2.0):
                 raise AssertionError("Ctrl+Backslash then 1 did not focus pane 1")
             start = len(output)
             os.write(master, b"\x1c")
-            if not wait_for_screen_fragments((b"Window prefix",), start, timeout=2.0):
+            if not wait_for_screen_fragments((b"Pane prefix",), start, timeout=2.0):
                 raise AssertionError("window-management prefix did not activate before close")
             os.write(master, b"x")
-            if not wait_for_screen_fragments((b"Window closed",), start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Pane closed",), start, timeout=3.0):
                 raise AssertionError("could not close pane 1 and leave Scene Cards open")
 
             start = len(output)
@@ -2611,10 +2957,13 @@ def main():
                 raise AssertionError("Scene One did not open in the manuscript editor")
 
             start = open_global_menu_category("View")
-            select_visible_menu_item("Split Side by Side")
+            select_visible_menu_item("Split side-by-side")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Split side by side",), start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
                 raise AssertionError("View menu did not split the manuscript editor")
+            os.write(master, b"\x1c2")  # Keep the original scene in pane 1.
+            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+                raise AssertionError("pane 2 did not receive focus before choosing its scene")
 
             start = open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -2662,7 +3011,7 @@ def main():
                 raise AssertionError("Edit > Copy did not copy pane 2's selected manuscript text")
 
             os.write(master, b"\x1c")
-            if not wait_for_screen_fragments((b"Window prefix",), timeout=2.0):
+            if not wait_for_screen_fragments((b"Pane prefix",), timeout=2.0):
                 raise AssertionError("window prefix did not activate before focusing pane 1")
             os.write(master, b"1")
             if not wait_for_screen_fragments((b"Focused pane 1", b"FIRST-PROSE-ANCHOR"), timeout=3.0):
@@ -2676,7 +3025,7 @@ def main():
                 raise AssertionError("cross-pane paste did not save from pane 1")
 
             os.write(master, b"\x1c")
-            if not wait_for_screen_fragments((b"Window prefix",), timeout=2.0):
+            if not wait_for_screen_fragments((b"Pane prefix",), timeout=2.0):
                 raise AssertionError("window prefix did not activate before focusing pane 2")
             os.write(master, b"2")
             if not wait_for_screen_fragments(
@@ -3005,8 +3354,12 @@ def main():
                 (b"Selected all text in the read-only reference",), edit_select_all_start, timeout=3.0
             ):
                 raise AssertionError("Edit > Select All did not select the read-only reference")
-            os.write(master, b"\x1b[1;5H\x1b[B")  # Ctrl+Home, then move the read-only caret down.
-            read_for(0.2)
+            os.write(master, b"\x1b[A")  # Move from the end of line two to line one.
+            if not wait_for_screen_fragments((b"line 1, column 19",), timeout=2.0):
+                raise AssertionError("Up did not move the external reference caret: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments((b"line 2, column 19" + " · read-only".encode(),), timeout=2.0):
+                raise AssertionError("Down did not advance the external reference caret: " + repr(terminal_snapshot(output, 24, 80)))
             rows = terminal_snapshot(output, 24, 80)
             second_line = next((row for row in rows if "REFERENCE-LINE-TWO" in row), "")
             if not second_line or ">" not in second_line[:second_line.index("REFERENCE-LINE-TWO")]:
@@ -3298,15 +3651,15 @@ def main():
                 # Keep the multiplexer probe focused on the raw prefix path;
                 # F10 and Escape may be intercepted by the host layer.
                 os.write(master, b"\x1c")
-                if not wait_for_normalized_fragments((b"Window prefix",), timeout=3.0):
+                if not wait_for_normalized_fragments((b"Pane prefix",), timeout=3.0):
                     raise AssertionError(f"{pty_wrapper} did not forward ASCII 0x1C")
                 os.write(master, b"v")
                 if not wait_for_normalized_fragments(
-                    (b"Split side by side",), timeout=3.0
+                    (b"Split side-by-side",), timeout=3.0
                 ):
                     raise AssertionError(f"{pty_wrapper} did not forward the separate V command")
                 os.write(master, b"\x1c")
-                if not wait_for_normalized_fragments((b"Window prefix",), timeout=3.0):
+                if not wait_for_normalized_fragments((b"Pane prefix",), timeout=3.0):
                     raise AssertionError(f"{pty_wrapper} did not reactivate ASCII 0x1C")
                 os.write(master, b"\x31")
                 if not wait_for_normalized_fragments(
@@ -3334,14 +3687,14 @@ def main():
             read_for(0.2)
             os.write(master, b"\x1b[C" * 5)  # View
             if not wait_for_screen_fragments(
-                (b"Window Commands", b"Ctrl+\\"), split_start, timeout=2.0
+                (b"Pane Commands", b"Ctrl+\\"), split_start, timeout=2.0
             ):
                 raise AssertionError(
                     "View menu did not show the window command and canonical Ctrl+Backslash label"
                 )
-            select_visible_menu_item("Split Side by Side")
+            select_visible_menu_item("Split side-by-side")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Split side by side",), split_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Split side-by-side",), split_start, timeout=3.0):
                 raise AssertionError(
                     "Window split did not open a second pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -3349,9 +3702,19 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
                 )
 
-            # The split opens with the second view focused. Scroll it beyond
-            # the first pane's viewport and verify both independent positions
-            # are visible together on the reconstructed terminal screen.
+            # Splitting retains focus on the original pane. Explicitly focus
+            # pane 2 before scrolling its independent viewport.
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+                raise AssertionError("pane 2 could not receive focus after the split")
+            navigate_start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Scene in Focused Pane",), navigate_start, timeout=3.0):
+                raise AssertionError("Navigate did not offer scene selection in pane 2")
+            os.write(master, b"\r")  # Open the selected Harbour scene in pane 2.
+            if not wait_for_screen_fragments((b"PANE-LINE-00",), navigate_start, timeout=3.0):
+                raise AssertionError("pane 2 did not open the selected manuscript before scrolling")
             os.write(master, b"\x1b[6~" * 3)  # Page Down in the focused second view
             read_for(0.3)
             rows = terminal_snapshot(output, 24, 80)
@@ -3366,7 +3729,7 @@ def main():
             def send_window_prefix():
                 start = len(output)
                 os.write(master, b"\x1c")  # ASCII FS: Ctrl+Backslash (Crossterm decodes Ctrl+4)
-                if not wait_for_screen_fragments((b"Window prefix",), start, timeout=3.0):
+                if not wait_for_screen_fragments((b"Pane prefix",), start, timeout=3.0):
                     finished, status = os.waitpid(child_pid, os.WNOHANG)
                     if finished == child_pid and os.WIFSIGNALED(status):
                         raise AssertionError(
@@ -3419,8 +3782,12 @@ def main():
 
             operation_start = send_window_prefix()
             os.write(master, b"h")
-            if not wait_for_screen_fragments((b"Split top and bottom",), operation_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Split top-to-bottom",), operation_start, timeout=3.0):
                 raise AssertionError("Ctrl+Backslash, H did not create a horizontal split")
+            focus_start = send_window_prefix()
+            os.write(master, b"3")
+            if not wait_for_screen_fragments((b"Focused pane 3",), focus_start, timeout=3.0):
+                raise AssertionError("new pane 3 did not receive direct focus")
             focus_start = send_window_prefix()
             os.write(master, b"\x1b[A")
             if not wait_for_screen_fragments((b"Focused pane above",), focus_start, timeout=3.0):
@@ -3501,19 +3868,22 @@ def main():
             os.write(master, b"\x1b[21~")  # F10: menu fallback
             read_for(0.2)
             os.write(master, b"\x1b[C" * 5)  # View
-            select_visible_menu_item("Next Window")
+            select_visible_menu_item("Pane Commands…")
             os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pane prefix",), focus_start, timeout=3.0):
+                raise AssertionError("View > Pane Commands did not activate the pane prefix")
+            os.write(master, b"\t")
             if not wait_for_screen_fragments((b"Focused next window",), focus_start, timeout=3.0):
-                raise AssertionError("View > Next Window did not transfer pane focus")
+                raise AssertionError("View > Pane Commands > Tab did not transfer pane focus")
 
             operation_start = len(output)
             operation_start = send_window_prefix()
             os.write(master, b"x")
-            if not wait_for_screen_fragments((b"Window closed",), operation_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Pane closed",), operation_start, timeout=3.0):
                 raise AssertionError("prefix followed by X did not close the focused pane")
             operation_start = send_window_prefix()
             os.write(master, b"v")
-            if not wait_for_screen_fragments((b"Split side by side",), operation_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Split side-by-side",), operation_start, timeout=3.0):
                 raise AssertionError("prefix followed by V did not split the focused pane")
 
             help_start = send_window_prefix()

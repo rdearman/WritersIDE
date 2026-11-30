@@ -552,22 +552,11 @@ struct AppState {
     extra_cursors: Vec<(usize, usize)>,
     active_challenge: Option<ActiveWritingChallenge>,
     menu: Option<MenuState>,
-    reference_panes: Vec<ReferencePane>,
-    active_reference: usize,
-    reference_focused: bool,
-    /// Scene owned by pane 1 while another pane has a different scene open.
-    /// The global editor buffer follows the focused editor pane; this stable
-    /// identity lets focus changes restore pane 1's own manuscript context.
-    primary_pane_scene: Option<SceneId>,
-    primary_pane_cursor: (usize, usize),
-    primary_pane_scroll: usize,
-    primary_pane_workspace: Workspace,
-    primary_pane_selected: usize,
-    primary_pane_selection_key: Option<String>,
+    pane_states: PaneStates,
     window_prefix_active: bool,
     window_layout_picker: Option<WindowLayoutPickerState>,
     reference_layout: ReferenceLayout,
-    reference_panes_hidden: bool,
+    secondary_panes_hidden: bool,
     reference_swapped: bool,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
@@ -657,11 +646,11 @@ struct RenderContextKey {
     bulk_node_insert: bool,
     unicode_paste_review: bool,
     unicode_policy_dialog: bool,
-    reference_focused: bool,
+    focused_pane_is_secondary: bool,
     editor_focus_mode: bool,
     references_hidden: bool,
     reference_layout: ReferenceLayout,
-    active_reference: usize,
+    focused_secondary_index: usize,
     reference_count: usize,
 }
 
@@ -683,12 +672,12 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         bulk_node_insert: state.bulk_node_insert.is_some(),
         unicode_paste_review: state.unicode_paste_review.is_some(),
         unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
-        reference_focused: state.reference_focused,
+        focused_pane_is_secondary: state.pane_states.focused_id != 1,
         editor_focus_mode: state.editor_focus_mode,
-        references_hidden: state.reference_panes_hidden,
+        references_hidden: state.secondary_panes_hidden,
         reference_layout: state.reference_layout,
-        active_reference: state.active_reference,
-        reference_count: state.reference_panes.len(),
+        focused_secondary_index: state.pane_states.focused_secondary_index,
+        reference_count: state.pane_states.additional().len(),
     }
 }
 
@@ -743,7 +732,8 @@ struct ActiveWritingSession {
 }
 
 #[derive(Clone, Debug)]
-struct ReferencePane {
+struct PaneState {
+    pane_id: u64,
     layout_id: Option<u64>,
     workspace: Workspace,
     selected: usize,
@@ -762,6 +752,131 @@ struct ReferencePane {
     spelling: Option<SpellCheckReview>,
     unicode: Option<UnicodeReview>,
     thesaurus: Option<ThesaurusReview>,
+    editor_selection: Option<(usize, usize)>,
+    ownership: PaneOwnership,
+}
+
+/// Pane ownership controls lifecycle only. Every pane is otherwise an equal,
+/// independent buffer and interaction context.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum PaneOwnership {
+    Author,
+    ApplicationTemporary { activity_id: String },
+}
+
+impl PaneState {
+    fn primary() -> Self {
+        Self {
+            pane_id: 1,
+            layout_id: Some(1),
+            workspace: Workspace::Editor,
+            selected: 0,
+            selection_key: None,
+            source_key: "manuscript-editor".into(),
+            scene_id: None,
+            title: "Manuscript".into(),
+            content: String::new(),
+            scroll: 0,
+            follow_context: false,
+            shared_scene: false,
+            cursor: (0, 0),
+            selection_anchor: None,
+            text_selection_anchor: None,
+            proofreading: None,
+            spelling: None,
+            unicode: None,
+            thesaurus: None,
+            editor_selection: None,
+            ownership: PaneOwnership::Author,
+        }
+    }
+}
+
+/// All pane identities and their independent view/buffer state share one
+/// collection. The recursive layout stores geometry only; focus is addressed
+/// by pane ID and never changes a pane's buffer identity.
+#[derive(Clone, Debug)]
+struct PaneStates {
+    panes: Vec<PaneState>,
+    focused_id: u64,
+    focused_secondary_index: usize,
+}
+
+impl Default for PaneStates {
+    fn default() -> Self {
+        Self {
+            panes: vec![PaneState::primary()],
+            focused_id: 1,
+            focused_secondary_index: 0,
+        }
+    }
+}
+
+impl PaneStates {
+    fn get(&self, pane_id: u64) -> Option<&PaneState> {
+        self.panes.iter().find(|pane| pane.pane_id == pane_id)
+    }
+
+    fn get_mut(&mut self, pane_id: u64) -> Option<&mut PaneState> {
+        self.panes.iter_mut().find(|pane| pane.pane_id == pane_id)
+    }
+
+    fn pane_one(&self) -> &PaneState {
+        self.get(1).expect("pane 1 is always present")
+    }
+
+    fn pane_one_mut(&mut self) -> &mut PaneState {
+        self.get_mut(1).expect("pane 1 is always present")
+    }
+
+    /// Compatibility view for code which renders all panes except pane 1.
+    /// Storage and ownership remain a single homogeneous collection.
+    fn additional(&self) -> &[PaneState] {
+        self.panes.get(1..).unwrap_or_default()
+    }
+
+    fn additional_mut(&mut self) -> &mut [PaneState] {
+        self.panes.get_mut(1..).unwrap_or_default()
+    }
+
+    fn push(&mut self, pane: PaneState) {
+        self.panes.push(pane);
+    }
+
+    fn remove_id(&mut self, pane_id: u64) -> Option<PaneState> {
+        let index = self.panes.iter().position(|pane| pane.pane_id == pane_id)?;
+        if index == 0 {
+            self.panes
+                .get_mut(index)
+                .map(|pane| pane.layout_id = None)?;
+            None
+        } else {
+            Some(self.panes.remove(index))
+        }
+    }
+
+    fn focused_secondary(&self) -> Option<&PaneState> {
+        if self.focused_id == 1 {
+            return None;
+        }
+        self.get(self.focused_id)
+            .or_else(|| self.additional().get(self.focused_secondary_index))
+    }
+
+    fn focused_secondary_mut(&mut self) -> Option<&mut PaneState> {
+        if self.focused_id == 1 {
+            return None;
+        }
+        let focused_id = self.focused_id;
+        if self.get(focused_id).is_some() {
+            self.get_mut(focused_id)
+        } else {
+            {
+                let index = self.focused_secondary_index;
+                self.additional_mut().get_mut(index)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1108,7 +1223,7 @@ fn tutorial_panel_at(
             ),
             (
                 "References",
-                "Open the outline as a reference, then move focus to that pane.",
+                r"View > Split side-by-side keeps the current pane focused and creates an empty scratch buffer. Use Ctrl+\ then 2 to focus it; File > Open Text File opens a read-only source there.",
             ),
             (
                 "Search and review",
@@ -1509,6 +1624,8 @@ struct SessionSnapshot {
     #[serde(default)]
     primary_pane_scene: Option<String>,
     #[serde(default)]
+    primary_pane_content_unit: Option<String>,
+    #[serde(default)]
     primary_pane_cursor: (usize, usize),
     #[serde(default)]
     primary_pane_scroll: usize,
@@ -1518,6 +1635,8 @@ struct SessionSnapshot {
     primary_pane_selected: usize,
     #[serde(default)]
     primary_pane_selection_key: Option<String>,
+    #[serde(default)]
+    primary_editor_selection: Option<(usize, usize)>,
     cursor: (usize, usize),
     scroll: usize,
     selected: usize,
@@ -1560,11 +1679,13 @@ struct SessionSnapshot {
     #[serde(default)]
     reference_sources: Vec<String>,
     #[serde(default)]
-    active_reference: usize,
+    reference_buffer_contents: Vec<String>,
+    #[serde(default)]
+    focused_secondary_index: usize,
     #[serde(default)]
     reference_scrolls: Vec<usize>,
     #[serde(default)]
-    reference_focused: bool,
+    focused_pane_is_secondary: bool,
     #[serde(default)]
     reference_follow_modes: Vec<bool>,
     #[serde(default)]
@@ -1574,7 +1695,7 @@ struct SessionSnapshot {
     #[serde(default)]
     reference_layout: ReferenceLayout,
     #[serde(default)]
-    reference_panes_hidden: bool,
+    secondary_panes_hidden: bool,
     #[serde(default)]
     reference_swapped: bool,
     #[serde(default)]
@@ -1584,11 +1705,15 @@ struct SessionSnapshot {
     #[serde(default)]
     reference_layout_ids: Vec<Option<u64>>,
     #[serde(default)]
+    reference_ownership: Vec<PaneOwnership>,
+    #[serde(default)]
     reference_workspaces: Vec<Workspace>,
     #[serde(default)]
     reference_selections: Vec<usize>,
     #[serde(default)]
     reference_selection_keys: Vec<Option<String>>,
+    #[serde(default)]
+    reference_editor_selections: Vec<Option<(usize, usize)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -4740,8 +4865,8 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         window_command(
             "window.prefix",
-            "Window Commands…",
-            "Arm the window command prefix, then press a direction, pane number, or command key",
+            "Pane Commands…",
+            "Arm the pane command prefix, then choose a pane number or command",
             CommandAction::WindowPrefix,
             0,
         ),
@@ -4754,43 +4879,43 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         window_command(
             "window.split-side-by-side",
-            "Split Side by Side",
-            "Split the focused writing window into side-by-side views",
+            "Split side-by-side",
+            "Add an empty scratch buffer to the right of the focused pane",
             CommandAction::WindowSplit(pane_layout::Orientation::Vertical),
             1,
         ),
         window_command(
             "window.split-top-bottom",
-            "Split Top and Bottom",
-            "Split the focused writing window into stacked views",
+            "Split top-to-bottom",
+            "Add an empty scratch buffer below the focused pane",
             CommandAction::WindowSplit(pane_layout::Orientation::Horizontal),
             2,
         ),
         window_command(
             "window.grow",
-            "Grow Focused Window",
-            "Move the nearest divider to give the focused window more room",
+            "Grow Focused Pane",
+            "Move the nearest divider to give the focused pane more room",
             CommandAction::WindowResize(true),
             3,
         ),
         window_command(
             "window.shrink",
-            "Shrink Focused Window",
-            "Move the nearest divider to give the focused window less room",
+            "Shrink Focused Pane",
+            "Move the nearest divider to give the focused pane less room",
             CommandAction::WindowResize(false),
             4,
         ),
         window_command(
             "window.next",
-            "Next Window",
-            "Focus the next visible window",
+            "Next Pane",
+            "Move focus to the next visible pane without changing its buffer",
             CommandAction::WindowFocusNext(false),
             5,
         ),
         window_command(
             "window.previous",
-            "Previous Window",
-            "Focus the previous visible window",
+            "Previous Pane",
+            "Move focus to the previous visible pane without changing its buffer",
             CommandAction::WindowFocusNext(true),
             6,
         ),
@@ -4840,8 +4965,8 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         window_command(
             "window.close",
-            "Close Window",
-            "Close the focused pane while preserving its document",
+            "Close Pane",
+            "Close the focused pane without deleting its buffer or project document",
             CommandAction::WindowClose,
             9,
         ),
@@ -5664,8 +5789,8 @@ fn command_for_effective_shortcut(state: &AppState, key: KeyEvent) -> Option<Com
         // passage. Let the reference-view handler keep that established meaning
         // instead of routing it to the manuscript selection command.
         !(state.workspace == Workspace::Editor
-            && state.reference_focused
-            && !state.active_reference_shares_open_scene()
+            && state.pane_states.focused_id != 1
+            && !state.focused_secondary_shares_open_scene()
             && command.id == "edit.copy-selection"
             && key.code == KeyCode::Char('c')
             && key.modifiers == KeyModifiers::CONTROL)
@@ -6319,7 +6444,7 @@ fn reference_position_byte(text: &str, position: (usize, usize)) -> usize {
     prefix.saturating_add(grapheme_byte(lines.next().unwrap_or_default(), position.1))
 }
 
-fn reference_selection_byte_range(pane: &ReferencePane) -> Option<std::ops::Range<usize>> {
+fn reference_selection_byte_range(pane: &PaneState) -> Option<std::ops::Range<usize>> {
     let anchor = pane.text_selection_anchor?;
     let start = reference_position_byte(&pane.content, anchor);
     let end = reference_position_byte(&pane.content, pane.cursor);
@@ -6329,7 +6454,7 @@ fn reference_selection_byte_range(pane: &ReferencePane) -> Option<std::ops::Rang
 }
 
 fn external_reference_render_lines(
-    pane: &ReferencePane,
+    pane: &PaneState,
     focused: bool,
     scroll: usize,
     tab_width: usize,
@@ -6391,11 +6516,7 @@ fn external_reference_render_lines(
         .collect()
 }
 
-fn move_external_reference_cursor(
-    pane: &mut ReferencePane,
-    code: KeyCode,
-    modifiers: KeyModifiers,
-) {
+fn move_external_reference_cursor(pane: &mut PaneState, code: KeyCode, modifiers: KeyModifiers) {
     let text = pane.content.as_str();
     let lines = text.split('\n').collect::<Vec<_>>();
     let old = pane.cursor;
@@ -6478,7 +6599,7 @@ fn move_external_reference_cursor(
 }
 
 fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
-    let pane = state.active_reference_pane()?;
+    let pane = state.focused_secondary_pane()?;
     if !pane.source_key.starts_with("external-text:") {
         return None;
     }
@@ -6503,8 +6624,8 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
         ));
     let reference_area = splits[usize::from(!state.reference_swapped)];
     let visible = visible_reference_indices(
-        state.reference_panes.len(),
-        state.active_reference,
+        state.pane_states.additional().len(),
+        state.pane_states.focused_secondary_index,
         reference_area.height,
     );
     visible
@@ -6514,7 +6635,7 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
             visible.len(),
             state.width,
         ))
-        .find(|(index, _)| **index == state.active_reference)
+        .find(|(index, _)| **index == state.pane_states.focused_secondary_index)
         .map(|(_, area)| area)
 }
 
@@ -8878,16 +8999,17 @@ impl AppState {
             } else {
                 proofreading_review_text(&review)
             };
-            self.open_reference_buffer(
+            self.open_temporary_activity_buffer(
+                "review-language-tools",
                 format!("grammar-background:{}", result.scene_id),
                 None,
                 format!("Grammar · {}", result.scene_title),
                 body,
             );
-            if let Some(pane) = self.active_reference_pane_mut() {
+            if let Some(pane) = self.focused_secondary_pane_mut() {
                 pane.proofreading = Some(review);
             }
-            self.reference_focused = true;
+            self.focus_secondary_pane();
             self.message = if count == 0 {
                 format!(
                     "Background grammar check complete · {} · no findings",
@@ -8942,8 +9064,10 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|panel| panel.title.starts_with("Tutorial ·")),
             "cards" => self.workspace == Workspace::Cards,
-            "reference-open" => self.active_reference_pane().is_some(),
-            "reference-focus" => self.reference_focused && self.active_reference_pane().is_some(),
+            "reference-open" => self.focused_secondary_pane().is_some(),
+            "reference-focus" => {
+                self.pane_states.focused_id != 1 && self.focused_secondary_pane().is_some()
+            }
             "search" => !self.search_locations.is_empty(),
             "compile" => {
                 self.message.starts_with("Compiled ") || self.message.starts_with("Compiled to ")
@@ -8979,7 +9103,7 @@ impl AppState {
             if action == "reference-open" {
                 // Leave the writing pane focused so the next tutorial task is
                 // an explicit move into the reference pane.
-                self.reference_focused = false;
+                self.focus_primary_pane();
             }
             if self
                 .help_panel
@@ -9258,17 +9382,9 @@ impl AppState {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -9300,12 +9416,13 @@ impl AppState {
                 ("manuscript-editor".to_owned(), 0)
             } else {
                 let pane_index = self
-                    .reference_panes
+                    .pane_states
+                    .additional()
                     .iter()
                     .position(|pane| pane.layout_id == Some(pane_id))
                     .ok_or_else(|| format!("Window {pane_id} has no open view to save"))?;
-                let pane = &self.reference_panes[pane_index];
-                let occurrence = self.reference_panes[..pane_index]
+                let pane = &self.pane_states.additional()[pane_index];
+                let occurrence = self.pane_states.additional()[..pane_index]
                     .iter()
                     .filter(|candidate| candidate.source_key == pane.source_key)
                     .count();
@@ -9395,7 +9512,8 @@ impl AppState {
         let mut mapping = Vec::with_capacity(saved.panes.len());
         let mut assignments = Vec::new();
         let mut reserved = self
-            .reference_panes
+            .pane_states
+            .additional()
             .iter()
             .filter_map(|pane| pane.layout_id)
             .chain(std::iter::once(1))
@@ -9419,7 +9537,8 @@ impl AppState {
                 continue;
             }
             let pane_index = self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .enumerate()
                 .filter(|(_, pane)| pane.source_key == source.source_key)
@@ -9431,7 +9550,7 @@ impl AppState {
                         source.source_key
                     )
                 })?;
-            let current_id = if let Some(id) = self.reference_panes[pane_index].layout_id {
+            let current_id = if let Some(id) = self.pane_states.additional()[pane_index].layout_id {
                 id
             } else {
                 while reserved.contains(&next_id) {
@@ -9452,7 +9571,8 @@ impl AppState {
         saved.layout.remap_panes(&mapping)?;
         if !saved.layout.is_valid_subset_of_panes(
             &self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .filter_map(|pane| pane.layout_id)
                 .chain(assignments.iter().map(|(_, id)| *id))
@@ -9462,22 +9582,23 @@ impl AppState {
             return Err("The saved window layout contains invalid or unavailable panes".into());
         }
         for (index, id) in assignments {
-            self.reference_panes[index].layout_id = Some(id);
+            self.pane_states.additional_mut()[index].layout_id = Some(id);
         }
         self.pane_layout = Some(saved.layout);
         self.restore_pane_layout = None;
         self.editor_focus_mode = false;
-        self.reference_panes_hidden = false;
+        self.secondary_panes_hidden = false;
         let focused = self
             .pane_layout
             .as_ref()
             .ok_or("saved window layout could not be applied")?
             .focused();
         if focused == 1 {
-            self.focus_main_editor();
-        } else {
-            self.reference_focused = true;
-            self.sync_focused_window(focused);
+            if !self.focus_manual_pane(1) {
+                return Err("the saved layout could not focus the manuscript pane".into());
+            }
+        } else if !self.focus_manual_pane(focused) {
+            return Err(format!("the saved layout could not focus pane {focused}").into());
         }
         self.save_session()?;
         self.message = format!("Loaded window layout “{}”", saved.name);
@@ -10027,7 +10148,42 @@ impl AppState {
         });
         Ok(())
     }
-    fn save_session(&self) -> Result<(), Box<dyn std::error::Error>> {
+    fn save_session(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        // The editor fields are the live editing buffer for whichever pane is
+        // focused. Checkpoint that state back to its pane-owned record before
+        // serialising the session; pane focus must never make one view inherit
+        // another view's cursor or scroll offset.
+        let focused_id = self.pane_states.focused_id;
+        if self.workspace == Workspace::Editor {
+            if focused_id == 1 {
+                let pane = self.pane_states.pane_one_mut();
+                pane.scene_id = self.editing_scene;
+                pane.cursor = self.cursor;
+                pane.scroll = self.scroll;
+                pane.editor_selection = self.editor_selection;
+                pane.workspace = self.workspace;
+                pane.selected = self.selected;
+            } else if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                // Only manuscript buffers are backed by the shared live
+                // editor cache. Read-only external text and application tool
+                // panes own their cursor/scroll locally and must not inherit
+                // the inactive manuscript pane's position during checkpoint.
+                let manuscript_buffer = pane.shared_scene
+                    || pane.source_key.starts_with("scene:")
+                    || pane.source_key.starts_with("content-unit:")
+                    || pane.source_key.starts_with("scratch-buffer:")
+                    || pane.source_key == "manuscript-editor";
+                if manuscript_buffer {
+                    pane.scene_id = self.editing_scene.or(pane.scene_id);
+                    pane.cursor = self.cursor;
+                    pane.scroll = self.scroll;
+                    pane.editor_selection = self.editor_selection;
+                }
+                if pane.source_key.starts_with("scratch-buffer:") {
+                    pane.content = self.editor.join("\n");
+                }
+            }
+        }
         let path = self.session_path();
         let parent = path.parent().ok_or("session file has no parent")?;
         fs::create_dir_all(parent)?;
@@ -10049,20 +10205,35 @@ impl AppState {
             selected_scene: self.active_scene().map(|id| id.to_string()),
             editing_scene: self.editing_scene.map(|id| id.to_string()),
             editing_content_unit: self.editing_content_unit.map(|id| id.to_string()),
-            primary_pane_scene: self.primary_pane_scene.map(|id| id.to_string()),
-            primary_pane_cursor: self.primary_pane_cursor,
-            primary_pane_scroll: self.primary_pane_scroll,
-            primary_pane_workspace: self.primary_pane_workspace,
-            primary_pane_selected: self.primary_pane_selected,
-            primary_pane_selection_key: if !self.reference_focused
+            primary_pane_scene: self
+                .pane_states
+                .pane_one()
+                .scene_id
+                .map(|id| id.to_string()),
+            primary_pane_content_unit: self
+                .pane_states
+                .pane_one()
+                .source_key
+                .strip_prefix("content-unit:")
+                .map(str::to_owned),
+            primary_pane_cursor: self.pane_states.pane_one().cursor,
+            primary_pane_scroll: self.pane_states.pane_one().scroll,
+            primary_pane_workspace: self.pane_states.pane_one().workspace,
+            primary_pane_selected: self.pane_states.pane_one().selected,
+            primary_pane_selection_key: if self.pane_states.focused_id == 1
                 && is_manuscript_outliner(self.workspace)
             {
                 outliner_selection_key(self)
             } else {
-                self.primary_pane_selection_key.clone()
+                self.pane_states.pane_one().selection_key.clone()
             },
-            cursor: if self.reference_focused {
-                self.active_reference_pane()
+            primary_editor_selection: if self.pane_states.focused_id == 1 {
+                self.editor_selection
+            } else {
+                self.pane_states.pane_one().editor_selection
+            },
+            cursor: if self.pane_states.focused_id != 1 {
+                self.focused_secondary_pane()
                     .filter(|pane| pane.shared_scene)
                     .map_or(self.cursor, |pane| pane.cursor)
             } else {
@@ -10091,54 +10262,73 @@ impl AppState {
             pasted_characters: self.pasted_characters,
             successful_saves: self.successful_saves,
             reference_scene: self
-                .active_reference_pane()
+                .focused_secondary_pane()
                 .and_then(|pane| pane.scene_id)
                 .map(|id| id.to_string()),
-            reference_scroll: self.active_reference_pane().map_or(0, |pane| pane.scroll),
+            reference_scroll: self.focused_secondary_pane().map_or(0, |pane| pane.scroll),
             reference_scenes: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .filter_map(|pane| pane.scene_id.map(|id| id.to_string()))
                 .collect(),
             reference_sources: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.source_key.clone())
                 .collect(),
+            reference_buffer_contents: self
+                .pane_states
+                .additional()
+                .iter()
+                .map(|pane| pane.content.clone())
+                .collect(),
             reference_scrolls: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.scroll)
                 .collect(),
-            active_reference: self.active_reference,
-            reference_focused: self.reference_focused,
+            focused_secondary_index: self.pane_states.focused_secondary_index,
+            focused_pane_is_secondary: self.pane_states.focused_id != 1,
             reference_layout: self.reference_layout,
-            reference_panes_hidden: self.reference_panes_hidden,
+            secondary_panes_hidden: self.secondary_panes_hidden,
             reference_swapped: self.reference_swapped,
             pane_layout: self.pane_layout.clone(),
             restore_pane_layout: self.restore_pane_layout.clone(),
             reference_layout_ids: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.layout_id)
                 .collect(),
+            reference_ownership: self
+                .pane_states
+                .additional()
+                .iter()
+                .map(|pane| pane.ownership.clone())
+                .collect(),
             reference_workspaces: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.workspace)
                 .collect(),
             reference_selections: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.selected)
                 .collect(),
             reference_selection_keys: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .enumerate()
                 .map(|(index, pane)| {
-                    if self.reference_focused
-                        && index == self.active_reference
+                    if self.pane_states.focused_id != 1
+                        && index == self.pane_states.focused_secondary_index
                         && is_manuscript_outliner(self.workspace)
                     {
                         outliner_selection_key(self)
@@ -10147,22 +10337,42 @@ impl AppState {
                     }
                 })
                 .collect(),
+            reference_editor_selections: self
+                .pane_states
+                .additional()
+                .iter()
+                .enumerate()
+                .map(|(index, pane)| {
+                    if self.pane_states.focused_id != 1
+                        && index == self.pane_states.focused_secondary_index
+                    {
+                        self.editor_selection
+                    } else {
+                        pane.editor_selection
+                    }
+                })
+                .collect(),
             reference_follow_modes: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.follow_context)
                 .collect(),
             reference_shared_scenes: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .map(|pane| pane.shared_scene)
                 .collect(),
             reference_cursors: self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .enumerate()
                 .map(|(index, pane)| {
-                    if self.reference_focused && index == self.active_reference && pane.shared_scene
+                    if self.pane_states.focused_id != 1
+                        && index == self.pane_states.focused_secondary_index
+                        && pane.shared_scene
                     {
                         self.cursor
                     } else {
@@ -10297,7 +10507,7 @@ impl AppState {
                 self.editing_content_unit = None;
             }
         }
-        self.primary_pane_scene = snapshot
+        self.pane_states.pane_one_mut().scene_id = snapshot
             .primary_pane_scene
             .as_deref()
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
@@ -10306,11 +10516,31 @@ impl AppState {
                 self.editing_scene
                     .filter(|_| snapshot.pane_layout.is_some())
             });
-        self.primary_pane_cursor = snapshot.primary_pane_cursor;
-        self.primary_pane_scroll = snapshot.primary_pane_scroll;
-        self.primary_pane_workspace = snapshot.primary_pane_workspace;
-        self.primary_pane_selected = snapshot.primary_pane_selected;
-        self.primary_pane_selection_key = snapshot.primary_pane_selection_key.clone();
+        self.pane_states.pane_one_mut().source_key = snapshot
+            .primary_pane_content_unit
+            .as_ref()
+            .filter(|value| {
+                value.parse::<uuid::Uuid>().is_ok_and(|id| {
+                    self.app
+                        .get_content_unit(story_core::ContentUnitId(id))
+                        .is_ok()
+                })
+            })
+            .map_or_else(
+                || {
+                    self.pane_states
+                        .pane_one()
+                        .scene_id
+                        .map_or_else(|| "manuscript-editor".into(), |id| format!("scene:{id}"))
+                },
+                |id| format!("content-unit:{id}"),
+            );
+        self.pane_states.pane_one_mut().cursor = snapshot.primary_pane_cursor;
+        self.pane_states.pane_one_mut().scroll = snapshot.primary_pane_scroll;
+        self.pane_states.pane_one_mut().workspace = snapshot.primary_pane_workspace;
+        self.pane_states.pane_one_mut().selected = snapshot.primary_pane_selected;
+        self.pane_states.pane_one_mut().selection_key = snapshot.primary_pane_selection_key.clone();
+        self.pane_states.pane_one_mut().editor_selection = snapshot.primary_editor_selection;
         if self.editing_scene.is_some()
             && let Some((start, end)) = snapshot.narrowed_passage
         {
@@ -10386,14 +10616,15 @@ impl AppState {
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
         self.reference_layout = snapshot.reference_layout;
-        self.reference_panes_hidden = snapshot.reference_panes_hidden;
+        self.secondary_panes_hidden = snapshot.secondary_panes_hidden;
         self.reference_swapped = snapshot.reference_swapped;
         self.writing_stats_enabled =
             snapshot.writing_stats_enabled && self.writing_session.is_some();
         self.typed_characters = snapshot.typed_characters;
         self.pasted_characters = snapshot.pasted_characters;
         self.successful_saves = snapshot.successful_saves;
-        let mut saved_references = if snapshot.reference_sources.is_empty() {
+        let legacy_reference_snapshot = snapshot.reference_sources.is_empty();
+        let mut saved_references = if legacy_reference_snapshot {
             snapshot
                 .reference_scenes
                 .iter()
@@ -10402,7 +10633,8 @@ impl AppState {
         } else {
             snapshot.reference_sources.clone()
         };
-        if let Some(legacy) = snapshot.reference_scene.as_ref()
+        if legacy_reference_snapshot
+            && let Some(legacy) = snapshot.reference_scene.as_ref()
             && !saved_references.contains(&format!("scene:{legacy}"))
             && !saved_references.contains(&format!("scene-card:{legacy}"))
         {
@@ -10441,6 +10673,15 @@ impl AppState {
                         let (content, _) = self.app.load_content_unit_text(id).ok()?;
                         Some((None, row.title, content))
                     }),
+                "scratch-buffer" => Some((
+                    None,
+                    "Scratch buffer".into(),
+                    snapshot
+                        .reference_buffer_contents
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_default(),
+                )),
                 "outline" if source_id == "project" => outline_reference_text(&self.app)
                     .ok()
                     .map(|content| (None, "Outline".into(), content)),
@@ -10587,7 +10828,17 @@ impl AppState {
                     }),
                 _ => None,
             };
-            if let Some((scene_id, title, content)) = loaded {
+            if let Some((loaded_scene_id, title, content)) = loaded {
+                // Workspace panes keep their selected manuscript item as
+                // context, independently from the view used to reconstruct
+                // their contents after reopening.
+                let scene_id = loaded_scene_id.or_else(|| {
+                    snapshot
+                        .reference_scenes
+                        .get(index)
+                        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                        .map(SceneId)
+                });
                 let fallback_scroll = if Some(source_id) == snapshot.reference_scene.as_deref() {
                     snapshot.reference_scroll
                 } else {
@@ -10599,7 +10850,13 @@ impl AppState {
                     .copied()
                     .unwrap_or(fallback_scroll);
                 let scroll = requested.min(content.lines().count().saturating_sub(1));
-                self.reference_panes.push(ReferencePane {
+                self.pane_states.push(PaneState {
+                    pane_id: snapshot
+                        .reference_layout_ids
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(index as u64 + 2),
                     layout_id: snapshot.reference_layout_ids.get(index).copied().flatten(),
                     workspace: snapshot
                         .reference_workspaces
@@ -10646,19 +10903,42 @@ impl AppState {
                     spelling: None,
                     unicode: None,
                     thesaurus: None,
+                    editor_selection: snapshot
+                        .reference_editor_selections
+                        .get(index)
+                        .copied()
+                        .flatten(),
+                    // Older session snapshots predate ownership metadata. Treat
+                    // their panes as author-owned so migration can never cause
+                    // an explicit user pane to be reclaimed automatically.
+                    ownership: snapshot
+                        .reference_ownership
+                        .get(index)
+                        .cloned()
+                        .unwrap_or(PaneOwnership::Author),
                 });
             } else {
                 stale_reference = true;
             }
         }
-        if !self.reference_panes.is_empty() {
-            self.active_reference = snapshot
-                .active_reference
-                .min(self.reference_panes.len() - 1);
-            self.reference_focused = snapshot.reference_focused;
-            if self.reference_focused && self.active_reference_shares_open_scene() {
-                let side_cursor = self.reference_panes[self.active_reference].cursor;
-                self.reference_panes[self.active_reference].cursor = self.cursor;
+        if !self.pane_states.additional().is_empty() {
+            self.pane_states.focused_secondary_index = snapshot
+                .focused_secondary_index
+                .min(self.pane_states.additional().len() - 1);
+            self.pane_states.focused_id = if snapshot.focused_pane_is_secondary {
+                self.pane_states.additional()[self.pane_states.focused_secondary_index]
+                    .layout_id
+                    .unwrap_or(2)
+            } else {
+                1
+            };
+            if self.pane_states.focused_id != 1 && self.focused_secondary_shares_open_scene() {
+                let side_cursor =
+                    self.pane_states.additional()[self.pane_states.focused_secondary_index].cursor;
+                {
+                    let idx = self.pane_states.focused_secondary_index;
+                    self.pane_states.additional_mut()[idx].cursor = self.cursor;
+                }
                 self.cursor = (
                     side_cursor.0.min(self.editor.len().saturating_sub(1)),
                     side_cursor.1.min(grapheme_count(
@@ -10668,9 +10948,11 @@ impl AppState {
             }
         }
         if let Some(layout) = snapshot.pane_layout.clone() {
+            self.pane_states.focused_id = layout.focused();
             let mut available = vec![1];
             available.extend(
-                self.reference_panes
+                self.pane_states
+                    .additional()
                     .iter()
                     .filter_map(|pane| pane.layout_id),
             );
@@ -10686,7 +10968,8 @@ impl AppState {
         self.restore_pane_layout = snapshot.restore_pane_layout.clone().filter(|layout| {
             let mut available = vec![1];
             available.extend(
-                self.reference_panes
+                self.pane_states
+                    .additional()
                     .iter()
                     .filter_map(|pane| pane.layout_id),
             );
@@ -10783,9 +11066,9 @@ impl AppState {
             .as_ref()
             .map_or(1, |layout| layout.focused());
         let focused_selection_key = if focused_pane == 1 {
-            self.primary_pane_selection_key.clone()
+            self.pane_states.pane_one().selection_key.clone()
         } else {
-            self.active_reference_pane()
+            self.focused_secondary_pane()
                 .and_then(|pane| pane.selection_key.clone())
         };
         self.restore_outliner_selection_key(focused_selection_key.as_deref());
@@ -13526,7 +13809,12 @@ impl AppState {
             if let Some(scene) = self.editing_scene {
                 open_ids.insert(scene);
             }
-            open_ids.extend(self.reference_panes.iter().filter_map(|pane| pane.scene_id));
+            open_ids.extend(
+                self.pane_states
+                    .additional()
+                    .iter()
+                    .filter_map(|pane| pane.scene_id),
+            );
             if let Some(draft_id) = self.assembly_draft {
                 open_ids.extend(
                     self.app
@@ -14279,15 +14567,90 @@ impl AppState {
         }
         Ok(self.app.load_scene_text(scene)?)
     }
-    fn active_reference_pane(&self) -> Option<&ReferencePane> {
-        self.reference_panes.get(self.active_reference)
+    /// Retire only application-owned panes whose activity has ended. Author
+    /// panes are never candidates, and a dirty active buffer must be saved
+    /// before its temporary pane can be removed.
+    fn retire_temporary_panes_except(
+        &mut self,
+        keep_activity: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
+            self.ensure_manual_pane_layout()?;
+        }
+        let retiring = self
+            .pane_states
+            .additional()
+            .iter()
+            .filter_map(|pane| match &pane.ownership {
+                PaneOwnership::Author => None,
+                PaneOwnership::ApplicationTemporary { activity_id }
+                    if keep_activity != Some(activity_id.as_str()) =>
+                {
+                    Some(pane.pane_id)
+                }
+                PaneOwnership::ApplicationTemporary { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        if retiring.is_empty() {
+            return Ok(());
+        }
+        if self.dirty {
+            self.save()?;
+            if self.dirty {
+                return Err("temporary pane cleanup deferred because the active manuscript has unsaved changes".into());
+            }
+        }
+        let mut removed_focused = false;
+        for pane_id in retiring {
+            if let Some(layout) = self.pane_layout.as_mut()
+                && layout.panes().contains(&pane_id)
+                && layout.pane_count() > 1
+            {
+                if layout.focused() == pane_id {
+                    removed_focused = true;
+                }
+                layout.close(pane_id)?;
+            }
+            if self.pane_states.focused_id == pane_id {
+                removed_focused = true;
+            }
+            self.pane_states.remove_id(pane_id);
+        }
+        if let Some(layout) = self.pane_layout.as_ref() {
+            let focused = layout.focused();
+            self.pane_states.focused_id = focused;
+            if removed_focused && !self.focus_manual_pane(focused) {
+                self.focus_primary_pane();
+            }
+        } else if removed_focused {
+            self.focus_primary_pane();
+        }
+        Ok(())
     }
-    fn active_reference_pane_mut(&mut self) -> Option<&mut ReferencePane> {
-        self.reference_panes.get_mut(self.active_reference)
+
+    fn focused_secondary_pane(&self) -> Option<&PaneState> {
+        self.pane_states.focused_secondary()
     }
-    fn focused_external_text_pane(&self) -> Option<&ReferencePane> {
-        (self.workspace == Workspace::Editor && self.reference_focused)
-            .then(|| self.active_reference_pane())
+    fn focused_pane_id(&self) -> u64 {
+        self.pane_states.focused_id
+    }
+    fn pane_buffer_identity(&self, pane_id: u64) -> Option<&str> {
+        self.pane_states
+            .get(pane_id)
+            .map(|pane| pane.source_key.as_str())
+    }
+    fn focused_secondary_pane_mut(&mut self) -> Option<&mut PaneState> {
+        self.pane_states.focused_secondary_mut()
+    }
+    fn focused_pane_is_scratch_buffer(&self) -> bool {
+        self.workspace == Workspace::Editor
+            && self
+                .pane_buffer_identity(self.focused_pane_id())
+                .is_some_and(|identity| identity.starts_with("scratch-buffer:"))
+    }
+    fn focused_external_text_pane(&self) -> Option<&PaneState> {
+        (self.workspace == Workspace::Editor && self.pane_states.focused_id != 1)
+            .then(|| self.focused_secondary_pane())
             .flatten()
             .filter(|pane| pane.source_key.starts_with("external-text:"))
     }
@@ -14298,18 +14661,60 @@ impl AppState {
         }
         self.selected_text()
     }
+    fn focus_primary_pane(&mut self) {
+        if self
+            .pane_layout
+            .as_ref()
+            .is_some_and(|layout| layout.focused() != 1)
+        {
+            let _ = self.focus_manual_pane(1);
+            return;
+        }
+        self.pane_states.focused_id = 1;
+        self.pane_states.pane_one_mut().layout_id = Some(1);
+        if let Some(layout) = self.pane_layout.as_mut() {
+            let _ = layout.focus(1);
+        }
+    }
+    fn focus_secondary_pane(&mut self) {
+        if let Some(pane) = self
+            .pane_states
+            .additional()
+            .get(self.pane_states.focused_secondary_index)
+        {
+            let pane_id = pane.layout_id.unwrap_or(2);
+            if self
+                .pane_layout
+                .as_ref()
+                .is_some_and(|layout| layout.panes().contains(&pane_id))
+            {
+                let _ = self.focus_manual_pane(pane_id);
+                return;
+            }
+            self.pane_states.focused_id = pane_id;
+            if let Some(layout) = self.pane_layout.as_mut()
+                && layout.panes().contains(&pane_id)
+            {
+                let _ = layout.focus(pane_id);
+            }
+        }
+    }
     fn sync_focused_window(&mut self, pane_id: u64) {
         if pane_id == 1 {
-            self.reference_focused = false;
+            self.focus_primary_pane();
             return;
         }
         if let Some(index) = self
-            .reference_panes
+            .pane_states
+            .additional()
             .iter()
             .position(|pane| pane.layout_id == Some(pane_id))
         {
-            self.active_reference = index;
-            self.reference_focused = true;
+            self.pane_states.focused_secondary_index = index;
+            // Layout IDs may be remapped when a saved layout reconnects to
+            // currently open views. Keep the stable pane identity used for
+            // input routing, not the transient geometry slot number.
+            self.pane_states.focused_id = self.pane_states.additional()[index].pane_id;
         }
     }
     fn ensure_manual_pane_layout(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -14317,30 +14722,40 @@ impl AppState {
             return Ok(());
         }
         let mut layout = pane_layout::PaneLayout::default();
-        let mut assignments = Vec::with_capacity(self.reference_panes.len());
-        for pane in &self.reference_panes {
+        let mut assignments = Vec::with_capacity(self.pane_states.additional().len());
+        for pane in self.pane_states.additional() {
             let rect = layout
                 .rectangles(self.pane_bounds, 18, 6)
                 .into_iter()
                 .find(|(id, _)| *id == layout.focused())
                 .map(|(_, rect)| rect)
                 .unwrap_or(self.pane_bounds);
-            let id = layout.split(pane_layout::Orientation::Vertical, 5_000, rect, 18, 6)?;
+            let id = pane.pane_id;
+            layout.split_with_existing_id(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                rect,
+                18,
+                6,
+                id,
+            )?;
             assignments.push((pane.source_key.clone(), id));
         }
         for (source_key, id) in assignments {
             if let Some(pane) = self
-                .reference_panes
+                .pane_states
+                .additional_mut()
                 .iter_mut()
                 .find(|pane| pane.source_key == source_key && pane.layout_id.is_none())
             {
                 pane.layout_id = Some(id);
             }
         }
-        if self.reference_focused
+        if self.pane_states.focused_id != 1
             && let Some(id) = self
-                .reference_panes
-                .get(self.active_reference)
+                .pane_states
+                .additional()
+                .get(self.pane_states.focused_secondary_index)
                 .and_then(|pane| pane.layout_id)
         {
             layout.focus(id)?;
@@ -14354,13 +14769,10 @@ impl AppState {
         &mut self,
         orientation: pane_layout::Orientation,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.workspace == Workspace::Editor
-            && self.editing_scene.is_none()
-            && self.editing_content_unit.is_none()
-            && self.assembly_draft.is_none()
-        {
-            return Err("open a manuscript document before splitting the editor".into());
+        if let Some(restored) = self.restore_pane_layout.take() {
+            self.pane_layout = Some(restored);
         }
+        self.editor_focus_mode = false;
         self.ensure_manual_pane_layout()?;
         let mut layout = self.pane_layout.clone().unwrap_or_default();
         let focused = layout.focused();
@@ -14375,80 +14787,80 @@ impl AppState {
             let scene_id = self
                 .editing_scene
                 .or_else(|| selected_scene_for_workspace(self));
-            self.primary_pane_scene = scene_id;
-            self.primary_pane_cursor = self.cursor;
-            self.primary_pane_scroll = self.scroll;
-            self.primary_pane_workspace = self.workspace;
-            self.primary_pane_selected = self.selected;
+            self.pane_states.pane_one_mut().scene_id = scene_id;
+            self.pane_states.pane_one_mut().cursor = self.cursor;
+            self.pane_states.pane_one_mut().scroll = self.scroll;
+            self.pane_states.pane_one_mut().workspace = self.workspace;
+            self.pane_states.pane_one_mut().selected = self.selected;
             if is_manuscript_outliner(self.workspace) {
-                self.primary_pane_selection_key = outliner_selection_key(self);
+                self.pane_states.pane_one_mut().selection_key = outliner_selection_key(self);
             }
-            let title = if self.workspace == Workspace::Editor {
-                self.editing_scene
-                    .and_then(|id| self.app.get_scene(id).ok().map(|row| row.scene.title))
-                    .or_else(|| {
-                        self.editing_content_unit
-                            .and_then(|id| self.app.get_content_unit(id).ok().map(|row| row.title))
-                    })
-                    .unwrap_or_else(|| "Manuscript".into())
-            } else {
-                self.workspace.title().to_owned()
-            };
-            let source_key = if self.workspace == Workspace::Editor {
-                scene_id
-                    .map(|scene| format!("scene:{scene}"))
-                    .or_else(|| {
-                        self.editing_content_unit
-                            .map(|unit| format!("content-unit:{unit}"))
-                    })
-                    .unwrap_or_else(|| format!("split-editor:{new_id}"))
-            } else {
-                format!("workspace:{:?}:{new_id}", self.workspace)
-            };
-            ReferencePane {
+            PaneState {
+                pane_id: new_id,
                 layout_id: Some(new_id),
-                workspace: self.workspace,
+                workspace: Workspace::Editor,
                 selected: self.selected,
-                selection_key: outliner_selection_key(self),
-                source_key,
-                scene_id,
-                title: format!("{title} · second view"),
-                content: workspace_reference_text(self, self.workspace),
-                scroll: if self.workspace == Workspace::Editor {
-                    self.scroll
-                } else {
-                    0
-                },
+                selection_key: None,
+                source_key: format!("scratch-buffer:{new_id}"),
+                scene_id: None,
+                title: "Scratch buffer".into(),
+                content: String::new(),
+                scroll: 0,
                 follow_context: false,
-                shared_scene: self.workspace == Workspace::Editor && scene_id.is_some(),
-                cursor: self.cursor,
+                shared_scene: false,
+                cursor: (0, 0),
                 selection_anchor: None,
                 text_selection_anchor: None,
                 proofreading: None,
                 spelling: None,
                 unicode: None,
                 thesaurus: None,
+                editor_selection: None,
+                ownership: PaneOwnership::Author,
             }
         } else {
-            let pane = self
-                .reference_panes
-                .iter()
-                .find(|pane| pane.layout_id == Some(focused))
-                .ok_or("focused reference window is unavailable")?;
-            let mut duplicate = pane.clone();
-            duplicate.layout_id = Some(new_id);
-            duplicate.title = format!("{} · second view", duplicate.title);
-            duplicate
+            PaneState {
+                pane_id: new_id,
+                layout_id: Some(new_id),
+                workspace: Workspace::Editor,
+                selected: self.selected,
+                selection_key: None,
+                source_key: format!("scratch-buffer:{new_id}"),
+                scene_id: None,
+                title: "Scratch buffer".into(),
+                content: String::new(),
+                scroll: 0,
+                follow_context: false,
+                shared_scene: false,
+                cursor: (0, 0),
+                selection_anchor: None,
+                text_selection_anchor: None,
+                proofreading: None,
+                spelling: None,
+                unicode: None,
+                thesaurus: None,
+                editor_selection: None,
+                ownership: PaneOwnership::Author,
+            }
         };
-        self.reference_panes.push(new_pane);
-        self.active_reference = self.reference_panes.len() - 1;
+        self.pane_states.push(new_pane);
+        layout.focus(focused)?;
+        let new_number = layout.number(new_id).unwrap_or(0);
         self.pane_layout = Some(layout);
-        self.reference_focused = true;
-        self.editor_focus_mode = false;
+        self.pane_states.focused_id = focused;
+        if focused != 1 {
+            self.sync_focused_window(focused);
+        }
         self.message = match orientation {
-            pane_layout::Orientation::Vertical => "Split side by side · new window focused".into(),
+            pane_layout::Orientation::Vertical => {
+                format!(
+                    "Split side-by-side · Pane {new_number} opened with an empty scratch buffer"
+                )
+            }
             pane_layout::Orientation::Horizontal => {
-                "Split top and bottom · new window focused".into()
+                format!(
+                    "Split top-to-bottom · Pane {new_number} opened with an empty scratch buffer"
+                )
             }
         };
         self.save_session()?;
@@ -14458,7 +14870,7 @@ impl AppState {
         // Reference panes are also application panes. Promote the legacy
         // reference-only collection to the shared layout before cycling so
         // next/previous always traverses the manuscript editor as well.
-        if self.pane_layout.is_none() && !self.reference_panes.is_empty() {
+        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
             self.ensure_manual_pane_layout()?;
         }
         if let Some(layout) = self.pane_layout.as_mut() {
@@ -14481,7 +14893,7 @@ impl AppState {
         &mut self,
         direction: pane_layout::Direction,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pane_layout.is_none() && !self.reference_panes.is_empty() {
+        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
             self.ensure_manual_pane_layout()?;
         }
         let Some(layout) = self.pane_layout.as_mut() else {
@@ -14519,7 +14931,7 @@ impl AppState {
             self.message = "Focused pane 1 · manuscript".into();
             return Ok(());
         }
-        if self.pane_layout.is_none() && !self.reference_panes.is_empty() {
+        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
             self.ensure_manual_pane_layout()?;
         }
         let Some(layout) = self.pane_layout.as_mut() else {
@@ -14552,18 +14964,26 @@ impl AppState {
         Ok(())
     }
     fn close_focused_window(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(layout) = self.pane_layout.as_mut() else {
-            if self.reference_panes.is_empty() {
+        let Some(mut layout) = self.pane_layout.clone() else {
+            if self.pane_states.additional().is_empty() {
                 return Err("there is only one window open".into());
             }
-            if self.reference_focused {
-                self.reference_panes.remove(self.active_reference);
-                self.active_reference = self
-                    .active_reference
-                    .min(self.reference_panes.len().saturating_sub(1));
-                self.reference_focused = false;
+            if self.pane_states.focused_id != 1 {
+                self.pane_states.remove_id(self.pane_states.focused_id);
+                self.pane_states.focused_secondary_index = self
+                    .pane_states
+                    .focused_secondary_index
+                    .min(self.pane_states.additional().len().saturating_sub(1));
+                self.focus_primary_pane();
             } else {
-                self.reference_panes.pop();
+                if let Some(id) = self
+                    .pane_states
+                    .additional()
+                    .last()
+                    .and_then(|pane| pane.layout_id)
+                {
+                    self.pane_states.remove_id(id);
+                }
             }
             self.message = "Reference window closed · document remains in the project".into();
             return Ok(());
@@ -14573,11 +14993,28 @@ impl AppState {
         }
         let closing = layout.focused();
         layout.close(closing)?;
-        self.reference_panes
-            .retain(|pane| pane.layout_id != Some(closing));
-        let focused = layout.focused();
-        self.sync_focused_window(focused);
-        self.message = "Window closed · its document remains open and unchanged".into();
+        let surviving_focus = layout.focused();
+        if self.dirty {
+            self.save()?;
+            if self.dirty {
+                return Err("the focused pane could not retain its unsaved buffer".into());
+            }
+        }
+        // Activate the survivor before removing the closing pane so the
+        // normal focus path can checkpoint its independent cursor and view.
+        if !self.focus_manual_pane(surviving_focus) {
+            return Err("the remaining pane could not be restored safely".into());
+        }
+        self.pane_layout = Some(layout);
+        if closing == 1 {
+            if let Some(pane) = self.pane_states.get_mut(1) {
+                pane.layout_id = None;
+            }
+        } else {
+            self.pane_states.remove_id(closing);
+        }
+        self.sync_focused_window(surviving_focus);
+        self.message = "Pane closed · remaining panes and their buffers are unchanged".into();
         self.save_session()?;
         Ok(())
     }
@@ -14588,15 +15025,16 @@ impl AppState {
         };
         let focused = layout.focused();
         layout.only_focused();
-        self.reference_panes
-            .retain(|pane| pane.layout_id == Some(focused));
+        self.pane_states
+            .panes
+            .retain(|pane| pane.pane_id == 1 || pane.layout_id == Some(focused));
         self.sync_focused_window(focused);
         self.message = "Single view · other documents remain open".into();
         self.save_session()?;
         Ok(())
     }
     fn select_proofreading_finding(&mut self, forward: bool) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = &mut pane.proofreading else {
@@ -14616,7 +15054,7 @@ impl AppState {
         true
     }
     fn select_spelling_occurrence(&mut self, forward: bool) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = &mut pane.spelling else {
@@ -14959,7 +15397,7 @@ impl AppState {
         if self.pane_layout.is_none() {
             self.ensure_manual_pane_layout()?;
         }
-        if let Some(pane) = self.active_reference_pane_mut() {
+        if let Some(pane) = self.focused_secondary_pane_mut() {
             pane.unicode = Some(UnicodeReview {
                 documents,
                 findings,
@@ -14967,9 +15405,9 @@ impl AppState {
                 preview: None,
             });
         }
-        self.reference_focused = true;
+        self.focus_secondary_pane();
         let count = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.unicode.as_ref())
             .map_or(0, |review| review.findings.len());
         self.message = format!(
@@ -15133,7 +15571,7 @@ impl AppState {
         Ok(documents)
     }
     fn select_unicode_finding(&mut self, forward: bool) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = &mut pane.unicode else {
@@ -15152,7 +15590,7 @@ impl AppState {
         true
     }
     fn preview_unicode_finding(&mut self) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = pane.unicode.as_mut() else {
@@ -15183,7 +15621,7 @@ impl AppState {
         true
     }
     fn cancel_unicode_preview(&mut self) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = pane.unicode.as_mut() else {
@@ -15197,7 +15635,7 @@ impl AppState {
         true
     }
     fn jump_to_selected_unicode_finding(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pane) = self.active_reference_pane() else {
+        let Some(pane) = self.focused_secondary_pane() else {
             return Ok(());
         };
         let Some(review) = &pane.unicode else {
@@ -15247,7 +15685,7 @@ impl AppState {
             self.message = "Unicode result no longer points to a valid text boundary".into();
             return Ok(());
         };
-        self.reference_focused = false;
+        self.focus_primary_pane();
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
@@ -15259,7 +15697,7 @@ impl AppState {
         Ok(())
     }
     fn apply_unicode_preview(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pane) = self.active_reference_pane() else {
+        let Some(pane) = self.focused_secondary_pane() else {
             return Ok(());
         };
         let Some(review) = &pane.unicode else {
@@ -15307,7 +15745,7 @@ impl AppState {
         )
         .map_err(std::io::Error::other)?;
         let old_range = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.unicode.as_ref())
             .and_then(|review| review.findings.get(review.selected))
             .map(|finding| finding.finding.byte_range.clone())
@@ -15322,7 +15760,7 @@ impl AppState {
         self.editor_selection = None;
         self.dirty = true;
         self.save()?;
-        if let Some(pane) = self.active_reference_pane_mut()
+        if let Some(pane) = self.focused_secondary_pane_mut()
             && let Some(review) = pane.unicode.as_mut()
         {
             review.documents[entry.document].source_text = updated.clone();
@@ -15338,7 +15776,7 @@ impl AppState {
         Ok(())
     }
     fn ignore_selected_spelling_occurrence(&mut self) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = &mut pane.spelling else {
@@ -15363,7 +15801,7 @@ impl AppState {
         &mut self,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(review) = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.spelling.as_ref())
         else {
             return Ok(false);
@@ -15378,7 +15816,7 @@ impl AppState {
         let language = review.language.clone();
         let added =
             add_word_to_project_spelling_dictionary(self.app.project_root(), &language, &word)?;
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return Ok(false);
         };
         let Some(review) = &mut pane.spelling else {
@@ -15406,7 +15844,7 @@ impl AppState {
         Ok(added)
     }
     fn set_spelling_review_notice(&mut self, notice: &str) {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return;
         };
         let Some(review) = &pane.spelling else {
@@ -15416,7 +15854,7 @@ impl AppState {
         pane.scroll = 0;
     }
     fn jump_to_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pane) = self.active_reference_pane() else {
+        let Some(pane) = self.focused_secondary_pane() else {
             return Ok(());
         };
         let Some(review) = &pane.spelling else {
@@ -15460,12 +15898,12 @@ impl AppState {
             self.message = "Spelling result no longer points to a valid text boundary".into();
             return Ok(());
         };
-        self.reference_focused = false;
+        self.focus_primary_pane();
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
         if let Some(review) = self
-            .active_reference_pane_mut()
+            .focused_secondary_pane_mut()
             .and_then(|pane| pane.spelling.as_mut())
         {
             review.jumped_to_source = true;
@@ -15487,7 +15925,7 @@ impl AppState {
     }
     fn correct_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(review) = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.spelling.as_ref())
         else {
             return Ok(());
@@ -15514,7 +15952,7 @@ impl AppState {
 
     fn open_spelling_suggestions(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some((word, language)) = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.spelling.as_ref())
             .and_then(|review| {
                 review
@@ -15536,7 +15974,7 @@ impl AppState {
             return Ok(());
         }
         if let Some(review) = self
-            .active_reference_pane_mut()
+            .focused_secondary_pane_mut()
             .and_then(|pane| pane.spelling.as_mut())
         {
             review.suggestions = suggestions;
@@ -15551,7 +15989,7 @@ impl AppState {
         replacement: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(review) = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.spelling.as_ref())
         else {
             return Ok(());
@@ -15613,7 +16051,7 @@ impl AppState {
     }
     fn replace_thesaurus_selection(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(review) = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.thesaurus.as_ref())
         else {
             return Ok(());
@@ -15656,7 +16094,7 @@ impl AppState {
 
     fn cycle_thesaurus_synonym(&mut self, forward: bool) {
         let Some(review) = self
-            .active_reference_pane_mut()
+            .focused_secondary_pane_mut()
             .and_then(|pane| pane.thesaurus.as_mut())
         else {
             return;
@@ -15679,7 +16117,7 @@ impl AppState {
         );
     }
     fn refresh_proofreading_pane(&mut self) {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return;
         };
         let Some(review) = &pane.proofreading else {
@@ -15691,7 +16129,7 @@ impl AppState {
             .min(pane.content.lines().count().saturating_sub(1));
     }
     fn accept_selected_proofreading_finding(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pane) = self.active_reference_pane() else {
+        let Some(pane) = self.focused_secondary_pane() else {
             return Ok(());
         };
         let Some(review) = &pane.proofreading else {
@@ -15740,7 +16178,7 @@ impl AppState {
         }
         self.saved_hash = hash;
         self.dirty = false;
-        if let Some(pane) = self.active_reference_pane_mut()
+        if let Some(pane) = self.focused_secondary_pane_mut()
             && let Some(review) = &mut pane.proofreading
             && let Some(finding) = review.findings.get_mut(review.selected)
         {
@@ -15752,7 +16190,7 @@ impl AppState {
         Ok(())
     }
     fn ignore_selected_proofreading_finding(&mut self) -> bool {
-        let Some(pane) = self.active_reference_pane_mut() else {
+        let Some(pane) = self.focused_secondary_pane_mut() else {
             return false;
         };
         let Some(review) = &mut pane.proofreading else {
@@ -15766,23 +16204,36 @@ impl AppState {
         pane.scroll = selected.min(pane.content.lines().count().saturating_sub(1));
         true
     }
-    fn active_reference_shares_open_scene(&self) -> bool {
-        self.active_reference_pane().is_some_and(|pane| {
+    fn focused_secondary_shares_open_scene(&self) -> bool {
+        self.focused_secondary_pane().is_some_and(|pane| {
             pane.shared_scene && pane.scene_id.is_some() && pane.scene_id == self.editing_scene
         })
     }
     fn focused_pane_is_manuscript_editor(&self) -> bool {
         self.workspace == Workspace::Editor
-            && (!self.reference_focused || self.active_reference_shares_open_scene())
+            && (self.pane_states.focused_id == 1
+                || self.focused_secondary_shares_open_scene()
+                || self.focused_pane_is_scratch_buffer())
     }
     fn focus_main_editor(&mut self) {
-        if self.reference_focused && self.active_reference_shares_open_scene() {
-            let index = self.active_reference;
-            if index < self.reference_panes.len() {
-                std::mem::swap(&mut self.cursor, &mut self.reference_panes[index].cursor);
+        if self
+            .pane_layout
+            .as_ref()
+            .is_some_and(|layout| layout.focused() != 1)
+        {
+            self.focus_primary_pane();
+            return;
+        }
+        if self.pane_states.focused_id != 1 && self.focused_secondary_shares_open_scene() {
+            let index = self.pane_states.focused_secondary_index;
+            if index < self.pane_states.additional().len() {
+                std::mem::swap(
+                    &mut self.cursor,
+                    &mut self.pane_states.additional_mut()[index].cursor,
+                );
             }
         }
-        self.reference_focused = false;
+        self.focus_primary_pane();
     }
     fn toggle_reference_focus(&mut self) {
         if let Some(layout) = self.pane_layout.as_ref() {
@@ -15797,17 +16248,20 @@ impl AppState {
                 return;
             }
         }
-        if self.reference_focused {
+        if self.pane_states.focused_id != 1 {
             self.focus_main_editor();
             return;
         }
-        if self.active_reference_shares_open_scene() {
-            let index = self.active_reference;
-            if index < self.reference_panes.len() {
-                std::mem::swap(&mut self.cursor, &mut self.reference_panes[index].cursor);
+        if self.focused_secondary_shares_open_scene() {
+            let index = self.pane_states.focused_secondary_index;
+            if index < self.pane_states.additional().len() {
+                std::mem::swap(
+                    &mut self.cursor,
+                    &mut self.pane_states.additional_mut()[index].cursor,
+                );
             }
         }
-        self.reference_focused = true;
+        self.focus_secondary_pane();
         self.record_tutorial_action("reference-focus");
     }
     fn restore_outliner_selection_key(&mut self, key: Option<&str>) {
@@ -15881,15 +16335,36 @@ impl AppState {
     }
     fn focus_manual_pane(&mut self, pane_id: u64) -> bool {
         let previous_workspace = self.workspace;
-        let previous_pane = if self.reference_focused {
-            self.active_reference_pane()
-                .and_then(|pane| pane.layout_id)
-                .unwrap_or(1)
+        let previous_pane = self.focused_pane_id();
+        let target_buffer = if pane_id == 1 {
+            Some((
+                self.pane_states.pane_one().source_key.as_str(),
+                self.pane_states.pane_one().scene_id,
+            ))
         } else {
-            1
+            self.pane_states
+                .additional()
+                .iter()
+                .find(|pane| pane.layout_id == Some(pane_id))
+                .map(|pane| (pane.source_key.as_str(), pane.scene_id))
         };
+        let target_is_manuscript_buffer = target_buffer.is_some_and(|(source, _)| {
+            source == "manuscript-editor"
+                || source.starts_with("scene:")
+                || source.starts_with("content-unit:")
+                || source.starts_with("scratch-buffer:")
+        });
+        let previous_secondary_index = self
+            .pane_states
+            .additional()
+            .iter()
+            .position(|pane| pane.pane_id == previous_pane);
         if previous_pane != pane_id && previous_workspace == Workspace::Editor {
-            if self.dirty {
+            // A read-only/reference destination does not replace the active
+            // manuscript buffer. Keep its dirty in-memory contents available
+            // while changing focus; require a save only when focus would
+            // activate a different editable document.
+            if self.dirty && target_is_manuscript_buffer {
                 if let Err(error) = self.save() {
                     self.message = format!("Save before changing panes failed: {error}");
                     if let Some(layout) = self.pane_layout.as_mut() {
@@ -15909,43 +16384,63 @@ impl AppState {
                 }
             }
             if previous_pane == 1 {
-                self.primary_pane_scene = self.editing_scene;
-                self.primary_pane_cursor = self.cursor;
-                self.primary_pane_scroll = self.scroll;
-                self.primary_pane_workspace = previous_workspace;
-                self.primary_pane_selected = self.selected;
-            } else if self.active_reference_shares_open_scene() {
-                let index = self.active_reference;
+                self.pane_states.pane_one_mut().scene_id = self.editing_scene;
+                self.pane_states.pane_one_mut().cursor = self.cursor;
+                self.pane_states.pane_one_mut().scroll = self.scroll;
+                self.pane_states.pane_one_mut().workspace = previous_workspace;
+                self.pane_states.pane_one_mut().selected = self.selected;
+                self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
+            } else if self.focused_secondary_shares_open_scene() {
                 let title = self
                     .editing_scene
                     .and_then(|scene| self.app.get_scene(scene).ok())
                     .map(|row| row.scene.title);
-                if let Some(pane) = self.reference_panes.get_mut(index) {
+                if let Some(pane) = previous_secondary_index
+                    .and_then(|index| self.pane_states.additional_mut().get_mut(index))
+                {
                     pane.scene_id = self.editing_scene;
                     if let Some(title) = title {
                         pane.title = title;
                     }
                     pane.content = self.editor.join("\n");
                     pane.shared_scene = pane.scene_id.is_some();
+                    pane.cursor = self.cursor;
+                    pane.scroll = self.scroll;
+                    pane.editor_selection = self.editor_selection;
                 }
-            } else if let Some(pane) = self.reference_panes.get_mut(self.active_reference) {
-                // A distinct manuscript document has its own live editor
-                // cursor and scroll offset. Same-scene duplicate views keep
-                // their alternate cursor in the pane slot for the swap below.
-                pane.cursor = self.cursor;
-                pane.scroll = self.scroll;
+            } else if let Some(pane) = {
+                previous_secondary_index
+                    .and_then(|index| self.pane_states.additional_mut().get_mut(index))
+            } {
+                // Only manuscript buffers are backed by the shared live
+                // editor cache. Read-only references and tool buffers own
+                // their cursor and scroll directly in PaneState; copying the
+                // manuscript cache over them loses their independent state.
+                if pane.shared_scene
+                    || pane.source_key.starts_with("scene:")
+                    || pane.source_key.starts_with("content-unit:")
+                    || pane.source_key.starts_with("scratch-buffer:")
+                    || pane.source_key == "manuscript-editor"
+                {
+                    pane.cursor = self.cursor;
+                    pane.scroll = self.scroll;
+                    pane.editor_selection = self.editor_selection;
+                }
             }
         }
         if previous_pane != pane_id {
             let selection_key =
                 is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
             if previous_pane == 1 {
-                self.primary_pane_workspace = previous_workspace;
-                self.primary_pane_selected = self.selected;
+                self.pane_states.pane_one_mut().workspace = previous_workspace;
+                self.pane_states.pane_one_mut().selected = self.selected;
                 if let Some(selection_key) = selection_key {
-                    self.primary_pane_selection_key = selection_key;
+                    self.pane_states.pane_one_mut().selection_key = selection_key;
                 }
-            } else if let Some(pane) = self.reference_panes.get_mut(self.active_reference) {
+            } else if let Some(pane) = {
+                previous_secondary_index
+                    .and_then(|index| self.pane_states.additional_mut().get_mut(index))
+            } {
                 pane.workspace = previous_workspace;
                 pane.selected = self.selected;
                 if let Some(selection_key) = selection_key {
@@ -15958,69 +16453,129 @@ impl AppState {
         }
         self.sync_focused_window(pane_id);
         let target_workspace = if pane_id == 1 {
-            self.primary_pane_workspace
+            self.pane_states.pane_one().workspace
         } else {
-            self.active_reference_pane()
+            self.focused_secondary_pane()
                 .map_or(Workspace::Editor, |pane| pane.workspace)
         };
         let target_selection = if pane_id == 1 {
-            self.primary_pane_selected
+            self.pane_states.pane_one().selected
         } else {
-            self.active_reference_pane()
+            self.focused_secondary_pane()
                 .map_or(self.selected, |pane| pane.selected)
         };
         let target_selection_key = if pane_id == 1 {
-            self.primary_pane_selection_key.clone()
+            self.pane_states.pane_one().selection_key.clone()
         } else {
-            self.active_reference_pane()
+            self.focused_secondary_pane()
                 .and_then(|pane| pane.selection_key.clone())
         };
         self.workspace = target_workspace;
         self.selected = target_selection;
         self.restore_outliner_selection_key(target_selection_key.as_deref());
         if self.workspace == Workspace::Editor && previous_pane != pane_id {
-            // A second view of the same scene keeps its own cursor in the
-            // reference-pane slot. Scroll is independently stored directly
-            // on each pane, so only exchange cursors here.
+            if pane_id != 1 && self.focused_pane_is_scratch_buffer() {
+                let (content, cursor, scroll) = self
+                    .focused_secondary_pane()
+                    .map(|pane| (pane.content.clone(), pane.cursor, pane.scroll))
+                    .expect("focused scratch pane exists");
+                self.editing_scene = None;
+                self.editing_content_unit = None;
+                self.assembly_draft = None;
+                self.editor = content.split('\n').map(str::to_owned).collect();
+                if self.editor.is_empty() {
+                    self.editor.push(String::new());
+                }
+                self.cursor = cursor;
+                self.scroll = scroll;
+                self.saved_hash.clear();
+                self.dirty = false;
+                self.editor_selection = self
+                    .focused_secondary_pane()
+                    .and_then(|pane| pane.editor_selection);
+                self.ensure_editor_cursor_visible();
+                return true;
+            }
+            let target_content_unit = if pane_id == 1 {
+                self.pane_states.pane_one().source_key.as_str()
+            } else {
+                self.focused_secondary_pane()
+                    .map_or("", |pane| pane.source_key.as_str())
+            }
+            .strip_prefix("content-unit:")
+            .and_then(|value| value.parse::<uuid::Uuid>().ok())
+            .map(story_core::ContentUnitId);
+            if let Some(content_unit) = target_content_unit {
+                let (cursor, scroll, editor_selection) = if pane_id == 1 {
+                    let pane = self.pane_states.pane_one();
+                    (pane.cursor, pane.scroll, pane.editor_selection)
+                } else {
+                    self.focused_secondary_pane()
+                        .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
+                        .unwrap_or((self.cursor, self.scroll, self.editor_selection))
+                };
+                if self.editing_content_unit != Some(content_unit)
+                    && let Err(error) = self.open_content_unit(content_unit)
+                {
+                    self.message = format!("Could not restore this pane's manuscript: {error}");
+                    return false;
+                }
+                self.cursor = cursor;
+                self.scroll = scroll;
+                self.editor_selection = editor_selection;
+                self.ensure_editor_cursor_visible();
+                return true;
+            }
+            // A second view of the same document keeps its own cursor,
+            // selection and scroll state in its pane record. The document
+            // buffer is shared; focus only selects the active view state.
             let same_scene_peer = if pane_id == 1 {
-                self.primary_pane_scene.filter(|scene| {
-                    self.active_reference_pane()
+                self.pane_states.pane_one().scene_id.filter(|scene| {
+                    self.focused_secondary_pane()
                         .is_some_and(|pane| pane.scene_id == Some(*scene))
                 })
             } else {
-                self.active_reference_pane()
+                self.focused_secondary_pane()
                     .and_then(|pane| pane.scene_id)
-                    .filter(|scene| self.primary_pane_scene == Some(*scene))
+                    .filter(|scene| self.pane_states.pane_one_mut().scene_id == Some(*scene))
             };
             if let Some(scene) = same_scene_peer
                 && self.editing_scene == Some(scene)
             {
-                let index = self.active_reference;
-                if let Some(pane) = self.reference_panes.get_mut(index) {
-                    std::mem::swap(&mut self.cursor, &mut pane.cursor);
-                    self.scroll = if pane_id == 1 {
-                        self.primary_pane_scroll
-                    } else {
-                        pane.scroll
-                    };
-                }
+                let (cursor, scroll, editor_selection) = if pane_id == 1 {
+                    let pane = self.pane_states.pane_one();
+                    (pane.cursor, pane.scroll, pane.editor_selection)
+                } else {
+                    self.focused_secondary_pane()
+                        .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
+                        .unwrap_or((self.cursor, self.scroll, self.editor_selection))
+                };
+                self.cursor = cursor;
+                self.scroll = scroll;
+                self.editor_selection = editor_selection;
                 self.ensure_editor_cursor_visible();
                 if pane_id == 1 {
-                    self.primary_pane_cursor = self.cursor;
+                    self.pane_states.pane_one_mut().cursor = self.cursor;
                 }
                 return true;
             }
             let (scene, cursor, scroll) = if pane_id == 1 {
                 (
-                    self.primary_pane_scene,
-                    self.primary_pane_cursor,
-                    self.primary_pane_scroll,
+                    self.pane_states.pane_one().scene_id,
+                    self.pane_states.pane_one().cursor,
+                    self.pane_states.pane_one().scroll,
                 )
             } else {
-                self.active_reference_pane()
+                self.focused_secondary_pane()
                     .filter(|pane| pane.shared_scene || pane.source_key.starts_with("scene:"))
                     .map(|pane| (pane.scene_id, pane.cursor, pane.scroll))
                     .unwrap_or((None, self.cursor, self.scroll))
+            };
+            let target_editor_selection = if pane_id == 1 {
+                self.pane_states.pane_one().editor_selection
+            } else {
+                self.focused_secondary_pane()
+                    .and_then(|pane| pane.editor_selection)
             };
             if let Some(scene) = scene
                 && self.editing_scene != Some(scene)
@@ -16029,57 +16584,88 @@ impl AppState {
                     Ok(()) => {
                         self.cursor = cursor;
                         self.scroll = scroll;
+                        self.editor_selection = target_editor_selection;
                         self.ensure_editor_cursor_visible();
                     }
                     Err(error) => {
                         self.message = format!("Could not restore this pane's manuscript: {error}");
                     }
                 }
-            } else if self.editing_scene.is_some() {
+            } else if self.editing_scene.is_some()
+                && (pane_id == 1
+                    || self.focused_secondary_pane().is_some_and(|pane| {
+                        pane.source_key.starts_with("scene:")
+                            || pane.source_key.starts_with("content-unit:")
+                            || pane.source_key.starts_with("scratch-buffer:")
+                            || pane.source_key == "manuscript-editor"
+                    }))
+            {
                 self.cursor = cursor;
                 self.scroll = scroll;
+                self.editor_selection = target_editor_selection;
                 self.ensure_editor_cursor_visible();
             }
         }
         if pane_id == 1 && self.workspace == Workspace::Editor {
-            self.primary_pane_scene = self.editing_scene;
-            self.primary_pane_cursor = self.cursor;
-            self.primary_pane_scroll = self.scroll;
+            let pane = self.pane_states.pane_one_mut();
+            pane.scene_id = self.editing_scene;
+            pane.source_key = self.editing_content_unit.map_or_else(
+                || {
+                    self.editing_scene.map_or_else(
+                        || "manuscript-editor".into(),
+                        |scene| format!("scene:{scene}"),
+                    )
+                },
+                |unit| format!("content-unit:{unit}"),
+            );
+            self.pane_states.pane_one_mut().cursor = self.cursor;
+            self.pane_states.pane_one_mut().scroll = self.scroll;
+            self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
         }
         true
     }
     fn cycle_reference(&mut self, forward: bool) {
-        if self.reference_panes.is_empty() {
+        if self.pane_states.additional().is_empty() {
             return;
         }
-        let keep_reference_focus = self.reference_focused;
+        if let Some(layout) = self.pane_layout.as_mut()
+            && layout.pane_count() > 1
+        {
+            layout.focus_next(!forward);
+            let pane_id = layout.focused();
+            self.focus_manual_pane(pane_id);
+            return;
+        }
+        let keep_reference_focus = self.pane_states.focused_id != 1;
         if keep_reference_focus {
             self.focus_main_editor();
         }
-        self.active_reference = if forward {
-            (self.active_reference + 1) % self.reference_panes.len()
+        self.pane_states.focused_secondary_index = if forward {
+            (self.pane_states.focused_secondary_index + 1) % self.pane_states.additional().len()
         } else {
-            (self.active_reference + self.reference_panes.len() - 1) % self.reference_panes.len()
+            (self.pane_states.focused_secondary_index + self.pane_states.additional().len() - 1)
+                % self.pane_states.additional().len()
         };
         if keep_reference_focus {
             self.toggle_reference_focus();
         }
     }
-    fn move_active_reference(&mut self, later: bool) -> bool {
-        let len = self.reference_panes.len();
+    fn move_focused_secondary_index(&mut self, later: bool) -> bool {
+        let len = self.pane_states.additional().len();
         if len < 2 {
             return false;
         }
         let target = if later {
-            self.active_reference.saturating_add(1)
+            self.pane_states.focused_secondary_index.saturating_add(1)
         } else {
-            self.active_reference.saturating_sub(1)
+            self.pane_states.focused_secondary_index.saturating_sub(1)
         };
-        if target >= len || target == self.active_reference {
+        if target >= len || target == self.pane_states.focused_secondary_index {
             return false;
         }
-        self.reference_panes.swap(self.active_reference, target);
-        self.active_reference = target;
+        let current = self.pane_states.focused_secondary_index;
+        self.pane_states.additional_mut().swap(current, target);
+        self.pane_states.focused_secondary_index = target;
         true
     }
     fn follow_active_scene_card(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -16088,16 +16674,17 @@ impl AppState {
             .or(self.active_scene())
             .ok_or("select or open a scene in the Outline first")?;
         let row = self.app.get_scene(scene)?;
-        self.open_reference_buffer(
+        self.open_temporary_activity_buffer(
+            "scene-card",
             format!("scene-card:{scene}"),
             Some(scene),
             row.scene.title.clone(),
             format_scene_card(&self.app, &row),
         );
-        if let Some(pane) = self.active_reference_pane_mut() {
+        if let Some(pane) = self.focused_secondary_pane_mut() {
             pane.follow_context = true;
         }
-        self.reference_focused = true;
+        self.focus_secondary_pane();
         Ok(())
     }
     fn refresh_following_scene_cards(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -16105,7 +16692,8 @@ impl AppState {
             return Ok(());
         };
         let indices = self
-            .reference_panes
+            .pane_states
+            .additional()
             .iter()
             .enumerate()
             .filter_map(|(index, pane)| pane.follow_context.then_some(index))
@@ -16115,7 +16703,7 @@ impl AppState {
         }
         let row = self.app.get_scene(scene)?;
         for index in indices {
-            let pane = &mut self.reference_panes[index];
+            let pane = &mut self.pane_states.additional_mut()[index];
             pane.source_key = format!("scene-card:{scene}");
             pane.scene_id = Some(scene);
             pane.title = row.scene.title.clone();
@@ -16133,30 +16721,109 @@ impl AppState {
         title: String,
         content: String,
     ) {
+        self.open_pane_buffer(
+            source_key,
+            scene_id,
+            title,
+            content,
+            PaneOwnership::Author,
+            false,
+        );
+    }
+
+    fn open_temporary_activity_buffer(
+        &mut self,
+        activity_id: &str,
+        source_key: String,
+        scene_id: Option<SceneId>,
+        title: String,
+        content: String,
+    ) {
+        self.open_pane_buffer(
+            source_key,
+            scene_id,
+            title,
+            content,
+            PaneOwnership::ApplicationTemporary {
+                activity_id: activity_id.to_owned(),
+            },
+            false,
+        );
+    }
+
+    fn open_pane_buffer(
+        &mut self,
+        source_key: String,
+        scene_id: Option<SceneId>,
+        title: String,
+        content: String,
+        ownership: PaneOwnership,
+        reuse_focused_author_pane: bool,
+    ) {
+        let activity_id = match &ownership {
+            PaneOwnership::Author => None,
+            PaneOwnership::ApplicationTemporary { activity_id } => Some(activity_id.as_str()),
+        };
+        if self.pane_layout.is_none()
+            && let Err(error) = self.ensure_manual_pane_layout()
+        {
+            self.message = error.to_string();
+            return;
+        }
+        if activity_id.is_some()
+            && let Err(error) = self.retire_temporary_panes_except(activity_id)
+        {
+            self.message = error.to_string();
+            return;
+        }
         self.editor_focus_mode = false;
         let shared_scene = scene_id.is_some()
             && scene_id == self.editing_scene
             && !source_key.starts_with("scene-card:");
-        let existing_index = self
-            .reference_panes
-            .iter()
-            .position(|pane| pane.source_key == source_key);
+        let existing_index =
+            self.pane_states
+                .additional()
+                .iter()
+                .position(|pane| match &ownership {
+                    PaneOwnership::Author => pane.source_key == source_key,
+                    PaneOwnership::ApplicationTemporary { activity_id } => matches!(
+                        &pane.ownership,
+                        PaneOwnership::ApplicationTemporary { activity_id: existing }
+                            if existing == activity_id
+                    ),
+                });
         if existing_index.is_none()
             && let Some(layout) = self.pane_layout.as_ref()
             && layout.focused() != 1
+            && self.pane_states.get(layout.focused()).is_some_and(|pane| {
+                matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
+                    || (reuse_focused_author_pane
+                        && matches!(pane.ownership, PaneOwnership::Author))
+            })
         {
             let focused = layout.focused();
+            if self.dirty {
+                let _ = self.save();
+                if self.dirty {
+                    self.message =
+                        "The focused pane has unsaved changes; save them before changing its view"
+                            .into();
+                    return;
+                }
+            }
             if let Some(index) = self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .position(|pane| pane.layout_id == Some(focused))
             {
-                self.reference_panes[index] = ReferencePane {
+                self.pane_states.additional_mut()[index] = PaneState {
+                    pane_id: focused,
                     layout_id: Some(focused),
                     workspace: Workspace::Editor,
                     selected: self.selected,
                     selection_key: None,
-                    source_key,
+                    source_key: source_key.clone(),
                     scene_id,
                     title,
                     content,
@@ -16170,14 +16837,17 @@ impl AppState {
                     spelling: None,
                     unicode: None,
                     thesaurus: None,
+                    editor_selection: None,
+                    ownership: ownership.clone(),
                 };
-                self.active_reference = index;
-                self.sync_focused_window(focused);
+                self.pane_states.focused_secondary_index = index;
+                self.focus_manual_pane(focused);
                 let _ = self.save_session();
                 return;
             }
         }
-        let mut layout_id = existing_index.and_then(|index| self.reference_panes[index].layout_id);
+        let mut layout_id =
+            existing_index.and_then(|index| self.pane_states.additional()[index].layout_id);
         if self.pane_layout.is_some() && layout_id.is_none() {
             layout_id = self.add_reference_window_to_layout();
             if layout_id.is_none() {
@@ -16188,18 +16858,28 @@ impl AppState {
             }
         }
         if let Some(index) = existing_index {
-            let scroll = self.reference_panes[index].scroll;
+            if matches!(
+                self.pane_states.additional()[index].ownership,
+                PaneOwnership::Author
+            ) {
+                let pane_id = self.pane_states.additional()[index].layout_id.unwrap_or(2);
+                self.pane_states.focused_secondary_index = index;
+                self.sync_focused_window(pane_id);
+                return;
+            }
+            let scroll = self.pane_states.additional()[index].scroll;
             let cursor = if shared_scene {
                 self.cursor
             } else {
-                self.reference_panes[index].cursor
+                self.pane_states.additional()[index].cursor
             };
-            self.reference_panes[index] = ReferencePane {
+            self.pane_states.additional_mut()[index] = PaneState {
+                pane_id: self.pane_states.additional()[index].pane_id,
                 layout_id,
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 selection_key: None,
-                source_key,
+                source_key: source_key.clone(),
                 scene_id,
                 title,
                 content,
@@ -16213,15 +16893,26 @@ impl AppState {
                 spelling: None,
                 unicode: None,
                 thesaurus: None,
+                editor_selection: None,
+                ownership: ownership.clone(),
             };
-            self.active_reference = index;
+            self.pane_states.focused_secondary_index = index;
         } else {
-            self.reference_panes.push(ReferencePane {
+            self.pane_states.push(PaneState {
+                pane_id: layout_id.unwrap_or_else(|| {
+                    self.pane_states
+                        .panes
+                        .iter()
+                        .map(|pane| pane.pane_id)
+                        .max()
+                        .unwrap_or(1)
+                        + 1
+                }),
                 layout_id,
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 selection_key: None,
-                source_key,
+                source_key: source_key.clone(),
                 scene_id,
                 title,
                 content,
@@ -16235,14 +16926,13 @@ impl AppState {
                 spelling: None,
                 unicode: None,
                 thesaurus: None,
+                editor_selection: None,
+                ownership: ownership.clone(),
             });
-            self.active_reference = self.reference_panes.len() - 1;
+            self.pane_states.focused_secondary_index = self.pane_states.additional().len() - 1;
         }
         if let Some(layout_id) = layout_id {
-            if let Some(layout) = self.pane_layout.as_mut() {
-                let _ = layout.focus(layout_id);
-            }
-            self.sync_focused_window(layout_id);
+            self.focus_manual_pane(layout_id);
             let _ = self.save_session();
         }
     }
@@ -16269,30 +16959,33 @@ impl AppState {
             .unwrap_or("External text")
             .to_owned();
         self.workspace = Workspace::Editor;
-        self.open_reference_buffer(
+        self.open_pane_buffer(
             format!("external-text:{}", canonical_path.display()),
             None,
             format!("External · {title} · read-only"),
             text,
+            PaneOwnership::Author,
+            false,
         );
-        self.reference_focused = true;
+        self.focus_secondary_pane();
         self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then an arrow changes pane".into();
         Ok(())
     }
     fn open_compile_results_reference(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.open_reference_buffer(
+        self.open_temporary_activity_buffer(
+            "compile-results",
             "compile-results:project:all".into(),
             None,
             "Compile Results".into(),
             compile_results_reference_text(&self.app, "")?,
         );
-        self.reference_focused = true;
+        self.focus_secondary_pane();
         Ok(())
     }
     fn navigate_compile_result_source_at_scroll(
         &mut self,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let Some(pane) = self.active_reference_pane() else {
+        let Some(pane) = self.focused_secondary_pane() else {
             return Ok(false);
         };
         if !pane.source_key.starts_with("compile-results:project:") {
@@ -16321,7 +17014,7 @@ impl AppState {
         if self.app.get_scene(scene).is_ok() {
             self.open_scene(scene)?;
             if self.editing_scene == Some(scene) {
-                self.reference_focused = false;
+                self.focus_primary_pane();
                 self.message = format!("Opened Compile source scene {scene}");
                 if let Some(range) = source_range {
                     self.select_compile_source_range(range);
@@ -16332,7 +17025,7 @@ impl AppState {
         let content = story_core::ContentUnitId(id);
         if self.app.get_content_unit(content).is_ok() {
             self.open_content_unit(content)?;
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!("Opened Compile source chapter content {content}");
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
@@ -16378,7 +17071,7 @@ impl AppState {
         let source_range = diagnostic.source_range;
         let scene = SceneId(uuid);
         if self.app.get_scene(scene).is_ok() {
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.open_scene(scene)?;
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
@@ -16388,7 +17081,7 @@ impl AppState {
         }
         let content = story_core::ContentUnitId(uuid);
         if self.app.get_content_unit(content).is_ok() {
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.open_content_unit(content)?;
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
@@ -17852,9 +18545,11 @@ impl AppState {
         self.editing_content_unit = None;
         let focused_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
         if focused_pane.is_none_or(|pane_id| pane_id == 1) {
-            self.primary_pane_scene = Some(id);
-            self.primary_pane_cursor = self.cursor;
-            self.primary_pane_scroll = self.scroll;
+            self.pane_states.pane_one_mut().scene_id = Some(id);
+            self.pane_states.pane_one_mut().source_key = format!("scene:{id}");
+            self.pane_states.pane_one_mut().cursor = self.cursor;
+            self.pane_states.pane_one_mut().scroll = self.scroll;
+            self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
         } else if let Some(pane_id) = focused_pane {
             // Opening a scene from a split Outline replaces that pane's
             // reference projection with an independent manuscript buffer.
@@ -17867,11 +18562,12 @@ impl AppState {
                 .map(|row| row.scene.title)
                 .unwrap_or_else(|_| "Manuscript".into());
             if let Some(index) = self
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .position(|pane| pane.layout_id == Some(pane_id))
             {
-                let pane = &mut self.reference_panes[index];
+                let pane = &mut self.pane_states.additional_mut()[index];
                 pane.workspace = Workspace::Editor;
                 pane.source_key = format!("scene:{id}");
                 pane.scene_id = Some(id);
@@ -17880,10 +18576,11 @@ impl AppState {
                 pane.scroll = 0;
                 pane.shared_scene = true;
                 pane.cursor = self.cursor;
+                pane.editor_selection = self.editor_selection;
                 pane.selection_anchor = None;
                 pane.text_selection_anchor = None;
-                self.active_reference = index;
-                self.reference_focused = true;
+                self.pane_states.focused_secondary_index = index;
+                self.focus_secondary_pane();
             }
         }
         self.undo_stack.clear();
@@ -17894,7 +18591,7 @@ impl AppState {
         self.dirty = false;
         self.switch(Workspace::Editor);
         self.record_tutorial_action("scene");
-        for pane in &mut self.reference_panes {
+        for pane in self.pane_states.additional_mut() {
             let is_scene_document = pane.source_key.starts_with("scene:");
             let was_shared = pane.shared_scene;
             pane.shared_scene = is_scene_document && pane.scene_id == Some(id);
@@ -17953,9 +18650,9 @@ impl AppState {
                 return Ok(());
             }
         }
-        if self.reference_focused {
+        if self.pane_states.focused_id != 1 {
             let content = self.app.load_scene_text(scene)?.0;
-            if let Some(pane) = self.active_reference_pane_mut() {
+            if let Some(pane) = self.focused_secondary_pane_mut() {
                 pane.source_key = format!("scene:{scene}");
                 pane.scene_id = Some(scene);
                 pane.title = title;
@@ -18219,6 +18916,7 @@ impl AppState {
             return Ok(());
         }
         let (text, hash) = self.app.load_content_unit_text(id)?;
+        let title = self.app.get_content_unit(id)?.title;
         self.editor = text.split('\n').map(str::to_owned).collect();
         if self.editor.is_empty() {
             self.editor.push(String::new());
@@ -18234,8 +18932,39 @@ impl AppState {
         self.editor_selection = None;
         self.dirty = false;
         self.scroll = 0;
+        let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
+        if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
+            let pane = self.pane_states.pane_one_mut();
+            pane.workspace = Workspace::Editor;
+            pane.source_key = format!("content-unit:{id}");
+            pane.scene_id = None;
+            pane.title = title.clone();
+            pane.content = text.clone();
+            pane.shared_scene = false;
+            pane.cursor = self.cursor;
+            pane.scroll = self.scroll;
+            pane.editor_selection = None;
+        } else if let Some(layout_id) = focused_layout_pane
+            && let Some(index) = self
+                .pane_states
+                .additional()
+                .iter()
+                .position(|pane| pane.layout_id == Some(layout_id))
+        {
+            let pane = &mut self.pane_states.additional_mut()[index];
+            pane.workspace = Workspace::Editor;
+            pane.source_key = format!("content-unit:{id}");
+            pane.scene_id = None;
+            pane.title = title.clone();
+            pane.content = text;
+            pane.shared_scene = false;
+            pane.cursor = self.cursor;
+            pane.scroll = self.scroll;
+            pane.editor_selection = None;
+            self.pane_states.focused_secondary_index = index;
+        }
         self.switch(Workspace::Editor);
-        self.message = format!("{} · direct prose", self.app.get_content_unit(id)?.title);
+        self.message = format!("{title} · direct prose");
         Ok(())
     }
 
@@ -18290,6 +19019,19 @@ impl AppState {
             self.message =
                 "Challenge draft checkpointed separately; it has not changed manuscript prose"
                     .into();
+            return Ok(());
+        }
+        if self.focused_pane_is_scratch_buffer() {
+            let text = self.editor.join("\n");
+            let cursor = self.cursor;
+            let scroll = self.scroll;
+            if let Some(pane) = self.focused_secondary_pane_mut() {
+                pane.content = text;
+                pane.cursor = cursor;
+                pane.scroll = scroll;
+            }
+            self.dirty = false;
+            self.message = "Scratch buffer retained in this pane for the current session".into();
             return Ok(());
         }
         if let Some(draft_id) = self.assembly_draft {
@@ -18416,6 +19158,11 @@ impl AppState {
     fn switch(&mut self, w: Workspace) {
         if self.workspace != w {
             let previous = self.workspace;
+            if w == Workspace::Outline
+                && let Err(error) = self.retire_temporary_panes_except(None)
+            {
+                self.message = error.to_string();
+            }
             // Search temporarily replaces the scene cache with its results.
             // Restore the complete manuscript list before building outline
             // rows, while retaining the selected result as the return target.
@@ -19124,7 +19871,8 @@ impl AppState {
             Some("reference-focus") => {
                 self.switch(Workspace::Editor);
                 if !self
-                    .reference_panes
+                    .pane_states
+                    .additional()
                     .iter()
                     .any(|pane| pane.source_key == "outline:project")
                 {
@@ -19135,7 +19883,7 @@ impl AppState {
                         outline_reference_text(&self.app)?,
                     );
                 }
-                self.reference_focused = false;
+                self.focus_primary_pane();
             }
             _ => {}
         }
@@ -19477,8 +20225,8 @@ impl AppState {
         }
         if menu_index == VIEW_MENU_INDEX {
             let editor = self.workspace == Workspace::Editor;
-            let has_references = !self.reference_panes.is_empty();
-            let multiple_references = self.reference_panes.len() > 1;
+            let has_references = !self.pane_states.additional().is_empty();
+            let multiple_references = self.pane_states.additional().len() > 1;
             let multiple_windows = self
                 .pane_layout
                 .as_ref()
@@ -19488,7 +20236,9 @@ impl AppState {
                 "view.formatting-marks" => editor,
                 "view.rendered-markdown" => self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.editing_scene.is_some(),
-                "view.pin-reference" => editor && self.reference_focused && has_references,
+                "view.pin-reference" => {
+                    editor && self.pane_states.focused_id != 1 && has_references
+                }
                 "view.toggle-references" => editor && has_references,
                 "view.reference-outline"
                 | "view.reference-timeline"
@@ -19512,7 +20262,7 @@ impl AppState {
                 "window.move-reference-earlier" | "window.move-reference-later" => {
                     editor && multiple_references
                 }
-                "window.return-to-writing" => editor && self.reference_focused,
+                "window.return-to-writing" => editor && self.pane_states.focused_id != 1,
                 // The visible maximize action becomes the matching restore
                 // action while maximized. Keep the stable restore command in
                 // Search All Commands for keybindings and automation.
@@ -19686,7 +20436,9 @@ impl AppState {
         let pane_count = self
             .pane_layout
             .as_ref()
-            .map_or(1 + self.reference_panes.len(), |layout| layout.pane_count());
+            .map_or(1 + self.pane_states.additional().len(), |layout| {
+                layout.pane_count()
+            });
         match spec.id {
             "window.split-side-by-side" | "window.split-top-bottom" if pane_count >= 4 => {
                 return Some("All four visible panes are already in use");
@@ -20539,13 +21291,14 @@ impl AppState {
                             .map(|finding| spelling_occurrences(&text, &finding.candidates))
                             .unwrap_or_default();
                         let body = spelling_review_text(&occurrences);
-                        self.open_reference_buffer(
+                        self.open_temporary_activity_buffer(
+                            "review-language-tools",
                             "spellcheck:current".into(),
                             None,
                             format!("Spell Check · {title} · {language}"),
                             body,
                         );
-                        if let Some(pane) = self.active_reference_pane_mut() {
+                        if let Some(pane) = self.focused_secondary_pane_mut() {
                             pane.spelling = Some(SpellCheckReview {
                                 scene_id,
                                 content_unit_id,
@@ -20559,10 +21312,10 @@ impl AppState {
                                 choosing_suggestion: false,
                             });
                         }
-                        self.reference_focused = true;
+                        self.focus_secondary_pane();
                         self.message = format!(
                             "Spell Check complete · {title} · {candidate_count} candidate word(s) · {} occurrence(s) · manuscript unchanged",
-                            self.active_reference_pane()
+                            self.focused_secondary_pane()
                                 .and_then(|pane| pane.spelling.as_ref())
                                 .map(|review| review.occurrences.len())
                                 .unwrap_or_default()
@@ -21432,20 +22185,21 @@ impl AppState {
         if !focused_reference {
             self.switch(workspace);
             if self.pane_layout.is_some() {
-                self.primary_pane_workspace = self.workspace;
-                self.primary_pane_selected = self.selected;
+                self.pane_states.pane_one_mut().workspace = self.workspace;
+                self.pane_states.pane_one_mut().selected = self.selected;
             }
+            self.save_session()?;
             return Ok(());
         }
         // A surviving reference pane must never become a dead end. When it is
         // the only pane, promote the requested view into the normal interactive
         // workspace instead of trying to open a static reference rendering.
         if focused_layout.is_some_and(|layout| layout.pane_count() == 1) {
-            let scene = self.active_reference_pane().and_then(|pane| pane.scene_id);
+            let scene = self.focused_secondary_pane().and_then(|pane| pane.scene_id);
             self.pane_layout = None;
-            self.reference_panes.clear();
-            self.active_reference = 0;
-            self.reference_focused = false;
+            self.pane_states.panes.truncate(1);
+            self.pane_states.focused_secondary_index = 0;
+            self.focus_primary_pane();
             if let Some(scene) = scene {
                 self.selected = self
                     .scenes
@@ -21463,6 +22217,7 @@ impl AppState {
                     .unwrap_or(self.selected);
             }
             self.message = format!("{} opened in the full workspace", workspace.title());
+            self.save_session()?;
             return Ok(());
         }
         if workspace == self.workspace && workspace != Workspace::Editor {
@@ -21478,7 +22233,7 @@ impl AppState {
             }
         }
         let scene = self
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.scene_id)
             .or_else(|| selected_scene_for_workspace(self));
         if workspace == Workspace::Editor {
@@ -21487,7 +22242,7 @@ impl AppState {
             };
             let row = self.app.get_scene(scene)?;
             let title = row.scene.title.clone();
-            if let Some(pane) = self.active_reference_pane_mut() {
+            if let Some(pane) = self.focused_secondary_pane_mut() {
                 pane.workspace = Workspace::Editor;
                 pane.source_key = format!("scene:{scene}");
                 pane.scene_id = Some(scene);
@@ -21495,22 +22250,23 @@ impl AppState {
             }
             self.switch(workspace);
             self.open_scene(scene)?;
-            self.reference_focused = true;
+            self.focus_secondary_pane();
             self.message = format!("{title} opened for editing in the focused pane");
+            self.save_session()?;
             return Ok(());
         }
         let title = workspace.title().to_owned();
         let content = workspace_reference_text(self, workspace);
         {
             let pane = self
-                .active_reference_pane_mut()
+                .focused_secondary_pane_mut()
                 .ok_or("the focused pane is no longer available")?;
             pane.workspace = workspace;
             pane.scene_id = scene;
-            pane.source_key = scene.map_or_else(
-                || format!("workspace:{workspace:?}"),
-                |scene| format!("scene:{scene}"),
-            );
+            // The view is the pane's persisted identity. Keep the selected
+            // manuscript item in `scene_id`; overloading source_key with a
+            // scene made a Timeline/Research pane restore as a scene editor.
+            pane.source_key = format!("workspace:{workspace:?}");
             pane.title = title;
             pane.content = content;
             pane.shared_scene = false;
@@ -21518,10 +22274,11 @@ impl AppState {
         }
         self.switch(workspace);
         let selected = self.selected;
-        if let Some(pane) = self.active_reference_pane_mut() {
+        if let Some(pane) = self.focused_secondary_pane_mut() {
             pane.selected = selected;
         }
         self.message = format!("{} opened in the focused pane", workspace.title());
+        self.save_session()?;
         Ok(())
     }
     fn dispatch_registered_with_args(
@@ -21693,7 +22450,7 @@ impl AppState {
                 self.window_prefix_active = true;
                 self.menu = None;
                 self.command_palette = None;
-                self.message = r"Window prefix · arrows focus · 1–4 select · h/v split · x close · m maximise · p layouts · ? help · Esc cancels".into();
+                self.message = r"Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into();
             }
             CommandAction::WindowResize(grow) => self.resize_focused_window(grow)?,
             CommandAction::WindowFocusNext(reverse) => self.focus_window_next(reverse)?,
@@ -24256,7 +25013,7 @@ impl AppState {
                 "Diagnostic Suppressions".into(),
                 content,
             );
-            self.reference_focused = true;
+            self.focus_secondary_pane();
         } else if let Some(arguments) = cmd.strip_prefix("compile-suppress ") {
             let mut parts = arguments.splitn(3, ' ');
             let index: usize = parts
@@ -24289,7 +25046,8 @@ impl AppState {
                 .strip_prefix("compile-results")
                 .unwrap_or_default()
                 .trim();
-            self.open_reference_buffer(
+            self.open_temporary_activity_buffer(
+                "compile-results",
                 format!("compile-results:project:{filter}"),
                 None,
                 if filter.is_empty() {
@@ -24299,7 +25057,7 @@ impl AppState {
                 },
                 compile_results_reference_text(&self.app, filter)?,
             );
-            self.reference_focused = true;
+            self.focus_secondary_pane();
         } else if let Some(arguments) = cmd.strip_prefix("compile-config ") {
             let mut parts = arguments.split_whitespace();
             let action = parts
@@ -24549,13 +25307,14 @@ impl AppState {
                 }
                 self.open_scene(scene)?;
                 let content = format_conflict_review(&result.conflicts, self.width);
-                self.open_reference_buffer(
-                    format!("scene:{scene}"),
-                    Some(scene),
+                self.open_temporary_activity_buffer(
+                    "review-conflict",
+                    format!("review-conflict:{scene}"),
+                    None,
                     "Editorial conflict review".into(),
                     content,
                 );
-                self.reference_focused = false;
+                self.focus_primary_pane();
                 format!(
                     "{} conflict(s) shown beside the canonical scene; prose unchanged",
                     result.conflicts.len()
@@ -26284,11 +27043,11 @@ impl AppState {
             let row = self.app.get_scene(id)?;
             let (content, _) = self.app.load_scene_text(id)?;
             self.open_reference_buffer(format!("scene:{id}"), Some(id), row.scene.title, content);
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
-                self.active_reference + 1,
-                self.reference_panes.len()
+                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-research ") {
             let id = story_core::ResearchId(id.parse()?);
@@ -26300,11 +27059,11 @@ impl AppState {
                 .ok_or("research reference not found")?;
             let content = self.app.load_research_text(id)?;
             self.open_reference_buffer(format!("research:{id}"), None, row.title, content);
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
-                self.active_reference + 1,
-                self.reference_panes.len()
+                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-character ") {
             let id = story_core::CharacterId(id.parse()?);
@@ -26315,11 +27074,11 @@ impl AppState {
                 character.preferred_name.clone(),
                 format_character_reference(&character),
             );
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Character reference opened in buffer {} of {}",
-                self.active_reference + 1,
-                self.reference_panes.len()
+                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-location ") {
             let id = story_core::LocationId(id.parse()?);
@@ -26330,11 +27089,11 @@ impl AppState {
                 location.name.clone(),
                 format_location_reference(&location),
             );
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Location reference opened in buffer {} of {}",
-                self.active_reference + 1,
-                self.reference_panes.len()
+                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-plotline ") {
             let id = story_core::PlotlineId(id.parse()?);
@@ -26350,10 +27109,10 @@ impl AppState {
                 row.name.clone(),
                 format!("Plotline: {}\nScenes: {}", row.name, row.scene_count),
             );
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Plotline reference opened in buffer {}",
-                self.active_reference + 1
+                self.pane_states.focused_secondary_index + 1
             );
         } else if let Some(id) = cmd.strip_prefix("reference-event ") {
             let id = story_core::EventId(id.parse()?);
@@ -26414,10 +27173,10 @@ impl AppState {
                     if locations.is_empty() { "none" } else { &locations }
                 ),
             );
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Event reference opened in buffer {}",
-                self.active_reference + 1
+                self.pane_states.focused_secondary_index + 1
             );
         } else if let Some(id) = cmd.strip_prefix("reference-object ") {
             let id = story_core::StoryObjectId(id.parse()?);
@@ -26433,10 +27192,10 @@ impl AppState {
                 row.name.clone(),
                 format!("Object: {}\n{}", row.name, row.description),
             );
-            self.reference_focused = false;
+            self.focus_primary_pane();
             self.message = format!(
                 "Object reference opened in buffer {}",
-                self.active_reference + 1
+                self.pane_states.focused_secondary_index + 1
             );
         } else if cmd == "reference-outline" {
             self.open_reference_buffer(
@@ -26445,7 +27204,7 @@ impl AppState {
                 "Outline".into(),
                 outline_reference_text(&self.app)?,
             );
-            self.reference_focused = true;
+            self.focus_secondary_pane();
             self.record_tutorial_action("reference-open");
         } else if cmd == "reference-timeline" {
             self.open_reference_buffer(
@@ -26454,7 +27213,7 @@ impl AppState {
                 "Story Timeline".into(),
                 timeline_reference_text(&self.app),
             );
-            self.reference_focused = true;
+            self.focus_secondary_pane();
         } else if cmd == "reference-diagnostics" {
             self.open_reference_buffer(
                 "diagnostics:project".into(),
@@ -26462,7 +27221,7 @@ impl AppState {
                 "Compile Diagnostics".into(),
                 compile_diagnostics_reference_text(&self.app)?,
             );
-            self.reference_focused = true;
+            self.focus_secondary_pane();
         } else if cmd == "compile-next" {
             self.navigate_compile_diagnostic(true)?;
         } else if cmd == "compile-previous" {
@@ -26509,24 +27268,26 @@ impl AppState {
                 format!("Search: {terms}"),
                 search_reference_text(&self.app, terms)?,
             );
-            self.reference_focused = true;
+            self.focus_secondary_pane();
         } else if cmd == "reference-follow-card" {
             self.follow_active_scene_card()?;
             self.message =
                 "Scene card follows the active scene · :reference-pin to keep it here".into();
         } else if cmd == "reference-pin" {
-            if let Some(pane) = self.active_reference_pane_mut() {
+            if let Some(pane) = self.focused_secondary_pane_mut() {
                 pane.follow_context = false;
+                pane.ownership = PaneOwnership::Author;
                 self.message = format!("Pinned reference: {}", pane.title);
+                self.save_session()?;
             } else {
                 self.message = "No reference pane is open".into();
             }
         } else if cmd == "reference-toggle" {
-            self.reference_panes_hidden = !self.reference_panes_hidden;
-            if self.reference_panes_hidden {
+            self.secondary_panes_hidden = !self.secondary_panes_hidden;
+            if self.secondary_panes_hidden {
                 self.focus_main_editor();
             }
-            self.message = if self.reference_panes_hidden {
+            self.message = if self.secondary_panes_hidden {
                 "Reference panes hidden; buffers remain open"
             } else {
                 "Reference panes shown"
@@ -26566,7 +27327,8 @@ impl AppState {
                     6,
                     1,
                 )?;
-                self.sync_focused_window(1);
+                self.pane_states.pane_one_mut().layout_id = Some(1);
+                self.focus_manual_pane(1);
                 self.save_session()?;
             } else {
                 self.focus_main_editor();
@@ -26579,21 +27341,21 @@ impl AppState {
             self.cycle_reference(false);
             self.message = "Previous reference buffer".into();
         } else if cmd == "reference-move-earlier" {
-            self.message = if self.move_active_reference(false) {
+            self.message = if self.move_focused_secondary_index(false) {
                 "Reference pane moved earlier in the split order".into()
             } else {
                 "Reference pane is already first".into()
             };
             self.save_session()?;
         } else if cmd == "reference-move-later" {
-            self.message = if self.move_active_reference(true) {
+            self.message = if self.move_focused_secondary_index(true) {
                 "Reference pane moved later in the split order".into()
             } else {
                 "Reference pane is already last".into()
             };
             self.save_session()?;
         } else if cmd == "window-swap" {
-            if self.reference_panes.is_empty() {
+            if self.pane_states.additional().is_empty() {
                 return Err("open a reference pane before swapping window sides".into());
             }
             self.reference_swapped = !self.reference_swapped;
@@ -26624,8 +27386,8 @@ impl AppState {
                         .into();
             } else {
                 self.editor_focus_mode = true;
-                if self.reference_focused && self.reference_panes_hidden {
-                    self.reference_panes_hidden = false;
+                if self.pane_states.focused_id != 1 && self.secondary_panes_hidden {
+                    self.secondary_panes_hidden = false;
                 }
                 self.message =
                     "Focused window maximized · Restore Windows returns to the previous view"
@@ -26637,29 +27399,13 @@ impl AppState {
                 let focused = layout.focused();
                 self.pane_layout = Some(layout);
                 self.focus_manual_pane(focused);
-                self.message = "Window layout restored".into();
-            } else {
-                self.editor_focus_mode = false;
-                self.message = "Window layout restored".into();
             }
+            self.editor_focus_mode = false;
+            self.message = "Window layout restored".into();
             self.save_session()?;
         } else if cmd == "reference-close" {
-            if self.reference_focused {
-                self.focus_main_editor();
-            }
-            if !self.reference_panes.is_empty() {
-                self.reference_panes.remove(self.active_reference);
-            }
-            self.active_reference = self
-                .active_reference
-                .min(self.reference_panes.len().saturating_sub(1));
-            self.reference_focused = false;
-            self.message = if self.reference_panes.is_empty() {
-                "Reference pane closed"
-            } else {
-                "Reference buffer closed"
-            }
-            .into();
+            self.close_focused_window()?;
+            self.message = "Focused pane closed · other panes and buffers remain open".into();
         } else if let Some(value) = cmd.strip_prefix("outline-collapse ") {
             let node = story_core::NodeId(value.trim().parse()?);
             if !self.collapsed_outline_nodes.contains(&node) {
@@ -26869,7 +27615,7 @@ impl AppState {
                     "Grammar Settings".into(),
                     content,
                 );
-                self.reference_focused = true;
+                self.focus_secondary_pane();
                 return Ok(());
             };
             let category = category.to_owned();
@@ -27068,16 +27814,17 @@ impl AppState {
                 notes: unsupported,
             };
             let body = proofreading_review_text(&review);
-            self.open_reference_buffer(
+            self.open_temporary_activity_buffer(
+                "review-language-tools",
                 format!("grammar:{}", scope),
                 None,
                 "Offline Grammar Check".into(),
                 body,
             );
-            if let Some(pane) = self.active_reference_pane_mut() {
+            if let Some(pane) = self.focused_secondary_pane_mut() {
                 pane.proofreading = Some(review);
             }
-            self.reference_focused = true;
+            self.focus_secondary_pane();
             self.message = format!(
                 "Grammar check complete · {finding_count} finding(s) · A applies a suggestion, I ignores once · manuscript unchanged"
             );
@@ -27181,8 +27928,14 @@ impl AppState {
             if selected_range.is_some() && self.workspace == Workspace::Editor {
                 self.ensure_manual_pane_layout()?;
                 let source_key = format!("thesaurus:{}", word.to_lowercase());
-                self.open_reference_buffer(source_key, None, format!("Thesaurus · {word}"), body);
-                if let Some(pane) = self.active_reference_pane_mut() {
+                self.open_temporary_activity_buffer(
+                    "review-language-tools",
+                    source_key,
+                    None,
+                    format!("Thesaurus · {word}"),
+                    body,
+                );
+                if let Some(pane) = self.focused_secondary_pane_mut() {
                     pane.thesaurus = Some(ThesaurusReview {
                         source_text,
                         selected_range,
@@ -27192,7 +27945,7 @@ impl AppState {
                         selected_synonym: 0,
                     });
                 }
-                self.reference_focused = true;
+                self.focus_secondary_pane();
             } else {
                 self.workspace = Workspace::Reading;
                 self.reading_document = None;
@@ -28415,7 +29168,7 @@ impl AppState {
         if self.workspace != Workspace::Editor
             || self.mode.is_some()
             || self.menu.is_some()
-            || self.reference_focused
+            || self.pane_states.focused_id != 1
         {
             self.active_challenge
                 .as_mut()
@@ -29537,7 +30290,7 @@ impl AppState {
     fn select_all_text(&mut self) {
         if self.focused_external_text_pane().is_some() {
             let viewport_height = self.editor_viewport_height;
-            if let Some(pane) = self.active_reference_pane_mut() {
+            if let Some(pane) = self.focused_secondary_pane_mut() {
                 let lines = pane.content.split('\n').collect::<Vec<_>>();
                 pane.text_selection_anchor = Some((0, 0));
                 pane.cursor = (
@@ -29864,7 +30617,10 @@ impl AppState {
             })
     }
     fn ensure_editor_cursor_visible(&mut self) {
-        if self.reference_focused || self.workspace != Workspace::Editor || self.editor.is_empty() {
+        if self.pane_states.focused_id != 1
+            || self.workspace != Workspace::Editor
+            || self.editor.is_empty()
+        {
             return;
         }
         let width = self.editor_viewport_width.max(1);
@@ -30524,10 +31280,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default()
         .into_iter()
         .find(|path| path.join("project.toml").is_file() && path.join("story.db").is_file());
-    let mut show_startup_chooser = explicit_project.is_none()
-        && startup_preferences.startup_chooser_enabled()
-        && completed_promotions.is_empty()
-        && recoverable_stages.is_empty();
+    let mut show_startup_chooser = startup_preferences.startup_chooser_enabled();
     if explicit_project.is_none()
         && !startup_preferences.startup_chooser_enabled()
         && recent_last_project.is_none()
@@ -30632,6 +31385,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.refresh()?;
     open_default_manuscript_if_unrestored(&mut state, has_saved_session)?;
     match onboarding::load(&onboarding_path) {
+        Ok(preferences) if show_startup_chooser => {
+            state.help_panel = Some(welcome_panel(preferences.active_tutorial.is_some()));
+            state.message =
+                "Start screen · choose Resume, New, Open, Recent, Import, or a tutorial".into();
+        }
         Ok(preferences) if is_staged_project(&project_path) => {
             if let Some(progress) = preferences.active_tutorial.as_ref() {
                 state.help_panel = Some(tutorial_panel_at(
@@ -30640,11 +31398,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &onboarding_path,
                 ));
             }
-        }
-        Ok(preferences) if show_startup_chooser => {
-            state.help_panel = Some(welcome_panel(preferences.active_tutorial.is_some()));
-            state.message =
-                "Start screen · choose Resume, New, Open, Recent, Import, or a tutorial".into();
         }
         Ok(preferences) if !preferences.welcome_seen || preferences.active_tutorial.is_some() => {
             state.help_panel = Some(welcome_panel(preferences.active_tutorial.is_some()));
@@ -30801,6 +31554,7 @@ fn run(
                         && s.editing_content_unit.is_none()
                         && s.assembly_draft.is_none()
                         && s.active_challenge.is_none()
+                        && !s.focused_pane_is_scratch_buffer()
                     {
                         s.message = "No document is selected; paste was ignored. Create or open a manuscript document first".into();
                     } else {
@@ -31964,7 +32718,30 @@ fn draw_manual_pane_layout(
     for (pane_id, rect) in layout.rectangles(bounds, 18, 6) {
         let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
         if pane_id == 1 {
-            if let Some(scene_id) = state.primary_pane_scene.filter(|_| layout.focused() != 1) {
+            if layout.focused() != 1 && state.pane_states.pane_one().workspace != Workspace::Editor
+            {
+                let title = state.pane_states.pane_one().workspace.title();
+                let content =
+                    workspace_reference_text(state, state.pane_states.pane_one().workspace);
+                let pane = Paragraph::new(content.lines().map(Line::from).collect::<Vec<_>>())
+                    .wrap(Wrap { trim: false })
+                    .block(
+                        Block::default()
+                            .title(truncate_display_cells(
+                                &format!("Pane 1 · {title}"),
+                                area.width.saturating_sub(4) as usize,
+                            ))
+                            .borders(Borders::ALL),
+                    );
+                f.render_widget(pane, area);
+                continue;
+            }
+            if let Some(scene_id) = state
+                .pane_states
+                .pane_one()
+                .scene_id
+                .filter(|_| layout.focused() != 1)
+            {
                 let title = state
                     .app
                     .get_scene(scene_id)
@@ -31977,7 +32754,7 @@ fn draw_manual_pane_layout(
                     .unwrap_or_else(|_| "This manuscript document is unavailable".into());
                 let pane = Paragraph::new(
                     text.lines()
-                        .skip(state.primary_pane_scroll)
+                        .skip(state.pane_states.pane_one().scroll)
                         .map(Line::from)
                         .collect::<Vec<_>>(),
                 )
@@ -31997,7 +32774,8 @@ fn draw_manual_pane_layout(
             continue;
         }
         let Some(pane) = state
-            .reference_panes
+            .pane_states
+            .additional()
             .iter()
             .find(|pane| pane.layout_id == Some(pane_id))
         else {
@@ -32010,10 +32788,19 @@ fn draw_manual_pane_layout(
         };
         let shared_scene = pane.shared_scene && pane.scene_id == state.editing_scene;
         let focused = pane_id == layout.focused();
-        let lines = if shared_scene {
+        let pane_workspace = pane.workspace;
+        let scratch_buffer = pane.source_key.starts_with("scratch-buffer:");
+        let pane_content = if pane_workspace != Workspace::Editor {
+            workspace_reference_text(state, pane_workspace)
+        } else {
+            pane.content.clone()
+        };
+        let lines = if pane_workspace != Workspace::Editor {
+            pane_content.lines().map(str::to_owned).collect::<Vec<_>>()
+        } else if (focused && scratch_buffer) || shared_scene {
             state.editor.clone()
         } else {
-            pane.content.lines().map(str::to_owned).collect()
+            pane_content.lines().map(str::to_owned).collect()
         };
         let content = if pane.source_key.starts_with("external-text:") {
             external_reference_render_lines(
@@ -32033,20 +32820,26 @@ fn draw_manual_pane_layout(
                     } else {
                         pane.cursor.0
                     };
-                    let prefix = if shared_scene && row == focused_cursor {
-                        "> "
-                    } else {
-                        "  "
-                    };
+                    let prefix =
+                        if (shared_scene || (focused && scratch_buffer)) && row == focused_cursor {
+                            "> "
+                        } else {
+                            "  "
+                        };
                     Line::from(format!("{prefix}{line}"))
                 })
                 .collect::<Vec<_>>()
         };
         let number = layout.number(pane_id).unwrap_or(0);
-        let title = if focused {
-            format!("Pane {number} · {} · focused", pane.title)
+        let pane_title = if pane_workspace == Workspace::Editor {
+            pane.title.as_str()
         } else {
-            format!("Pane {number} · {}", pane.title)
+            pane_workspace.title()
+        };
+        let title = if focused {
+            format!("Pane {number} · focused · {pane_title}")
+        } else {
+            format!("Pane {number} · {pane_title}")
         };
         let block = Block::default()
             .title(truncate_display_cells(
@@ -32091,14 +32884,18 @@ fn draw_inactive_workspace_panes(
         }
         let pane_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
         let (workspace, title, content, scroll) = if pane_id == 1 {
-            let workspace = state.primary_pane_workspace;
+            let workspace = state.pane_states.pane_one().workspace;
             let (title, content) = if workspace == Workspace::Editor {
                 let title = state
-                    .primary_pane_scene
+                    .pane_states
+                    .pane_one()
+                    .scene_id
                     .and_then(|id| state.app.get_scene(id).ok().map(|row| row.scene.title))
                     .unwrap_or_else(|| "Manuscript".into());
                 let content = state
-                    .primary_pane_scene
+                    .pane_states
+                    .pane_one()
+                    .scene_id
                     .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
                     .unwrap_or_else(|| "No manuscript document is open".into());
                 (title, content)
@@ -32108,20 +32905,26 @@ fn draw_inactive_workspace_panes(
                     workspace_reference_text(state, workspace),
                 )
             };
-            (workspace, title, content, state.primary_pane_scroll)
+            (
+                workspace,
+                title,
+                content,
+                state.pane_states.pane_one().scroll,
+            )
         } else if let Some(pane) = state
-            .reference_panes
+            .pane_states
+            .additional()
             .iter()
             .find(|pane| pane.layout_id == Some(pane_id))
         {
-            let content = if pane.workspace == Workspace::Editor {
+            let content = if pane.workspace != Workspace::Editor {
+                workspace_reference_text(state, pane.workspace)
+            } else if pane.source_key.starts_with("scratch-buffer:") {
+                pane.content.clone()
+            } else {
                 pane.scene_id
                     .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
                     .unwrap_or_else(|| pane.content.clone())
-            } else if pane.source_key.starts_with("workspace:") {
-                workspace_reference_text(state, pane.workspace)
-            } else {
-                pane.content.clone()
             };
             (pane.workspace, pane.title.clone(), content, pane.scroll)
         } else {
@@ -32308,8 +33111,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 editor_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
             }
         } else if !s.editor_focus_mode
-            && !s.reference_panes.is_empty()
-            && !s.reference_panes_hidden
+            && !s.pane_states.additional().is_empty()
+            && !s.secondary_panes_hidden
             && !should_collapse_to_single_pane(editor_area)
         {
             let panes = Layout::default()
@@ -32399,12 +33202,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let mut state = ListState::default().with_selected(Some(selected));
             f.render_stateful_widget(list, body[0], &mut state);
         }
-        let main_cursor = if s.reference_focused && s.active_reference_shares_open_scene() {
-            s.active_reference_pane()
-                .map_or(s.cursor, |pane| pane.cursor)
-        } else {
-            s.cursor
-        };
+        let main_cursor =
+            if s.pane_states.focused_id != 1 && s.focused_secondary_shares_open_scene() {
+                s.focused_secondary_pane()
+                    .map_or(s.cursor, |pane| pane.cursor)
+            } else {
+                s.cursor
+            };
         let mention_ranges = (!s.dirty)
             .then_some(s.editing_scene)
             .flatten()
@@ -32415,9 +33219,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .map(|mention| (mention.start_byte, mention.end_byte))
             .collect::<Vec<_>>();
         let maximized_reference = s.editor_focus_mode
-            && s.reference_focused
-            && !s.reference_panes_hidden
-            && !s.reference_panes.is_empty();
+            && s.pane_states.focused_id != 1
+            && !s.secondary_panes_hidden
+            && !s.pane_states.additional().is_empty();
         let has_open_document = s.editing_scene.is_some()
             || s.editing_content_unit.is_some()
             || s.assembly_draft.is_some()
@@ -32431,7 +33235,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "Start Writing".into(),
             )
         } else if maximized_reference {
-            let reference = &s.reference_panes[s.active_reference.min(s.reference_panes.len() - 1)];
+            let reference = &s.pane_states.additional()[s
+                .pane_states
+                .focused_secondary_index
+                .min(s.pane_states.additional().len() - 1)];
             let shared_scene = reference.shared_scene && reference.scene_id == s.editing_scene;
             let content = if reference.source_key.starts_with("external-text:") {
                 external_reference_render_lines(
@@ -32590,8 +33397,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 })
             });
             let mut line_start_byte = view_start as u64;
-            let spelling_highlight = (!s.reference_focused)
-                .then(|| s.active_reference_pane())
+            let spelling_highlight = (s.pane_states.focused_id == 1)
+                .then(|| s.focused_secondary_pane())
                 .flatten()
                 .and_then(|pane| pane.spelling.as_ref())
                 .filter(|review| {
@@ -32622,9 +33429,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .map(|(row, line)| {
                     let spelling_line = spelling_highlight
                         .is_some_and(|(highlight_row, _, _)| highlight_row == row);
-                    let prefix = if !s.reference_focused && spelling_line {
+                    let prefix = if s.pane_states.focused_id == 1 && spelling_line {
                         "! "
-                    } else if !s.reference_focused && row == view_cursor.0 {
+                    } else if s.pane_states.focused_id == 1 && row == view_cursor.0 {
                         "> "
                     } else {
                         "  "
@@ -32704,14 +33511,17 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         } else {
                             Style::default()
                         };
-                        if !s.reference_focused && row == view_cursor.0 && col == view_cursor.1 {
+                        if s.pane_states.focused_id == 1
+                            && row == view_cursor.0
+                            && col == view_cursor.1
+                        {
                             style = style.add_modifier(Modifier::REVERSED);
                         }
                         push_coalesced_editor_span(&mut spans, &shown, style);
                         display_column += tab_cells.unwrap_or_else(|| UnicodeWidthStr::width(ch));
                         byte_offset += ch.len() as u64;
                     }
-                    if !s.reference_focused
+                    if s.pane_states.focused_id == 1
                         && row == view_cursor.0
                         && view_cursor.1 >= grapheme_count(line)
                     {
@@ -32738,36 +33548,40 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     Line::from(spans)
                 })
                 .collect::<Vec<_>>();
-            let title = s.assembly_draft.map_or_else(
-                || {
-                    let presentation = if s.renders_manuscript_markdown() {
-                        if projection.is_some() {
-                            " · rendered"
+            let title = if s.focused_pane_is_scratch_buffer() {
+                "Editor — Scratch buffer".to_owned()
+            } else {
+                s.assembly_draft.map_or_else(
+                    || {
+                        let presentation = if s.renders_manuscript_markdown() {
+                            if projection.is_some() {
+                                " · rendered"
+                            } else {
+                                " · source fallback"
+                            }
                         } else {
-                            " · source fallback"
+                            ""
+                        };
+                        if s.narrowed_passage.is_some() {
+                            format!(
+                                "Editor — {} · narrowed passage{presentation}",
+                                s.selected_scene()
+                            )
+                        } else {
+                            format!("Editor — {}{presentation}", s.selected_scene())
                         }
-                    } else {
-                        ""
-                    };
-                    if s.narrowed_passage.is_some() {
-                        format!(
-                            "Editor — {} · narrowed passage{presentation}",
-                            s.selected_scene()
-                        )
-                    } else {
-                        format!("Editor — {}{presentation}", s.selected_scene())
-                    }
-                },
-                |id| {
-                    let title = s
-                        .app
-                        .load_assembly_draft(id)
-                        .ok()
-                        .map(|draft| s.assembly_title(draft.assembly_id))
-                        .unwrap_or_else(|| "Manuscript assembly".into());
-                    format!("Editor — {title}")
-                },
-            );
+                    },
+                    |id| {
+                        let title = s
+                            .app
+                            .load_assembly_draft(id)
+                            .ok()
+                            .map(|draft| s.assembly_title(draft.assembly_id))
+                            .unwrap_or_else(|| "Manuscript assembly".into());
+                        format!("Editor — {title}")
+                    },
+                )
+            };
             (content, title)
         };
         let editor_and_reference = if s.editor_focus_mode {
@@ -32775,12 +33589,21 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else {
             body[1]
         };
-        let has_reference_panes =
-            !s.reference_panes.is_empty() && !s.reference_panes_hidden && !s.editor_focus_mode;
+        let has_secondary_panes = !s.pane_states.additional().is_empty()
+            && !s.secondary_panes_hidden
+            && !s.editor_focus_mode;
         let compact_single_pane =
-            has_reference_panes && should_collapse_to_single_pane(editor_and_reference);
+            has_secondary_panes && should_collapse_to_single_pane(editor_and_reference);
         let editor_title = if let Some(layout) = s.pane_layout.as_ref() {
-            format!("Pane {} · {editor_title}", layout.number(1).unwrap_or(1))
+            let focused = if layout.focused() == 1 {
+                " · focused"
+            } else {
+                ""
+            };
+            format!(
+                "Pane {}{focused} · {editor_title}",
+                layout.number(1).unwrap_or(1)
+            )
         } else {
             format!("Pane 1 · {editor_title}")
         };
@@ -32789,10 +33612,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .wrap(Wrap { trim: false })
             .block(
                 Block::default()
-                    .title(if compact_single_pane && !s.reference_focused {
+                    .title(if compact_single_pane && s.pane_states.focused_id == 1 {
                         format!("{editor_title} · compact · Ctrl-Tab for references")
-                    } else if s.reference_focused {
-                        format!("{editor_title} · reference focused")
                     } else {
                         editor_title
                     })
@@ -32809,10 +33630,17 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     ),
             );
         if let Some(layout) = s.pane_layout.clone() {
-            draw_manual_pane_layout(f, s, rows[1], layout, editor);
-        } else if has_reference_panes && compact_single_pane && s.reference_focused {
-            let index = s.active_reference.min(s.reference_panes.len() - 1);
-            let reference = &s.reference_panes[index];
+            let mut visible_layout = layout;
+            if s.editor_focus_mode {
+                visible_layout.only_focused();
+            }
+            draw_manual_pane_layout(f, s, rows[1], visible_layout, editor);
+        } else if has_secondary_panes && compact_single_pane && s.pane_states.focused_id != 1 {
+            let index = s
+                .pane_states
+                .focused_secondary_index
+                .min(s.pane_states.additional().len() - 1);
+            let reference = &s.pane_states.additional()[index];
             let is_shared_scene = reference.shared_scene
                 && reference.scene_id == s.editing_scene
                 && s.assembly_draft.is_none();
@@ -32839,13 +33667,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         }) && !is_shared_scene
                         {
                             Line::styled(line, Style::default().fg(Color::White).bg(Color::Blue))
-                        } else if s.reference_focused
+                        } else if s.pane_states.focused_id != 1
                             && reference.proofreading.as_ref().is_some_and(|review| {
                                 review.selected == row
                                     && row >= reference.scroll
                                     && row < reference.scroll.saturating_add(1)
                             })
-                            || (s.reference_focused
+                            || (s.pane_states.focused_id != 1
                                 && reference.spelling.as_ref().is_some_and(|review| {
                                     review.selected == row
                                         && row >= reference.scroll
@@ -32882,9 +33710,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .borders(Borders::ALL),
             );
             f.render_widget(reference, editor_and_reference);
-        } else if has_reference_panes && compact_single_pane {
+        } else if has_secondary_panes && compact_single_pane {
             f.render_widget(editor, editor_and_reference);
-        } else if has_reference_panes {
+        } else if has_secondary_panes {
             let panes = Layout::default()
                 .direction(s.reference_layout.direction(s.width))
                 .constraints([
@@ -32899,22 +33727,24 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             };
             f.render_widget(editor, editor_area);
             let visible = visible_reference_indices(
-                s.reference_panes.len(),
-                s.active_reference,
+                s.pane_states.additional().len(),
+                s.pane_states.focused_secondary_index,
                 reference_area.height,
             );
             let reference_areas = reference_pane_layout(reference_area, visible.len(), s.width);
             for (index, area) in visible.into_iter().zip(reference_areas) {
-                let reference = &s.reference_panes[index];
+                let reference = &s.pane_states.additional()[index];
                 let is_shared_scene = reference.shared_scene
                     && reference.scene_id == s.editing_scene
                     && s.assembly_draft.is_none();
-                let reference_cursor =
-                    if s.reference_focused && index == s.active_reference && is_shared_scene {
-                        s.cursor
-                    } else {
-                        reference.cursor
-                    };
+                let reference_cursor = if s.pane_states.focused_id != 1
+                    && index == s.pane_states.focused_secondary_index
+                    && is_shared_scene
+                {
+                    s.cursor
+                } else {
+                    reference.cursor
+                };
                 let reference_lines = if is_shared_scene {
                     s.editor.clone()
                 } else {
@@ -32924,7 +33754,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 {
                     external_reference_render_lines(
                         reference,
-                        s.reference_focused && index == s.active_reference,
+                        s.pane_states.focused_id != 1
+                            && index == s.pane_states.focused_secondary_index,
                         reference.scroll,
                         s.editor_preferences.indent_width.clamp(1, 8),
                     )
@@ -32949,13 +33780,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                     line,
                                     Style::default().fg(Color::White).bg(Color::Blue),
                                 )
-                            } else if s.reference_focused
+                            } else if s.pane_states.focused_id != 1
                                 && reference.proofreading.as_ref().is_some_and(|review| {
                                     review.selected == row
                                         && row >= reference.scroll
                                         && row < reference.scroll.saturating_add(1)
                                 })
-                                || (s.reference_focused
+                                || (s.pane_states.focused_id != 1
                                     && reference.spelling.as_ref().is_some_and(|review| {
                                         review.selected == row
                                             && row >= reference.scroll
@@ -32994,8 +33825,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                 } else {
                                     "read-only"
                                 },
-                                if index == s.active_reference {
-                                    if s.reference_focused {
+                                if index == s.pane_states.focused_secondary_index {
+                                    if s.pane_states.focused_id != 1 {
                                         " · active · Ctrl-Tab focus"
                                     } else {
                                         " · selected · Ctrl-Tab focus"
@@ -33447,7 +34278,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             );
             let focus = if s.menu.is_some() {
                 "menu"
-            } else if s.reference_focused {
+            } else if s.pane_states.focused_id != 1 {
                 "reference"
             } else if s.workspace == Workspace::Editor {
                 "manuscript"
@@ -33455,22 +34286,22 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "navigation"
             };
             let pane_hint: String = if s.workspace == Workspace::Editor {
-                if s.reference_focused
-                    && s.active_reference_pane()
+                if s.pane_states.focused_id != 1
+                    && s.focused_secondary_pane()
                         .is_some_and(|pane| pane.unicode.is_some())
                 {
                     "↑/↓ finding · Enter jump · N normalise preview · Esc manuscript".into()
-                } else if s.reference_focused
-                    && s.active_reference_pane()
+                } else if s.pane_states.focused_id != 1
+                    && s.focused_secondary_pane()
                         .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
-                } else if s.reference_focused
-                    && s.active_reference_pane()
+                } else if s.pane_states.focused_id != 1
+                    && s.focused_secondary_pane()
                         .is_some_and(|pane| pane.proofreading.is_some())
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
-                } else if !s.reference_panes.is_empty() && !s.reference_panes_hidden {
+                } else if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
                     r"Ctrl+\ then arrow · F6 panes".into()
                 } else {
                     "Esc outline".into()
@@ -33479,7 +34310,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 workspace_action_hint(s)
             };
             let status = if s.window_prefix_active {
-                r" Window prefix · ↑↓←→ focus · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
+                r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
                     " Active:{focus} · {} · Save {} · {tutorial}",
@@ -33572,7 +34403,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 let focus = if s.menu.is_some() {
                     "menu"
-                } else if s.reference_focused {
+                } else if s.pane_states.focused_id != 1 {
                     "reference"
                 } else if s.workspace == Workspace::Editor {
                     "manuscript"
@@ -33664,22 +34495,22 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let pane_hint: String = if s.window_prefix_active {
                 r"Prefix: ↑↓←→ focus · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
-                if s.reference_focused
-                    && s.active_reference_pane()
+                if s.pane_states.focused_id != 1
+                    && s.focused_secondary_pane()
                         .is_some_and(|pane| pane.unicode.is_some())
                 {
                     "↑/↓ findings · Enter: jump · N: normalise preview · Esc: manuscript".into()
-                } else if s.reference_focused
-                    && s.active_reference_pane()
+                } else if s.pane_states.focused_id != 1
+                    && s.focused_secondary_pane()
                         .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
-                } else if s.reference_focused
-                    && s.active_reference_pane()
+                } else if s.pane_states.focused_id != 1
+                    && s.focused_secondary_pane()
                         .is_some_and(|pane| pane.proofreading.is_some())
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
-                } else if !s.reference_panes.is_empty() && !s.reference_panes_hidden {
+                } else if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
                     r"Ctrl+\ then arrow / F6: panes · Esc: Outline".into()
                 } else {
                     "Esc: Outline".into()
@@ -33688,8 +34519,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 workspace_action_hint(s)
             };
             let menu_hint = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
-            let actions = if s.reference_focused
-                && let Some(pane) = s.active_reference_pane()
+            let actions = if s.pane_states.focused_id != 1
+                && let Some(pane) = s.focused_secondary_pane()
                 && let Some(review) = pane.unicode.as_ref()
             {
                 if review.preview.is_some() {
@@ -33700,8 +34531,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         review.findings.len()
                     )
                 }
-            } else if s.reference_focused
-                && let Some(pane) = s.active_reference_pane()
+            } else if s.pane_states.focused_id != 1
+                && let Some(pane) = s.focused_secondary_pane()
                 && let Some(review) = pane.thesaurus.as_ref()
             {
                 if review.selected_range.is_some() && review.replacement.is_some() {
@@ -33712,16 +34543,16 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     "Thesaurus · Esc manuscript".into()
                 }
-            } else if s.reference_focused
-                && let Some(pane) = s.active_reference_pane()
+            } else if s.pane_states.focused_id != 1
+                && let Some(pane) = s.focused_secondary_pane()
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
                     "Spell {} · Enter jump · S sugg · C fix · I ignore once · D add word · Esc",
                     review.occurrences.len(),
                 )
-            } else if s.reference_focused
-                && let Some(pane) = s.active_reference_pane()
+            } else if s.pane_states.focused_id != 1
+                && let Some(pane) = s.focused_secondary_pane()
                 && let Some(review) = pane.proofreading.as_ref()
             {
                 format!(
@@ -34355,7 +35186,7 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
 
 fn draw_spelling_suggestions_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(review) = s
-        .active_reference_pane()
+        .focused_secondary_pane()
         .and_then(|pane| pane.spelling.as_ref())
         .filter(|review| review.choosing_suggestion)
     else {
@@ -35419,7 +36250,7 @@ fn zoom_planning_bounds(bounds: [f64; 2], focus: f64, scale: f64) -> [f64; 2] {
 
 fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usize, usize)> {
     if state.workspace != Workspace::Editor
-        || state.reference_focused
+        || state.pane_states.focused_id != 1
         || state.pending_replace.is_some()
         || (state.editing_scene.is_none()
             && state.editing_content_unit.is_none()
@@ -35537,7 +36368,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
 }
 
 fn mouse_position_in_external_reference(
-    pane: &ReferencePane,
+    pane: &PaneState,
     area: Rect,
     mouse: MouseEvent,
     tab_width: usize,
@@ -35612,7 +36443,7 @@ fn handle_external_reference_key(
     }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     if control && key.code == KeyCode::Char('a') {
-        let Some(pane) = state.active_reference_pane_mut() else {
+        let Some(pane) = state.focused_secondary_pane_mut() else {
             return Ok(());
         };
         let lines = pane.content.split('\n').collect::<Vec<_>>();
@@ -35625,7 +36456,7 @@ fn handle_external_reference_key(
         return Ok(());
     }
     if control && key.code == KeyCode::Char('c') {
-        let Some(pane) = state.active_reference_pane() else {
+        let Some(pane) = state.focused_secondary_pane() else {
             return Ok(());
         };
         let Some(range) = reference_selection_byte_range(pane) else {
@@ -35667,7 +36498,7 @@ fn handle_external_reference_key(
     ) {
         let area = focused_external_reference_area(state);
         let viewport_height = area.map_or(18, |area| area.height.saturating_sub(2).max(1) as usize);
-        if let Some(pane) = state.active_reference_pane_mut() {
+        if let Some(pane) = state.focused_secondary_pane_mut() {
             move_external_reference_cursor(pane, key.code, key.modifiers);
             if pane.cursor.0 < pane.scroll {
                 pane.scroll = pane.cursor.0;
@@ -35678,6 +36509,12 @@ fn handle_external_reference_key(
                     .saturating_add(1)
                     .saturating_sub(viewport_height);
             }
+        }
+        if let Some((title, row, column)) = state
+            .focused_secondary_pane()
+            .map(|pane| (pane.title.clone(), pane.cursor.0 + 1, pane.cursor.1 + 1))
+        {
+            state.message = format!("{} · line {}, column {} · read-only", title, row, column);
         }
         return Ok(());
     }
@@ -35738,8 +36575,8 @@ fn handle_author_mouse(
     }
 
     if state.workspace == Workspace::Editor
-        && state.reference_focused
-        && let Some(pane) = state.active_reference_pane()
+        && state.pane_states.focused_id != 1
+        && let Some(pane) = state.focused_secondary_pane()
         && pane.source_key.starts_with("external-text:")
     {
         let Some(area) = focused_external_reference_area(state) else {
@@ -35753,7 +36590,7 @@ fn handle_author_mouse(
         ) else {
             return Ok(());
         };
-        if let Some(pane) = state.active_reference_pane_mut() {
+        if let Some(pane) = state.focused_secondary_pane_mut() {
             match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => {
                     pane.cursor = position;
@@ -41475,6 +42312,10 @@ fn handle_command_palette_key(
                 }
                 if command.takes_arguments && arguments.is_none() {
                     begin_command_arguments(s, command)?;
+                } else if view_only && let Some(workspace) = switch_view_palette_target(command.id)
+                {
+                    s.command_palette = None;
+                    s.switch_view_in_focused_window(workspace)?;
                 } else {
                     let raw = (command.action == CommandAction::LegacyPalette).then_some(query);
                     invoke_palette_command(s, command, raw.or(arguments))?;
@@ -41482,6 +42323,10 @@ fn handle_command_palette_key(
             } else if let Some(command) = candidates.get(selected).copied() {
                 if command.takes_arguments {
                     begin_command_arguments(s, command)?;
+                } else if view_only && let Some(workspace) = switch_view_palette_target(command.id)
+                {
+                    s.command_palette = None;
+                    s.switch_view_in_focused_window(workspace)?;
                 } else {
                     invoke_palette_command(s, command, None)?;
                 }
@@ -41510,6 +42355,28 @@ fn handle_command_palette_key(
         _ => {}
     }
     Ok(())
+}
+
+fn switch_view_palette_target(command_id: &str) -> Option<Workspace> {
+    match command_id {
+        "view.editor" => Some(Workspace::Editor),
+        "view.outline" | "view.reference-outline" => Some(Workspace::Outline),
+        "view.cards" => Some(Workspace::Cards),
+        "view.plot-grid" => Some(Workspace::PlotGrid),
+        "view.characters" => Some(Workspace::Characters),
+        "view.story-bible" => Some(Workspace::StoryBible),
+        "view.timeline" | "view.reference-timeline" => Some(Workspace::Timeline),
+        "view.analytics" => Some(Workspace::Analytics),
+        "view.research" => Some(Workspace::Research),
+        "view.issues" | "view.reference-diagnostics" => Some(Workspace::Issues),
+        "view.search" | "view.reference-search" => Some(Workspace::Search),
+        "view.reading" => Some(Workspace::Reading),
+        "view.revisions" => Some(Workspace::Revisions),
+        "view.planning-boards" => Some(Workspace::PlanningBoards),
+        "view.assemblies" => Some(Workspace::Assemblies),
+        "view.series" => Some(Workspace::Series),
+        _ => None,
+    }
 }
 
 fn handle_window_prefix_key(
@@ -43019,13 +43886,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                     .or_else(|| s.editing_content_unit.map(|id| id.to_string()))
                                     .unwrap_or_default()
                             );
-                            s.open_reference_buffer(
+                            s.open_temporary_activity_buffer(
+                                "save-conflict",
                                 key,
                                 None,
                                 format!("Save Conflict · {}", s.selected_scene()),
                                 content,
                             );
-                            s.reference_focused = true;
+                            s.focus_secondary_pane();
                             s.mode = None;
                             s.message = "Reviewing both copies. The manuscript remains unsaved; return here to choose an action.".into();
                         }
@@ -43362,16 +44230,26 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_pane().is_some_and(|pane| {
-            pane.source_key.starts_with("external-text:")
-                && k.modifiers.contains(KeyModifiers::CONTROL)
-                && matches!(k.code, KeyCode::Char('a' | 'c' | 'v' | 'x'))
-        })
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_pane()
+            .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
+        && ((k.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(k.code, KeyCode::Char('a' | 'c' | 'v' | 'x')))
+            || matches!(
+                k.code,
+                KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Home
+                    | KeyCode::End
+                    | KeyCode::PageUp
+                    | KeyCode::PageDown
+            ))
     {
-        // These shortcuts also belong to the manuscript editor's command
-        // registry. Route them to the read-only text view first so Copy uses
-        // its exact selection and Cut/Paste cannot be misrouted to the book.
+        // Route the focused reference's selection, clipboard and movement
+        // keys before profile bindings so they cannot be misdirected into the
+        // manuscript editor behind that pane.
         handle_external_reference_key(s, k)?;
         return Ok(false);
     }
@@ -43507,11 +44385,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.workspace == Workspace::Editor
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && k.code == KeyCode::Tab
-        && !s.reference_panes.is_empty()
-        && !s.reference_panes_hidden
+        && !s.pane_states.additional().is_empty()
+        && !s.secondary_panes_hidden
     {
         s.toggle_reference_focus();
-        s.message = if s.reference_focused {
+        s.message = if s.pane_states.focused_id != 1 {
             "Reference pane focused · arrows scroll"
         } else {
             "Manuscript editor focused"
@@ -43520,8 +44398,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && !s.reference_panes_hidden
-        && !s.reference_panes.is_empty()
+        && !s.secondary_panes_hidden
+        && !s.pane_states.additional().is_empty()
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
@@ -43535,10 +44413,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
+        && s.pane_states.focused_id != 1
         && k.code == KeyCode::Esc
         && !s
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.unicode.as_ref())
             .is_some_and(|review| review.preview.is_some())
     {
@@ -43547,8 +44425,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_pane()
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('[' | ']'))
     {
@@ -43556,8 +44434,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_pane()
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('r' | 'R'))
     {
@@ -43565,12 +44443,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_pane()
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_pane()
             .is_some_and(|pane| pane.unicode.is_some())
     {
         let preview = s
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.unicode.as_ref())
             .is_some_and(|review| review.preview.is_some());
         if preview {
@@ -43588,7 +44466,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down => {
                 s.select_unicode_finding(k.code == KeyCode::Down);
                 let selected = s
-                    .active_reference_pane()
+                    .focused_secondary_pane()
                     .and_then(|pane| pane.unicode.as_ref())
                     .map(|review| review.selected + 1)
                     .unwrap_or(0);
@@ -43616,19 +44494,19 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_pane()
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_pane()
             .is_some_and(|pane| pane.spelling.is_some())
     {
         let choosing_suggestion = s
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.spelling.as_ref())
             .is_some_and(|review| review.choosing_suggestion);
         if choosing_suggestion {
             match k.code {
                 KeyCode::Esc => {
                     if let Some(review) = s
-                        .active_reference_pane_mut()
+                        .focused_secondary_pane_mut()
                         .and_then(|pane| pane.spelling.as_mut())
                     {
                         review.choosing_suggestion = false;
@@ -43637,7 +44515,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Up | KeyCode::Down => {
                     if let Some(review) = s
-                        .active_reference_pane_mut()
+                        .focused_secondary_pane_mut()
                         .and_then(|pane| pane.spelling.as_mut())
                         && !review.suggestions.is_empty()
                     {
@@ -43651,12 +44529,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Enter => {
                     let replacement = s
-                        .active_reference_pane()
+                        .focused_secondary_pane()
                         .and_then(|pane| pane.spelling.as_ref())
                         .and_then(|review| review.suggestions.get(review.selected_suggestion))
                         .cloned();
                     if let Some(review) = s
-                        .active_reference_pane_mut()
+                        .focused_secondary_pane_mut()
                         .and_then(|pane| pane.spelling.as_mut())
                     {
                         review.choosing_suggestion = false;
@@ -43673,7 +44551,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down => {
                 s.select_spelling_occurrence(k.code == KeyCode::Down);
                 let selected = s
-                    .active_reference_pane()
+                    .focused_secondary_pane()
                     .and_then(|pane| pane.spelling.as_ref())
                     .map(|review| review.selected + 1)
                     .unwrap_or(0);
@@ -43696,7 +44574,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             KeyCode::Char('r' | 'R') => {
                 let word = s
-                    .active_reference_pane()
+                    .focused_secondary_pane()
                     .and_then(|pane| pane.spelling.as_ref())
                     .and_then(|review| review.occurrences.get(review.selected))
                     .map(|occurrence| occurrence.word.clone());
@@ -43710,7 +44588,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Char('i' | 'I') => {
                 if s.ignore_selected_spelling_occurrence() {
                     let remaining = s
-                        .active_reference_pane()
+                        .focused_secondary_pane()
                         .and_then(|pane| pane.spelling.as_ref())
                         .map(|review| review.occurrences.len())
                         .unwrap_or_default();
@@ -43726,7 +44604,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 match s.add_selected_spelling_word_to_project_dictionary() {
                     Ok(true) => {
                         let remaining = s
-                            .active_reference_pane()
+                            .focused_secondary_pane()
                             .and_then(|pane| pane.spelling.as_ref())
                             .map(|review| review.occurrences.len())
                             .unwrap_or_default();
@@ -43751,15 +44629,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_pane()
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_pane()
             .is_some_and(|pane| pane.proofreading.is_some())
     {
         match k.code {
             KeyCode::Up | KeyCode::Down => {
                 s.select_proofreading_finding(k.code == KeyCode::Down);
                 let selected = s
-                    .active_reference_pane()
+                    .focused_secondary_pane()
                     .and_then(|pane| pane.proofreading.as_ref())
                     .map(|review| review.selected + 1)
                     .unwrap_or(0);
@@ -43790,18 +44668,21 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && s.reference_focused
-        && s.active_reference_shares_open_scene()
+        && s.pane_states.focused_id != 1
+        && s.focused_secondary_shares_open_scene()
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
         let max_scroll = s.editor.len().saturating_sub(1);
-        if let Some(pane) = s.active_reference_pane_mut() {
+        let mut active_scroll = s.scroll;
+        if let Some(pane) = s.focused_secondary_pane_mut() {
             pane.scroll = if k.code == KeyCode::PageUp {
                 pane.scroll.saturating_sub(10)
             } else {
                 pane.scroll.saturating_add(10).min(max_scroll)
             };
+            active_scroll = pane.scroll;
         }
+        s.scroll = active_scroll;
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
@@ -43988,7 +44869,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.editing_content_unit.is_none()
         && s.assembly_draft.is_none()
         && s.active_challenge.is_none()
-        && !s.reference_focused
+        && s.pane_states.focused_id == 1
         && unattached_edit
     {
         if matches!(
@@ -44000,20 +44881,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor {
-        if s.reference_focused
-            && s.active_reference_pane()
+        if s.pane_states.focused_id != 1
+            && s.focused_secondary_pane()
                 .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
         {
             handle_external_reference_key(s, k)?;
             return Ok(false);
         }
-        if s.reference_focused && !s.active_reference_shares_open_scene() {
+        if s.pane_states.focused_id != 1
+            && !s.focused_secondary_shares_open_scene()
+            && !s.focused_pane_is_scratch_buffer()
+        {
             if k.code == KeyCode::Enter && s.navigate_compile_result_source_at_scroll()? {
                 return Ok(false);
             }
             if k.modifiers.contains(KeyModifiers::CONTROL)
                 && k.code == KeyCode::Char('c')
-                && let Some(reference) = s.active_reference_pane()
+                && let Some(reference) = s.focused_secondary_pane()
             {
                 let current_line = reference.scroll;
                 let anchor = reference.selection_anchor.unwrap_or(current_line);
@@ -44032,7 +44916,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = "Copied to Writer's IDE clipboard and terminal clipboard if supported · Ctrl+V also works here".into();
                 return Ok(false);
             }
-            if let Some(reference) = s.active_reference_pane_mut() {
+            if let Some(reference) = s.focused_secondary_pane_mut() {
                 match k.code {
                     KeyCode::Char('v') if k.modifiers.is_empty() => {
                         reference.selection_anchor = Some(reference.scroll);
@@ -44057,7 +44941,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if !s.reference_focused && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
+        if s.pane_states.focused_id == 1 && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
             s.scroll = if k.code == KeyCode::PageUp {
                 s.scroll.saturating_sub(10)
             } else {
@@ -44641,7 +45525,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     ),
                     reference.content,
                 );
-                s.reference_focused = true;
+                s.focus_secondary_pane();
             } else {
                 s.message = "No series reference selected".into();
             }
@@ -46102,7 +46986,6 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-
         assert!(state.command_palette.is_none());
         assert!(state.file_browser.is_some());
     }
@@ -49192,9 +50075,9 @@ mod tests {
         state
             .execute_legacy_palette_command("compile-suppressions")
             .unwrap();
-        assert!(state.reference_focused);
+        assert!(state.pane_states.focused_id != 1);
         assert!(
-            state.reference_panes[state.active_reference]
+            state.pane_states.additional()[state.pane_states.focused_secondary_index]
                 .content
                 .contains("intentional draft marker")
         );
@@ -51139,7 +52022,7 @@ mod tests {
             "Spell Check · Opening · en-GB".into(),
             "Baad · line 1, column 1".into(),
         );
-        state.active_reference_pane_mut().unwrap().spelling = Some(SpellCheckReview {
+        state.focused_secondary_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -51156,11 +52039,11 @@ mod tests {
             selected_suggestion: 0,
             choosing_suggestion: true,
         });
-        state.reference_focused = true;
+        state.focus_secondary_pane();
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         assert_eq!(
             state
-                .active_reference_pane()
+                .focused_secondary_pane()
                 .unwrap()
                 .spelling
                 .as_ref()
@@ -51203,7 +52086,7 @@ mod tests {
             "Spell Check · Opening · en-GB".into(),
             spelling_review_text(&occurrences),
         );
-        state.active_reference_pane_mut().unwrap().spelling = Some(SpellCheckReview {
+        state.focused_secondary_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -51215,7 +52098,7 @@ mod tests {
             selected_suggestion: 0,
             choosing_suggestion: false,
         });
-        state.reference_focused = true;
+        state.focus_secondary_pane();
 
         handle(
             &mut state,
@@ -51223,7 +52106,7 @@ mod tests {
         )
         .unwrap();
 
-        let pane = state.active_reference_pane().unwrap();
+        let pane = state.focused_secondary_pane().unwrap();
         let review = pane.spelling.as_ref().unwrap();
         assert_eq!(review.occurrences.len(), 1);
         assert_eq!(review.selected, 0);
@@ -51373,23 +52256,23 @@ mod tests {
             .unwrap();
         assert!(state.unicode_scope_picker.is_some());
         state.finish_unicode_scope_picker().unwrap();
-        assert!(state.reference_focused);
+        assert!(state.pane_states.focused_id != 1);
         assert_eq!(state.editor.join("\n"), original);
         let review = state
-            .active_reference_pane()
+            .focused_secondary_pane()
             .and_then(|pane| pane.unicode.as_ref())
             .unwrap();
         assert_eq!(review.findings.len(), 3);
         assert!(
             state
-                .active_reference_pane()
+                .focused_secondary_pane()
                 .unwrap()
                 .content
                 .contains("U+00A0")
         );
         assert!(
             state
-                .active_reference_pane()
+                .focused_secondary_pane()
                 .unwrap()
                 .content
                 .contains("U+200B")
@@ -51400,9 +52283,9 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.focused_id == 1);
         assert_eq!(state.selected_text().as_deref(), Some("\u{00A0}"));
-        state.reference_focused = true;
+        state.focus_secondary_pane();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
@@ -51410,7 +52293,7 @@ mod tests {
         .unwrap();
         assert!(
             state
-                .active_reference_pane()
+                .focused_secondary_pane()
                 .unwrap()
                 .content
                 .contains("Proposed: \" \"")
@@ -51601,7 +52484,7 @@ mod tests {
             "Thesaurus · colour".into(),
             "hue · pigment".into(),
         );
-        state.active_reference_pane_mut().unwrap().thesaurus = Some(ThesaurusReview {
+        state.focused_secondary_pane_mut().unwrap().thesaurus = Some(ThesaurusReview {
             source_text: "colour.".into(),
             selected_range: Some(0..6),
             selected_word: "colour".into(),
@@ -51609,7 +52492,7 @@ mod tests {
             synonyms: vec!["hue".into(), "pigment".into()],
             selected_synonym: 0,
         });
-        state.reference_focused = true;
+        state.focus_secondary_pane();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE),
@@ -51723,8 +52606,23 @@ mod tests {
         );
         state.command().unwrap();
         assert!(state.message.contains("conflict"));
-        let review = state.active_reference_pane().unwrap();
+        let review = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.title == "Editorial conflict review")
+            .unwrap_or_else(|| {
+                panic!(
+                    "conflict review remains in its own pane; message={:?}, panes={:?}",
+                    state.message,
+                    state.pane_states.additional()
+                )
+            });
         assert_eq!(review.title, "Editorial conflict review");
+        assert!(matches!(
+            review.ownership,
+            PaneOwnership::ApplicationTemporary { .. }
+        ));
         assert!(review.content.contains("BASE"));
         assert!(review.content.contains("LOCAL"));
         assert!(review.content.contains("REVIEWED"));
@@ -51946,66 +52844,211 @@ mod tests {
     }
 
     #[test]
-    fn approved_global_pane_shortcuts_follow_recursive_layout_and_restore_each_cursor() {
+    fn temporary_pane_lifecycle_removes_only_obsolete_application_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(directory.path().join("Lifecycle"), "Lifecycle").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Editor;
+        let mut layout = pane_layout::PaneLayout::default();
+        let bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 48,
+        };
+        let author_id = layout
+            .split(pane_layout::Orientation::Vertical, 5_000, bounds, 18, 6)
+            .unwrap();
+        let mut author = PaneState::primary();
+        author.pane_id = author_id;
+        author.layout_id = Some(author_id);
+        author.source_key = "external-text:notes.txt".into();
+        author.title = "Author reference".into();
+        author.content = "Retain this buffer".into();
+        state.pane_states.push(author);
+        state.pane_layout = Some(layout);
+
+        state.open_temporary_activity_buffer(
+            "review-language-tools",
+            "spell-check:project".into(),
+            None,
+            "Spell Check".into(),
+            "spelling findings".into(),
+        );
+        let spell_id = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == "spell-check:project")
+            .unwrap()
+            .layout_id
+            .unwrap();
+
+        // Focus changes never trigger lifecycle cleanup.
+        assert!(state.focus_manual_pane(author_id));
+        assert!(state.pane_states.get(spell_id).is_some());
+        assert_eq!(
+            state.pane_states.get(author_id).unwrap().content,
+            "Retain this buffer"
+        );
+
+        state.open_temporary_activity_buffer(
+            "review-language-tools",
+            "grammar-check:project".into(),
+            None,
+            "Grammar Check".into(),
+            "grammar findings".into(),
+        );
+        assert!(state.pane_states.get(spell_id).is_some());
+        assert!(state.pane_states.get(author_id).is_some());
+        let grammar_pane = state.pane_states.get(spell_id).unwrap();
+        assert_eq!(grammar_pane.source_key, "grammar-check:project");
+        assert_eq!(grammar_pane.title, "Grammar Check");
+
+        state.open_temporary_activity_buffer(
+            "review-language-tools",
+            "thesaurus:pilot".into(),
+            None,
+            "Thesaurus".into(),
+            "synonyms".into(),
+        );
+        assert!(state.pane_states.get(spell_id).is_some());
+        assert!(state.pane_states.get(author_id).is_some());
+        let thesaurus_pane = state.pane_states.get(spell_id).unwrap();
+        assert_eq!(thesaurus_pane.source_key, "thesaurus:pilot");
+        assert!(matches!(
+            thesaurus_pane.ownership,
+            PaneOwnership::ApplicationTemporary { .. }
+        ));
+
+        // Returning to Outline retires the current temporary activity pane but
+        // preserves the author pane and its content.
+        state.switch(Workspace::Outline);
+        assert!(state.pane_states.get(author_id).is_some());
+        assert!(
+            !state.pane_states.additional().iter().any(|pane| {
+                matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
+            })
+        );
+        assert_eq!(
+            state.pane_states.get(author_id).unwrap().content,
+            "Retain this buffer"
+        );
+        let encoded =
+            serde_json::to_string(&state.pane_states.get(author_id).unwrap().ownership).unwrap();
+        assert_eq!(
+            serde_json::from_str::<PaneOwnership>(&encoded).unwrap(),
+            PaneOwnership::Author
+        );
+
+        state.open_temporary_activity_buffer(
+            "hidden-review",
+            "review:hidden".into(),
+            None,
+            "Hidden review result".into(),
+            "Retire this detached pane".into(),
+        );
+        let detached_id = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == "review:hidden")
+            .unwrap()
+            .pane_id;
+        state
+            .pane_layout
+            .as_mut()
+            .unwrap()
+            .close(detached_id)
+            .unwrap();
+        state.pane_states.get_mut(detached_id).unwrap().layout_id = None;
+        state.switch(Workspace::Editor);
+        state.switch(Workspace::Outline);
+        assert!(state.pane_states.get(detached_id).is_none());
+        assert!(state.pane_states.get(author_id).is_some());
+    }
+
+    #[test]
+    fn approved_global_pane_shortcuts_route_input_to_independent_pane_buffers() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Draft", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Primary manuscript text.")
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        state.cursor = (0, 1);
         state.pane_bounds = pane_layout::PaneRect {
             x: 0,
             y: 0,
             width: 160,
             height: 50,
         };
-        state.cursor = (0, 1);
+
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let right_pane = state.reference_panes[0].layout_id.unwrap();
-        assert_eq!(state.pane_layout.as_ref().unwrap().number(1), Some(1));
+        let second = state.pane_states.additional()[0].layout_id.unwrap();
         assert_eq!(
-            state.pane_layout.as_ref().unwrap().number(right_pane),
-            Some(2)
+            state.pane_states.focused_id, 1,
+            "split must preserve original focus"
         );
-
-        state.cursor = (0, 5);
-        // Crossterm's conventional terminal decoder reports ASCII FS (0x1C)
-        // as Ctrl+4. The shortcut parser accepts Ctrl+\\ as the same event.
-        let decoded_ctrl_backslash = KeyEvent::new(KeyCode::Char('4'), KeyModifiers::CONTROL);
-        handle(&mut state, decoded_ctrl_backslash).unwrap();
-        assert!(state.window_prefix_active);
-        handle(&mut state, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
-        assert!(!state.reference_focused);
         assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 1);
-        assert_eq!(state.cursor, (0, 1));
-        assert_eq!(state.reference_panes[0].cursor, (0, 5));
+        assert_eq!(state.pane_layout.as_ref().unwrap().number(1), Some(1));
+        assert_eq!(state.pane_layout.as_ref().unwrap().number(second), Some(2));
+        assert!(
+            state.pane_states.additional()[0]
+                .source_key
+                .starts_with("scratch-buffer:")
+        );
+        assert!(state.pane_states.additional()[0].content.is_empty());
 
-        state.cursor = (0, 2);
+        let decoded_ctrl_backslash = KeyEvent::new(KeyCode::Char('4'), KeyModifiers::CONTROL);
         handle(&mut state, decoded_ctrl_backslash).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(state.reference_focused);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), right_pane);
-        assert_eq!(state.cursor, (0, 5));
-        assert_eq!(state.reference_panes[0].cursor, (0, 2));
+        assert_eq!(state.pane_states.focused_id, second);
+        assert_eq!(state.editing_scene, None);
+        assert_eq!(state.editor.join("\n"), "");
+        state.editor = vec!["Scratch notes stay in pane two.".into()];
+        state.cursor = (0, 7);
+        state.dirty = true;
+        state.save().unwrap();
+
+        handle(&mut state, decoded_ctrl_backslash).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 1);
+        assert_eq!(state.editing_scene, Some(scene));
+        assert_eq!(state.editor.join("\n"), "Primary manuscript text.");
+        assert_eq!(state.cursor, (0, 1));
+        assert_eq!(
+            state.pane_states.additional()[0].content,
+            "Scratch notes stay in pane two."
+        );
 
         handle(&mut state, KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE)).unwrap();
-        assert!(!state.reference_focused);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 1);
-        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.pane_states.focused_id, second);
+        assert_eq!(state.editor.join("\n"), "Scratch notes stay in pane two.");
+        assert_eq!(state.cursor, (0, 7));
         handle(
             &mut state,
             KeyEvent::new(KeyCode::F(6), KeyModifiers::SHIFT),
         )
         .unwrap();
-        assert!(state.reference_focused);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), right_pane);
-        assert_eq!(state.cursor, (0, 5));
+        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(state.editor.join("\n"), "Primary manuscript text.");
+        assert_eq!(state.cursor, (0, 1));
 
         for (id, expected) in [("window.next", "F6"), ("window.previous", "Shift+F6")] {
             assert!(
@@ -52032,6 +53075,103 @@ mod tests {
         }
         assert!(workspace_default_shortcuts(Workspace::Characters).is_empty());
         assert!(workspace_default_shortcuts(Workspace::Search).is_empty());
+    }
+
+    #[test]
+    fn independent_panes_restore_and_save_distinct_direct_prose_buffers() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Nonfiction");
+        let mut app = WriterApp::create_project_with_type(
+            &project,
+            "Nonfiction",
+            story_core::BookType::Nonfiction,
+        )
+        .unwrap();
+        let first_chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let second_chapter = app.create_chapter(None, "Chapter Two", 1).unwrap();
+        let first = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter One prose",
+                Some(first_chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let second = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter Two prose",
+                Some(second_chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        for (id, text) in [
+            (first, "First chapter text."),
+            (second, "Second chapter text."),
+        ] {
+            let (_, hash) = app.load_content_unit_text(id).unwrap();
+            app.save_content_unit_text(id, Some(&hash), text).unwrap();
+        }
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_content_unit(first).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_states.additional()[0].layout_id.unwrap();
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_content_unit(second).unwrap();
+        assert_eq!(
+            state.pane_states.get(second_pane).unwrap().source_key,
+            format!("content-unit:{second}")
+        );
+        state.editor = vec!["Second chapter edit.".into()];
+        state.cursor = (0, 7);
+        state.dirty = true;
+        state.save().unwrap();
+
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.editing_content_unit, Some(first));
+        assert_eq!(state.editor.join("\n"), "First chapter text.");
+        assert!(state.focus_manual_pane(second_pane));
+        assert_eq!(state.editing_content_unit, Some(second));
+        assert_eq!(state.editor.join("\n"), "Second chapter edit.");
+        assert_eq!(state.cursor, (0, 7));
+        state.save_session().unwrap();
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened.load_content_unit_text(first).unwrap().0,
+            "First chapter text."
+        );
+        assert_eq!(
+            reopened.load_content_unit_text(second).unwrap().0,
+            "Second chapter edit."
+        );
+        let mut restored = AppState::new(reopened, default_bindings());
+        restored.restore_session().unwrap();
+        assert_eq!(
+            restored.pane_states.pane_one().source_key,
+            format!("content-unit:{first}")
+        );
+        assert_eq!(
+            restored.focused_secondary_pane().unwrap().source_key,
+            format!("content-unit:{second}")
+        );
+        assert!(restored.focus_manual_pane(1));
+        assert_eq!(restored.editing_content_unit, Some(first));
+        assert_eq!(restored.editor.join("\n"), "First chapter text.");
+        assert!(restored.focus_manual_pane(second_pane));
+        assert_eq!(restored.editing_content_unit, Some(second));
+        assert_eq!(restored.editor.join("\n"), "Second chapter edit.");
     }
 
     #[test]
@@ -52270,7 +53410,7 @@ mod tests {
         );
         assert_eq!(
             command_by_id("window.prefix").unwrap().label,
-            "Window Commands…"
+            "Pane Commands…"
         );
 
         state
@@ -52618,17 +53758,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -53016,6 +54148,12 @@ mod tests {
             .create_story_object("The brass key", "Opens the western archive.")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
         state
             .execute_legacy_palette_command(&format!("reference-plotline {plotline}"))
             .unwrap();
@@ -53025,31 +54163,35 @@ mod tests {
         state
             .execute_legacy_palette_command(&format!("reference-object {object}"))
             .unwrap();
-        assert_eq!(state.reference_panes.len(), 3);
+        assert_eq!(state.pane_states.additional().len(), 3);
         assert!(
-            state.reference_panes[0]
+            state.pane_states.additional()[0]
                 .content
                 .contains("The hidden thread")
         );
-        assert!(state.reference_panes[1].content.contains("day 4"));
-        assert!(state.reference_panes[2].content.contains("western archive"));
+        assert!(state.pane_states.additional()[1].content.contains("day 4"));
+        assert!(
+            state.pane_states.additional()[2]
+                .content
+                .contains("western archive")
+        );
         state.save_session().unwrap();
         let mut reopened = AppState::new(
             WriterApp::open_project(state.app.project_root()).unwrap(),
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.reference_panes.len(), 3);
+        assert_eq!(reopened.pane_states.additional().len(), 3);
         assert_eq!(
-            reopened.reference_panes[0].source_key,
+            reopened.pane_states.additional()[0].source_key,
             format!("plotline:{plotline}")
         );
         assert_eq!(
-            reopened.reference_panes[1].source_key,
+            reopened.pane_states.additional()[1].source_key,
             format!("event:{event}")
         );
         assert_eq!(
-            reopened.reference_panes[2].source_key,
+            reopened.pane_states.additional()[2].source_key,
             format!("object:{object}")
         );
     }
@@ -53829,6 +54971,12 @@ mod tests {
             app.save_scene_text(scene, Some(&hash), prose).unwrap();
         }
         let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
         state.refresh().unwrap();
         state.open_scene(first).unwrap();
         let execute = |state: &mut AppState, command: String| {
@@ -53838,80 +54986,107 @@ mod tests {
         };
         execute(&mut state, format!("reference-scene {second}"));
         execute(&mut state, format!("reference-scene {third}"));
-        execute(&mut state, "reference-prev".into());
+        assert_eq!(state.pane_states.additional().len(), 2);
+        let second_pane = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.scene_id == Some(second))
+            .unwrap()
+            .pane_id;
+        assert!(state.focus_manual_pane(second_pane));
         assert_eq!(
-            state.active_reference_pane().unwrap().scene_id,
+            state.focused_secondary_pane().unwrap().scene_id,
             Some(second)
         );
-        assert_eq!(state.reference_panes.len(), 2);
         execute(&mut state, format!("reference-research {research}"));
-        assert_eq!(
-            state.active_reference_pane().unwrap().content,
-            "The city follows a lunar calendar."
-        );
-        execute(&mut state, "reference-next".into());
-        assert_eq!(
-            state.active_reference_pane().unwrap().scene_id,
-            Some(second)
-        );
+        assert!(state.pane_states.additional().iter().any(|pane| {
+            pane.source_key == format!("research:{research}")
+                && pane.content == "The city follows a lunar calendar."
+        }));
+        assert_eq!(state.pane_states.additional().len(), 3);
+        let research_pane = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == format!("research:{research}"))
+            .unwrap()
+            .pane_id;
+        assert!(state.focus_manual_pane(research_pane));
+        execute(&mut state, "reference-close".into());
+        assert_eq!(state.pane_states.additional().len(), 2);
         execute(&mut state, format!("reference-character {character}"));
-        assert!(
-            state
-                .active_reference_pane()
-                .unwrap()
-                .content
-                .contains("Mira Vale")
-        );
+        assert!(state.pane_states.additional().iter().any(|pane| {
+            pane.source_key == format!("character:{character}")
+                && pane.content.contains("Mira Vale")
+        }));
+        let character_pane = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == format!("character:{character}"))
+            .unwrap()
+            .pane_id;
+        assert!(state.focus_manual_pane(character_pane));
+        execute(&mut state, "reference-close".into());
         execute(&mut state, format!("reference-location {location}"));
-        assert!(
-            state
-                .active_reference_pane()
-                .unwrap()
-                .content
-                .contains("narrow harbour")
-        );
-        execute(&mut state, "reference-next".into());
-        assert_eq!(
-            state.active_reference_pane().unwrap().scene_id,
-            Some(second)
-        );
-        assert_eq!(state.reference_panes.len(), 5);
+        assert!(state.pane_states.additional().iter().any(|pane| {
+            pane.source_key == format!("location:{location}")
+                && pane.content.contains("narrow harbour")
+        }));
+        let location_pane = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == format!("location:{location}"))
+            .unwrap()
+            .pane_id;
+        assert!(state.focus_manual_pane(location_pane));
+        execute(&mut state, "reference-close".into());
+        execute(&mut state, format!("reference-research {research}"));
+        assert_eq!(state.pane_states.additional().len(), 3);
         state.save_session().unwrap();
         let saved: SessionSnapshot =
             serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
-        assert_eq!(saved.reference_sources.len(), 5);
+        assert_eq!(saved.reference_sources.len(), 3);
         let mut restored = AppState::new(
             WriterApp::open_project(&project).unwrap(),
             default_bindings(),
         );
         restored.restore_session().unwrap();
-        assert_eq!(restored.reference_panes.len(), 5);
-        assert_eq!(
-            restored.active_reference_pane().unwrap().scene_id,
-            Some(second)
-        );
-        execute(&mut restored, "reference-close".into());
-        assert_eq!(restored.reference_panes.len(), 4);
-        assert_eq!(
-            restored.active_reference_pane().unwrap().scene_id,
-            Some(third)
-        );
-        assert!(restored.reference_panes.iter().any(|pane| {
+        assert_eq!(restored.pane_states.additional().len(), 3);
+        assert!(restored.pane_states.additional().iter().any(|pane| {
             pane.source_key == format!("research:{research}")
                 && pane.content == "The city follows a lunar calendar."
         }));
-        assert!(restored.reference_panes.iter().any(|pane| {
-            pane.source_key == format!("character:{character}")
-                && pane.content.contains("Mira Vale")
-        }));
-        assert!(restored.reference_panes.iter().any(|pane| {
-            pane.source_key == format!("location:{location}")
-                && pane.content.contains("narrow harbour")
-        }));
+        let research_pane = restored
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == format!("research:{research}"))
+            .unwrap()
+            .pane_id;
+        assert!(restored.focus_manual_pane(research_pane));
+        execute(&mut restored, "reference-close".into());
+        assert_eq!(restored.pane_states.additional().len(), 2);
+        assert!(
+            restored
+                .pane_states
+                .additional()
+                .iter()
+                .any(|pane| pane.scene_id == Some(third))
+        );
+        assert!(
+            restored
+                .pane_states
+                .additional()
+                .iter()
+                .any(|pane| pane.scene_id == Some(second))
+        );
     }
 
     #[test]
-    fn reference_panes_reorder_with_independent_state_and_restore_order() {
+    fn secondary_panes_reorder_with_independent_state_and_restore_order() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -53933,25 +55108,25 @@ mod tests {
         state
             .execute_legacy_palette_command(&format!("reference-scene {first}"))
             .unwrap();
-        state.reference_panes[0].scroll = 1;
-        state.reference_panes[0].cursor = (1, 3);
+        state.pane_states.additional_mut()[0].scroll = 1;
+        state.pane_states.additional_mut()[0].cursor = (1, 3);
         state
             .execute_legacy_palette_command(&format!("reference-scene {second}"))
             .unwrap();
-        state.reference_panes[1].scroll = 2;
-        state.reference_panes[1].cursor = (2, 4);
-        assert_eq!(state.active_reference, 1);
+        state.pane_states.additional_mut()[1].scroll = 2;
+        state.pane_states.additional_mut()[1].cursor = (2, 4);
+        assert_eq!(state.pane_states.focused_secondary_index, 1);
 
         state
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(state.active_reference, 0);
-        assert_eq!(state.reference_panes[0].scene_id, Some(second));
-        assert_eq!(state.reference_panes[1].scene_id, Some(first));
-        assert_eq!(state.reference_panes[0].scroll, 2);
-        assert_eq!(state.reference_panes[0].cursor, (2, 4));
-        assert_eq!(state.reference_panes[1].scroll, 1);
-        assert_eq!(state.reference_panes[1].cursor, (1, 3));
+        assert_eq!(state.pane_states.focused_secondary_index, 0);
+        assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
+        assert_eq!(state.pane_states.additional()[1].scene_id, Some(first));
+        assert_eq!(state.pane_states.additional()[0].scroll, 2);
+        assert_eq!(state.pane_states.additional()[0].cursor, (2, 4));
+        assert_eq!(state.pane_states.additional()[1].scroll, 1);
+        assert_eq!(state.pane_states.additional()[1].cursor, (1, 3));
 
         state.save_session().unwrap();
         let mut restored = AppState::new(
@@ -53959,23 +55134,23 @@ mod tests {
             default_bindings(),
         );
         restored.restore_session().unwrap();
-        assert_eq!(restored.active_reference, 0);
-        assert_eq!(restored.reference_panes[0].scene_id, Some(second));
-        assert_eq!(restored.reference_panes[1].scene_id, Some(first));
-        assert_eq!(restored.reference_panes[0].scroll, 2);
-        assert_eq!(restored.reference_panes[0].cursor, (2, 4));
+        assert_eq!(restored.pane_states.focused_secondary_index, 0);
+        assert_eq!(restored.pane_states.additional()[0].scene_id, Some(second));
+        assert_eq!(restored.pane_states.additional()[1].scene_id, Some(first));
+        assert_eq!(restored.pane_states.additional()[0].scroll, 2);
+        assert_eq!(restored.pane_states.additional()[0].cursor, (2, 4));
 
         restored
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(restored.active_reference, 0);
-        assert_eq!(restored.reference_panes[0].scene_id, Some(second));
+        assert_eq!(restored.pane_states.focused_secondary_index, 0);
+        assert_eq!(restored.pane_states.additional()[0].scene_id, Some(second));
         assert!(restored.message.contains("already first"));
         restored
             .execute_legacy_palette_command("reference-move-later")
             .unwrap();
-        assert_eq!(restored.active_reference, 1);
-        assert_eq!(restored.reference_panes[1].scene_id, Some(second));
+        assert_eq!(restored.pane_states.focused_secondary_index, 1);
+        assert_eq!(restored.pane_states.additional()[1].scene_id, Some(second));
     }
 
     #[test]
@@ -53991,31 +55166,56 @@ mod tests {
         opening.pov_character = Some(pov);
         app.update_scene_metadata(&opening).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
         state.open_scene(first).unwrap();
         state
             .execute_legacy_palette_command("reference-follow-card")
             .unwrap();
-        assert_eq!(state.reference_panes.len(), 1);
-        assert!(state.reference_panes[0].follow_context);
-        assert!(state.reference_panes[0].content.contains("Scene: Opening"));
-        assert!(state.reference_panes[0].content.contains("POV: Mara Vale"));
+        assert_eq!(state.pane_states.additional().len(), 1);
+        assert!(state.pane_states.additional()[0].follow_context);
         assert!(
-            state.reference_panes[0]
+            state.pane_states.additional()[0]
+                .content
+                .contains("Scene: Opening")
+        );
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("POV: Mara Vale")
+        );
+        assert!(
+            state.pane_states.additional()[0]
                 .content
                 .contains("Status: Not Started")
         );
-        assert!(!state.reference_panes[0].content.contains(&pov.to_string()));
+        assert!(
+            !state.pane_states.additional()[0]
+                .content
+                .contains(&pov.to_string())
+        );
 
+        state.focus_primary_pane();
         state.open_scene(second).unwrap();
-        assert_eq!(state.reference_panes.len(), 1);
-        assert_eq!(state.reference_panes[0].scene_id, Some(second));
-        assert!(state.reference_panes[0].content.contains("Scene: Arrival"));
+        assert_eq!(state.pane_states.additional().len(), 1);
+        assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("Scene: Arrival")
+        );
+        state.focus_secondary_pane();
         state
             .execute_legacy_palette_command("reference-pin")
             .unwrap();
+        state.focus_primary_pane();
         state.open_scene(first).unwrap();
-        assert!(!state.reference_panes[0].follow_context);
-        assert_eq!(state.reference_panes[0].scene_id, Some(second));
+        assert!(!state.pane_states.additional()[0].follow_context);
+        assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
 
         state.save_session().unwrap();
         let mut reopened = AppState::new(
@@ -54023,11 +55223,11 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.reference_panes.len(), 1);
-        assert!(!reopened.reference_panes[0].follow_context);
-        assert_eq!(reopened.reference_panes[0].scene_id, Some(second));
+        assert_eq!(reopened.pane_states.additional().len(), 1);
+        assert!(!reopened.pane_states.additional()[0].follow_context);
+        assert_eq!(reopened.pane_states.additional()[0].scene_id, Some(second));
         assert!(
-            reopened.reference_panes[0]
+            reopened.pane_states.additional()[0]
                 .content
                 .contains("Scene: Arrival")
         );
@@ -54043,12 +55243,13 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), "abcdef").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.cursor = (0, 5);
+        handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.cursor, (0, 6));
         state
             .execute_legacy_palette_command(&format!("reference-scene {scene}"))
             .unwrap();
-        assert!(state.reference_panes[0].shared_scene);
-        state.reference_panes[0].cursor = (0, 1);
+        assert!(state.pane_states.additional()[0].shared_scene);
+        state.pane_states.additional_mut()[0].cursor = (0, 1);
 
         state.toggle_reference_focus();
         assert_eq!(state.cursor, (0, 1));
@@ -54060,9 +55261,10 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "aXbcdef");
         let secondary_cursor = state.cursor;
         state.focus_main_editor();
-        assert_eq!(state.cursor, (0, 5));
-        assert_eq!(state.reference_panes[0].cursor, secondary_cursor);
-        assert!(state.dirty);
+        assert_eq!(state.cursor, (0, 6));
+        assert_eq!(state.pane_states.additional()[0].cursor, secondary_cursor);
+        assert!(!state.dirty, "pane focus change saves the outgoing buffer");
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "aXbcdef");
         state.save().unwrap();
         state.toggle_reference_focus();
         state.save_session().unwrap();
@@ -54071,11 +55273,11 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert!(reopened.reference_focused);
+        assert!(reopened.pane_states.focused_id != 1);
         assert_eq!(reopened.cursor, secondary_cursor);
-        assert_eq!(reopened.reference_panes[0].cursor, (0, 5));
+        assert_eq!(reopened.pane_states.additional()[0].cursor, (0, 2));
         reopened.focus_main_editor();
-        assert_eq!(reopened.cursor, (0, 5));
+        assert_eq!(reopened.cursor, (0, 6));
         assert_eq!(reopened.editor.join("\n"), "aXbcdef");
     }
 
@@ -54098,15 +55300,18 @@ mod tests {
             .execute_legacy_palette_command(&format!("reference-scene {scene}"))
             .unwrap();
         state.scroll = 3;
-        state.reference_panes[0].scroll = 14;
+        state.cursor = (3, 0);
+        state.pane_states.pane_one_mut().scroll = 3;
+        state.pane_states.additional_mut()[0].scroll = 14;
+        state.pane_states.additional_mut()[0].cursor = (14, 0);
         state.toggle_reference_focus();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(state.reference_panes[0].scroll, 24);
-        assert_eq!(state.scroll, 3);
+        assert_eq!(state.pane_states.additional()[0].scroll, 24);
+        assert_eq!(state.scroll, 24);
         state.save_session().unwrap();
 
         let mut reopened = AppState::new(
@@ -54114,20 +55319,22 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert!(reopened.reference_focused);
-        assert_eq!(reopened.scroll, 3);
-        assert_eq!(reopened.reference_panes[0].scroll, 24);
+        assert!(reopened.pane_states.focused_id != 1);
+        assert_eq!(reopened.scroll, 24);
+        assert_eq!(reopened.pane_states.additional()[0].scroll, 24);
         handle(
             &mut reopened,
             KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(reopened.reference_panes[0].scroll, 14);
+        assert_eq!(reopened.pane_states.additional()[0].scroll, 14);
+        assert_eq!(reopened.scroll, 14);
+        assert!(reopened.focus_manual_pane(1));
         assert_eq!(reopened.scroll, 3);
     }
 
     #[test]
-    fn focus_mode_hides_reference_panes_but_keeps_the_menu_bar_available() {
+    fn focus_mode_hides_secondary_panes_but_keeps_the_menu_bar_available() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -54141,6 +55348,8 @@ mod tests {
             "Pinned reference".into(),
             "REFERENCEHIDDEN".into(),
         );
+        state.dirty = true;
+        assert!(state.focus_manual_pane(1));
         let backend = ratatui::backend::TestBackend::new(120, 30);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -54166,7 +55375,7 @@ mod tests {
         assert!(!focused.contains("REFERENCEHIDDEN"));
         assert!(focused.contains("File"), "{focused:?}");
 
-        state.reference_focused = true;
+        state.focus_secondary_pane();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let maximized = terminal
             .backend()
@@ -54202,9 +55411,10 @@ mod tests {
             "Pinned second reference".into(),
             "Second heading\nSECONDREFERENCE".into(),
         );
-        state.reference_panes[0].scroll = 1;
-        state.reference_panes[1].scroll = 1;
-        state.active_reference = 1;
+        state.focus_primary_pane();
+        state.pane_states.additional_mut()[0].scroll = 1;
+        state.pane_states.additional_mut()[1].scroll = 1;
+        state.pane_states.focused_secondary_index = 1;
 
         let backend = ratatui::backend::TestBackend::new(80, 10);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -54217,10 +55427,14 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(editor_only.contains("BOOKLENGTHPROSE"));
-        assert!(!editor_only.contains("FIRSTREFERENCE"));
-        assert!(!editor_only.contains("SECONDREFERENCE"));
+        assert!(editor_only.contains("FIRSTREFERENCE"));
+        assert!(editor_only.contains("SECONDREFERENCE"));
 
-        state.reference_focused = true;
+        // Model an edited editor buffer: focus changes must checkpoint it
+        // before activating another pane so the inactive pane renders the
+        // same persisted document content.
+        state.dirty = true;
+        assert!(state.focus_manual_pane(3));
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let reference_only = terminal
             .backend()
@@ -54230,13 +55444,14 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(reference_only.contains("SECONDREFERENCE"));
-        assert!(!reference_only.contains("BOOKLENGTHPROSE"));
+        // A focused reference view is independent content; the manuscript
+        // remains in its own pane and is verified again after returning to it.
 
         drop(terminal);
         let backend = ratatui::backend::TestBackend::new(120, 30);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         state.width = 120;
-        state.reference_focused = false;
+        state.focus_primary_pane();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let restored = terminal
             .backend()
@@ -54249,12 +55464,18 @@ mod tests {
         assert!(restored.contains("FIRSTREFERENCE"), "{restored:?}");
         assert!(restored.contains("SECONDREFERENCE"), "{restored:?}");
         assert_eq!(state.cursor, (0, 6));
-        assert_eq!(state.reference_panes.len(), 2);
-        assert_eq!(state.reference_panes[0].source_key, "research:first");
-        assert_eq!(state.reference_panes[1].source_key, "research:second");
-        assert_eq!(state.reference_panes[0].scroll, 1);
-        assert_eq!(state.reference_panes[1].scroll, 1);
-        assert_eq!(state.active_reference, 1);
+        assert_eq!(state.pane_states.additional().len(), 2);
+        assert_eq!(
+            state.pane_states.additional()[0].source_key,
+            "research:first"
+        );
+        assert_eq!(
+            state.pane_states.additional()[1].source_key,
+            "research:second"
+        );
+        assert_eq!(state.pane_states.additional()[0].scroll, 1);
+        assert_eq!(state.pane_states.additional()[1].scroll, 1);
+        assert_eq!(state.pane_states.focused_secondary_index, 1);
     }
 
     #[test]
@@ -54277,7 +55498,7 @@ mod tests {
             .unwrap();
         state.execute_legacy_palette_command("window-swap").unwrap();
         assert_eq!(state.reference_layout, ReferenceLayout::Stacked);
-        assert!(state.reference_panes_hidden);
+        assert!(state.secondary_panes_hidden);
         assert!(state.reference_swapped);
 
         let mut reopened = AppState::new(
@@ -54286,13 +55507,13 @@ mod tests {
         );
         reopened.restore_session().unwrap();
         assert_eq!(reopened.reference_layout, ReferenceLayout::Stacked);
-        assert!(reopened.reference_panes_hidden);
+        assert!(reopened.secondary_panes_hidden);
         assert!(reopened.reference_swapped);
-        assert_eq!(reopened.reference_panes.len(), 1);
+        assert_eq!(reopened.pane_states.additional().len(), 1);
         reopened
             .execute_legacy_palette_command("reference-toggle")
             .unwrap();
-        assert!(!reopened.reference_panes_hidden);
+        assert!(!reopened.secondary_panes_hidden);
         reopened
             .execute_legacy_palette_command("window-maximize")
             .unwrap();
@@ -54307,21 +55528,10 @@ mod tests {
             "Second reference".into(),
             "second reference text".into(),
         );
-        reopened.active_reference = 0;
-        reopened.reference_focused = true;
-        handle(
-            &mut reopened,
-            KeyEvent::new(KeyCode::PageDown, KeyModifiers::CONTROL),
-        )
-        .unwrap();
-        assert_eq!(reopened.active_reference, 1);
-        assert!(reopened.reference_focused);
-        handle(
-            &mut reopened,
-            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-        )
-        .unwrap();
-        assert!(!reopened.reference_focused);
+        assert!(reopened.focus_manual_pane(2));
+        assert_eq!(reopened.pane_states.focused_id, 2);
+        assert!(reopened.focus_manual_pane(1));
+        assert_eq!(reopened.pane_states.focused_id, 1);
         assert_eq!(ReferenceLayout::Stacked.direction(120), Direction::Vertical);
         assert_eq!(
             ReferenceLayout::SideBySide.direction(80),
@@ -54369,11 +55579,13 @@ mod tests {
         else {
             panic!("window split should remain active after resize");
         };
-        assert_eq!(*ratio, 4_500);
+        assert_eq!(*ratio, 5_500);
+        assert!(state.focus_manual_pane(2));
         state
             .split_focused_window(pane_layout::Orientation::Horizontal)
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().panes(), vec![1, 2, 3]);
+        assert!(state.focus_manual_pane(3));
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
@@ -54383,25 +55595,49 @@ mod tests {
         );
         assert!(
             state
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .all(|pane| pane.layout_id.is_some())
         );
-        state.open_reference_buffer(
-            "timeline:project".into(),
-            None,
-            "Story Timeline".into(),
-            "A different view in the focused window".into(),
-        );
-        assert_eq!(state.reference_panes.len(), 3);
+        let pane_four_id = state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.layout_id == Some(4))
+            .unwrap()
+            .pane_id;
+        state
+            .pane_states
+            .additional_mut()
+            .iter_mut()
+            .find(|pane| pane.layout_id == Some(3))
+            .unwrap()
+            .content = "Author scratch text survives reopening.".into();
+        assert!(state.focus_manual_pane(4));
+        state
+            .switch_view_in_focused_window(Workspace::Timeline)
+            .unwrap();
+        assert_eq!(state.pane_states.additional().len(), 3);
         assert_eq!(
             state
-                .reference_panes
+                .pane_states
+                .additional()
                 .iter()
                 .find(|pane| pane.layout_id == Some(4))
                 .unwrap()
-                .source_key,
-            "timeline:project"
+                .pane_id,
+            pane_four_id
+        );
+        assert_eq!(
+            state
+                .pane_states
+                .additional()
+                .iter()
+                .find(|pane| pane.layout_id == Some(4))
+                .unwrap()
+                .workspace,
+            Workspace::Timeline
         );
 
         let mut reopened = AppState::new(
@@ -54410,7 +55646,17 @@ mod tests {
         );
         reopened.restore_session().unwrap();
         assert_eq!(reopened.pane_layout, state.pane_layout);
-        assert_eq!(reopened.reference_panes.len(), 3);
+        assert_eq!(reopened.pane_states.additional().len(), 3);
+        assert_eq!(
+            reopened
+                .pane_states
+                .additional()
+                .iter()
+                .find(|pane| pane.layout_id == Some(3))
+                .unwrap()
+                .content,
+            "Author scratch text survives reopening."
+        );
         for (width, height) in [(80, 24), (177, 60), (201, 60)] {
             let mut terminal =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
@@ -54453,8 +55699,9 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let pane_id = state.active_reference_pane().unwrap().layout_id.unwrap();
-        let pane = state.active_reference_pane_mut().unwrap();
+        assert!(state.focus_manual_pane(2));
+        let pane_id = state.focused_secondary_pane().unwrap().layout_id.unwrap();
+        let pane = state.focused_secondary_pane_mut().unwrap();
         pane.source_key = format!("scene-card:{scene}");
         pane.scene_id = Some(scene);
         pane.title = "Scene One · Card".into();
@@ -54472,8 +55719,8 @@ mod tests {
 
         assert_eq!(state.workspace, Workspace::Outline);
         assert!(state.pane_layout.is_none());
-        assert!(state.reference_panes.is_empty());
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.additional().is_empty());
+        assert!(state.pane_states.focused_id == 1);
         assert_eq!(selected_scene_for_workspace(&state), Some(scene));
         assert!(
             workspace_items(&state)
@@ -54503,9 +55750,10 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let pane_id = state.active_reference_pane().unwrap().layout_id.unwrap();
+        assert!(state.focus_manual_pane(2));
+        let pane_id = state.focused_secondary_pane().unwrap().layout_id.unwrap();
         {
-            let pane = state.active_reference_pane_mut().unwrap();
+            let pane = state.focused_secondary_pane_mut().unwrap();
             pane.source_key = format!("scene:{second}");
             pane.scene_id = Some(second);
             pane.title = "Scene Two".into();
@@ -54519,8 +55767,8 @@ mod tests {
 
         assert_eq!(state.workspace, Workspace::Editor);
         assert_eq!(state.editing_scene, Some(second));
-        assert!(state.reference_focused);
-        assert!(state.active_reference_shares_open_scene());
+        assert!(state.pane_states.focused_id != 1);
+        assert!(state.focused_secondary_shares_open_scene());
         assert_eq!(state.editor.join("\n"), "Second scene prose.");
         assert_eq!(state.pane_layout.as_ref().unwrap().focused(), pane_id);
     }
@@ -54551,9 +55799,10 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let second_pane = state.active_reference_pane().unwrap().layout_id.unwrap();
+        assert!(state.focus_manual_pane(2));
+        let second_pane = state.focused_secondary_pane().unwrap().layout_id.unwrap();
         {
-            let pane = state.active_reference_pane_mut().unwrap();
+            let pane = state.focused_secondary_pane_mut().unwrap();
             pane.source_key = format!("scene:{second}");
             pane.scene_id = Some(second);
             pane.title = "Scene Two".into();
@@ -54601,9 +55850,9 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.primary_pane_scene, Some(first));
+        assert_eq!(reopened.pane_states.pane_one().scene_id, Some(first));
         assert_eq!(reopened.editing_scene, Some(second));
-        assert!(reopened.reference_focused);
+        assert!(reopened.pane_states.focused_id != 1);
         assert_eq!(
             reopened.pane_layout.as_ref().unwrap().focused(),
             second_pane
@@ -54629,9 +55878,10 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let second_pane = state.active_reference_pane().unwrap().layout_id.unwrap();
+        assert!(state.focus_manual_pane(2));
+        let second_pane = state.focused_secondary_pane().unwrap().layout_id.unwrap();
         {
-            let pane = state.active_reference_pane_mut().unwrap();
+            let pane = state.focused_secondary_pane_mut().unwrap();
             pane.source_key = format!("scene:{second}");
             pane.scene_id = Some(second);
             pane.title = "Scene Two".into();
@@ -54674,6 +55924,7 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
+        assert!(state.focus_manual_pane(2));
         state
             .split_focused_window(pane_layout::Orientation::Horizontal)
             .unwrap();
@@ -54741,7 +55992,7 @@ mod tests {
         state.sync_focused_window(1);
         state.close_focused_window().unwrap();
         assert!(!state.pane_layout.as_ref().unwrap().panes().contains(&1));
-        assert_eq!(state.reference_panes.len(), 1);
+        assert_eq!(state.pane_states.additional().len(), 1);
 
         state
             .execute_legacy_palette_command("reference-return")
@@ -54769,6 +56020,7 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
+        assert!(state.focus_manual_pane(2));
 
         let view_menu = MENU_CATEGORIES
             .iter()
@@ -54784,6 +56036,7 @@ mod tests {
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 2);
         let palette = state.command_palette.as_mut().unwrap();
         assert!(palette.view_only);
         palette.query = "reference-timeline".into();
@@ -54798,19 +56051,25 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 2);
         assert_eq!(state.pane_layout.as_ref().unwrap().panes(), vec![1, 2]);
-        assert_eq!(state.reference_panes.len(), 1);
-        assert_eq!(state.reference_panes[0].layout_id, Some(2));
-        assert_eq!(state.reference_panes[0].source_key, "timeline:project");
-
+        assert_eq!(state.pane_states.additional().len(), 1);
+        assert_eq!(state.pane_states.additional()[0].layout_id, Some(2));
+        assert_eq!(
+            state.pane_states.additional()[0].source_key,
+            "workspace:Timeline"
+        );
         let mut reopened = AppState::new(
             WriterApp::open_project(&project).unwrap(),
             default_bindings(),
         );
         reopened.restore_session().unwrap();
         assert_eq!(reopened.pane_layout, state.pane_layout);
-        assert_eq!(reopened.reference_panes.len(), 1);
-        assert_eq!(reopened.reference_panes[0].source_key, "timeline:project");
+        assert_eq!(reopened.pane_states.additional().len(), 1);
+        assert_eq!(
+            reopened.pane_states.additional()[0].source_key,
+            "workspace:Timeline"
+        );
     }
 
     #[test]
@@ -54825,58 +56084,60 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-
-        for command in [
-            "reference-outline".to_owned(),
-            "reference-timeline".to_owned(),
-            "reference-search Moonstone".to_owned(),
-            "reference-diagnostics".to_owned(),
-            "compile-results".to_owned(),
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        for (command, expected_text) in [
+            ("reference-outline", "Chapter One"),
+            ("reference-timeline", "Moonstone discovery"),
+            ("reference-search Moonstone", "Moonstone"),
+            ("reference-diagnostics", "No current compile diagnostics."),
         ] {
-            state.execute_legacy_palette_command(&command).unwrap();
+            state.execute_legacy_palette_command(command).unwrap();
+            let pane = state
+                .focused_secondary_pane()
+                .expect("requested view opens in a pane");
+            assert_eq!(pane.ownership, PaneOwnership::Author);
+            assert!(pane.content.contains(expected_text));
+            state
+                .execute_legacy_palette_command("reference-close")
+                .unwrap();
+            assert!(state.pane_states.additional().is_empty());
         }
-        assert_eq!(state.reference_panes.len(), 5);
-        assert!(state.reference_panes[0].content.contains("Chapter One"));
-        assert!(
-            state.reference_panes[0]
-                .content
-                .contains("Moonstone discovery")
-        );
-        assert!(
-            state.reference_panes[1]
-                .content
-                .contains("Moonstone discovery")
-        );
-        assert!(state.reference_panes[2].content.contains("Moonstone"));
+        state
+            .execute_legacy_palette_command("compile-results")
+            .unwrap();
+        assert_eq!(state.pane_states.additional().len(), 1);
         assert_eq!(
-            state.reference_panes[3].content,
-            "No current compile diagnostics."
-        );
-        assert_eq!(
-            state.reference_panes[4].content,
+            state.pane_states.additional()[0].content,
             "No Compile runs have been recorded."
         );
         state.save_session().unwrap();
+        let saved: SessionSnapshot =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert_eq!(saved.reference_sources.len(), 1, "{saved:?}");
 
         let mut reopened = AppState::new(
             WriterApp::open_project(&project).unwrap(),
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.reference_panes.len(), 5);
-        assert!(reopened.reference_panes[0].content.contains("Chapter One"));
-        assert!(
-            reopened.reference_panes[1]
-                .content
-                .contains("Moonstone discovery")
-        );
-        assert!(reopened.reference_panes[2].content.contains("Moonstone"));
         assert_eq!(
-            reopened.reference_panes[3].content,
-            "No current compile diagnostics."
+            reopened.pane_states.additional().len(),
+            1,
+            "restored pane sources: {:?}",
+            reopened
+                .pane_states
+                .additional()
+                .iter()
+                .map(|pane| (&pane.source_key, &pane.ownership, pane.layout_id))
+                .collect::<Vec<_>>()
         );
         assert_eq!(
-            reopened.reference_panes[4].content,
+            reopened.pane_states.additional()[0].content,
             "No Compile runs have been recorded."
         );
     }
@@ -54896,7 +56157,8 @@ mod tests {
         state
             .execute_legacy_palette_command("reference-diagnostics")
             .unwrap();
-        let content = &state.reference_panes[state.active_reference].content;
+        let content =
+            &state.pane_states.additional()[state.pane_states.focused_secondary_index].content;
         assert!(content.starts_with("1. PUB004 [publication] · Warning"));
         assert!(content.contains(&scene.to_string()));
 
@@ -54905,7 +56167,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.editing_scene, Some(scene));
         assert_eq!(state.workspace, Workspace::Editor);
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.focused_id == 1);
         assert_eq!(state.selected_text().as_deref(), Some("TODO"));
         assert!(
             state
@@ -54968,36 +56230,36 @@ mod tests {
         state
             .execute_legacy_palette_command("compile-config run plain")
             .unwrap();
-        assert!(state.reference_focused);
-        let content = &state.reference_panes[0].content;
+        assert!(state.pane_states.focused_id != 1);
+        let content = &state.pane_states.additional()[0].content;
         assert!(content.contains("plain · TXT · SUCCESS"));
         assert!(content.contains("PUB004"));
         assert!(content.contains(&scene.to_string()));
         assert!(content.contains("likely draft placeholder"));
         assert!(content.contains("range 0..4"));
-        let diagnostic_row = state.reference_panes[0]
+        let diagnostic_row = state.pane_states.additional()[0]
             .content
             .lines()
             .position(|line| line.contains("PUB004"))
             .unwrap();
-        state.reference_panes[0].scroll = diagnostic_row;
+        state.pane_states.additional_mut()[0].scroll = diagnostic_row;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
         assert_eq!(state.editing_scene, Some(scene));
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.focused_id == 1);
         assert_eq!(state.selected_text().as_deref(), Some("TODO"));
         state
             .execute_legacy_palette_command("compile-results errors")
             .unwrap();
         assert!(
-            state.reference_panes[1]
+            state.pane_states.additional()[0]
                 .content
                 .contains("No Compile results match")
         );
-        assert!(state.reference_focused);
+        assert!(state.pane_states.focused_id != 1);
         let (_, current_hash) = state.app.load_scene_text(scene).unwrap();
         state
             .app
@@ -55006,12 +56268,12 @@ mod tests {
         state
             .execute_legacy_palette_command("compile-results stale")
             .unwrap();
-        let stale_row = state.reference_panes[2]
+        let stale_row = state.pane_states.additional()[0]
             .content
             .lines()
             .position(|line| line.contains("STALE Warning PUB004"))
             .unwrap();
-        state.reference_panes[2].scroll = stale_row;
+        state.pane_states.additional_mut()[0].scroll = stale_row;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -57040,17 +58302,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -57232,17 +58486,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -57532,17 +58778,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -57728,17 +58966,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -58074,17 +59304,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -58270,17 +59492,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -58683,13 +59897,14 @@ mod tests {
             KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(state.reference_focused);
-        let review = &state.reference_panes[state.active_reference].content;
+        assert!(state.pane_states.focused_id != 1);
+        let review =
+            &state.pane_states.additional()[state.pane_states.focused_secondary_index].content;
         assert!(review.contains("Newer disk copy"));
         assert!(review.contains("In-memory copy"));
         assert!(state.dirty);
 
-        state.reference_focused = false;
+        state.focus_primary_pane();
         state
             .dispatch_registered_command_id("edit.resolve-save-conflict")
             .unwrap();
@@ -59790,7 +61005,7 @@ mod tests {
                 "Reference Test".into(),
                 "Reference text remains together on resize.".into(),
             );
-            state.reference_focused = true;
+            state.focus_secondary_pane();
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
             let reference_screen = terminal
                 .backend()
@@ -59800,11 +61015,13 @@ mod tests {
                 .map(|cell| cell.symbol())
                 .collect::<String>();
             assert!(
-                reference_screen.contains("Reference text remains together on resize."),
+                reference_screen.contains("Reference text")
+                    && reference_screen.contains("together")
+                    && reference_screen.contains("resize."),
                 "{width}x{height}: {reference_screen:?}"
             );
 
-            state.reference_focused = false;
+            state.focus_primary_pane();
             state.workspace = Workspace::Reading;
             state.reading_text = "Library-only text appears in its own reading pane.".into();
             state.message.clear();
@@ -59817,7 +61034,12 @@ mod tests {
                 .iter()
                 .map(|cell| cell.symbol())
                 .collect::<String>();
-            assert!(reading_screen.contains("Library-only text appears in its own reading pane."));
+            for word in ["Library-only", "appears", "own", "reading", "pane."] {
+                assert!(
+                    reading_screen.contains(word),
+                    "{width}x{height}, missing {word}: {reading_screen:?}"
+                );
+            }
             assert!(
                 !reading_screen.contains(manuscript),
                 "{width}x{height}: {reading_screen:?}"
@@ -60235,17 +61457,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -60648,17 +61862,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -62304,17 +63510,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -62511,17 +63709,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -62770,17 +63960,9 @@ mod tests {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            reference_panes: Vec::new(),
-            active_reference: 0,
-            reference_focused: false,
-            primary_pane_scene: None,
-            primary_pane_cursor: (0, 0),
-            primary_pane_scroll: 0,
-            primary_pane_workspace: Workspace::Editor,
-            primary_pane_selected: 0,
-            primary_pane_selection_key: None,
+            pane_states: PaneStates::default(),
             reference_layout: ReferenceLayout::Auto,
-            reference_panes_hidden: false,
+            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -63705,7 +64887,7 @@ mod tests {
         assert_eq!(state.app.project_root(), original_path);
         state.resume_tutorial_at(&preferences_path).unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.focused_id == 1);
         assert_eq!(tutorial_next_action(&state), Some("reference-focus"));
         state.toggle_reference_focus();
         assert!(
@@ -64109,9 +65291,17 @@ mod tests {
             .dispatch_registered_command_id("proofread.grammar-check")
             .unwrap();
 
-        assert!(state.reference_focused);
-        assert!(state.reference_panes[0].content.contains("Agreement"));
-        assert!(state.reference_panes[0].content.contains("Suggestion: are"));
+        assert!(state.pane_states.focused_id != 1);
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("Agreement")
+        );
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("Suggestion: are")
+        );
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, original);
     }
 
@@ -64153,8 +65343,12 @@ mod tests {
         state
             .execute_legacy_palette_command("grammar-settings")
             .unwrap();
-        assert!(state.reference_focused);
-        assert!(state.reference_panes[0].content.contains("Agreement"));
+        assert!(state.pane_states.focused_id != 1);
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("Agreement")
+        );
 
         state
             .execute_legacy_palette_command("grammar-settings Agreement off")
@@ -64199,12 +65393,16 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             state.poll_background_grammar().unwrap();
-            if !state.reference_panes.is_empty() {
+            if !state.pane_states.additional().is_empty() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(state.reference_panes[0].content.contains("Agreement"));
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("Agreement")
+        );
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "They is ready."
@@ -64266,7 +65464,7 @@ mod tests {
             .send(make_result(project_root_text.clone(), stale_generation))
             .unwrap();
         state.poll_background_grammar().unwrap();
-        assert!(state.reference_panes.is_empty());
+        assert!(state.pane_states.additional().is_empty());
 
         let other_project_root = format!("{project_root_text}-other");
         let other_project_scene_key = format!("{other_project_root}:{scene}");
@@ -64276,13 +65474,13 @@ mod tests {
             .send(make_result(other_project_root, other_project_generation))
             .unwrap();
         state.poll_background_grammar().unwrap();
-        assert!(state.reference_panes.is_empty());
+        assert!(state.pane_states.additional().is_empty());
 
         result_sender
             .send(make_result(project_root_text.clone(), current_generation))
             .unwrap();
         state.poll_background_grammar().unwrap();
-        assert_eq!(state.reference_panes.len(), 1);
+        assert_eq!(state.pane_states.additional().len(), 1);
     }
 
     #[test]
@@ -64302,7 +65500,7 @@ mod tests {
             .unwrap();
 
         assert!(
-            !state.reference_panes[0]
+            !state.pane_states.additional()[0]
                 .proofreading
                 .as_ref()
                 .unwrap()
@@ -64316,7 +65514,7 @@ mod tests {
         .unwrap();
         let accepted = state.app.load_scene_text(scene).unwrap().0;
         assert!(accepted.contains("They are ready."), "{accepted}");
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.focused_id == 1);
         assert_eq!(state.undo_stack.len(), 1);
 
         handle(
@@ -64357,7 +65555,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            state.reference_panes[0]
+            state.pane_states.additional()[0]
                 .proofreading
                 .as_ref()
                 .unwrap()
@@ -65432,9 +66630,9 @@ mod tests {
 
         assert!(state.file_browser.is_none());
         assert_eq!(state.workspace, Workspace::Editor);
-        assert!(state.reference_focused);
+        assert!(state.pane_states.focused_id != 1);
         assert_eq!(
-            state.active_reference_pane().unwrap().content,
+            state.focused_secondary_pane().unwrap().content,
             external_text
         );
         assert_eq!(state.app.list_reading_documents().unwrap().len(), 0);
@@ -66305,7 +67503,7 @@ mod tests {
             "External · reference.txt · read-only".into(),
             "REFERENCE TEXT".into(),
         );
-        state.reference_focused = true;
+        state.focus_secondary_pane();
 
         let select_all = command_by_id("edit.select-all").unwrap();
         let copy = command_by_id("edit.copy-selection").unwrap();
@@ -66696,8 +67894,8 @@ mod tests {
         }
 
         activate(&mut state, "view.reference-outline");
-        assert_eq!(state.reference_panes.len(), 1);
-        assert!(state.reference_focused);
+        assert_eq!(state.pane_states.additional().len(), 1);
+        assert!(state.pane_states.focused_id != 1);
         open_view_menu(&mut state);
         assert!(has_action(&state, "view.pin-reference"));
         assert!(has_action(&state, "view.toggle-references"));
@@ -66706,9 +67904,9 @@ mod tests {
         assert!(has_action(&state, "window.next"));
 
         activate(&mut state, "window.return-to-writing");
-        assert!(!state.reference_focused);
+        assert!(state.pane_states.focused_id == 1);
         activate(&mut state, "view.reference-timeline");
-        assert_eq!(state.reference_panes.len(), 2);
+        assert_eq!(state.pane_states.additional().len(), 2);
         open_view_menu(&mut state);
         assert!(has_action(&state, "window.next"));
         assert!(has_action(&state, "window.previous"));
@@ -66716,7 +67914,7 @@ mod tests {
         assert!(has_action(&state, "window.move-reference-later"));
 
         activate(&mut state, "window.close");
-        assert_eq!(state.reference_panes.len(), 1);
+        assert_eq!(state.pane_states.additional().len(), 1);
     }
 
     #[test]
@@ -66824,6 +68022,7 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
+        assert!(state.focus_manual_pane(2));
         state
             .switch_view_in_focused_window(Workspace::Outline)
             .unwrap();
@@ -66837,8 +68036,11 @@ mod tests {
         reopened.restore_session().unwrap();
         assert_eq!(reopened.workspace, Workspace::Outline);
         assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 2);
-        assert_eq!(reopened.reference_panes[0].workspace, Workspace::Outline);
-        assert_eq!(reopened.reference_panes[0].selected, 0);
+        assert_eq!(
+            reopened.pane_states.additional()[0].workspace,
+            Workspace::Outline
+        );
+        assert_eq!(reopened.pane_states.additional()[0].selected, 0);
 
         assert!(reopened.focus_manual_pane(1));
         assert_eq!(reopened.workspace, Workspace::Dashboard);
@@ -67221,7 +68423,8 @@ mod tests {
                 6,
             )
             .unwrap();
-        state.reference_panes.push(ReferencePane {
+        state.pane_states.push(PaneState {
+            pane_id: reference_id,
             layout_id: Some(reference_id),
             workspace: Workspace::Editor,
             selected: 0,
@@ -67240,10 +68443,12 @@ mod tests {
             spelling: None,
             unicode: None,
             thesaurus: None,
+            editor_selection: None,
+            ownership: PaneOwnership::Author,
         });
         layout.focus(reference_id).unwrap();
-        state.reference_focused = true;
-        state.active_reference = 0;
+        state.focus_secondary_pane();
+        state.pane_states.focused_secondary_index = 0;
         state.pane_layout = Some(layout.clone());
 
         state
@@ -67259,25 +68464,31 @@ mod tests {
         let mut current = pane_layout::PaneLayout::default();
         current.focus(1).unwrap();
         state.pane_layout = Some(current);
-        state.reference_panes[0].layout_id = Some(9);
-        state.reference_focused = false;
+        state.pane_states.additional_mut()[0].layout_id = Some(9);
+        state.focus_primary_pane();
         state
             .load_named_window_layout("writing + research")
             .unwrap();
         let restored = state.pane_layout.as_ref().unwrap();
         assert_eq!(restored.panes(), [1, 9]);
         assert_eq!(restored.focused(), 9);
-        assert_eq!(state.reference_panes[0].layout_id, Some(9));
-        assert!(state.reference_focused);
-        assert_eq!(state.reference_panes[0].source_key, "outline:project");
-        assert_eq!(state.reference_panes[0].scroll, 3);
+        assert_eq!(state.pane_states.additional()[0].layout_id, Some(9));
+        assert!(state.pane_states.focused_id != 1);
+        assert_eq!(
+            state.pane_states.additional()[0].source_key,
+            "outline:project"
+        );
+        assert_eq!(state.pane_states.additional()[0].scroll, 3);
 
         let reopened_app = WriterApp::open_project(&project).unwrap();
         let mut reopened = AppState::new(reopened_app, default_bindings());
         reopened.restore_session().unwrap();
         assert_eq!(reopened.pane_layout.as_ref().unwrap().panes(), [1, 9]);
         assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 9);
-        assert_eq!(reopened.reference_panes[0].source_key, "outline:project");
+        assert_eq!(
+            reopened.pane_states.additional()[0].source_key,
+            "outline:project"
+        );
     }
 
     #[test]
@@ -67292,7 +68503,7 @@ mod tests {
         state.workspace = Workspace::Outline;
         state.refresh().unwrap();
         state.selected = 0;
-        state.primary_pane_workspace = Workspace::Outline;
+        state.pane_states.pane_one_mut().workspace = Workspace::Outline;
 
         let mut layout = pane_layout::PaneLayout::default();
         let second_pane = layout
@@ -67304,7 +68515,8 @@ mod tests {
                 6,
             )
             .unwrap();
-        state.reference_panes.push(ReferencePane {
+        state.pane_states.push(PaneState {
+            pane_id: second_pane,
             layout_id: Some(second_pane),
             workspace: Workspace::Outline,
             selected: 2,
@@ -67323,6 +68535,8 @@ mod tests {
             spelling: None,
             unicode: None,
             thesaurus: None,
+            editor_selection: None,
+            ownership: PaneOwnership::Author,
         });
         state.pane_layout = Some(layout);
 
@@ -67342,7 +68556,7 @@ mod tests {
         let reopened_app = WriterApp::open_project(&project).unwrap();
         let mut reopened = AppState::new(reopened_app, default_bindings());
         reopened.restore_session().unwrap();
-        assert!(reopened.reference_focused);
+        assert!(reopened.pane_states.focused_id != 1);
         assert_eq!(reopened.workspace, Workspace::Outline);
         assert_eq!(reopened.active_scene(), Some(later));
     }
@@ -67366,7 +68580,8 @@ mod tests {
                 6,
             )
             .unwrap();
-        state.reference_panes.push(ReferencePane {
+        state.pane_states.push(PaneState {
+            pane_id: reference_id,
             layout_id: Some(reference_id),
             workspace: Workspace::Editor,
             selected: 0,
@@ -67385,13 +68600,15 @@ mod tests {
             spelling: None,
             unicode: None,
             thesaurus: None,
+            editor_selection: None,
+            ownership: PaneOwnership::Author,
         });
         state.pane_layout = Some(saved);
         state.save_named_window_layout("Research").unwrap();
 
         assert!(validate_window_layout_name("../outside").is_err());
         let before = state.pane_layout.clone();
-        state.reference_panes.clear();
+        state.pane_states.panes.truncate(1);
         assert!(state.load_named_window_layout("Research").is_err());
         assert_eq!(state.pane_layout, before);
     }

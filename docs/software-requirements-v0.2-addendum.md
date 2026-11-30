@@ -338,6 +338,12 @@ Selecting Create Series, Select Series, Add Current Book, Import Scrivener, or N
 
 Projects can enable an automatic local Git snapshot on orderly terminal exit with `git-auto-snapshot-exit <project> on|off` or the File menu. It is disabled by default and independent of interval scheduling. It runs through the same journal-consistent snapshot barrier; unchanged project state creates no commit. Crashes and forced termination do not run exit automation.
 
+## Issue #79 — Equal pane entities and temporary activity lifecycle (30 November 2026)
+
+All panes are equal independent entities with their own buffer identity, cursor, selection, scroll and interaction state. Focus routes input only. Ownership is lifecycle metadata, not a primary/reference hierarchy: author-created panes remain until explicitly closed; application-created temporary panes are reused or retired by a shared lifecycle mechanism when their activity changes or ends. Returning to Outline cleans up temporary panes associated with the previous activity. Ordinary focus changes never trigger cleanup. Automatic cleanup must preserve author-owned panes and must save or defer when unsaved content exists. Author-opened external text buffers are persistent author-owned panes. This amendment narrowly supersedes a universal prohibition on automatic closure for app-owned temporary panes; all compatible pane, layout, buffer, focus and persistence requirements remain in force.
+
+The contextual cursor-word spelling/thesaurus enhancements newly clarified in #33 remain deferred until this pane architecture has passed its focused verification and author review.
+
 ## Alpha usability follow-up — Issues #37–#39 (22 November 2026)
 
 Menu access is now handled before modal input for Ctrl+/ and F10, and the menu suspends and restores an active modal. Blank editor state shows a Start Writing prompt and rejects prose input without an attached manuscript document. The menu popup adapts to narrow terminal dimensions, hides unselected command descriptions, and displays the selected command explanation separately. Dirty quit offers exactly Save and Quit, Quit Without Saving, or Cancel. Quit Without Saving exits immediately without writing or requiring recovery, even when save conflicts. A separate Resolve Save Conflict action is available from Review for side-by-side review, recovery-copy save, Use Saved, and confirmed Keep My Changes. These are partial responses to alpha issues #37–#39: actual local/SSH/tmux user acceptance and first-time-writer acceptance remain outstanding.

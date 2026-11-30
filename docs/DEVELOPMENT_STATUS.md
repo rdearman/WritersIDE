@@ -4411,3 +4411,72 @@ production PTYs; the protected ArrowMaking PTY was ignored because
 workspace warnings-denied Clippy pass and the real three-book import/reopen/
 EPUBCheck run recorded above. Human UAT and publication fidelity acceptance
 remain open.
+
+### Issue #79 pane-state and lifecycle checkpoint — 30 November 2026
+
+Pane state is now stored in one homogeneous collection keyed by stable layout
+IDs; pane ownership is persisted as lifecycle metadata. Author splits and
+author-opened external text files remain persistent. Application-created
+reference/result panes are temporary: opening another activity retires only
+obsolete application-owned panes, and returning to Outline retires the current
+temporary activity. Focus changes do not clean panes. Cleanup saves dirty
+manuscript state first and defers if it remains dirty. This preserves the
+author-approved equal-pane model and does not implement the deferred #33
+cursor-word spell/thesaurus enhancements. #79 remains open for human UAT.
+
+Focused verification: 12 pane-layout tests and the 21-test `reference` filter
+passed. The lifecycle unit test passed. Two production PTY workflows passed:
+opening external UTF-8 text, moving its visible caret, copying through WIDE's
+internal clipboard into a manuscript pane, saving and explicitly closing
+panes; and independently using external text, manuscript and scratch panes.
+The full terminal/workspace suites and warnings-denied Clippy are pending.
+Human acceptance under #79 remains open; do not package a UAT build before the
+remaining gates pass.
+
+The PTY work exposed a state-ownership defect in `save_session`: it copied the
+focused editor cache over every focused secondary pane, so external/tool pane
+cursors were immediately lost after each input event. Checkpointing is now
+restricted to manuscript-backed panes, and `focus_manual_pane` applies the
+same rule when saving a pane being left. The resize/focus test also now passes.
+The full regression suite is still required before this checkpoint is
+verified.
+
+### Direct prose pane identity and targeted regression — 30 November 2026
+
+The pane audit found that opening chapter/section direct prose did not assign
+that buffer identity to the focused pane. Consequently, switching focus could
+leave the other pane's prose active, and the primary pane could not reliably
+reopen its direct-prose buffer after restart. `open_content_unit` now updates
+the focused pane's source identity, title, content and editor state. Focus
+restores a pane from its own content-unit identity; session snapshots now
+persist and restore the primary pane's content-unit identity as well as the
+secondary pane identities already stored. A regression creates two nonfiction
+chapter bodies, edits them in separate panes, saves, restarts, and verifies
+both contents and pane identities remain independent.
+
+Passed focused test: `independent_panes_restore_and_save_distinct_direct_prose_buffers`.
+Passed production Linux PTYs: three-pane outline/editor/clipboard journey,
+independent editor/Research contexts, independent scene editing and save, and
+external-reference/scratch/editor buffers. Earlier full terminal run remains
+414 unit tests, 3 author workflows, 85 PTYs passed, 8 PTYs failed, and 1
+private-project PTY ignored. The research and three-pane PTYs that failed in
+that run have since passed targeted reruns after correcting their pane-focus
+setup and outline selection helper. Six unrelated spelling, recovery and
+Unicode PTY failures remain untriaged. The Screen/tmux layer test could not
+create its nested socket/PTY in this sandbox. A split-editor save PTY that was
+intermittent in the full run passed when rerun alone. Full terminal/workspace
+tests and warnings-denied Clippy remain required. No UAT build or human
+acceptance is claimed.
+
+Verification follow-up: all 415 terminal binary unit tests passed serially;
+terminal-package warnings-denied Clippy, `cargo fmt --all -- --check` and
+`git diff --check` passed. Four focused production Linux PTYs passed: the
+three-pane author journey, independent editor/Research panes, independent
+scene editing/save, and external-reference/scratch/editor buffers. The prior
+full terminal run is not fully green: 85 PTYs passed, 8 failed and 1 private
+project PTY was ignored. Two setup-related pane failures have since passed
+targeted reruns; the independent scene-edit PTY was also rerun successfully.
+Six spelling/recovery/Unicode PTY failures remain, plus one intermittent
+split-save failure that passed alone; the Screen/tmux nested PTY/socket test is
+blocked by sandbox restrictions. A fresh full workspace + PTY rerun remains
+the next verification gate. Human UAT under #79 remains open.
