@@ -25,7 +25,16 @@ the approved v1.0 scope. Human acceptance remains distinct from test results.
 - **Authoring latency:** session snapshots no longer read/count every scene;
   a lightweight identity/placement query is used and session writes are
   bounded. A production PTY test verifies manuscript autosave during sustained
-  typing. Representative large-project latency still needs measurement.
+  typing. Representative large-project latency still needs measurement. The
+  120-paragraph key-event stress unit test exceeded 60 seconds during the
+  latest broad terminal run and was excluded from its rerun; investigate its
+  runtime separately rather than treating that run as fully passing.
+- **Test stability:** the latest full production PTY run reported one
+  previous-position boundary feedback failure which passed in isolation. The
+  existing WIDE behavior and test need a repeatable load-safe verification.
+  The other PTY failure was a test retaining its own project lock while
+  launching a second WIDE process; the test now drops that verification handle
+  and passes independently.
 
 ## Remaining v1.0 work
 

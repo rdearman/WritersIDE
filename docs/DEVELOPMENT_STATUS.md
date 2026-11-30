@@ -45,6 +45,33 @@ long sustained-typing unit stress case exceeded 60 seconds and was excluded
 from the 416-test terminal run. Full workspace rerun remains pending. Do not
 interpret this checkpoint as release acceptance.
 
+## Current independent test build — Alpha UAT 59 — 30 November 2026
+
+Frozen from pushed commit `bfc343e383773fb0d73731969c6d8f84def53dab` at
+`test-builds/alpha-uat-59-bfc343e/`. Launch from the repository root with:
+
+```sh
+./test-builds/alpha-uat-59-bfc343e/run.sh
+```
+
+The clean-archive Linux release build completed. The package script validated
+two synthetic sample databases and the immutable-file SHA-256 manifest. A real
+80×24 PTY launch displayed the startup chooser, resumed *The Missing Coast*,
+and exited cleanly with Ctrl+Q; checksum and SQLite integrity checks passed
+again after launch. Private manuscript fixtures are not included. The manifest
+excludes mutable sample-project and preference files so ordinary UAT edits do
+not invalidate binary and launcher checksums. Human acceptance is pending.
+`gh auth status` currently reports the saved GitHub token as invalid, so issue
+comments could not be updated; the implementation and packaging commits were
+pushed successfully using the configured Git transport credentials.
+
+Before freezing another candidate, rerun the full terminal suite and resolve
+the remaining timing-sensitive previous-position PTY result. The 30 November
+full PTY run had 92 passes, 2 failures and 1 opt-in private-fixture skip; both
+failures passed when rerun individually after correcting the writer-lock test
+setup. The long typing stress unit case exceeded 60 seconds and was excluded
+from the terminal-unit rerun. See [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
+
 Independent UAT packaging is available through [`tools/package_uat.sh`](../tools/package_uat.sh),
 with commands documented in [`BUILDING_UAT.md`](BUILDING_UAT.md). The script
 builds a committed revision from a clean archive, retains the existing bundle
