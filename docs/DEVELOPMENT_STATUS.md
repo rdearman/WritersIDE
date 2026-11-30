@@ -4530,9 +4530,14 @@ abrupt-exit/SIGHUP recovery. These focused runs do not replace the pending full
 workspace and terminal regression suites. #79 human UAT remains open; no new
 UAT build is claimed.
 
-The terminal binary suite then reported 415 passes and one failure in the
-recursive-window test because that test directly changed stored pane content
-instead of typing into the active editor. The test now enters scratch text
-through the editor cache and the focused regression passes, confirming the
-pane transition persists actual author input. The full production PTY and
-workspace reruns remain pending.
+The terminal binary suite first exposed a test-fixture error: the recursive-
+window test directly changed stored pane content instead of typing into the
+active editor. It now enters scratch text through the editor cache and passes,
+confirming pane transitions preserve actual author input. Full verification
+at `f66fae5` passed with `cargo test --offline --workspace --
+--test-threads=1`: 416 terminal unit tests, 3 author-workflow tests, 93
+production PTYs and all other workspace tests passed; one protected
+ArrowMaking PTY was skipped because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was
+unset. The Screen/tmux wrapper PTY passed. Workspace warnings-denied Clippy,
+`cargo fmt --all -- --check` and `git diff --check` passed. Human UAT under #79
+remains open; no UAT build is claimed.

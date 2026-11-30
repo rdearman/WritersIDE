@@ -1,7 +1,7 @@
 # Engineering Design v2.47 addendum — focused pane buffer replacement
 
 **Date:** 30 November 2026
-**Status:** Implemented with focused verification; full regression and author UAT pending
+**Status:** Implementation and automated regression verified; author UAT pending
 
 ## Pane-local buffer changes
 
@@ -30,5 +30,9 @@ content.
 Focused tests pass for external-file reuse in the selected pane, populated
 scratch preservation, actual PTY external-file/clipboard/manuscript-save
 workflow, spelling correction and dictionary updates, Unicode result
-navigation, and staged-project abrupt-exit/SIGHUP recovery. Full workspace
-verification and human UAT remain pending.
+navigation, and staged-project abrupt-exit/SIGHUP recovery. The complete
+offline workspace run passed at `f66fae5`: 416 terminal unit tests, all 3
+author workflows, 93 production PTYs and all other workspace tests passed; one
+private ArrowMaking PTY was skipped because its local fixture variable was not
+set. The Screen/tmux PTY passed. Workspace warnings-denied Clippy, formatting
+and diff checks passed. Human UAT remains pending.
