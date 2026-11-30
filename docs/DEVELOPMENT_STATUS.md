@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — optional local PDF text validation — 30 November 2026
+
+Issue #78 generated-publication inspection now extracts text from PDF artifacts
+with the optional local `pdftotext` utility when installed. PDF bytes are sent
+over stdin; manuscript text is never written to a temporary extractor file or
+sent to a service. Missing extractors produce an explicit informational
+diagnostic, while extraction failures remain errors. RTF, AZW3 and MOBI still
+report that generated text was not inspected; no runtime dependency was added.
+
+Verification: all 73 `story-app` tests passed, including an actual PDF compile
+and extraction when local Poppler/LaTeX tools are available, plus synthetic
+available/unavailable extractor tests. Workspace warnings-denied Clippy,
+formatting and diff checks passed. The full workspace and PTY suite passed on
+the immediately preceding pane checkpoint; rerun the full suite before the
+next frozen UAT build. Human publication acceptance remains open.
+
 ## Current checkpoint — independent-pane outline move workflow — 30 November 2026
 
 The production three-pane PTY now completes the core U47-09 journey: keep the

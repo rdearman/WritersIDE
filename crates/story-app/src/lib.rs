@@ -616,9 +616,10 @@ fn generated_xml_text(source: &str) -> std::result::Result<String, String> {
     Ok(text)
 }
 
-fn generated_text_payloads(
+fn generated_text_payloads_with_pdf_extractor(
     format: story_document::CompileFormat,
     bytes: &[u8],
+    pdf_extractor: &std::ffi::OsStr,
 ) -> std::result::Result<Vec<(String, String)>, String> {
     use std::io::Read;
 
@@ -675,42 +676,108 @@ fn generated_text_payloads(
             }
             Ok(payloads)
         }
-        // The remaining formats need format-specific text extractors (for
-        // example a PDF text layer); never interpret their binary containers
-        // as UTF-8 prose.
-        story_document::CompileFormat::Pdf
-        | story_document::CompileFormat::Rtf
+        story_document::CompileFormat::Pdf => match generated_pdf_text(bytes, pdf_extractor)? {
+            Some(text) => Ok(vec![("generated.pdf".into(), text)]),
+            None => Ok(Vec::new()),
+        },
+        // These formats need additional format-specific text extractors; never
+        // interpret their binary containers as UTF-8 prose.
+        story_document::CompileFormat::Rtf
         | story_document::CompileFormat::Azw3
         | story_document::CompileFormat::Mobi => Ok(Vec::new()),
     }
+}
+
+fn generated_pdf_text(
+    bytes: &[u8],
+    extractor: &std::ffi::OsStr,
+) -> std::result::Result<Option<String>, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = match Command::new(extractor)
+        .args(["-enc", "UTF-8", "-", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("start local PDF text extractor: {error}")),
+    };
+    let write_result = child
+        .stdin
+        .take()
+        .ok_or_else(|| "local PDF text extractor did not accept input".to_owned())?
+        .write_all(bytes);
+    if let Err(error) = write_result {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!(
+            "send generated PDF to local text extractor: {error}"
+        ));
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("read local PDF text extractor result: {error}"))?;
+    if !output.status.success() {
+        return Err("local PDF text extraction failed".into());
+    }
+    let text = String::from_utf8(output.stdout)
+        .map_err(|error| format!("local PDF text is not UTF-8: {error}"))?;
+    Ok(Some(text))
 }
 
 fn validate_generated_unicode(
     artifact: &mut story_document::CompileArtifact,
     language: Option<&str>,
 ) -> Result<()> {
-    let payloads = generated_text_payloads(artifact.format, &artifact.bytes)
-        .map_err(|error| AppError::Domain(format!("could not validate generated text: {error}")))?;
+    validate_generated_unicode_with_pdf_extractor(
+        artifact,
+        language,
+        std::ffi::OsStr::new("pdftotext"),
+    )
+}
+
+fn validate_generated_unicode_with_pdf_extractor(
+    artifact: &mut story_document::CompileArtifact,
+    language: Option<&str>,
+    pdf_extractor: &std::ffi::OsStr,
+) -> Result<()> {
+    let payloads =
+        generated_text_payloads_with_pdf_extractor(artifact.format, &artifact.bytes, pdf_extractor)
+            .map_err(|error| {
+                AppError::Domain(format!("could not validate generated text: {error}"))
+            })?;
     if payloads.is_empty() {
-        artifact.diagnostics.push(story_document::CompileDiagnostic {
-            code: "generated-text-validation-unavailable".into(),
-            category: "generated-text-validation".into(),
-            severity: story_document::DiagnosticSeverity::Information,
-            effective_level: None,
-            message: format!(
-                "Generated {} text was not inspected because this format has no built-in text extractor",
+        let message = if artifact.format == story_document::CompileFormat::Pdf {
+            "Generated PDF text was not inspected because the local pdftotext utility is unavailable"
+                .to_owned()
+        } else {
+            format!(
+                "Generated {} text was not inspected because this format has no text extractor",
                 artifact.format.extension().to_ascii_uppercase()
-            ),
-            remediation_hint: Some(
-                "Use a local format validator or inspect the publication before release".into(),
-            ),
-            source_entity_id: None,
-            source_range: None,
-            generated_file: Some(artifact.format.extension().to_owned()),
-            generated_line: None,
-            suppressed_by: None,
-            suppressed: false,
-        });
+            )
+        };
+        artifact
+            .diagnostics
+            .push(story_document::CompileDiagnostic {
+                code: "generated-text-validation-unavailable".into(),
+                category: "generated-text-validation".into(),
+                severity: story_document::DiagnosticSeverity::Information,
+                effective_level: None,
+                message,
+                remediation_hint: Some(
+                    "Use a local format validator or inspect the publication before release".into(),
+                ),
+                source_entity_id: None,
+                source_range: None,
+                generated_file: Some(artifact.format.extension().to_owned()),
+                generated_line: None,
+                suppressed_by: None,
+                suppressed: false,
+            });
         return Ok(());
     }
 
@@ -8785,9 +8852,9 @@ unexpected_prose = "must not be silently discarded"
     #[test]
     fn generated_unicode_validation_does_not_claim_binary_formats_were_inspected() {
         let mut artifact = story_document::CompileArtifact {
-            format: story_document::CompileFormat::Pdf,
-            media_type: story_document::CompileFormat::Pdf.media_type(),
-            bytes: b"%PDF binary payload".to_vec(),
+            format: story_document::CompileFormat::Mobi,
+            media_type: story_document::CompileFormat::Mobi.media_type(),
+            bytes: b"binary publication payload".to_vec(),
             source_map: Vec::new(),
             auxiliary_files: Vec::new(),
             diagnostics: Vec::new(),
@@ -8801,7 +8868,69 @@ unexpected_prose = "must not be silently discarded"
             status.severity,
             story_document::DiagnosticSeverity::Information
         );
-        assert!(status.message.contains("PDF text was not inspected"));
+        assert!(status.message.contains("MOBI text was not inspected"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generated_pdf_text_is_validated_with_the_optional_local_extractor() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let extractor = directory.path().join("pdftotext");
+        std::fs::write(
+            &extractor,
+            "#!/bin/sh\ncat >/dev/null\nprintf 'A\\342\\200\\213B'\n",
+        )
+        .unwrap();
+        let mut permissions = std::fs::metadata(&extractor).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&extractor, permissions).unwrap();
+
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Pdf,
+            media_type: story_document::CompileFormat::Pdf.media_type(),
+            bytes: b"%PDF synthetic input".to_vec(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+        validate_generated_unicode_with_pdf_extractor(
+            &mut artifact,
+            Some("en-GB"),
+            extractor.as_os_str(),
+        )
+        .unwrap();
+
+        let finding = artifact
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == "generated-u200b")
+            .expect("extracted PDF text is checked by the shared Unicode scanner");
+        assert_eq!(finding.generated_file.as_deref(), Some("generated.pdf"));
+        assert!(finding.generated_line.is_some());
+    }
+
+    #[test]
+    fn generated_pdf_text_reports_an_unavailable_optional_extractor() {
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Pdf,
+            media_type: story_document::CompileFormat::Pdf.media_type(),
+            bytes: b"%PDF synthetic input".to_vec(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+        validate_generated_unicode_with_pdf_extractor(
+            &mut artifact,
+            Some("en-GB"),
+            std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
+        )
+        .unwrap();
+
+        let status = artifact.diagnostics.first().unwrap();
+        assert_eq!(status.code, "generated-text-validation-unavailable");
+        assert!(status.message.contains("pdftotext utility is unavailable"));
     }
 
     #[test]
@@ -8836,6 +8965,25 @@ unexpected_prose = "must not be silently discarded"
                         && diagnostic.category == "generated-text-unicode-hygiene"),
                 "post-render {} scan should report the unexpected generated zero-width character",
                 format.extension()
+            );
+        }
+        if std::process::Command::new("lualatex")
+            .arg("--version")
+            .output()
+            .is_ok()
+            && std::process::Command::new("pdftotext")
+                .arg("-v")
+                .output()
+                .is_ok()
+        {
+            let pdf = app
+                .compile_artifact(story_document::CompileFormat::Pdf, false)
+                .unwrap();
+            assert!(
+                !pdf.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "generated-text-validation-unavailable"
+                }),
+                "PDF output should be inspected when the local extractor is available"
             );
         }
         assert_eq!(app.load_scene_text(scene).unwrap().0, "A\u{200b}B");
