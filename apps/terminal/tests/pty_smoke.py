@@ -2673,6 +2673,18 @@ def main():
                     + "; tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
+            # The same focused-pane selection operations must remain
+            # available through the conventional Edit menu, even though this
+            # source is read-only and is not a manuscript document.
+            edit_select_all_start = len(output)
+            os.write(master, b"\x1b[21~\x1b[C")  # F10, then Edit.
+            read_for(0.25)
+            select_visible_menu_item("Select All")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected all text in the read-only reference",), edit_select_all_start, timeout=3.0
+            ):
+                raise AssertionError("Edit > Select All did not select the read-only reference")
             os.write(master, b"\x1b[1;5H\x1b[B")  # Ctrl+Home, then move the read-only caret down.
             read_for(0.2)
             rows = terminal_snapshot(output, 24, 80)
@@ -2682,9 +2694,19 @@ def main():
             os.write(master, b"\x1b[1;5H")  # Return to the beginning for the exact-word selection.
             # The external pane behaves as a read-only editor: place its caret,
             # select exactly one word with Shift+Right, then copy it.
-            os.write(master, b"\x1b[1;5H" + b"\x1b[1;2C" * len("REFERENCE") + b"\x03")
+            os.write(master, b"\x1b[1;5H" + b"\x1b[1;2C" * len("REFERENCE"))
+            copy_menu_start = len(output)
+            os.write(master, b"\x1b[21~\x1b[C")  # F10, then Edit.
+            read_for(0.25)
+            select_visible_menu_item("Copy Selection")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Copied 9 characters to WIDE's clipboard",), timeout=3.0):
-                raise AssertionError("keyboard-selected external reference text was not copied internally")
+                raise AssertionError(
+                    "Edit > Copy Selection did not copy selected external reference text; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "; tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[copy_menu_start:][-1600:]))
+                )
             os.write(master, b"X\x7f\x16")  # typing, deletion and paste must not alter the source view.
             if not wait_for_screen_fragments((b"External reference files are read-only", b"REFERENCE-LINE-ONE"), timeout=3.0):
                 raise AssertionError(

@@ -14160,6 +14160,19 @@ impl AppState {
     fn active_reference_pane_mut(&mut self) -> Option<&mut ReferencePane> {
         self.reference_panes.get_mut(self.active_reference)
     }
+    fn focused_external_text_pane(&self) -> Option<&ReferencePane> {
+        (self.workspace == Workspace::Editor && self.reference_focused)
+            .then(|| self.active_reference_pane())
+            .flatten()
+            .filter(|pane| pane.source_key.starts_with("external-text:"))
+    }
+    fn focused_selection_text(&self) -> Option<String> {
+        if let Some(pane) = self.focused_external_text_pane() {
+            let range = reference_selection_byte_range(pane)?;
+            return pane.content.get(range).map(str::to_owned);
+        }
+        self.selected_text()
+    }
     fn sync_focused_window(&mut self, pane_id: u64) {
         if pane_id == 1 {
             self.reference_focused = false;
@@ -19274,6 +19287,8 @@ impl AppState {
                 | "edit.lowercase"
                 | "edit.title-case"
         ) && !self.focused_pane_is_manuscript_editor()
+            && !(self.focused_external_text_pane().is_some()
+                && matches!(spec.id, "edit.copy-selection" | "edit.select-all"))
         {
             return Some("Focus the manuscript pane first");
         }
@@ -19313,9 +19328,14 @@ impl AppState {
             {
                 return Some("There is no edit or structural change to redo");
             }
-            "edit.cut-selection" | "edit.copy-selection" | "edit.delete-selection"
-                if self.selected_text().is_none() =>
-            {
+            "edit.copy-selection" if self.focused_selection_text().is_none() => {
+                return Some(if self.focused_external_text_pane().is_some() {
+                    "Select text in the read-only reference first"
+                } else {
+                    "Select manuscript text first"
+                });
+            }
+            "edit.cut-selection" | "edit.delete-selection" if self.selected_text().is_none() => {
                 return Some("Select manuscript text first");
             }
             "edit.paste-clipboard" if self.clipboard.is_empty() => {
@@ -28901,13 +28921,24 @@ impl AppState {
         Ok(())
     }
     fn copy_selected_text(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(text) = self.selected_text() else {
-            self.message = "Select manuscript text before copying".into();
+        let Some(text) = self.focused_selection_text() else {
+            self.message = if self.focused_external_text_pane().is_some() {
+                "Select text in the read-only reference before copying".into()
+            } else {
+                "Select manuscript text before copying".into()
+            };
             return Ok(());
         };
         self.remember_kill(text.clone())?;
         self.clipboard = text;
-        self.message = "Selection copied to the local clipboard".into();
+        self.message = if self.focused_external_text_pane().is_some() {
+            format!(
+                "Copied {} characters to WIDE's clipboard",
+                self.clipboard.chars().count()
+            )
+        } else {
+            "Selection copied to the local clipboard".into()
+        };
         Ok(())
     }
     fn paste_clipboard(&mut self) {
@@ -29185,6 +29216,24 @@ impl AppState {
         self.delete_selected_text();
     }
     fn select_all_text(&mut self) {
+        if self.focused_external_text_pane().is_some() {
+            let viewport_height = self.editor_viewport_height;
+            if let Some(pane) = self.active_reference_pane_mut() {
+                let lines = pane.content.split('\n').collect::<Vec<_>>();
+                pane.text_selection_anchor = Some((0, 0));
+                pane.cursor = (
+                    lines.len().saturating_sub(1),
+                    grapheme_count(lines.last().copied().unwrap_or_default()),
+                );
+                pane.selection_anchor = None;
+                pane.scroll = pane
+                    .cursor
+                    .0
+                    .saturating_sub(viewport_height.saturating_sub(1));
+            }
+            self.message = "Selected all text in the read-only reference".into();
+            return;
+        }
         let text = self.editor.join("\n");
         let (start, end) = self
             .narrowed_passage
@@ -65591,6 +65640,56 @@ mod tests {
             assert_eq!(state.editor, ["Temporary container text"]);
             assert!(state.message.contains("document first"));
         }
+    }
+
+    #[test]
+    fn edit_menu_selection_and_copy_work_in_read_only_external_text_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let expected_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&expected_hash), "BASE")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.open_reference_buffer(
+            "external-text:/tmp/reference.txt".into(),
+            None,
+            "External · reference.txt · read-only".into(),
+            "REFERENCE TEXT".into(),
+        );
+        state.reference_focused = true;
+
+        let select_all = command_by_id("edit.select-all").unwrap();
+        let copy = command_by_id("edit.copy-selection").unwrap();
+        let cut = command_by_id("edit.cut-selection").unwrap();
+        assert_eq!(state.command_disabled_reason(select_all), None);
+        assert!(state.command_disabled_reason(copy).is_some());
+        assert!(state.command_disabled_reason(cut).is_some());
+
+        state
+            .dispatch_registered_command_id("edit.select-all")
+            .unwrap();
+        assert_eq!(state.command_disabled_reason(copy), None);
+        assert_eq!(
+            state.focused_selection_text().as_deref(),
+            Some("REFERENCE TEXT")
+        );
+        state
+            .dispatch_registered_command_id("edit.copy-selection")
+            .unwrap();
+        assert_eq!(state.clipboard, "REFERENCE TEXT");
+        assert!(state.message.contains("Copied 14 characters"));
+
+        state.focus_main_editor();
+        state.cursor = (0, 4);
+        state
+            .dispatch_registered_command_id("edit.paste-clipboard")
+            .unwrap();
+        assert_eq!(state.editor.join("\n"), "BASEREFERENCE TEXT");
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "BASE");
     }
 
     #[test]
