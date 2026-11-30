@@ -466,6 +466,136 @@ struct ProjectConfig {
 pub struct ProjectStore {
     root: PathBuf,
     conn: Connection,
+    // Present on ordinary project stores. Internal recovery reopen operations
+    // temporarily use an unlocked connection while this store retains the OS
+    // lock on the project directory.
+    _project_lock: Option<File>,
+    pre_upgrade_backup: Option<PathBuf>,
+}
+
+fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf> {
+    let parent = root
+        .parent()
+        .ok_or_else(|| StorageError::Invalid("project has no parent directory".into()))?;
+    let project_name = root
+        .file_name()
+        .ok_or_else(|| StorageError::Invalid("project has no directory name".into()))?
+        .to_string_lossy();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let destination = parent.join(format!(
+        ".{project_name}.pre-upgrade-v{schema_version}-{stamp}-{}",
+        Uuid::new_v4()
+    ));
+    let stage = parent.join(format!(".wide-upgrade-backup-{}", Uuid::new_v4()));
+    fs::create_dir(&stage)?;
+    let result = (|| -> Result<()> {
+        copy_synced(&root.join("project.toml"), &stage.join("project.toml"))?;
+        let source_db = Connection::open(root.join("story.db"))?;
+        let mut target_db = Connection::open(stage.join("story.db"))?;
+        {
+            let backup = Backup::new(&source_db, &mut target_db)?;
+            backup.run_to_completion(128, std::time::Duration::from_millis(5), None)?;
+        }
+        target_db
+            .close()
+            .map_err(|(_, error)| StorageError::Sql(error))?;
+        for name in [
+            ".git",
+            "manuscript",
+            "research",
+            "attachments",
+            "templates",
+            "exports",
+            ".writers-ide",
+        ] {
+            let source = root.join(name);
+            if source.exists() {
+                copy_tree_sync(&source, &stage.join(name))?;
+            }
+        }
+        let mut source_files = Vec::new();
+        collect_regular_files(root, root, &mut source_files)?;
+        for relative in &source_files {
+            if relative.components().count() == 1
+                && relative != Path::new("project.toml")
+                && relative != Path::new("story.db")
+                && relative != Path::new("story.db-wal")
+                && relative != Path::new("story.db-shm")
+            {
+                copy_synced(&root.join(relative), &stage.join(relative))?;
+            }
+        }
+        let backup_db = Connection::open(stage.join("story.db"))?;
+        let integrity: String =
+            backup_db.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        let backup_version: i64 = backup_db.query_row(
+            "SELECT COALESCE(MAX(version),0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )?;
+        if integrity != "ok" || backup_version != schema_version {
+            return Err(StorageError::Invalid(format!(
+                "pre-upgrade backup verification failed (integrity {integrity}, schema {backup_version})"
+            )));
+        }
+        for relative in source_files {
+            if relative == Path::new("story.db")
+                || relative == Path::new("story.db-wal")
+                || relative == Path::new("story.db-shm")
+            {
+                continue;
+            }
+            let original = fs::read(root.join(&relative))?;
+            let copied = fs::read(stage.join(&relative))?;
+            if hash_bytes(&original) != hash_bytes(&copied) {
+                return Err(StorageError::Invalid(format!(
+                    "pre-upgrade backup verification failed for {}",
+                    relative.display()
+                )));
+            }
+        }
+        sync_dir(&stage)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(error);
+    }
+    fs::rename(&stage, &destination)?;
+    sync_dir(parent)?;
+    Ok(destination)
+}
+
+fn acquire_project_lock(root: &Path) -> Result<File> {
+    fs::create_dir_all(root.join(".writers-ide"))?;
+    let path = root.join(".writers-ide/wide-project.lock");
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: flock only observes the live file descriptor; the File owns
+        // it for the lifetime of the returned project store.
+        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if result != 0 {
+            return Err(StorageError::Invalid(
+                "this project is already open for editing in another WIDE process".into(),
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        return Err(StorageError::Invalid(
+            "exclusive project editing is currently supported on Unix systems only".into(),
+        ));
+    }
+    Ok(file)
 }
 
 type CustomFieldStorageColumns = (
@@ -1442,6 +1572,9 @@ impl ProjectStore {
     pub fn project_root(&self) -> &Path {
         &self.root
     }
+    pub fn pre_upgrade_backup_path(&self) -> Option<&Path> {
+        self.pre_upgrade_backup.as_deref()
+    }
     pub fn create(root: impl AsRef<Path>, title: &str) -> Result<Self> {
         let project = Project {
             id: ProjectId::new(),
@@ -1467,6 +1600,7 @@ impl ProjectStore {
             ));
         }
         fs::create_dir_all(root)?;
+        let project_lock = acquire_project_lock(root)?;
         for d in [
             "manuscript",
             "research",
@@ -1537,12 +1671,30 @@ impl ProjectStore {
         Ok(Self {
             root: root.to_path_buf(),
             conn,
+            _project_lock: Some(project_lock),
+            pre_upgrade_backup: None,
         })
     }
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref();
+        let project_lock = acquire_project_lock(root)?;
         Self::recover_git_restore_transactions(root)?;
-        Self::open_without_git_restore_recovery(root)
+        let version_connection = Connection::open(root.join("story.db"))?;
+        let schema_version: i64 = version_connection.query_row(
+            "SELECT COALESCE(MAX(version),0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )?;
+        drop(version_connection);
+        let pre_upgrade_backup = if (1..55).contains(&schema_version) {
+            Some(create_pre_upgrade_backup(root, schema_version)?)
+        } else {
+            None
+        };
+        let mut store = Self::open_without_git_restore_recovery(root)?;
+        store._project_lock = Some(project_lock);
+        store.pre_upgrade_backup = pre_upgrade_backup;
+        Ok(store)
     }
 
     fn open_without_git_restore_recovery(root: impl AsRef<Path>) -> Result<Self> {
@@ -1845,6 +1997,8 @@ impl ProjectStore {
         let mut this = Self {
             root: root.to_path_buf(),
             conn,
+            _project_lock: None,
+            pre_upgrade_backup: None,
         };
         fs::create_dir_all(this.root.join("research/readings"))?;
         let _ = this
@@ -4624,6 +4778,32 @@ impl ProjectStore {
                 self.get_scene(id)
             })
             .collect()
+    }
+    /// Return scene identity and structural placement without opening manuscript
+    /// files or computing word counts. Session persistence uses this small
+    /// projection when it needs to determine whether the outline is narrowed.
+    pub fn list_scene_placements(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<(SceneId, Option<NodeId>)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT s.id,p.chapter_id FROM scene s LEFT JOIN scene_placement p ON p.scene_id=s.id WHERE (?1=1 OR s.archived=0) ORDER BY s.created_at,s.id",
+        )?;
+        let rows = statement.query_map([include_archived], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?;
+        rows.map(|row| {
+            let (scene_id, node_id) = row?;
+            let scene_id = Uuid::parse_str(&scene_id)
+                .map(SceneId)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            let node_id = node_id
+                .map(|id| Uuid::parse_str(&id).map(NodeId))
+                .transpose()
+                .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            Ok((scene_id, node_id))
+        })
+        .collect()
     }
     pub fn list_manuscript_statuses(&self) -> Result<Vec<story_core::ManuscriptStatusDefinition>> {
         let mut statement = self.conn.prepare(
@@ -13610,6 +13790,75 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
     #[test]
+    fn one_process_holds_an_exclusive_project_writer_lock() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let first = ProjectStore::create(&project, "Book").unwrap();
+        let error = match ProjectStore::open(&project) {
+            Ok(_) => panic!("second project writer was allowed"),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains("already open"));
+        drop(first);
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn schema_upgrade_creates_a_verified_pre_upgrade_project_backup() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Legacy Book");
+        let mut store = ProjectStore::create(&project, "Legacy Book").unwrap();
+        store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        store
+            .conn
+            .execute("DELETE FROM schema_migrations WHERE version=55", [])
+            .unwrap();
+        drop(store);
+
+        let upgraded = ProjectStore::open(&project).unwrap();
+        let backup = upgraded
+            .pre_upgrade_backup_path()
+            .expect("upgrade exposes its verified rollback copy");
+        assert!(backup.is_dir());
+        let backup_db = Connection::open(backup.join("story.db")).unwrap();
+        let old_schema: i64 = backup_db
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(old_schema, 54);
+        assert!(backup.join("manuscript").is_dir());
+        assert_eq!(
+            upgraded
+                .conn
+                .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| row
+                    .get::<_, i64>(
+                    0
+                ))
+                .unwrap(),
+            55
+        );
+    }
+
+    #[test]
+    fn scene_placement_projection_does_not_require_scene_text_records() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        fs::remove_file(store.root.join(format!("manuscript/{scene}.md"))).unwrap();
+        assert_eq!(
+            store.list_scene_placements(false).unwrap(),
+            vec![(scene, Some(chapter))]
+        );
+    }
+
+    #[test]
     fn manuscript_status_definitions_are_project_local_ordered_and_validated() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -17779,6 +18028,7 @@ mod tests {
         store
             .rename_structural_node(chapter, "The Returning Light")
             .unwrap();
+        drop(store);
         let reopened = ProjectStore::open(&project).unwrap();
         let nodes = reopened.list_structural_nodes().unwrap();
         let renamed = nodes.iter().find(|node| node.id == chapter).unwrap();

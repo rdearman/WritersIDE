@@ -1,5 +1,34 @@
 # Writer's IDE Development Status
 
+## Current corrective work — pane focus and manuscript durability — 30 November 2026
+
+The UAT 58 Scenes sidebar defect is reproduced and corrected in the production
+terminal path: the old unregistered sidebar is migrated to a numbered Outline
+pane in the common pane layout. Mouse hit-testing and Ctrl+Backslash focus
+therefore address it through the same pane geometry as the editor. A production
+PTY test covers the exact screen, clicking both panes, prefix+Tab and prefix+1.
+Spell-check review now retains focus in the checker while the manuscript pane
+scrolls to and highlights the selected finding; the PTY workflow exercises
+review, pane focus, correction and reopened persisted content.
+
+Session checkpoints now use a scene identity/placement projection instead of
+loading every scene text and calculating its word count. Keystrokes schedule a
+debounced session checkpoint bounded to two seconds. Manuscript autosave now
+uses a short debounce with a two-second maximum protection deadline, so
+continuous typing cannot postpone it. Unix project stores hold an exclusive
+OS writer lock for their lifetime; a second WIDE process receives an actionable
+already-open error. The complete story-storage suite passes (112 tests), and
+focused terminal PTYs verify the sidebar, spell-check focus and autosave paths.
+Full workspace verification remains pending. Human UAT remains required,
+especially for Windows Terminal over SSH.
+
+Independent UAT packaging is available through [`tools/package_uat.sh`](../tools/package_uat.sh),
+with commands documented in [`BUILDING_UAT.md`](BUILDING_UAT.md). The script
+builds a committed revision from a clean archive, retains the existing bundle
+format and sample projects, validates manifests/checksums and project databases,
+and retains only the two older numbered Alpha bundles. Packaging-script and
+launcher verification are pending.
+
 ## Latest frozen candidate — Alpha UAT 58 — 30 November 2026
 
 Alpha UAT 58 is frozen from `0da5bbbe3e8d20dec03cc2b3a33d18309d9d6754`

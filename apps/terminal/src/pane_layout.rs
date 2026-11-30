@@ -263,6 +263,26 @@ impl PaneLayout {
         Ok(new_id)
     }
 
+    /// Split the focused pane and place the new pane before it in reading
+    /// order. The existing pane keeps its identity and number. This is used
+    /// when restoring the editor's outline sidebar as a real pane to the left
+    /// of the manuscript editor.
+    pub fn split_before_focused(
+        &mut self,
+        orientation: Orientation,
+        ratio: u16,
+        bounds: PaneRect,
+        min_width: u16,
+        min_height: u16,
+    ) -> Result<u64, LayoutError> {
+        let focused = self.focused;
+        let new_id = self.split(orientation, ratio, bounds, min_width, min_height)?;
+        if !swap_split_children(&mut self.root, focused, new_id) {
+            return Err(LayoutError::UnknownPane);
+        }
+        Ok(new_id)
+    }
+
     /// Adds a pane with an existing stable ID beside the focused leaf. This is
     /// used to restore a document view that was closed while its document
     /// remained open in the application state.
@@ -423,6 +443,23 @@ impl PaneLayout {
             .and_then(|largest| largest.checked_add(1))
             .ok_or(LayoutError::PaneIdExhausted)?;
         Ok(())
+    }
+}
+
+fn swap_split_children(node: &mut PaneNode, first_id: u64, second_id: u64) -> bool {
+    match node {
+        PaneNode::Leaf(_) => false,
+        PaneNode::Split { first, second, .. } => {
+            if matches!(first.as_ref(), PaneNode::Leaf(id) if *id == first_id)
+                && matches!(second.as_ref(), PaneNode::Leaf(id) if *id == second_id)
+            {
+                std::mem::swap(first, second);
+                true
+            } else {
+                swap_split_children(first, first_id, second_id)
+                    || swap_split_children(second, first_id, second_id)
+            }
+        }
     }
 }
 
@@ -841,6 +878,22 @@ mod tests {
             layout.close(layout.focused()),
             Err(LayoutError::CannotCloseOnlyPane)
         );
+    }
+
+    #[test]
+    fn split_before_keeps_existing_pane_identity_and_places_new_leaf_first() {
+        let mut layout = PaneLayout::default();
+        let editor = layout.focused();
+        let outline = layout
+            .split_before_focused(Orientation::Vertical, 3_500, WIDE, 20, 8)
+            .unwrap();
+        let rectangles = layout.rectangles(WIDE, 20, 8);
+        assert_eq!(layout.number(editor), Some(1));
+        assert_eq!(layout.number(outline), Some(2));
+        assert_eq!(rectangles[0].0, outline);
+        assert_eq!(rectangles[1].0, editor);
+        assert!(rectangles[0].1.x < rectangles[1].1.x);
+        assert_eq!(layout.focused(), editor);
     }
 
     #[test]

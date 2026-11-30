@@ -2168,8 +2168,18 @@ impl WriterApp {
     }
     pub fn open_project(path: impl AsRef<Path>) -> Result<Self> {
         let store = ProjectStore::open(path)?;
-        let recovery_notice =
+        let mut recovery_notice =
             recover_compile_file_set(store.project_root(), store.get_project()?.id)?;
+        if let Some(backup) = store.pre_upgrade_backup_path() {
+            let upgrade_notice = format!(
+                "Project schema was upgraded after creating and verifying a pre-upgrade backup at {}",
+                backup.display()
+            );
+            recovery_notice = Some(match recovery_notice {
+                Some(existing) => format!("{upgrade_notice}; {existing}"),
+                None => upgrade_notice,
+            });
+        }
         Ok(Self {
             store,
             compile_recovery_notice: RefCell::new(recovery_notice),
@@ -2499,6 +2509,12 @@ impl WriterApp {
     }
     pub fn list_scenes(&self, include_archived: bool) -> Result<Vec<SceneRecord>> {
         Ok(self.store.list_scenes(include_archived)?)
+    }
+    pub fn list_scene_placements(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<(SceneId, Option<NodeId>)>> {
+        Ok(self.store.list_scene_placements(include_archived)?)
     }
     pub fn list_manuscript_statuses(&self) -> Result<Vec<story_core::ManuscriptStatusDefinition>> {
         Ok(self.store.list_manuscript_statuses()?)

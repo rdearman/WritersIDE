@@ -4,6 +4,7 @@
 import fcntl
 import json
 import os
+import pathlib
 import pty
 import re
 import select
@@ -192,6 +193,7 @@ def main():
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pane_buffer_workflow = modes == ["pane-buffer-workflow"]
+    editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_chooser_restored = modes == ["startup-chooser-restored"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
@@ -303,6 +305,7 @@ def main():
         or external_unicode_adopt
         or seed_session
         or pane_buffer_workflow
+        or editor_scenes_pane_focus
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -761,6 +764,70 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after restored-project tutorial verification")
             print("PTY startup chooser passed with an explicit restored project and persistent opt-out support.")
+            return
+        if editor_scenes_pane_focus:
+            read_for(0.25)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.2):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=0.25):
+                show_outline_tree_presentation()
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0):
+                    raise AssertionError("the test manuscript did not open in the editor")
+
+            # This is the exact legacy screen reported in UAT 58. Ctrl+G used
+            # to reveal a standalone, unregistered `Scenes` List beside the
+            # editor. It must now create ordinary panes with stable numbers.
+            os.write(master, b"\x07")  # Ctrl+G: leave editor focus mode.
+            if not wait_for_pane_title(1, "Editor", timeout=3.0):
+                raise AssertionError("the manuscript editor did not remain visible")
+            if not wait_for_pane_title(2, "Outline", timeout=3.0):
+                raise AssertionError(
+                    "the former Scenes sidebar was not registered as Pane 2 · Outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            rows = terminal_snapshot(output, 24, 80)
+            if any(row.strip() == "Scenes" for row in rows):
+                raise AssertionError("an unnumbered legacy Scenes pane is still being rendered")
+
+            # Cycle by the only approved default keyboard binding and require
+            # the actual Outline workspace to own focus, not just a changed
+            # title or a generic registered pane.
+            os.write(master, b"\x1c")
+            read_for(0.1)
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"focused"), timeout=3.0):
+                raise AssertionError(
+                    "Ctrl+Backslash then Tab did not focus the former Scenes pane; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"Editor", b"focused"), timeout=3.0):
+                raise AssertionError("direct focus did not restore the manuscript editor pane")
+
+            # Click inside the outline's visible row area. Mouse focus must
+            # transfer through PaneLayout without changing or removing either
+            # pane's content or its identity.
+            os.write(master, b"\x1b[<0;5;5M")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"focused"), timeout=3.0):
+                raise AssertionError(
+                    "clicking the former Scenes pane did not transfer focus; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[<0;50;5M")
+            if not wait_for_screen_fragments((b"Pane 1", b"Editor", b"focused"), timeout=3.0):
+                raise AssertionError("clicking the manuscript pane did not restore its focus")
+
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after the registered Outline focus workflow")
+            print("PTY editor-sidebar workflow passed: the old Scenes List is a numbered Outline pane and both approved keyboard and mouse focus work.")
             return
         if pane_buffer_workflow:
             set_size(master, 34, 140)
@@ -1648,6 +1715,25 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("the scrolled editor did not save its insertion")
+            # Keep generating ordinary key input longer than the autosave
+            # debounce window. The on-disk manuscript must be updated before
+            # quit, proving continuous typing cannot postpone protection.
+            continuous_marker = "CONTINUOUS-TYPING-AUTOSAVE"
+            for character in continuous_marker + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+                os.write(master, character.encode("ascii"))
+                read_for(0.075)
+            manuscript_files = list((pathlib.Path(project) / "manuscript").glob("*.md"))
+            persisted_during_session = any(
+                continuous_marker in manuscript.read_text(encoding="utf-8")
+                for manuscript in manuscript_files
+            )
+            if not persisted_during_session:
+                raise AssertionError(
+                    "continuous typing was not autosaved to the manuscript before exit"
+                )
+            os.write(master, b"\x13")  # Persist the tail after checking bounded autosave.
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                raise AssertionError("the continuous-typing tail did not save cleanly")
             os.write(master, b"\x11")  # Ctrl+Q
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -2481,8 +2567,9 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             # F6 is not a pane-navigation or spelling-suggestion default.
-            # The shared prefix must still cycle away from and back to this
-            # application-created Spell Check pane without losing its results.
+            # Enter follows the manuscript to a finding while retaining focus
+            # in the review pane. Then exercise the exact 0x1C + Tab bytes
+            # through Crossterm and observe the focused pane title change.
             before_f6 = "\n".join(terminal_snapshot(output, 24, 80))
             os.write(master, b"\x1b[17~")
             read_for(0.25)
@@ -2491,14 +2578,37 @@ def main():
                 raise AssertionError("F6 unexpectedly opened spelling suggestions")
             if before_f6 and "Spell Check" not in after_f6:
                 raise AssertionError("F6 unexpectedly changed the active spelling view")
+            if modes == ["spellcheck-current"]:
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Pane 2", b"focused", b"Spell Check", b"> Baad"),
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Enter did not follow the manuscript to the spelling occurrence while retaining Spell Check focus; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_screen_fragments((b"> Baad",), timeout=1.0):
+                    raise AssertionError(
+                        "the manuscript pane did not scroll to and mark the selected spelling occurrence; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
             os.write(master, b"\x1c\t")
-            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0):
-                raise AssertionError("Ctrl+Backslash then Tab could not leave the Spell Check pane")
-            os.write(master, b"\x1c\t")
-            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0) or not wait_for_screen_fragments(
-                (b"Spell Check", b"Arrival"), timeout=3.0
+            if not wait_for_screen_fragments(
+                (b"Pane 1", b"focused", b"Editor"), timeout=3.0
             ):
-                raise AssertionError("pane cycling did not restore the independent Spell Check results")
+                raise AssertionError(
+                    "actual terminal bytes 0x1C 0x09 did not focus the manuscript pane from Spell Check; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments(
+                (b"Pane 2", b"focused", b"Spell Check"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "actual terminal bytes 0x1C 0x32 did not restore Spell Check focus; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Wrng" in screen:
                 raise AssertionError("Spell Check included a different scene instead of the current document")

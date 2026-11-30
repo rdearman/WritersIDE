@@ -40,6 +40,24 @@ exercise local socket binding. If a sandbox blocks that operation, rerun the
 specific test with the required local permission and report the limitation;
 the test does not need an external service.
 
+Run complete production terminal author journeys and PTY coverage with:
+
+```sh
+cargo test -p writers-ide-terminal --test author_workflows --offline
+cargo test -p writers-ide-terminal --test pty_smoke --offline
+```
+
+For a focused production workflow, add its test name, for example:
+
+```sh
+cargo test -p writers-ide-terminal --test pty_smoke production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane --offline -- --nocapture
+```
+
+Private Scrivener tests and privacy rules are documented in
+[`REAL_MANUSCRIPT_REGRESSION.md`](REAL_MANUSCRIPT_REGRESSION.md). Missing
+fixtures are unavailable, not passes. For isolated numbered Alpha packages,
+use [`BUILDING_UAT.md`](BUILDING_UAT.md).
+
 ### Independent verification tools
 
 These are development-time checks, not application runtime dependencies. Their

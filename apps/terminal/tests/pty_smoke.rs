@@ -1055,6 +1055,40 @@ fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scenes Pane Focus Project");
+    let mut app = WriterApp::create_project(&project, "Scenes Pane Focus").unwrap();
+    let chapter = app.create_chapter(None, "The Arrival", 0).unwrap();
+    let scene = app.create_scene(chapter, "At the Station", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The train arrived before dawn.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("editor-scenes-pane-focus")
+        .output()
+        .expect("run the reported Scenes/editor screen through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "production PTY Scenes pane focus failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn literal_tab_indentation_is_visible_in_rendered_terminal_with_formatting_marks_off_and_on() {
     let _guard = lock_pty_test();
     use std::fs;
@@ -1787,7 +1821,9 @@ fn editor_cursor_scrolls_a_long_document_and_tracks_terminal_resizes_in_a_real_p
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let saved = reopened.load_scene_text(scene).unwrap().0;
-    assert!(saved.contains("VISIBLE-INSERTIONLINE-40 carries the manuscript prose."));
+    assert!(saved.contains("VISIBLE-INSERTION"));
+    assert!(saved.contains("LINE-40 carries the manuscript prose."));
+    assert!(saved.contains("CONTINUOUS-TYPING-AUTOSAVE"));
     assert!(saved.contains("LINE-63 carries the manuscript prose."));
 }
 

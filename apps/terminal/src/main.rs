@@ -6398,6 +6398,17 @@ fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> 
     ))
 }
 
+fn ordered_editor_positions(
+    left: (usize, usize),
+    right: (usize, usize),
+) -> ((usize, usize), (usize, usize)) {
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
 fn reference_position_byte(text: &str, position: (usize, usize)) -> usize {
     let mut lines = text.split('\n');
     let prefix = lines
@@ -7667,7 +7678,7 @@ fn scenes_in_structural_subtree(
 
 fn infer_narrowed_node(
     visible: &[(SceneId, String, SceneStatus, u32)],
-    all: &[story_storage::SceneRecord],
+    all: &[(SceneId, Option<story_core::NodeId>)],
     app: &WriterApp,
 ) -> Result<Option<story_core::NodeId>, Box<dyn std::error::Error>> {
     if visible.is_empty() || visible.len() >= all.len() {
@@ -7676,8 +7687,8 @@ fn infer_narrowed_node(
     let visible_ids = visible.iter().map(|scene| scene.0).collect::<BTreeSet<_>>();
     let visible_chapters = all
         .iter()
-        .filter(|scene| visible_ids.contains(&scene.scene.id))
-        .filter_map(|scene| scene.chapter_id)
+        .filter(|(scene_id, _)| visible_ids.contains(scene_id))
+        .filter_map(|(_, chapter_id)| *chapter_id)
         .collect::<BTreeSet<_>>();
     if visible_chapters.is_empty() {
         return Ok(None);
@@ -7711,7 +7722,7 @@ fn infer_narrowed_node(
 
 fn infer_narrowed_chapter(
     visible: &[(SceneId, String, SceneStatus, u32)],
-    all: &[story_storage::SceneRecord],
+    all: &[(SceneId, Option<story_core::NodeId>)],
 ) -> Option<story_core::NodeId> {
     if visible.is_empty() || visible.len() >= all.len() {
         return None;
@@ -7719,8 +7730,8 @@ fn infer_narrowed_chapter(
     let visible_ids = visible.iter().map(|scene| scene.0).collect::<BTreeSet<_>>();
     let chapter = all
         .iter()
-        .filter(|scene| visible_ids.contains(&scene.scene.id))
-        .map(|scene| scene.chapter_id)
+        .filter(|(scene_id, _)| visible_ids.contains(scene_id))
+        .map(|(_, chapter_id)| *chapter_id)
         .collect::<Option<BTreeSet<_>>>()?;
     if chapter.len() != 1 {
         return None;
@@ -7728,8 +7739,8 @@ fn infer_narrowed_chapter(
     let chapter = *chapter.first()?;
     let chapter_ids = all
         .iter()
-        .filter(|scene| scene.chapter_id == Some(chapter))
-        .map(|scene| scene.scene.id)
+        .filter(|(_, chapter_id)| *chapter_id == Some(chapter))
+        .map(|(scene_id, _)| *scene_id)
         .collect::<BTreeSet<_>>();
     (chapter_ids == visible_ids).then_some(chapter)
 }
@@ -10151,7 +10162,10 @@ impl AppState {
         let path = self.session_path();
         let parent = path.parent().ok_or("session file has no parent")?;
         fs::create_dir_all(parent)?;
-        let all_scenes = self.app.list_scenes(false)?;
+        // Session checkpoints need identities and placements only. Calling
+        // list_scenes here opened every manuscript text file and recounted
+        // every scene after each input event.
+        let all_scenes = self.app.list_scene_placements(false)?;
         // Search results share the cached scene list used by the manuscript
         // outline. A search subset is transient navigation state, not an
         // instruction to reopen the project with its outline narrowed.
@@ -14729,6 +14743,94 @@ impl AppState {
         self.pane_layout = Some(layout);
         Ok(())
     }
+
+    /// Migrate the old editor-side `Scenes` list into the shared pane system.
+    /// The sidebar used to be painted beside the editor without a pane ID,
+    /// independent selection state, or mouse hit target. Keep the familiar
+    /// left-hand navigation, but make it the normal unified Outline view in an
+    /// author-owned pane so keyboard focus and mouse focus use the same path
+    /// as every other view.
+    fn ensure_editor_outline_pane(
+        &mut self,
+        bounds: pane_layout::PaneRect,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.pane_layout.is_some() {
+            return Ok(());
+        }
+        if !self.pane_states.additional().is_empty() {
+            return self.ensure_manual_pane_layout();
+        }
+
+        let mut layout = pane_layout::PaneLayout::default();
+        let pane_id = layout.split_before_focused(
+            pane_layout::Orientation::Vertical,
+            3_500,
+            bounds,
+            18,
+            6,
+        )?;
+
+        let selected_key = self
+            .editing_scene
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| {
+                self.editing_content_unit
+                    .map(|unit| format!("content-unit:{unit}"))
+            });
+        let selected = selected_key
+            .as_deref()
+            .and_then(|key| {
+                let (kind, identity) = key.split_once(':')?;
+                match kind {
+                    "scene" => {
+                        let id = identity.parse::<uuid::Uuid>().ok().map(SceneId)?;
+                        outline_rows(self)
+                            .iter()
+                            .position(|row| *row == OutlineRow::Scene(id))
+                    }
+                    "content-unit" => {
+                        let id = identity
+                            .parse::<uuid::Uuid>()
+                            .ok()
+                            .map(story_core::ContentUnitId)?;
+                        outline_rows(self)
+                            .iter()
+                            .position(|row| *row == OutlineRow::ContentUnit(id))
+                    }
+                    _ => None,
+                }
+            })
+            .unwrap_or(0);
+
+        let pane_index = self.pane_states.panes.len().saturating_sub(1);
+        self.pane_states.push(PaneState {
+            pane_id,
+            layout_id: Some(pane_id),
+            workspace: Workspace::Outline,
+            selected,
+            selection_key: selected_key,
+            source_key: format!("author-manuscript-outline:{pane_id}"),
+            scene_id: None,
+            title: "Manuscript Outline".into(),
+            content: String::new(),
+            scroll: 0,
+            follow_context: false,
+            shared_scene: false,
+            cursor: (0, 0),
+            selection_anchor: None,
+            text_selection_anchor: None,
+            proofreading: None,
+            spelling: None,
+            unicode: None,
+            thesaurus: None,
+            editor_selection: None,
+            ownership: PaneOwnership::Author,
+        });
+        self.pane_states.focused_secondary_index = pane_index;
+        self.pane_states.pane_one_mut().layout_id = Some(1);
+        self.pane_layout = Some(layout);
+        Ok(())
+    }
     fn split_focused_window(
         &mut self,
         orientation: pane_layout::Orientation,
@@ -15849,7 +15951,6 @@ impl AppState {
             self.message = "Spelling result no longer points to a valid text boundary".into();
             return Ok(());
         };
-        self.focus_primary_pane();
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
@@ -15859,7 +15960,16 @@ impl AppState {
         {
             review.jumped_to_source = true;
         }
-        self.ensure_editor_cursor_visible();
+        self.ensure_manuscript_pane_cursor_visible();
+        // A spelling result follows the manuscript, but does not take focus
+        // away from the review pane. Keep the manuscript pane's own viewport
+        // and selection in sync so the passage remains visible while the
+        // author continues operating Spell Check.
+        if let Some(manuscript_pane) = self.pane_states.get_mut(1) {
+            manuscript_pane.cursor = start;
+            manuscript_pane.scroll = self.scroll;
+            manuscript_pane.editor_selection = Some(end);
+        }
         let selection_matches = self.selected_text().as_deref() == Some(occurrence.word.as_str());
         self.message = format!(
             "Selected spelling occurrence '{}' at line {}, column {} · {} · manuscript unchanged",
@@ -30576,6 +30686,16 @@ impl AppState {
         {
             return;
         }
+        self.update_editor_scroll_to_cursor();
+    }
+    /// Keep a manuscript pane following a result while another pane retains
+    /// focus (for example, when Spell Check selects an occurrence).
+    fn ensure_manuscript_pane_cursor_visible(&mut self) {
+        if self.workspace == Workspace::Editor && !self.editor.is_empty() {
+            self.update_editor_scroll_to_cursor();
+        }
+    }
+    fn update_editor_scroll_to_cursor(&mut self) {
         let width = self.editor_viewport_width.max(1);
         let visible_height = self.editor_viewport_height.max(1);
         let cursor_row = self.cursor.0.min(self.editor.len().saturating_sub(1));
@@ -31430,6 +31550,9 @@ fn run(
     s: &mut AppState,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut autosave_deadline: Option<Instant> = None;
+    let mut autosave_max_deadline: Option<Instant> = None;
+    let mut session_save_deadline: Option<Instant> = None;
+    let mut session_save_max_deadline: Option<Instant> = None;
     let mut auto_snapshot_check = Instant::now();
     let mut mouse_capture_enabled = false;
     loop {
@@ -31490,14 +31613,21 @@ fn run(
                     if s.active_challenge.is_some() {
                         s.persist_challenge_draft()?;
                     }
-                    autosave_deadline = if s.dirty {
-                        Some(Instant::now() + Duration::from_secs(2))
+                    let now = Instant::now();
+                    if s.dirty {
+                        let maximum =
+                            *autosave_max_deadline.get_or_insert(now + Duration::from_secs(2));
+                        autosave_deadline = Some((now + Duration::from_millis(500)).min(maximum));
                     } else {
-                        None
-                    };
-                    if let Err(error) = s.save_session() {
-                        s.message = format!("Session state could not be saved: {error}");
+                        autosave_deadline = None;
+                        autosave_max_deadline = None;
                     }
+                    // Cursor and viewport state are non-critical session data.
+                    // Checkpoint them at a bounded rate rather than syncing a
+                    // project-wide snapshot on every keystroke.
+                    let maximum =
+                        *session_save_max_deadline.get_or_insert(now + Duration::from_secs(2));
+                    session_save_deadline = Some((now + Duration::from_millis(500)).min(maximum));
                     if should_quit {
                         break;
                     }
@@ -31514,7 +31644,6 @@ fn run(
                         s.push_undo();
                         s.paste_text(&text);
                         s.ensure_editor_cursor_visible();
-                        autosave_deadline = Some(Instant::now() + Duration::from_secs(2));
                     }
                     if s.active_challenge.as_ref().is_some_and(|challenge| {
                         s.count_words_for_project(&s.editor.join("\n")) >= challenge.target_words
@@ -31524,9 +31653,19 @@ fn run(
                     if s.active_challenge.is_some() {
                         s.persist_challenge_draft()?;
                     }
-                    if let Err(error) = s.save_session() {
-                        s.message = format!("Session state could not be saved: {error}");
+                    let now = Instant::now();
+                    if s.dirty {
+                        let maximum =
+                            *autosave_max_deadline.get_or_insert(now + Duration::from_secs(2));
+                        autosave_deadline = Some((now + Duration::from_millis(500)).min(maximum));
                     }
+                    let maximum =
+                        *session_save_max_deadline.get_or_insert(now + Duration::from_secs(2));
+                    session_save_deadline = Some((now + Duration::from_millis(500)).min(maximum));
+                }
+                Event::Paste(_) => {
+                    // Paste events outside the manuscript editor do not alter
+                    // project content or session state.
                 }
                 Event::Resize(_, _) => {
                     s.pause_challenge_inactivity();
@@ -31553,20 +31692,21 @@ fn run(
                 _ => {}
             }
         }
-        if s.tick_challenge()? && s.dirty {
-            autosave_deadline = Some(Instant::now() + Duration::from_secs(2));
-        }
+        s.tick_challenge()?;
         if autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             autosave_deadline = None;
             if let Err(error) = s.save() {
+                autosave_max_deadline = Some(Instant::now() + Duration::from_secs(2));
                 s.message =
                     format!("Autosave failed; in-memory text remains open and unsaved: {error}");
             } else if s.dirty {
+                autosave_max_deadline = Some(Instant::now() + Duration::from_secs(2));
                 s.message = format!(
                     "Autosave could not save this buffer. Your in-memory text remains open and unsaved. Press q for safe quit choices or Ctrl+S to retry. {}",
                     s.message
                 );
             } else {
+                autosave_max_deadline = None;
                 s.message = "Autosaved".into();
                 if let Err(error) = s.save_session() {
                     s.message =
@@ -31574,10 +31714,18 @@ fn run(
                 }
             }
         }
+        if session_save_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            session_save_deadline = None;
+            session_save_max_deadline = None;
+            if let Err(error) = s.save_session() {
+                s.message = format!("Session state could not be saved: {error}");
+            }
+        }
     }
     if s.active_challenge.is_some() {
         s.finish_active_challenge("quit")?;
     }
+    s.save_session()?;
     s.app.git_auto_snapshot_on_exit()?;
     Ok(())
 }
@@ -32749,17 +32897,48 @@ fn draw_manual_pane_layout(
                         },
                     )
                 };
-                let cursor_row = primary.cursor.0;
                 let lines = text
                     .lines()
                     .enumerate()
                     .skip(primary.scroll)
                     .map(|(row, line)| {
-                        Line::from(format!(
-                            "{}{}",
-                            if row == cursor_row { "> " } else { "  " },
-                            line
-                        ))
+                        let marker = if row == primary.cursor.0 { "> " } else { "  " };
+                        let Some(selection) = primary.editor_selection else {
+                            return Line::from(format!("{marker}{line}"));
+                        };
+                        let (start, end) = ordered_editor_positions(primary.cursor, selection);
+                        if row < start.0 || row > end.0 {
+                            return Line::from(format!("{marker}{line}"));
+                        }
+                        let characters = line.chars().collect::<Vec<_>>();
+                        let start_column =
+                            if row == start.0 { start.1 } else { 0 }.min(characters.len());
+                        let end_column = if row == end.0 {
+                            end.1
+                        } else {
+                            characters.len()
+                        }
+                        .min(characters.len());
+                        if start_column >= end_column {
+                            return Line::from(format!("{marker}{line}"));
+                        }
+                        let before = characters[..start_column].iter().collect::<String>();
+                        let selected = characters[start_column..end_column]
+                            .iter()
+                            .collect::<String>();
+                        let after = characters[end_column..].iter().collect::<String>();
+                        Line::from(vec![
+                            Span::raw(marker),
+                            Span::raw(before),
+                            Span::styled(
+                                selected,
+                                Style::default()
+                                    .fg(Color::Black)
+                                    .bg(Color::Yellow)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::raw(after),
+                        ])
                     })
                     .collect::<Vec<_>>();
                 let pane = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
@@ -33045,6 +33224,23 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let head = Paragraph::new(menu_bar_line(s, area.width as usize));
     f.render_widget(head, rows[0]);
     let mut active_workspace_area = rows[1];
+    s.pane_bounds = pane_layout::PaneRect {
+        x: rows[1].x,
+        y: rows[1].y,
+        width: rows[1].width,
+        height: rows[1].height,
+    };
+    // Older sessions stored the split editor's left `Scenes` sidebar only as
+    // a list widget. Promote that visible working view to a normal, numbered
+    // Outline pane before painting, so mouse and keyboard focus both route via
+    // PaneLayout and PaneState.
+    if s.workspace == Workspace::Editor
+        && !s.editor_focus_mode
+        && s.pane_layout.is_none()
+        && let Err(error) = s.ensure_editor_outline_pane(s.pane_bounds)
+    {
+        s.message = format!("Could not restore the manuscript Outline pane: {error}");
+    }
     if s.workspace != Workspace::Editor
         && let Some(layout) = s.pane_layout.as_ref()
         && let Some((pane_id, pane_rect)) = layout
@@ -33091,7 +33287,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .split(active_workspace_area)
     };
     if s.workspace == Workspace::Editor {
-        let mut editor_area = if s.editor_focus_mode {
+        let mut editor_area = if s.editor_focus_mode
+            || s.pane_layout.is_some()
+            || s.pane_states.additional().is_empty()
+        {
             rows[1]
         } else {
             body[1]
@@ -33134,77 +33333,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             s.ensure_editor_cursor_visible();
         }
     }
-    s.pane_bounds = pane_layout::PaneRect {
-        x: rows[1].x,
-        y: rows[1].y,
-        width: rows[1].width,
-        height: rows[1].height,
-    };
     if s.workspace == Workspace::Cards {
         draw_scene_cards_workspace(f, s, active_workspace_area);
     } else if s.workspace == Workspace::Editor {
-        if !s.editor_focus_mode && s.pane_layout.is_none() {
-            let (items, title, selected) = if let Some(targets) = &s.pending_replace {
-                (
-                    targets
-                        .iter()
-                        .map(|target| {
-                            let selected_count = target
-                                .selected_matches
-                                .iter()
-                                .filter(|selected| **selected)
-                                .count();
-                            ListItem::new(format!(
-                                "{} {} · {selected_count}/{} matches",
-                                if target.selected_file { "[x]" } else { "[ ]" },
-                                target.title,
-                                target.replacements
-                            ))
-                        })
-                        .collect::<Vec<_>>(),
-                    format!(
-                        "Review Changes · scene {}/{} · Alt+N next match · Alt+I include/exclude",
-                        s.replace_preview_target + 1,
-                        targets.len()
-                    ),
-                    s.replace_preview_target,
-                )
-            } else if !s.search_result_rows.is_empty() {
-                (
-                    s.search_result_rows
-                        .iter()
-                        .cloned()
-                        .map(ListItem::new)
-                        .collect::<Vec<_>>(),
-                    format!(
-                        "Find Results · {}/{} · Alt+N next · Alt+Shift+N previous",
-                        s.search_location_index + 1,
-                        s.search_result_rows.len()
-                    ),
-                    s.search_location_index,
-                )
-            } else {
-                (
-                    s.scenes
-                        .iter()
-                        .map(|(_, title, status, words)| {
-                            ListItem::new(format!(
-                                "{title}  [{}] {words}",
-                                manuscript_status_label(*status, &status_definitions)
-                            ))
-                        })
-                        .collect(),
-                    "Scenes".into(),
-                    s.selected,
-                )
-            };
-            let list = List::new(items)
-                .highlight_symbol("▸ ")
-                .highlight_style(Style::default().add_modifier(Modifier::BOLD))
-                .block(Block::default().title(title).borders(Borders::ALL));
-            let mut state = ListState::default().with_selected(Some(selected));
-            f.render_stateful_widget(list, body[0], &mut state);
-        }
         let main_cursor =
             if s.pane_states.focused_id != 1 && s.focused_secondary_shares_open_scene() {
                 s.focused_secondary_pane()
