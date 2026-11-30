@@ -86,10 +86,10 @@ chmod 0755 "$BUNDLE/run.sh"
 cat > "$BUNDLE/UAT-CHECKLIST.md" <<EOF
 # Alpha UAT $NUMBER checklist
 
-Build source: `$RESOLVED_COMMIT` (Linux x86_64). This bundle has isolated
+Build source: $RESOLVED_COMMIT (Linux x86_64). This bundle has isolated
 HOME, preferences and writable copies of the synthetic sample projects.
 
-- [ ] Launch with `./run.sh`; verify the startup chooser and sample project.
+- [ ] Launch with ./run.sh; verify the startup chooser and sample project.
 - [ ] Create or import a temporary project; write, autosave, explicitly save,
       close and reopen it.
 - [ ] Open the outline and manuscript in independent panes; test pane focus,
@@ -103,14 +103,14 @@ cat > "$BUNDLE/BUILD-MANIFEST.md" <<EOF
 # Alpha UAT $NUMBER — build manifest
 
 - Repository: rdearman/WritersIDE
-- Frozen source commit: `$RESOLVED_COMMIT`
+- Frozen source commit: $RESOLVED_COMMIT
 - Platform: Linux x86_64
-- Build command: `cargo build --offline --workspace --release` from a clean Git archive
-- Executables: `bin/writers-ide-terminal`, `bin/writers-ide`
-- Isolated HOME and preferences: `data/projects`, `preferences/`
-- Sample projects copied from: `$SEED` (disposable synthetic samples only)
+- Build command: cargo build --offline --workspace --release from a clean Git archive
+- Executables: bin/writers-ide-terminal, bin/writers-ide
+- Isolated HOME and preferences: data/projects, preferences/
+- Sample projects copied from: $SEED (disposable synthetic samples only)
 - Private manuscript fixtures and regression publications: not included
-- Launcher: `./run.sh [project-name]`
+- Launcher: ./run.sh [project-name]
 - Human acceptance: pending
 EOF
 
