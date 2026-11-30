@@ -186,6 +186,8 @@ def main():
         ["split-navigation-screen"],
     )
     split_independent_scenes = modes == ["split-independent-scenes"]
+    three_pane_author_journey = modes == ["three-pane-author-journey"]
+    three_pane_reopen = modes == ["three-pane-reopen"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
@@ -265,6 +267,8 @@ def main():
         or review_proofread
         or pty_wrapper is not None
         or split_workspace_switch
+        or three_pane_author_journey
+        or three_pane_reopen
         or no_function_authoring
         or rendered_markdown_default
         or cross_document_clipboard
@@ -333,6 +337,7 @@ def main():
         os.execvpe(arguments[0], arguments, environment)
 
     set_size(master, 24, 80)
+    screen_rows, screen_columns = 24, 80
     output = bytearray()
     cursor_query_offset = 0
     delayed_cursor_replies = []
@@ -402,12 +407,12 @@ def main():
         while time.monotonic() < deadline:
             # Replay from process start so cursor-relative redraws retain the
             # cells that were already on screen when this wait began.
-            rows = terminal_snapshot(output, 24, 80)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
             visible = "".join("".join(rows).split())
             if all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers):
                 return True
             read_for(0.1)
-        rows = terminal_snapshot(output, 24, 80)
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
         visible = "".join("".join(rows).split())
         return all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers)
 
@@ -415,11 +420,11 @@ def main():
         """Wait until a marker is absent from the reconstructed current screen."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            visible = "".join("".join(terminal_snapshot(output, 24, 80)).split())
+            visible = "".join("".join(terminal_snapshot(output, screen_rows, screen_columns)).split())
             if marker.decode("utf-8").replace(" ", "") not in visible:
                 return True
             read_for(0.1)
-        visible = "".join("".join(terminal_snapshot(output, 24, 80)).split())
+        visible = "".join("".join(terminal_snapshot(output, screen_rows, screen_columns)).split())
         return marker.decode("utf-8").replace(" ", "") not in visible
 
     def wait_for_workspace_title(title, timeout=5.0):
@@ -431,18 +436,18 @@ def main():
 
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            rows = terminal_snapshot(output, 24, 80)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
             if matches_title(rows):
                 return True
             read_for(0.1)
-        rows = terminal_snapshot(output, 24, 80)
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
         return matches_title(rows)
 
     def move_outline_selection_until(predicate, direction, attempts=180):
         """Navigate by rendered row labels, not fixture-specific row offsets."""
         key = b"\x1b[A" if direction == "up" else b"\x1b[B"
         for _ in range(attempts):
-            rows = terminal_snapshot(output, 24, 80)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
             selected = next(
                 (row for row in rows if row.strip("│ ").startswith("▸")),
                 "",
@@ -455,7 +460,7 @@ def main():
 
     def move_outline_selection_to_manuscript_root(attempts=180):
         for _ in range(attempts):
-            rows = terminal_snapshot(output, 24, 80)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
             selected = next(
                 (row for row in rows if row.strip("│ ").startswith("▸")),
                 "",
@@ -667,6 +672,129 @@ def main():
                 raise AssertionError("application did not exit after the startup prefix check")
             print("PTY startup-prefix workflow passed: early ASCII 0x1C queued safely, prefix cancelled, and terminal restored.")
             return
+        if three_pane_reopen:
+            set_size(master, 60, 180)
+            screen_rows, screen_columns = 60, 180
+            read_for(0.35)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            for pane_number, title, marker in (
+                (1, "Outline", "Scene One"),
+                (2, "Scene One", "PANE-TWO-EDIT"),
+                (3, "Scene Two", "PANE-THREE-EDIT"),
+            ):
+                os.write(master, b"\x1c" + str(pane_number).encode())
+                if not wait_for_screen_fragments(
+                    (f"Pane {pane_number}".encode(), title.encode(), marker.encode()), timeout=4.0
+                ):
+                    raise AssertionError(
+                        f"reopened pane {pane_number} did not restore {title} and its content; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after reopened pane verification")
+            print("PTY three-pane reopen passed: outline and both manuscript editor documents restored.")
+            return
+
+        if three_pane_author_journey:
+            # This task checks whether distinct pane identities remain
+            # actionable, so give the production UI room for three panes.
+            # Narrow-terminal adaptation is covered by the resize workflow.
+            set_size(master, 60, 180)
+            screen_rows, screen_columns = 60, 180
+            read_for(0.35)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("three-pane journey could not select Scene One in the outline")
+
+            # Keep pane 1 as the outliner, then create an editor for Scene One
+            # in pane 2 through the ordinary split and Enter workflow.
+            os.write(master, b"\x1cV")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline"), timeout=3.0):
+                raise AssertionError("the first split did not retain an interactive Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Editor", b"Scene One"), timeout=3.0):
+                raise AssertionError("Scene One did not open in pane 2")
+
+            # Split the editor and choose another document through the
+            # ordinary Navigate command. Each pane must own a separate live
+            # manuscript buffer, even though the initial split duplicates it.
+            os.write(master, b"\x1cV")
+            if not wait_for_screen_fragments((b"Pane 3", b"Editor"), timeout=3.0):
+                raise AssertionError("splitting the editor did not create pane 3")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Open Scene in Focused Pane", b"Scene One", b"Scene Two"), timeout=3.0
+            ):
+                raise AssertionError("Navigate did not offer independent scene selection in pane 3")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Editor", b"Scene Two"), timeout=3.0):
+                raise AssertionError("Scene Two did not open in pane 3")
+            os.write(master, b" PANE-THREE-EDIT")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("Scene Two edits were not saved from pane 3")
+
+            # Copy prose from the separately edited Scene One buffer and
+            # paste it into Scene Two, verifying the shared local clipboard
+            # through normal Edit menu commands.
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Pane 2", b"Scene One"), timeout=3.0):
+                raise AssertionError("pane 2 did not restore the Scene One editor")
+            os.write(master, b" PANE-TWO-EDIT")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Select All")
+            os.write(master, b"\r")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Copy Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), timeout=3.0):
+                raise AssertionError("Scene One could not copy through the Edit menu")
+            os.write(master, b"\x1c3")
+            if not wait_for_screen_fragments((b"Pane 3", b"Scene Two"), timeout=3.0):
+                raise AssertionError("pane 3 did not restore Scene Two after the copy")
+            os.write(master, b"\x16\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("cross-pane paste did not save in Scene Two")
+
+            # Return to the original unified outline while the two separate
+            # editor documents remain assigned to their own panes.
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"Outline"), timeout=3.0):
+                raise AssertionError("pane 1 did not restore the functional Outline")
+            if not wait_for_screen_fragments((b"Scene One", b"Scene Two", b"Chapter Six"), timeout=3.0):
+                raise AssertionError("the unified Outline lost manuscript structure beside two editors")
+
+            for pane_number, scene_title, marker in (
+                (2, "Scene One", "PANE-TWO-EDIT"),
+                (3, "Scene Two", "PANE-THREE-EDIT"),
+            ):
+                os.write(master, b"\x1c" + str(pane_number).encode())
+                if not wait_for_screen_fragments((f"Pane {pane_number}".encode(), scene_title.encode(), marker.encode()), timeout=3.0):
+                    raise AssertionError(f"pane {pane_number} lost {scene_title}'s identity or edits")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after the three-pane workflow")
+            print("PTY three-pane author journey passed: interactive outline, two independent editors, cross-pane clipboard and saved prose.")
+            return
+
         if split_workspace_switch:
             if not wait_for_workspace_title("Editor", timeout=0.25):
                 show_outline_tree_presentation()

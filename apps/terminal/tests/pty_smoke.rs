@@ -2557,6 +2557,77 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Three Pane Author Journey");
+    let mut app = WriterApp::create_project(&project, "Three Pane Author Journey").unwrap();
+    let first_chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let _destination_chapter = app.create_chapter(None, "Chapter Six", 1).unwrap();
+    let first = app.create_scene(first_chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(first_chapter, "Scene Two", 1).unwrap();
+    for (scene, prose) in [
+        (first, "Original Scene One passage."),
+        (second, "Original Scene Two passage."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("three-pane-author-journey")
+        .output()
+        .expect("run the three-pane author journey through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "three-pane author journey failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened_result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("three-pane-reopen")
+        .output()
+        .expect("reopen the saved three-pane project through the production Linux PTY");
+    assert!(
+        reopened_result.status.success(),
+        "three-pane reopen failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&reopened_result.stdout),
+        String::from_utf8_lossy(&reopened_result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let first_after = reopened.get_scene(first).unwrap();
+    let second_after = reopened.get_scene(second).unwrap();
+    assert_eq!(first_after.chapter_id, Some(first_chapter));
+    assert_eq!(second_after.chapter_id, Some(first_chapter));
+    assert!(
+        reopened
+            .load_scene_text(first)
+            .unwrap()
+            .0
+            .contains("PANE-TWO-EDIT")
+    );
+    let second_text = reopened.load_scene_text(second).unwrap().0;
+    assert!(second_text.contains("PANE-THREE-EDIT"));
+    assert!(second_text.contains("PANE-TWO-EDIT"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

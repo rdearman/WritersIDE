@@ -4234,6 +4234,15 @@ story-storage tests, workspace Clippy with warnings denied, and formatting.
 Alpha 54 remains frozen and unchanged. External conflict resolution itself and
 human usability remain open for UAT.
 
+### Independent pane author workflow — 30 November 2026
+
+Added a production Linux PTY journey that keeps the unified Outline in pane 1,
+opens separate Scene One and Scene Two manuscript editors in panes 2 and 3,
+copies between those buffers with the local clipboard, saves, exits, and starts
+the application again to verify that all three pane contexts and both edits
+return. The workspace reordering and other #77 acceptance requirements remain
+open; this test is targeted evidence, not human acceptance.
+
 ### Alpha UAT 40 scene-card identity display — 30 November 2026
 
 The scene-card reference now renders the configured manuscript status label and
