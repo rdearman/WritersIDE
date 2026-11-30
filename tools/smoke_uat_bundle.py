@@ -8,6 +8,7 @@ import select
 import signal
 import struct
 import fcntl
+import json
 import os
 import sys
 import termios
@@ -29,9 +30,20 @@ def main() -> None:
     projects = sorted(path for path in (bundle / "data/projects").iterdir() if (path / "project.toml").is_file())
     if not projects:
         raise SystemExit("UAT smoke: no bundled sample project was found")
-    import tomllib
-
-    expected_title = tomllib.loads((projects[0] / "project.toml").read_text(encoding="utf-8"))["title"]
+    samples = json.loads(
+        (source_root / "tools/uat-fixtures/samples.json").read_text(encoding="utf-8")
+    )
+    fixture = next(
+        (
+            sample
+            for sample in samples.values()
+            if sample["directory"] == projects[0].name
+        ),
+        None,
+    )
+    if fixture is None:
+        raise SystemExit(f"UAT smoke: no committed fixture matches {projects[0].name!r}")
+    expected_open_content = fixture["chapter"]
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
@@ -69,10 +81,12 @@ def main() -> None:
         while time.monotonic() < deadline:
             if not pump(0.15):
                 raise AssertionError("application exited before opening the bundled sample")
-            if any(expected_title in line for line in screen()):
+            if any(expected_open_content in line for line in screen()):
                 break
         else:
-            raise AssertionError(f"sample title {expected_title!r} not visible: {screen()!r}")
+            raise AssertionError(
+                f"sample chapter {expected_open_content!r} not visible after resume: {screen()!r}"
+            )
 
         os.write(fd, b"\x11")  # Ctrl+Q, the normal application quit command.
         if pump(10):
@@ -80,7 +94,10 @@ def main() -> None:
         waited, status = os.waitpid(pid, 0)
         if waited != pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
             raise AssertionError(f"application did not exit cleanly (wait status {status})")
-        print(f"UAT PTY smoke passed: chooser → {expected_title} → clean Ctrl+Q exit")
+        print(
+            f"UAT PTY smoke passed: chooser → {projects[0].name} / "
+            f"{expected_open_content} → clean Ctrl+Q exit"
+        )
     finally:
         try:
             os.kill(pid, signal.SIGTERM)
