@@ -1960,7 +1960,7 @@ impl Default for EditorPreferences {
             indentation: "tabs".into(),
             indent_width: 4,
             show_formatting_marks: false,
-            rendered_markdown: false,
+            rendered_markdown: true,
             recent_special_characters: Vec::new(),
             date_format: default_date_format(),
             custom_date_format: default_custom_date_format(),
@@ -29593,6 +29593,13 @@ impl AppState {
         self.extra_cursors.dedup();
     }
 
+    fn renders_manuscript_markdown(&self) -> bool {
+        self.editor_preferences.rendered_markdown
+            && (self.editing_scene.is_some()
+                || self.editing_content_unit.is_some()
+                || self.assembly_draft.is_some())
+    }
+
     fn rendered_source_offset_for_cursor(
         &self,
         projection: &story_document::RenderedProjection,
@@ -29605,9 +29612,10 @@ impl AppState {
     }
 
     fn normalize_rendered_cursor(&mut self) {
-        if !self.editor_preferences.rendered_markdown
+        if !self.renders_manuscript_markdown()
             || self.editor_selection.is_some()
             || !self.extra_cursors.is_empty()
+            || self.editor.get(self.cursor.0).is_none_or(String::is_empty)
         {
             return;
         }
@@ -29625,7 +29633,7 @@ impl AppState {
     }
 
     fn delete_rendered_grapheme(&mut self, backward: bool) -> bool {
-        if !self.editor_preferences.rendered_markdown
+        if !self.renders_manuscript_markdown()
             || self.editor_selection.is_some()
             || !self.extra_cursors.is_empty()
         {
@@ -29672,7 +29680,7 @@ impl AppState {
     }
 
     fn move_editor_cursors_in_view(&mut self, motion: CursorMotion, selecting: bool) {
-        if !self.editor_preferences.rendered_markdown || !self.extra_cursors.is_empty() {
+        if !self.renders_manuscript_markdown() || !self.extra_cursors.is_empty() {
             self.move_editor_cursors(motion, selecting);
             return;
         }
@@ -32133,7 +32141,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             }
         } else {
             let full_text = s.editor.join("\n");
-            let projection = if s.editor_preferences.rendered_markdown {
+            let projection = if s.renders_manuscript_markdown() {
                 let projection = story_document::SemanticDocument::parse(full_text.clone())
                     .rendered_projection();
                 (projection.mode == story_document::ProjectionMode::Rendered).then_some(projection)
@@ -32364,7 +32372,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .collect::<Vec<_>>();
             let title = s.assembly_draft.map_or_else(
                 || {
-                    let presentation = if s.editor_preferences.rendered_markdown {
+                    let presentation = if s.renders_manuscript_markdown() {
                         if projection.is_some() {
                             " · rendered"
                         } else {
@@ -34985,7 +34993,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
         return None;
     }
     let text = state.editor.join("\n");
-    let projection = if state.editor_preferences.rendered_markdown {
+    let projection = if state.renders_manuscript_markdown() {
         let projection =
             story_document::SemanticDocument::parse(text.clone()).rendered_projection();
         (projection.mode == story_document::ProjectionMode::Rendered).then_some(projection)
@@ -66198,14 +66206,12 @@ mod tests {
             .unwrap();
         assert!(MENU_COMMON_COMMANDS[view_menu].contains(&"view.rendered-markdown"));
         let command = command_by_id("view.rendered-markdown").unwrap();
+        assert!(state.editor_preferences.rendered_markdown);
         assert_eq!(
             displayed_command_label(&state, command),
-            "Show Rendered Markdown"
+            "Show Markdown Source"
         );
 
-        state
-            .dispatch_registered(CommandAction::ToggleRenderedMarkdown)
-            .unwrap();
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -66236,6 +66242,28 @@ mod tests {
 
         let database_source = state.app.load_scene_text(scene).unwrap().0;
         assert_eq!(database_source, original_source);
+
+        state
+            .dispatch_registered(CommandAction::ToggleRenderedMarkdown)
+            .unwrap();
+        assert_eq!(
+            displayed_command_label(&state, command),
+            "Show Rendered Markdown"
+        );
+        let mut source_terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        source_terminal
+            .draw(|frame| draw(frame, &mut state))
+            .unwrap();
+        let source_screen = source_terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(source_screen.contains("**bold**"));
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, original_source);
     }
 
     #[test]

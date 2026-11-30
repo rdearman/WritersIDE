@@ -231,6 +231,7 @@ def main():
     editor_viewport = modes == ["editor-viewport"]
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
+    rendered_markdown_default = modes == ["rendered-markdown-default"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
     cursor_timeout_delayed = modes == ["cursor-timeout-delayed"]
@@ -262,6 +263,7 @@ def main():
         or pty_wrapper is not None
         or split_workspace_switch
         or no_function_authoring
+        or rendered_markdown_default
         or cross_document_clipboard
         or bulk_outline_insert
         or scene_status_picker
@@ -988,6 +990,28 @@ def main():
                 raise AssertionError("application did not exit after saving the scrolled edit")
             print("PTY editor viewport passed: cursor-following, resize and saved insertion work in a long manuscript.")
             return
+        if rendered_markdown_default:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("semantic-rendering fixture did not open in the manuscript editor")
+            visible = "\n".join(terminal_snapshot(output, 24, 80))
+            if "A bold and italic sentence." not in visible:
+                raise AssertionError("new-project editor did not show rendered prose: " + repr(terminal_snapshot(output, 24, 80)))
+            if "**bold**" in visible or "*italic*" in visible or "# Chapter One" in visible:
+                raise AssertionError("Markdown source delimiters leaked into the default writing view: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after semantic-rendering verification")
+            print("PTY semantic editor default passed: formatted prose is visible without Markdown delimiters.")
+            return
+
         if rendered_tabs_off or rendered_tabs_on:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")

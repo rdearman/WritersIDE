@@ -418,9 +418,13 @@ impl SemanticDocument {
                         style,
                     );
                 }
+                // Keep an authored source line boundary visible in the
+                // terminal editor. Collapsing it to a space makes separate
+                // manuscript paragraphs impossible to navigate vertically
+                // and maps the next visual row back onto the previous line.
                 Event::SoftBreak => append(
                     &mut projection,
-                    " ",
+                    "\n",
                     projected_source.original_range(range.clone()),
                     style,
                 ),
@@ -3447,6 +3451,19 @@ output = "exports/old.md"
             projection.display_to_source(projection.text.len(), ProjectionBias::After),
             Some(source.len())
         );
+    }
+
+    #[test]
+    fn rendered_projection_preserves_authored_line_breaks_for_editor_navigation() {
+        let source = "First thought\nSecond **thought**";
+        let projection = SemanticDocument::parse(source).rendered_projection();
+
+        assert_eq!(projection.text, "First thought\nSecond thought");
+        let second = projection.text.find("Second").unwrap();
+        let source_offset = projection
+            .display_to_source(second, ProjectionBias::Before)
+            .unwrap();
+        assert_eq!(&source[source_offset..source_offset + 6], "Second");
     }
 
     #[test]

@@ -815,6 +815,49 @@ fn literal_tab_indentation_is_visible_in_rendered_terminal_with_formatting_marks
 
 #[cfg(target_os = "linux")]
 #[test]
+fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Rendered Editor Project");
+    let mut app = WriterApp::create_project(&project, "Rendered Editor").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let source = "# Chapter One\nA **bold** and *italic* sentence.";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("rendered-markdown-default")
+        .output()
+        .expect("verify the default semantic manuscript view in a real Linux PTY");
+    assert!(
+        result.status.success(),
+        "semantic-rendering PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        WriterApp::open_project(&project)
+            .unwrap()
+            .load_scene_text(scene)
+            .unwrap()
+            .0,
+        source,
+        "rendering the prose must not rewrite canonical Markdown"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn delayed_and_missing_cursor_reports_do_not_terminate_on_workspace_resize() {
     let _guard = lock_pty_test();
     use std::process::Command;

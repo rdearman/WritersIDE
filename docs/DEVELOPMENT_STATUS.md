@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — semantic manuscript editing is the default — 30 November 2026
+
+New projects now open in the rendered Markdown word-processor view by default;
+the explicit source-view command remains available. Rendering preserves source
+line breaks so vertical movement, sentence operations and pane scrolling keep
+their intended document targets. Empty paragraphs retain their insertion
+position, and unattached editor buffers continue using source coordinates.
+The production PTY verifies rendered prose, hidden markup, unchanged canonical
+source and save/reopen behaviour.
+
+Verification: the full offline workspace suite passed with the authorised
+loopback mock-socket permission: 408 terminal unit tests, 3 integrated author
+workflows, 84 production PTYs, and the other workspace tests/doc tests passed;
+one protected corpus PTY was skipped because `WIDE_PRIVATE_ARROWMAKING_PROJECT`
+was unset. Workspace formatting and Clippy with warnings denied passed. The
+Screen/tmux PTY ran with the required PTY/socket permission. Human UAT remains
+required; Alpha UAT 54 is unchanged.
+
 ## Current checkpoint — Unicode policy controls and paste application — 29 November 2026
 
 Issue #78's Preserve, Review (default), and safe Normalise policy is now
