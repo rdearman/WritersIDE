@@ -188,6 +188,7 @@ def main():
     split_independent_scenes = modes == ["split-independent-scenes"]
     three_pane_author_journey = modes == ["three-pane-author-journey"]
     three_pane_reopen = modes == ["three-pane-reopen"]
+    research_context_menu = modes == ["research-context-menu"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
@@ -269,6 +270,7 @@ def main():
         or split_workspace_switch
         or three_pane_author_journey
         or three_pane_reopen
+        or research_context_menu
         or no_function_authoring
         or rendered_markdown_default
         or cross_document_clipboard
@@ -1058,6 +1060,55 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after split workspace authoring")
             print("PTY split-workspace workflow passed: editor and interactive Outline retained independent pane contexts and Outline actions.")
+            return
+
+        if research_context_menu:
+            if not wait_for_screen_fragments((b"Included", b"Excluded"), timeout=5.0):
+                raise AssertionError(
+                    "the project did not open into its normal outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            view_start = open_global_menu_category("View")
+            if not wait_for_screen_fragments((b"Switch View",), view_start, timeout=2.0):
+                raise AssertionError("View menu did not expose Switch View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Switch View >",), view_start, timeout=3.0):
+                raise AssertionError("Switch View did not open its workspace selector")
+            for character in "Research":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.04)
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Research", timeout=3.0):
+                raise AssertionError("Switch View > Research did not open the Research workspace")
+
+            research_start = open_global_menu_category("Research")
+            if not wait_for_screen_fragments(
+                ("Research · actions".encode(), b"New Research Note", b"Import Reading Document"),
+                research_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "the focused Research workspace did not expose its contextual menu; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            select_visible_menu_item("New Research Note")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Create a research note",), research_start, timeout=3.0):
+                raise AssertionError("Research > New Research Note did not dispatch its author-facing title prompt")
+            os.write(master, b"Harbour Notes\r")
+            if not wait_for_screen_fragments((b"Created research note", b"Harbour Notes"), research_start, timeout=3.0):
+                raise AssertionError("the Research contextual action did not create the selected note")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after the Research contextual workflow")
+            print("PTY contextual Research workflow passed: visible root menu created a persistent research note.")
             return
 
         if no_function_authoring:

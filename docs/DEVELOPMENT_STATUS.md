@@ -4281,6 +4281,21 @@ the application again to verify that all three pane contexts and both edits
 return. The workspace reordering and other #77 acceptance requirements remain
 open; this test is targeted evidence, not human acceptance.
 
+### Contextual Research menu — 30 November 2026
+
+Added a flat Research menu root that appears only in the Research and Reference
+Library workspaces. It groups the existing research and reading operations;
+those actions are no longer repeated in Tools and Review. Unit coverage checks
+context availability and command registration. A production PTY workflow opens
+Research through Switch View, creates a research note from the visible menu,
+exits and verifies persistence after reopening. Human acceptance and the wider
+menu rationalisation work remain open. Verification: all 412 terminal unit
+tests and 3 author-workflow tests passed; 87 production PTYs passed and the
+protected ArrowMaking PTY was skipped. The GNU Screen/TMUX PTY was blocked by
+sandbox socket permissions in the suite, then passed when rerun separately with
+the previously authorised local socket access. Warnings-denied terminal
+Clippy, formatting and diff checks passed.
+
 ### Alpha UAT 40 scene-card identity display — 30 November 2026
 
 The scene-card reference now renders the configured manuscript status label and

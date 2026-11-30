@@ -2642,6 +2642,50 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_contextual_research_menu_creates_a_persistent_note() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Research Context Menu");
+    let mut app = WriterApp::create_project(&project, "Research Context Menu").unwrap();
+    let reference = root.path().join("Field Notes.txt");
+    std::fs::write(&reference, "A reference file for the research workspace.\n").unwrap();
+    let reference = story_reading::import_reference(&reference).unwrap();
+    app.import_reading_document(&reference, "Field Notes.txt")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("research-context-menu")
+        .output()
+        .expect("run the Research contextual-menu author workflow in a Linux PTY");
+    assert!(
+        result.status.success(),
+        "Research contextual-menu PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        reopened
+            .list_research_items()
+            .unwrap()
+            .iter()
+            .any(|item| item.title == "Harbour Notes"),
+        "the note created through the contextual menu should persist after PTY exit"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

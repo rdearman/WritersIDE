@@ -1262,11 +1262,11 @@ struct SceneOpenPicker {
     selected: usize,
 }
 
-const MENU_CATEGORIES: [&str; 11] = [
+const MENU_CATEGORIES: [&str; 12] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
-    "Outline",
+    "Outline", "Research",
 ];
-const MENU_CATEGORY_COMMAND_IDS: [&str; 11] = [
+const MENU_CATEGORY_COMMAND_IDS: [&str; 12] = [
     "menu.file",
     "menu.edit",
     "menu.insert",
@@ -1278,8 +1278,9 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 11] = [
     "menu.tools",
     "menu.help",
     "menu.scene",
+    "menu.research",
 ];
-const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
+const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
     &[
         "file.new-project",
         "file.open-project",
@@ -1387,8 +1388,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
         "analysis.thesaurus",
         "proofread.grammar-check",
         "proofread.grammar-settings",
-        "reading.list-annotations",
-        "reading.list-bookmarks",
         "revision.history",
         "revision.diff",
         "revision.snapshot",
@@ -1409,10 +1408,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
         "command.palette-open",
         "analysis.inspect-unicode",
         "analysis.unicode-policy",
-        "research.create",
-        "research.remove-reference",
-        "research.removed-references",
-        "research.restore-reference",
         "settings.keybinding-manager",
         "project.manuscript-statuses",
         "edit.preferences",
@@ -1451,6 +1446,25 @@ const MENU_COMMON_COMMANDS: [&[&str]; 11] = [
         "scene.restore",
         "command.palette-open",
     ],
+    &[
+        "research.create",
+        "research.import",
+        "research.open",
+        "research.remove-reference",
+        "research.removed-references",
+        "research.restore-reference",
+        "research.highlight",
+        "research.annotation",
+        "research.bookmark",
+        "research.term",
+        "research.entity-link",
+        "research.follow-link",
+        "reading.list-annotations",
+        "reading.list-bookmarks",
+        "reading.list-terms",
+        "reading.annotation-jump",
+        "reading.bookmark-jump",
+    ],
 ];
 
 const FORMAT_MENU_INDEX: usize = 3;
@@ -1458,10 +1472,14 @@ const NAVIGATE_MENU_INDEX: usize = 4;
 const VIEW_MENU_INDEX: usize = 5;
 const PUBLISH_MENU_INDEX: usize = 7;
 const OUTLINE_MENU_INDEX: usize = 10;
+const RESEARCH_MENU_INDEX: usize = 11;
 
 fn menu_category_available(state: &AppState, index: usize) -> bool {
     if index == OUTLINE_MENU_INDEX {
         return is_manuscript_outliner(state.workspace);
+    }
+    if index == RESEARCH_MENU_INDEX {
+        return matches!(state.workspace, Workspace::Research | Workspace::Reading);
     }
     // The compact card presentation leaves Publish to the command search.
     !(state.workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
@@ -2226,6 +2244,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "Help" => "Open Help Menu",
                     "Format" => "Open Format Menu",
                     "Outline" => "Open Outline Menu",
+                    "Research" => "Open Research Menu",
                     "View" => "Open View Menu",
                     _ => "Open Menu",
                 },
@@ -2234,6 +2253,8 @@ fn command_registry() -> Vec<CommandSpec> {
                 default_shortcuts: &[],
                 mnemonic: if index == FORMAT_MENU_INDEX {
                     Some('o')
+                } else if index == RESEARCH_MENU_INDEX {
+                    Some('s')
                 } else {
                     category.chars().next()
                 },
@@ -5475,7 +5496,6 @@ fn task_group_for_command(command: CommandSpec) -> &'static str {
         {
             "Revisions & Recovery"
         }
-        "Review" if id.starts_with("reading.") => "Reading & Annotations",
         "Review"
             if id.starts_with("analytics.")
                 || id.starts_with("timeline.")
@@ -5484,11 +5504,9 @@ fn task_group_for_command(command: CommandSpec) -> &'static str {
             "Analysis & Timeline"
         }
         "Review" => "Issues & Review",
+        "Research" => "Research & Reading",
         "Publish" if id.starts_with("assembly.") => "Manuscript Assemblies",
         "Publish" => "Compile & Export",
-        "Tools" if id.starts_with("research.") || id.starts_with("reading.") => {
-            "Research & Reading"
-        }
         "Tools"
             if id.starts_with("character.")
                 || id.starts_with("location.")
@@ -6010,6 +6028,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         || id.starts_with("window.")
     {
         "View"
+    } else if id.starts_with("research.") || id.starts_with("reading.") {
+        "Research"
     } else if spec.category == "Help" || id.starts_with("help.") {
         "Help"
     } else if spec.category == "Compile" || id.starts_with("compile.") || id.starts_with("export.")
@@ -19219,6 +19239,13 @@ impl AppState {
         if top == OUTLINE_MENU_INDEX && !is_manuscript_outliner(self.workspace) {
             self.menu = None;
             self.message = "Open the manuscript outline to use structural actions".into();
+            return;
+        }
+        if top == RESEARCH_MENU_INDEX
+            && !matches!(self.workspace, Workspace::Research | Workspace::Reading)
+        {
+            self.menu = None;
+            self.message = "Open Research or the Reference Library to use research actions".into();
             return;
         }
         self.menu = Some(MenuState { top, selected: 0 });
@@ -58528,7 +58555,7 @@ mod tests {
             MENU_CATEGORIES,
             [
                 "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish",
-                "Tools", "Help", "Outline",
+                "Tools", "Help", "Outline", "Research",
             ]
         );
         for category in MENU_CATEGORIES {
@@ -58689,8 +58716,10 @@ mod tests {
                 assert!(!ids.contains(&"comment.create"));
                 assert!(!ids.contains(&"research.remove-reference"));
             }
-            if *category == "Tools" {
+            if *category == "Research" {
                 assert!(ids.contains(&"research.remove-reference"));
+                assert!(ids.contains(&"reading.list-annotations"));
+                assert!(ids.contains(&"reading.list-bookmarks"));
             }
             assert!(
                 entries.iter().all(|command| !command.id.is_empty()),
@@ -58735,6 +58764,56 @@ mod tests {
                 "Tab must not change menu views"
             );
         }
+    }
+
+    #[test]
+    fn research_menu_root_appears_only_in_research_and_reference_contexts() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let research_index = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Research")
+            .unwrap();
+
+        state.workspace = Workspace::Editor;
+        assert!(!visible_menu_category_indices(&state).contains(&research_index));
+        state.open_menu_category(research_index);
+        assert!(state.menu.is_none());
+        assert!(
+            state
+                .message
+                .contains("Open Research or the Reference Library")
+        );
+
+        for workspace in [Workspace::Research, Workspace::Reading] {
+            state.workspace = workspace;
+            assert!(visible_menu_category_indices(&state).contains(&research_index));
+            state.open_menu_category(research_index);
+            let entries = state.menu_commands();
+            let ids = entries.iter().map(|command| command.id).collect::<Vec<_>>();
+            for expected in [
+                "research.create",
+                "research.import",
+                "research.open",
+                "research.annotation",
+                "reading.list-annotations",
+            ] {
+                assert!(
+                    ids.contains(&expected),
+                    "{expected} should be in {workspace:?}"
+                );
+            }
+            assert!(
+                entries
+                    .iter()
+                    .all(|command| !command.label.contains("UUID"))
+            );
+            state.menu = None;
+        }
+
+        state.workspace = Workspace::Outline;
+        assert!(!visible_menu_category_indices(&state).contains(&research_index));
     }
 
     #[test]
@@ -59163,6 +59242,13 @@ mod tests {
                 );
                 continue;
             }
+            if category == "Research" {
+                assert!(
+                    !wide.contains(category),
+                    "Research is contextual to Research and Reference Library workspaces"
+                );
+                continue;
+            }
             assert!(wide.contains(category), "missing menu root {category}");
         }
         let chapter = state.app.create_chapter(None, "Chapter", 0).unwrap();
@@ -59176,6 +59262,14 @@ mod tests {
             .collect::<String>();
         assert!(cards.contains("Outline"), "{cards}");
         assert!(!cards.contains("Publish"), "{cards}");
+        assert!(!cards.contains("Research"), "{cards}");
+        state.workspace = Workspace::Research;
+        let research = menu_bar_line(&state, 80)
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(research.contains("Research"), "{research}");
         state.workspace = Workspace::Dashboard;
         let narrow = menu_bar_line(&state, 40)
             .spans
@@ -61388,11 +61482,11 @@ mod tests {
         state.reading_document = Some(reading);
         state.reading_text = parsed.extracted_text;
 
-        let tools_menu = MENU_CATEGORIES
+        let research_menu = MENU_CATEGORIES
             .iter()
-            .position(|item| *item == "Tools")
+            .position(|item| *item == "Research")
             .unwrap();
-        state.open_menu_category(tools_menu);
+        state.open_menu_category(research_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
@@ -61406,7 +61500,7 @@ mod tests {
         assert_eq!(state.app.list_reading_documents().unwrap().len(), 1);
         assert!(copied_path.exists());
 
-        state.open_menu_category(tools_menu);
+        state.open_menu_category(research_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
@@ -61425,7 +61519,7 @@ mod tests {
         assert!(copied_path.exists());
         assert_eq!(fs::read(&source).unwrap(), original_bytes);
 
-        state.open_menu_category(tools_menu);
+        state.open_menu_category(research_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
@@ -61435,7 +61529,7 @@ mod tests {
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
         assert!(state.reading_removed_list);
-        state.open_menu_category(tools_menu);
+        state.open_menu_category(research_menu);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()

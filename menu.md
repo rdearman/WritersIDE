@@ -5,6 +5,7 @@ Open a menu with **Ctrl+/** or **F10**. Use **Left/Right** to change top-level m
 Choose **Search All Commands…** from File, Edit, Insert, Navigate, View, Review, or Publish. Tools opens the command search directly. Help contains **Search Commands**. Registered command IDs, shortcuts, macros and keybindings remain available.
 
 The complete command inventory and before/after placement audit is in [docs/menu-audit-v0.1.md](docs/menu-audit-v0.1.md). Command-use frequency is not measured; the audit’s visibility tiers are qualitative.
+The Outline root appears in manuscript outliners; Research appears in the Research and Reference Library workspaces.
 
 On a normal launch without a project argument, the start screen offers **New Project**, **Open Project**, **Recent Projects**, **Import Scrivener Project**, **Guided Tour**, and **Quick Start**. Choosing New Project opens the shared browser with Fiction/Non-fiction selection; it does not open a raw path prompt first. Passing a project path still opens that project directly.
 
@@ -135,8 +136,6 @@ available from View and its command can be remapped in Keybinding Manager.
 
 - Resolve Save Conflict
 - New Writing Issue
-- List Reading Annotations
-- List Reading Bookmarks
 - Show Revision History
 - Compare Snapshot
 - Create Snapshot
@@ -156,7 +155,6 @@ available from View and its command can be remapped in Keybinding Manager.
 ## Tools
 
 - Search All Commands…
-- New Research Note
 - Keybinding Manager
 - Editor Preferences
 - Project Text Expansion Settings
@@ -164,6 +162,26 @@ available from View and its command can be remapped in Keybinding Manager.
 - Manage Snippets…
 - Quick Capture
 - Writing Statistics
+
+## Research (Research and Reference Library workspaces only)
+
+- New Research Note
+- Import Reading Document
+- Open Reading Document
+- Remove Reference from Library
+- Show Removed References
+- Restore Selected Reference
+- Add Reading Highlight
+- Add Reading Note
+- Add Reading Bookmark
+- Add Reading Term
+- Link Reference to Story Entity
+- Follow Reading Link
+- List Reading Annotations
+- List Reading Bookmarks
+- List Reading Terms
+- Jump to Annotation
+- Jump to Bookmark
 
 ## Help
 
