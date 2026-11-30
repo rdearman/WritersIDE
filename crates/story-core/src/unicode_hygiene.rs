@@ -101,6 +101,39 @@ pub struct UnicodeHygieneFinding {
     pub suggested_replacement: Option<String>,
 }
 
+/// Result of applying a project policy at a controlled text-ingestion
+/// boundary. `findings` always describe the exact input bytes; only safe
+/// replacements are applied when the policy explicitly requests normalising.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UnicodeInputResult {
+    pub text: String,
+    pub findings: Vec<UnicodeHygieneFinding>,
+    pub normalised_count: usize,
+}
+
+pub fn apply_input_policy(
+    source: &str,
+    language: Option<&str>,
+    policy: UnicodeInputPolicy,
+) -> Result<UnicodeInputResult, String> {
+    let findings = inspect(source, language);
+    let selected = match policy {
+        UnicodeInputPolicy::Preserve | UnicodeInputPolicy::Review => Vec::new(),
+        UnicodeInputPolicy::Normalise => findings
+            .iter()
+            .filter(|finding| finding.suggested_replacement.is_some())
+            .map(|finding| finding.byte_range.clone())
+            .collect(),
+    };
+    let normalised_count = selected.len();
+    let text = apply_selected(source, &findings, &selected)?;
+    Ok(UnicodeInputResult {
+        text,
+        findings,
+        normalised_count,
+    })
+}
+
 /// Inspect text without modifying it. English/default-language strict mode
 /// identifies unusual spacing for review and proposes conservative fixes.
 /// French typography is preserved by default because NBSP/NNBSP are expected
@@ -584,6 +617,38 @@ mod tests {
             .language_overrides
             .insert("en--GB".into(), UnicodeInputPolicy::Review);
         assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn import_boundary_policy_preserves_review_and_changes_only_safe_selected_spacing() {
+        let source = "A\u{00a0}B\n\n  literal\u{200c} code";
+        let review = apply_input_policy(source, Some("en-GB"), UnicodeInputPolicy::Review).unwrap();
+        assert_eq!(review.text, source);
+        assert_eq!(review.normalised_count, 0);
+        assert!(!review.findings.is_empty());
+
+        let normalised =
+            apply_input_policy(source, Some("en-GB"), UnicodeInputPolicy::Normalise).unwrap();
+        assert_eq!(normalised.text, "A B\n\n  literal\u{200c} code");
+        assert_eq!(normalised.normalised_count, 1);
+        assert!(normalised.findings.iter().any(|finding| {
+            finding.code_point == "U+200C" && finding.suggested_replacement.is_none()
+        }));
+
+        let preserve =
+            apply_input_policy(source, Some("en-GB"), UnicodeInputPolicy::Preserve).unwrap();
+        assert_eq!(preserve.text, source);
+        assert_eq!(preserve.normalised_count, 0);
+    }
+
+    #[test]
+    fn import_boundary_policy_respects_french_no_break_punctuation() {
+        let source = "Bonjour\u{00a0}: oui";
+        let result =
+            apply_input_policy(source, Some("fr-FR"), UnicodeInputPolicy::Normalise).unwrap();
+        assert_eq!(result.text, source);
+        assert_eq!(result.normalised_count, 0);
+        assert!(result.findings.is_empty());
     }
 
     #[test]

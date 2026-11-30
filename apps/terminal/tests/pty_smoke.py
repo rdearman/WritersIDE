@@ -1473,6 +1473,11 @@ def main():
                     "the imported hierarchy did not preserve its expected titles; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if not wait_for_screen_fragments((b"Unicode review",), timeout=2.0):
+                raise AssertionError(
+                    "the import policy finding was not presented after import; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             if expected_titles and not wait_for_screen_fragments(
                 (b"[ ]", b"Opening Scene"), timeout=2.0
             ):

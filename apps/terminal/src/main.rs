@@ -5585,6 +5585,53 @@ fn command_by_id(id: &str) -> Option<CommandSpec> {
         .find(|command| command.id == id)
 }
 
+fn imported_unicode_feedback(warnings: &str) -> Option<String> {
+    // Staged manuscript imports store warning arrays as JSON, while the
+    // Scrivener importer stores a human-readable summary. Accept both forms
+    // so the author sees the same policy feedback for either import route.
+    let decoded;
+    let warnings = match serde_json::from_str::<Vec<String>>(warnings) {
+        Ok(items) => {
+            decoded = items.join("; ");
+            decoded.as_str()
+        }
+        Err(_) => warnings,
+    };
+    let marker = ["Unicode review:", "Unicode import policy applied"]
+        .iter()
+        .filter_map(|marker| warnings.find(marker).map(|index| (index, *marker)))
+        .min_by_key(|(index, _)| *index)?;
+    let text = warnings[marker.0..]
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.starts_with("Unicode review:") {
+        let count = text
+            .trim_start_matches("Unicode review:")
+            .split_whitespace()
+            .next()
+            .unwrap_or("some");
+        return Some(format!("Unicode review: {count} · Tools > Inspect Unicode"));
+    }
+    if let Some(applied) = text
+        .strip_prefix("Unicode import policy applied ")
+        .and_then(|text| text.split_whitespace().next())
+    {
+        let remaining = warnings[marker.0..]
+            .split_once(';')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .unwrap_or("0");
+        return Some(format!(
+            "Unicode normalised: {applied} · review: {remaining}"
+        ));
+    }
+    Some(text.to_owned())
+}
+
 fn command_for_effective_shortcut(state: &AppState, key: KeyEvent) -> Option<CommandSpec> {
     command_registry().into_iter().find(|command| {
         // In an editor reference pane, Ctrl+C copies the selected reference
@@ -11604,11 +11651,20 @@ impl AppState {
                                     self.scenes.iter().position(|row| row.0 == *scene)
                                 })
                                 .unwrap_or(0);
-                            self.message = format!(
-                                "Imported {} unit(s) · {} scene(s) · run {run} · source unchanged",
-                                staging.units.len(),
-                                scenes.len()
-                            );
+                            let unicode_feedback = self
+                                .app
+                                .get_import_run_summary(run)
+                                .ok()
+                                .and_then(|summary| imported_unicode_feedback(&summary.warnings));
+                            self.message = if let Some(feedback) = unicode_feedback {
+                                format!("Imported · {feedback}")
+                            } else {
+                                format!(
+                                    "Imported {} unit(s) · {} scene(s) · run {run} · source unchanged",
+                                    staging.units.len(),
+                                    scenes.len()
+                                )
+                            };
                             return Ok(());
                         }
                         Err(error) => {
@@ -13147,10 +13203,12 @@ impl AppState {
             )?;
             self.app.validate_project()?;
             let imported_scene_count = scenes.len();
+            let import_summary = self.app.get_import_run_summary(run)?;
+            let unicode_feedback = imported_unicode_feedback(&import_summary.warnings);
             let report = serde_json::json!({
                 "inventory": inventory,
                 "plan": plan,
-                "import_run": self.app.get_import_run_summary(run)?,
+                "import_run": import_summary,
                 "imported_scene_ids": scenes,
                 "reference_mode": "both",
                 "destination": "current-project"
@@ -13166,6 +13224,10 @@ impl AppState {
                 "Added Scrivener material to the current project · {} scene(s) · existing prose retained",
                 imported_scene_count
             );
+            if let Some(feedback) = unicode_feedback {
+                self.message.push_str(" · ");
+                self.message.push_str(&feedback);
+            }
             return Ok(());
         }
         let destination = if target == ScrivenerImportTarget::Standalone {
@@ -13201,10 +13263,12 @@ impl AppState {
             story_import::ScrivenerImportMode::Both,
         )?;
         app.validate_project()?;
+        let import_summary = app.get_import_run_summary(run)?;
+        let unicode_feedback = imported_unicode_feedback(&import_summary.warnings);
         let report = serde_json::json!({
             "inventory": inventory,
             "plan": plan,
-            "import_run": app.get_import_run_summary(run)?,
+            "import_run": import_summary,
             "imported_scene_ids": scenes,
             "reference_mode": "both"
         });
@@ -13232,18 +13296,18 @@ impl AppState {
         self.scrivener_import = None;
         self.selected_series_root =
             (target == ScrivenerImportTarget::Series).then_some(series_root);
-        self.switch_to_project(
-            destination,
-            if target == ScrivenerImportTarget::Standalone {
-                format!(
-                    "Imported {title} into WIDE's temporary workspace · edit now, then Save to choose a permanent location"
-                )
-            } else if target == ScrivenerImportTarget::Series {
-                format!("Imported {title} into the selected series")
-            } else {
-                format!("Imported {title} as a new Writer's IDE project")
-            },
-        )?;
+        let status_message = if let Some(feedback) = unicode_feedback {
+            format!("Imported · {feedback}")
+        } else if target == ScrivenerImportTarget::Standalone {
+            format!(
+                "Imported {title} into WIDE's temporary workspace · edit now, then Save to choose a permanent location"
+            )
+        } else if target == ScrivenerImportTarget::Series {
+            format!("Imported {title} into the selected series")
+        } else {
+            format!("Imported {title} as a new Writer's IDE project")
+        };
+        self.switch_to_project(destination, status_message)?;
         self.workspace = Workspace::Outline;
         self.selected = 0;
         self.refresh()?;
@@ -44296,6 +44360,25 @@ fn handle_wordstar_editor_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imported_unicode_feedback_accepts_json_and_scrivener_warning_summaries() {
+        assert_eq!(
+            imported_unicode_feedback(
+                r#"["Source warning","Unicode review: 2 unusual character occurrence(s) were preserved; use Tools > Inspect Unicode after import"]"#
+            )
+            .as_deref(),
+            Some("Unicode review: 2 · Tools > Inspect Unicode")
+        );
+        assert_eq!(
+            imported_unicode_feedback(
+                "5 binder items; warnings: Unicode import policy applied 1 safe spacing change(s); 0 occurrence(s) remain for review"
+            )
+            .as_deref(),
+            Some("Unicode normalised: 1 · review: 0")
+        );
+        assert_eq!(imported_unicode_feedback("[]"), None);
+    }
 
     #[test]
     fn series_commands_are_registered_in_the_shared_dispatcher() {

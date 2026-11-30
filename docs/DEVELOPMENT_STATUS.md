@@ -4190,3 +4190,30 @@ hashes are in `BUILD-MANIFEST.md`; the concise Alpha 48 retest steps are in
 sample-bundle preferences so the launch command opens its chosen sample
 directly. Human acceptance remains pending. Alpha UAT 51 and 52 are the only
 older numbered bundles retained; Alpha UAT 50 was removed to reduce disk use.
+
+### Alpha UAT 54 and Unicode import feedback — 30 November 2026
+
+Alpha UAT 54 is the frozen Linux x86_64 bundle at
+`test-builds/alpha-uat-54-e4f1613/`, from source commit `e4f1613`. It includes
+isolated preferences and disposable fiction/non-fiction projects; run it with
+`./run.sh "The Glassmaker's Compass"` from the bundle directory. The manifest
+and `SHA256SUMS` record the frozen build. This bundle is not modified by later
+development.
+
+Unicode hygiene policy is now applied at both staged text and Scrivener
+manuscript import boundaries. Review preserves source text and reports findings
+in the import run; Normalise applies only scanner-approved spacing changes.
+Original source fingerprints and files remain unchanged. The terminal now
+shows a concise Unicode review instruction after import rather than allowing it
+to be hidden by a long success message.
+
+Focused verification passed: `story-core` import-policy tests, all 70
+`story-app` unit tests, all 3 terminal author-workflow tests, the production
+Scrivener import/edit/reopen/compile PTY (including visible Unicode feedback),
+warnings-denied workspace Clippy, formatting, and the complete serial offline
+workspace suite passed: 410 terminal unit tests, 3 author workflows, and 84
+production PTYs passed; one protected ArrowMaking PTY was skipped because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. The first sandboxed full-suite
+attempt was blocked by the Ollama test's local socket permission; the complete
+suite passed when rerun with the previously authorised loopback permission.
+Alpha 54 human acceptance remains pending.

@@ -759,6 +759,31 @@ fn validate_generated_unicode(
     Ok(())
 }
 
+fn import_unicode_feedback(
+    policy: story_core::unicode_hygiene::UnicodeInputPolicy,
+    findings: usize,
+    normalised: usize,
+) -> Option<String> {
+    match policy {
+        story_core::unicode_hygiene::UnicodeInputPolicy::Preserve => None,
+        story_core::unicode_hygiene::UnicodeInputPolicy::Review if findings > 0 => Some(format!(
+            "Unicode review: {findings} unusual character occurrence(s) were preserved; use Tools > Inspect Unicode after import"
+        )),
+        story_core::unicode_hygiene::UnicodeInputPolicy::Normalise if normalised > 0 => {
+            let remaining = findings.saturating_sub(normalised);
+            Some(format!(
+                "Unicode import policy applied {normalised} safe spacing change(s); {remaining} occurrence(s) remain for review"
+            ))
+        }
+        story_core::unicode_hygiene::UnicodeInputPolicy::Normalise if findings > 0 => {
+            Some(format!(
+                "Unicode review: {findings} occurrence(s) need manual review; no safe automatic change was available"
+            ))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 struct ChronologyPreferencesFile {
     version: u16,
@@ -5252,6 +5277,9 @@ impl WriterApp {
                 ));
             }
         };
+        let project_language = self.get_project()?.language_code;
+        let unicode_policy = self.unicode_hygiene_policy()?;
+        let effective_unicode_policy = unicode_policy.policy_for_language(Some(&project_language));
         let run = ImportRunId::new();
         self.store.record_import_run(
             run,
@@ -5261,6 +5289,8 @@ impl WriterApp {
         )?;
         let mut imported = Vec::new();
         let mut unsupported = staging.unsupported.clone();
+        let mut unicode_findings = 0usize;
+        let mut unicode_normalised = 0usize;
         let mut chapter_position = self
             .list_structural_nodes()?
             .iter()
@@ -5309,7 +5339,15 @@ impl WriterApp {
                 .checked_add(1)
                 .ok_or_else(|| AppError::Domain("scene position overflow".into()))?;
             let (_, current_hash) = self.load_scene_text(scene)?;
-            self.save_scene_text(scene, Some(&current_hash), &unit.body_markdown)?;
+            let unicode = story_core::unicode_hygiene::apply_input_policy(
+                &unit.body_markdown,
+                Some(&project_language),
+                effective_unicode_policy,
+            )
+            .map_err(AppError::Domain)?;
+            unicode_findings = unicode_findings.saturating_add(unicode.findings.len());
+            unicode_normalised = unicode_normalised.saturating_add(unicode.normalised_count);
+            self.save_scene_text(scene, Some(&current_hash), &unicode.text)?;
             let source_item = SourceItemId::new();
             let source_fingerprint = format!("{:x}", Sha256::digest(unit.body_markdown.as_bytes()));
             let raw_fields =
@@ -5349,10 +5387,18 @@ impl WriterApp {
         } else {
             "incomplete"
         };
+        let mut warnings = staging.warnings.clone();
+        if let Some(feedback) = import_unicode_feedback(
+            effective_unicode_policy,
+            unicode_findings,
+            unicode_normalised,
+        ) {
+            warnings.push(feedback);
+        }
         self.store.finish_import_run(
             run,
             status,
-            &serde_json::to_string(&staging.warnings)
+            &serde_json::to_string(&warnings)
                 .map_err(|error| AppError::Domain(error.to_string()))?,
             &serde_json::to_string(&unsupported)
                 .map_err(|error| AppError::Domain(error.to_string()))?,
@@ -5380,6 +5426,9 @@ impl WriterApp {
         let preview = plan
             .preview(inventory)
             .map_err(|error| AppError::Domain(error.to_string()))?;
+        let project_language = self.get_project()?.language_code;
+        let unicode_policy = self.unicode_hygiene_policy()?;
+        let effective_unicode_policy = unicode_policy.policy_for_language(Some(&project_language));
         let decisions = plan
             .decisions
             .iter()
@@ -5455,6 +5504,8 @@ impl WriterApp {
         // binder has been mapped; they never infer identity from titles.
         let mut publication_entities = ScrivenerPublicationEntities::new();
         let mut unsupported = preview.unsupported.clone();
+        let mut unicode_findings = 0usize;
+        let mut unicode_normalised = 0usize;
 
         for item in &inventory.items {
             let decision = decisions[item.source_document_id.as_str()];
@@ -5493,6 +5544,15 @@ impl WriterApp {
                         && !text.is_empty()
                     {
                         let text = self.materialize_scrivener_assets(item)?;
+                        let unicode = story_core::unicode_hygiene::apply_input_policy(
+                            &text,
+                            Some(&project_language),
+                            effective_unicode_policy,
+                        )
+                        .map_err(AppError::Domain)?;
+                        unicode_findings = unicode_findings.saturating_add(unicode.findings.len());
+                        unicode_normalised =
+                            unicode_normalised.saturating_add(unicode.normalised_count);
                         let unit = self.create_content_unit(
                             ContentUnitKind::SectionBody,
                             title,
@@ -5501,7 +5561,7 @@ impl WriterApp {
                             None,
                         )?;
                         let (_, expected) = self.load_content_unit_text(unit)?;
-                        self.save_content_unit_text(unit, Some(&expected), &text)?;
+                        self.save_content_unit_text(unit, Some(&expected), &unicode.text)?;
                         if item.include_in_compile == Some(false) {
                             self.set_content_unit_included(unit, false)?;
                         }
@@ -5536,6 +5596,15 @@ impl WriterApp {
                         && !text.is_empty()
                     {
                         let text = self.materialize_scrivener_assets(item)?;
+                        let unicode = story_core::unicode_hygiene::apply_input_policy(
+                            &text,
+                            Some(&project_language),
+                            effective_unicode_policy,
+                        )
+                        .map_err(AppError::Domain)?;
+                        unicode_findings = unicode_findings.saturating_add(unicode.findings.len());
+                        unicode_normalised =
+                            unicode_normalised.saturating_add(unicode.normalised_count);
                         let unit = self.create_content_unit(
                             ContentUnitKind::ChapterBody,
                             title,
@@ -5544,7 +5613,7 @@ impl WriterApp {
                             None,
                         )?;
                         let (_, expected) = self.load_content_unit_text(unit)?;
-                        self.save_content_unit_text(unit, Some(&expected), &text)?;
+                        self.save_content_unit_text(unit, Some(&expected), &unicode.text)?;
                         if item.include_in_compile == Some(false) {
                             self.set_content_unit_included(unit, false)?;
                         }
@@ -5584,8 +5653,17 @@ impl WriterApp {
                     self.update_scene_metadata(&metadata)?;
                     if item.content_markdown.is_some() {
                         let text = self.materialize_scrivener_assets(item)?;
+                        let unicode = story_core::unicode_hygiene::apply_input_policy(
+                            &text,
+                            Some(&project_language),
+                            effective_unicode_policy,
+                        )
+                        .map_err(AppError::Domain)?;
+                        unicode_findings = unicode_findings.saturating_add(unicode.findings.len());
+                        unicode_normalised =
+                            unicode_normalised.saturating_add(unicode.normalised_count);
                         let (_, expected) = self.load_scene_text(scene)?;
-                        self.save_scene_text(scene, Some(&expected), &text)?;
+                        self.save_scene_text(scene, Some(&expected), &unicode.text)?;
                     }
                     if let Some(notes) = item.notes_markdown.as_deref()
                         && !notes.is_empty()
@@ -5632,8 +5710,17 @@ impl WriterApp {
                             AppError::Domain("matter ordering position overflow".into())
                         })?;
                         let text = self.materialize_scrivener_assets(item)?;
+                        let unicode = story_core::unicode_hygiene::apply_input_policy(
+                            &text,
+                            Some(&project_language),
+                            effective_unicode_policy,
+                        )
+                        .map_err(AppError::Domain)?;
+                        unicode_findings = unicode_findings.saturating_add(unicode.findings.len());
+                        unicode_normalised =
+                            unicode_normalised.saturating_add(unicode.normalised_count);
                         let (_, expected) = self.load_content_unit_text(unit)?;
-                        self.save_content_unit_text(unit, Some(&expected), &text)?;
+                        self.save_content_unit_text(unit, Some(&expected), &unicode.text)?;
                         // Alternative matter belongs to named publication
                         // editions. Keep it in the project but exclude it
                         // from ordinary compilation until selected explicitly.
@@ -5716,14 +5803,24 @@ impl WriterApp {
         self.store.finish_import_run(
             run,
             status,
-            &format!(
+            &{
+                let mut warnings = inventory.warnings.clone();
+                if let Some(feedback) = import_unicode_feedback(
+                    effective_unicode_policy,
+                    unicode_findings,
+                    unicode_normalised,
+                ) {
+                    warnings.push(feedback);
+                }
+                format!(
                 "{} binder items; {} manuscript entries; {} research references; {} skipped; warnings: {}",
                 inventory.items.len(),
                 preview.manuscript_items,
                 preview.research_items,
                 preview.skipped_items,
-                inventory.warnings.join("; ")
-            ),
+                    warnings.join("; ")
+                )
+            },
             &unsupported.join("; "),
         )?;
         Ok((run, imported_scenes))
@@ -9831,6 +9928,40 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
+    fn staged_import_applies_project_unicode_policy_and_records_feedback() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Imported"), "Imported").unwrap();
+        let mut policy = app.unicode_hygiene_policy().unwrap();
+        policy.default = story_core::unicode_hygiene::UnicodeInputPolicy::Normalise;
+        app.set_unicode_hygiene_policy(&policy).unwrap();
+        let source = dir.path().join("source.txt");
+        fs::write(&source, b"First\r\nSecond").unwrap();
+        let staging = story_import::ManuscriptStaging {
+            source_type: story_import::SourceType::PlainText,
+            source_path: source.display().to_string(),
+            source_fingerprint: format!("{:x}", Sha256::digest(fs::read(&source).unwrap())),
+            title: "Source book".into(),
+            units: vec![story_import::ManuscriptUnit {
+                source_document_id: "source.txt:unit:0".into(),
+                title: "Opening".into(),
+                heading_level: None,
+                body_markdown: "First\r\nSecond".into(),
+                unsupported: Vec::new(),
+            }],
+            warnings: Vec::new(),
+            unsupported: Vec::new(),
+        };
+
+        let (run, scenes) = app.import_staged_manuscript(&staging).unwrap();
+
+        assert_eq!(app.load_scene_text(scenes[0]).unwrap().0, "First\nSecond");
+        assert_eq!(fs::read(&source).unwrap(), b"First\r\nSecond");
+        let summary = app.get_import_run_summary(run).unwrap();
+        assert_eq!(summary.status, "completed");
+        assert!(summary.warnings.contains("Unicode import policy applied 1"));
+    }
+
+    #[test]
     fn text_and_org_staging_import_into_scenes_without_touching_source_files() {
         let dir = tempfile::tempdir().unwrap();
         let plain = dir.path().join("outside.txt");
@@ -9957,7 +10088,11 @@ unexpected_prose = "must not be silently discarded"
         .unwrap();
         fs::write(
             scene_files.join("content.rtf"),
-            r#"{\rtf1\ansi Élodie entered.\par # Not a heading\par - Not a list item\par > Not a quotation\par `Not code`\par 1. Not a numbered list\par {\field{\*\fldinst HYPERLINK "https://example.org/source"}{\fldrslt source}} {\pict\pngblip\picw1\pich1 89504e470d0a1a0a}}"#,
+            concat!(
+                r#"{\rtf1\ansi Élodie"#,
+                "\u{200b}",
+                r#" entered.\par # Not a heading\par - Not a list item\par > Not a quotation\par `Not code`\par 1. Not a numbered list\par {\field{\*\fldinst HYPERLINK "https://example.org/source"}{\fldrslt source}} {\pict\pngblip\picw1\pich1 89504e470d0a1a0a}}"#
+            ),
         )
         .unwrap();
         fs::write(
@@ -10026,7 +10161,7 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         assert_eq!(scenes.len(), 2);
         let imported_scene_text = app.load_scene_text(scenes[0]).unwrap().0;
-        assert!(imported_scene_text.contains("Élodie entered."));
+        assert!(imported_scene_text.contains("Élodie\u{200b} entered."));
         assert!(imported_scene_text.contains(r"\# Not a heading"));
         assert!(imported_scene_text.contains(r"\- Not a list item"));
         assert!(imported_scene_text.contains(r"\> Not a quotation"));
@@ -10064,7 +10199,7 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         let compiled = String::from_utf8(compiled.bytes).unwrap();
         assert!(!compiled.contains("Chapter introduction."));
-        assert!(compiled.contains("Élodie entered."));
+        assert!(compiled.contains("Élodie\u{200b} entered."));
         let scene = app.get_scene(scenes[0]).unwrap();
         assert_eq!(scene.scene.status, SceneStatus::Imported);
         assert_eq!(scene.scene.synopsis, "The door opens");
@@ -10101,6 +10236,7 @@ unexpected_prose = "must not be silently discarded"
         assert_eq!(summary.source_items, 5);
         assert_eq!(summary.provenance_records, 7);
         assert_eq!(summary.status, "incomplete");
+        assert!(summary.warnings.contains("Unicode review:"));
         assert!(
             summary
                 .source_identifier

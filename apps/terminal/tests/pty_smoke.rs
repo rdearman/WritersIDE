@@ -1738,7 +1738,10 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
     .unwrap();
     std::fs::write(
         files.join("scene-id/content.rtf"),
-        r"{\rtf1\ansi The patient blacksmith studied the arrowhead.}",
+        format!(
+            r"{{\rtf1\ansi The patient blacksmith{} studied the arrowhead.}}",
+            '\u{200b}'
+        ),
     )
     .unwrap();
     std::fs::write(

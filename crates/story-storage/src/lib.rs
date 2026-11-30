@@ -983,6 +983,8 @@ pub struct ImportRunSummary {
     pub status: String,
     pub source_items: u64,
     pub provenance_records: u64,
+    pub warnings: String,
+    pub unsupported: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1414,7 +1416,7 @@ impl ProjectStore {
 
     pub fn get_import_run_summary(&self, id: ImportRunId) -> Result<ImportRunSummary> {
         self.conn.query_row(
-            "SELECT r.source_type,r.source_identifier,r.source_fingerprint,r.status,(SELECT count(*) FROM import_source_item i WHERE i.run_id=r.id),(SELECT count(*) FROM entity_provenance p JOIN import_source_item i ON i.id=p.source_item_id WHERE i.run_id=r.id) FROM import_run r WHERE r.id=?1",
+            "SELECT r.source_type,r.source_identifier,r.source_fingerprint,r.status,(SELECT count(*) FROM import_source_item i WHERE i.run_id=r.id),(SELECT count(*) FROM entity_provenance p JOIN import_source_item i ON i.id=p.source_item_id WHERE i.run_id=r.id),r.warnings,r.unsupported FROM import_run r WHERE r.id=?1",
             [id.to_string()],
             |row| Ok(ImportRunSummary {
                 id,
@@ -1424,6 +1426,8 @@ impl ProjectStore {
                 status: row.get(3)?,
                 source_items: row.get::<_, i64>(4)? as u64,
                 provenance_records: row.get::<_, i64>(5)? as u64,
+                warnings: row.get(6)?,
+                unsupported: row.get(7)?,
             }),
         ).map_err(Into::into)
     }
