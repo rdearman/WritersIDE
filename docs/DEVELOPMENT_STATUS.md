@@ -1,5 +1,26 @@
 # Writer's IDE Development Status
 
+## Latest frozen candidate — Alpha UAT 57 — 30 November 2026
+
+Alpha UAT 57 is frozen from clean commit
+`274cf24a7cb566a8ce516dbff8c07068879f9060` at
+`test-builds/alpha-uat-57-274cf24/`. Launch from the repository root with:
+
+```sh
+./test-builds/alpha-uat-57-274cf24/run.sh
+```
+
+The bundle contains isolated preferences and disposable synthetic fiction and
+non-fiction projects. Its checklist covers focused-pane external-file opening,
+internal clipboard transfer, scratch-buffer preservation, independent
+manuscript buffers, application-created review panes and terminal resizing.
+The release build and 80×24 PTY launch/resume/exit smoke passed; both sample
+databases pass `PRAGMA integrity_check`, and every bundle file is covered by
+`SHA256SUMS`. Full regression, warnings-denied Clippy and formatting passed on
+the code-identical `f66fae5` revision; the later frozen commits contain
+documentation updates only. Human acceptance remains open. Alpha UAT 55 and 56
+are the only older numbered bundles retained.
+
 ## Latest frozen candidate — Alpha UAT 56 — 30 November 2026
 
 Alpha UAT 56 is frozen from clean commit `423a002d1b7ff61f171f8a07882b8d795537ee41`
