@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — independent-pane outline move workflow — 30 November 2026
+
+The production three-pane PTY now completes the core U47-09 journey: keep the
+unified Outline in pane 1, edit distinct scenes in panes 2 and 3, copy across
+their buffers, move both scenes through Outline > Move To into Chapter Six,
+save, close, reopen, and verify scene IDs, order, placement and prose. The PTY
+also verifies the two editor panes still point to those same scenes after the
+structural moves. This exposed a selection-index mismatch after moving a scene
+from tree Outline; selection restoration now uses outline-row identity in that
+view and Scene Cards order in the card view. Cancellation also restores the
+selected scene.
+
+Verification: full serial offline workspace tests passed, including 411
+terminal unit tests, 3 integrated author workflows and 87 production PTYs; one
+protected ArrowMaking corpus PTY was skipped because its opt-in environment
+path was unset. Workspace formatting and warnings-denied Clippy passed. A
+previous full-run prose Move To failure passed in isolation and in the complete
+rerun; the Screen/tmux prefix PTY also passed with the authorised socket
+permission. Human UAT remains open. Alpha UAT 54 is frozen and unchanged.
+Continue with remaining independently focused view parity and contextual
+command availability, then outstanding Issue #78 integration.
+
 ## Current checkpoint — post-render Unicode text validation — 30 November 2026
 
 The production compile paths now scan generated Markdown/plain text/LaTeX and

@@ -39059,6 +39059,16 @@ fn scene_card_ids(s: &AppState) -> Vec<SceneId> {
         .collect()
 }
 
+fn scene_selection_index(s: &AppState, scene: SceneId) -> Option<usize> {
+    match s.workspace {
+        Workspace::Outline => outline_rows(s)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene)),
+        Workspace::Cards => scene_card_ids(s).iter().position(|id| *id == scene),
+        _ => None,
+    }
+}
+
 fn scene_card_ids_for_inclusion(s: &AppState, included: bool) -> Vec<SceneId> {
     let excluded = s
         .app
@@ -42591,10 +42601,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.mode = None;
                     s.prompt.clear();
                     if let Some(scene) = target {
-                        s.selected = scene_card_ids(s)
-                            .iter()
-                            .position(|id| *id == scene)
-                            .unwrap_or(s.selected);
+                        s.selected = scene_selection_index(s, scene).unwrap_or(s.selected);
                     }
                     s.message = "Move Scene cancelled · the scene was not changed".into();
                 }
@@ -42644,10 +42651,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             .count() as u32;
                         s.app.move_scene(scene, chapter.id, position)?;
                         s.refresh()?;
-                        s.selected = scene_card_ids(s)
-                            .iter()
-                            .position(|id| *id == scene)
-                            .unwrap_or(0);
+                        s.selected = scene_selection_index(s, scene).unwrap_or(s.selected);
                         s.message = format!("Moved scene to {}", chapter.title);
                         Ok(())
                     })();
@@ -56064,6 +56068,49 @@ mod tests {
         assert_eq!(
             reloaded.load_scene_text(scene).unwrap().0,
             "The scene stays intact."
+        );
+    }
+
+    #[test]
+    fn outline_scene_move_restores_selection_to_the_same_scene_and_cancel_does_too() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let first_chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let second_chapter = app.create_chapter(None, "Chapter Two", 1).unwrap();
+        let scene = app.create_scene(first_chapter, "Arrival", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene))
+            .unwrap();
+
+        state.start_scene_move().unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.get_scene(scene).unwrap().chapter_id,
+            Some(second_chapter)
+        );
+        assert_eq!(
+            outline_rows(&state)[state.selected],
+            OutlineRow::Scene(scene)
+        );
+
+        state.start_scene_move().unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state.app.get_scene(scene).unwrap().chapter_id,
+            Some(second_chapter)
+        );
+        assert_eq!(
+            outline_rows(&state)[state.selected],
+            OutlineRow::Scene(scene)
         );
     }
 

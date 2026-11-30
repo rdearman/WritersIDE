@@ -2612,8 +2612,22 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
     let reopened = WriterApp::open_project(&project).unwrap();
     let first_after = reopened.get_scene(first).unwrap();
     let second_after = reopened.get_scene(second).unwrap();
-    assert_eq!(first_after.chapter_id, Some(first_chapter));
-    assert_eq!(second_after.chapter_id, Some(first_chapter));
+    let chapter_six = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Chapter Six")
+        .expect("destination chapter survives the author workflow");
+    assert_eq!(first_after.chapter_id, Some(chapter_six.id));
+    assert_eq!(second_after.chapter_id, Some(chapter_six.id));
+    let destination_scenes = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .filter(|record| record.chapter_id == Some(chapter_six.id))
+        .map(|record| record.scene.title)
+        .collect::<Vec<_>>();
+    assert_eq!(destination_scenes, ["Scene One", "Scene Two"]);
     assert!(
         reopened
             .load_scene_text(first)

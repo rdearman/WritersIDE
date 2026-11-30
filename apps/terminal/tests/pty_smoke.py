@@ -776,6 +776,29 @@ def main():
             if not wait_for_screen_fragments((b"Scene One", b"Scene Two", b"Chapter Six"), timeout=3.0):
                 raise AssertionError("the unified Outline lost manuscript structure beside two editors")
 
+            # Complete the approved U47-09 restructuring journey through the
+            # ordinary Outline command: both existing scenes move into the
+            # already-created Chapter Six while their editor panes retain the
+            # same document identities.
+            for scene_title in ("Scene One", "Scene Two"):
+                direction = "up" if scene_title == "Scene Two" else "down"
+                if not move_outline_selection_until(lambda row, title=scene_title: title in row, direction):
+                    raise AssertionError(f"Outline could not select {scene_title} for restructuring")
+                move_start = open_outline_menu()
+                select_visible_menu_item("Move To…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Move", b"Chapter One", b"Chapter Six"), move_start, timeout=3.0):
+                    raise AssertionError(f"Move To did not offer chapter destinations for {scene_title}")
+                os.write(master, b"\x1b[B\r")  # Chapter One → Chapter Six.
+                if not wait_for_screen_fragments((b"Moved scene to Chapter Six",), move_start, timeout=3.0):
+                    raise AssertionError(f"Outline did not confirm moving {scene_title} to Chapter Six")
+
+            if not wait_for_screen_fragments((b"Chapter Six", b"Scene One", b"Scene Two"), timeout=3.0):
+                raise AssertionError("the Outline did not show both scenes under the destination chapter")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("the restructured manuscript was not saved")
+
             for pane_number, scene_title, marker in (
                 (2, "Scene One", "PANE-TWO-EDIT"),
                 (3, "Scene Two", "PANE-THREE-EDIT"),
@@ -792,7 +815,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after the three-pane workflow")
-            print("PTY three-pane author journey passed: interactive outline, two independent editors, cross-pane clipboard and saved prose.")
+            print("PTY three-pane author journey passed: independent editors, cross-pane clipboard, scene moves, and saved prose.")
             return
 
         if split_workspace_switch:
