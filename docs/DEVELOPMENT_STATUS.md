@@ -4529,3 +4529,10 @@ save, spelling correction/dictionary flows, Unicode result navigation, and
 abrupt-exit/SIGHUP recovery. These focused runs do not replace the pending full
 workspace and terminal regression suites. #79 human UAT remains open; no new
 UAT build is claimed.
+
+The terminal binary suite then reported 415 passes and one failure in the
+recursive-window test because that test directly changed stored pane content
+instead of typing into the active editor. The test now enters scratch text
+through the editor cache and the focused regression passes, confirming the
+pane transition persists actual author input. The full production PTY and
+workspace reruns remain pending.

@@ -55779,13 +55779,11 @@ mod tests {
             .find(|pane| pane.layout_id == Some(4))
             .unwrap()
             .pane_id;
-        state
-            .pane_states
-            .additional_mut()
-            .iter_mut()
-            .find(|pane| pane.layout_id == Some(3))
-            .unwrap()
-            .content = "Author scratch text survives reopening.".into();
+        // Type through the active editor cache, as the author does. The focus
+        // transition must checkpoint this text into Pane 3 before activating
+        // Pane 4; mutating the stored record directly would bypass that path.
+        state.editor = vec!["Author scratch text survives reopening.".into()];
+        state.dirty = true;
         assert!(state.focus_manual_pane(4));
         state
             .switch_view_in_focused_window(Workspace::Timeline)
