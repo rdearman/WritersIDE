@@ -29,6 +29,7 @@ fn entity_mentions_lists_confirmed_prose_references_across_scenes() {
         app.confirm_scene_mention(mention.id, MentionEntityKind::Object, &object.to_string())
             .unwrap();
     }
+    drop(app);
     let output = Command::new(env!("CARGO_BIN_EXE_writers-ide"))
         .args([
             "entity-mentions",

@@ -469,7 +469,7 @@ pub struct ProjectStore {
     // Present on ordinary project stores. Internal recovery reopen operations
     // temporarily use an unlocked connection while this store retains the OS
     // lock on the project directory.
-    _project_lock: Option<File>,
+    _project_lock: Option<std::sync::Arc<File>>,
     pre_upgrade_backup: Option<PathBuf>,
 }
 
@@ -569,7 +569,21 @@ fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf
     Ok(destination)
 }
 
-fn acquire_project_lock(root: &Path) -> Result<File> {
+fn acquire_project_lock(root: &Path) -> Result<std::sync::Arc<File>> {
+    static PROJECT_LOCKS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Weak<std::fs::File>>>,
+    > = std::sync::OnceLock::new();
+    let canonical_root = root.canonicalize()?;
+    let locks = PROJECT_LOCKS.get_or_init(Default::default);
+    let mut locks = locks
+        .lock()
+        .map_err(|_| StorageError::Invalid("project lock registry is unavailable".into()))?;
+    if let Some(existing) = locks
+        .get(&canonical_root)
+        .and_then(std::sync::Weak::upgrade)
+    {
+        return Ok(existing);
+    }
     fs::create_dir_all(root.join(".writers-ide"))?;
     let path = root.join(".writers-ide/wide-project.lock");
     let file = OpenOptions::new()
@@ -596,7 +610,11 @@ fn acquire_project_lock(root: &Path) -> Result<File> {
             "exclusive project editing is currently supported on Unix systems only".into(),
         ));
     }
-    Ok(file)
+    // The registry must retain only a Weak reference so the OS lock is
+    // released when the final ProjectStore in this process is dropped.
+    let shared = std::sync::Arc::new(file);
+    locks.insert(canonical_root, std::sync::Arc::downgrade(&shared));
+    Ok(shared)
 }
 
 type CustomFieldStorageColumns = (
@@ -13791,15 +13809,40 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
     #[test]
-    fn one_process_holds_an_exclusive_project_writer_lock() {
+    fn project_writer_lock_child_check() {
+        if let Some(project) = std::env::var_os("WIDE_PROJECT_LOCK_TEST_PATH") {
+            assert!(
+                ProjectStore::open(project).is_err(),
+                "a separate process opened a project already held by WIDE"
+            );
+        }
+    }
+
+    #[test]
+    fn project_writer_lock_is_shared_within_process_and_exclusive_across_processes() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
         let first = ProjectStore::create(&project, "Book").unwrap();
-        let error = match ProjectStore::open(&project) {
-            Ok(_) => panic!("second project writer was allowed"),
-            Err(error) => error,
-        };
-        assert!(error.to_string().contains("already open"));
+        let nested = ProjectStore::open(&project)
+            .expect("same-process project services share the existing OS lock");
+        nested.validate().unwrap();
+        drop(nested);
+
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::project_writer_lock_child_check",
+                "--nocapture",
+            ])
+            .env("WIDE_PROJECT_LOCK_TEST_PATH", &project)
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "separate process did not observe the held project lock\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
         drop(first);
         let reopened = ProjectStore::open(&project).unwrap();
         reopened.validate().unwrap();

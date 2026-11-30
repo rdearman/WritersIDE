@@ -12,6 +12,7 @@ fn replace_preview_emits_proposals_and_does_not_write_manuscript_files() {
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "A cat waits. A cat leaves.")
         .unwrap();
+    drop(app);
 
     let output = Command::new(env!("CARGO_BIN_EXE_writers-ide"))
         .args([
@@ -35,8 +36,9 @@ fn replace_preview_emits_proposals_and_does_not_write_manuscript_files() {
     assert_eq!(preview[0]["replacements"], 2);
     assert_eq!(preview[0]["original"], "A cat waits. A cat leaves.");
     assert_eq!(preview[0]["proposed"], "A fox waits. A fox leaves.");
+    let reopened = WriterApp::open_project(&project_path).unwrap();
     assert_eq!(
-        app.load_scene_text(scene).unwrap().0,
+        reopened.load_scene_text(scene).unwrap().0,
         "A cat waits. A cat leaves."
     );
 }
