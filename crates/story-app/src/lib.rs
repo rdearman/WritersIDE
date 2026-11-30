@@ -616,10 +616,11 @@ fn generated_xml_text(source: &str) -> std::result::Result<String, String> {
     Ok(text)
 }
 
-fn generated_text_payloads_with_pdf_extractor(
+fn generated_text_payloads_with_extractors(
     format: story_document::CompileFormat,
     bytes: &[u8],
     pdf_extractor: &std::ffi::OsStr,
+    ebook_extractor: &std::ffi::OsStr,
 ) -> std::result::Result<Vec<(String, String)>, String> {
     use std::io::Read;
 
@@ -680,12 +681,60 @@ fn generated_text_payloads_with_pdf_extractor(
             Some(text) => Ok(vec![("generated.pdf".into(), text)]),
             None => Ok(Vec::new()),
         },
-        // These formats need additional format-specific text extractors; never
-        // interpret their binary containers as UTF-8 prose.
-        story_document::CompileFormat::Rtf
-        | story_document::CompileFormat::Azw3
-        | story_document::CompileFormat::Mobi => Ok(Vec::new()),
+        story_document::CompileFormat::Rtf => {
+            let text = story_import::extract_rtf_text_for_validation(bytes)
+                .map_err(|error| format!("extract generated RTF text: {error}"))?;
+            Ok(vec![("generated.rtf".into(), text)])
+        }
+        story_document::CompileFormat::Azw3 | story_document::CompileFormat::Mobi => {
+            let extension = format.extension();
+            match generated_kindle_text(bytes, extension, ebook_extractor)? {
+                Some(text) => Ok(vec![(format!("generated.{extension}"), text)]),
+                None => Ok(Vec::new()),
+            }
+        }
     }
+}
+
+fn generated_kindle_text(
+    bytes: &[u8],
+    extension: &str,
+    converter: &std::ffi::OsStr,
+) -> std::result::Result<Option<String>, String> {
+    use std::process::{Command, Stdio};
+
+    let staging = tempfile::Builder::new()
+        .prefix("wide-output-check-")
+        .tempdir()
+        .map_err(|error| format!("create private output-inspection directory: {error}"))?;
+    let input_path = staging.path().join(format!("publication.{extension}"));
+    let output_path = staging.path().join("publication.txt");
+    let config_path = staging.path().join("calibre-config");
+    std::fs::create_dir(&config_path)
+        .map_err(|error| format!("create temporary Calibre settings directory: {error}"))?;
+    std::fs::write(&input_path, bytes)
+        .map_err(|error| format!("stage generated {extension} for local inspection: {error}"))?;
+
+    let output = match Command::new(converter)
+        .arg(&input_path)
+        .arg(&output_path)
+        .env("CALIBRE_CONFIG_DIRECTORY", &config_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("start local ebook-convert: {error}")),
+    };
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(&output_path)
+        .map_err(|error| format!("read local ebook-convert text output: {error}"))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|error| format!("local ebook-convert text is not UTF-8: {error}"))?;
+    Ok(Some(text))
 }
 
 fn generated_pdf_text(
@@ -745,20 +794,40 @@ fn validate_generated_unicode_with_pdf_extractor(
     language: Option<&str>,
     pdf_extractor: &std::ffi::OsStr,
 ) -> Result<()> {
-    let payloads =
-        generated_text_payloads_with_pdf_extractor(artifact.format, &artifact.bytes, pdf_extractor)
-            .map_err(|error| {
-                AppError::Domain(format!("could not validate generated text: {error}"))
-            })?;
+    validate_generated_unicode_with_extractors(
+        artifact,
+        language,
+        pdf_extractor,
+        std::ffi::OsStr::new("ebook-convert"),
+    )
+}
+
+fn validate_generated_unicode_with_extractors(
+    artifact: &mut story_document::CompileArtifact,
+    language: Option<&str>,
+    pdf_extractor: &std::ffi::OsStr,
+    ebook_extractor: &std::ffi::OsStr,
+) -> Result<()> {
+    let payloads = generated_text_payloads_with_extractors(
+        artifact.format,
+        &artifact.bytes,
+        pdf_extractor,
+        ebook_extractor,
+    )
+    .map_err(|error| AppError::Domain(format!("could not validate generated text: {error}")))?;
     if payloads.is_empty() {
-        let message = if artifact.format == story_document::CompileFormat::Pdf {
-            "Generated PDF text was not inspected because the local pdftotext utility is unavailable"
-                .to_owned()
-        } else {
-            format!(
+        let message = match artifact.format {
+            story_document::CompileFormat::Pdf => {
+                "Generated PDF text was not inspected because the local pdftotext utility is unavailable".to_owned()
+            }
+            story_document::CompileFormat::Azw3 | story_document::CompileFormat::Mobi => format!(
+                "Generated {} text was not inspected because the optional local ebook-convert utility is unavailable or could not read the artifact",
+                artifact.format.extension().to_ascii_uppercase()
+            ),
+            _ => format!(
                 "Generated {} text was not inspected because this format has no text extractor",
                 artifact.format.extension().to_ascii_uppercase()
-            )
+            ),
         };
         artifact
             .diagnostics
@@ -8860,7 +8929,13 @@ unexpected_prose = "must not be silently discarded"
             diagnostics: Vec::new(),
         };
 
-        validate_generated_unicode(&mut artifact, Some("en-GB")).unwrap();
+        validate_generated_unicode_with_extractors(
+            &mut artifact,
+            Some("en-GB"),
+            std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
+            std::ffi::OsStr::new("wide-missing-ebook-convert-test-utility"),
+        )
+        .unwrap();
 
         let status = artifact.diagnostics.first().unwrap();
         assert_eq!(status.code, "generated-text-validation-unavailable");
@@ -8869,6 +8944,190 @@ unexpected_prose = "must not be silently discarded"
             story_document::DiagnosticSeverity::Information
         );
         assert!(status.message.contains("MOBI text was not inspected"));
+        assert!(status.message.contains("ebook-convert"));
+    }
+
+    #[test]
+    fn generated_rtf_text_is_scanned_with_the_shared_unicode_policy() {
+        let bytes = br#"{\rtf1\ansi\ansicpg1252 Before\u8203?After}"#;
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Rtf,
+            media_type: story_document::CompileFormat::Rtf.media_type(),
+            bytes: bytes.to_vec(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+
+        validate_generated_unicode(&mut artifact, Some("en-GB")).unwrap();
+
+        let finding = artifact
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == "generated-u200b")
+            .expect("RTF output is decoded before applying the shared Unicode scanner");
+        assert_eq!(finding.generated_file.as_deref(), Some("generated.rtf"));
+        assert!(finding.generated_line.is_some());
+        assert_eq!(artifact.bytes, bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generated_kindle_text_uses_only_the_supplied_local_converter_and_private_staging() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let converter = directory.path().join("ebook-convert");
+        std::fs::write(
+            &converter,
+            "#!/bin/sh\ntest -f \"$1\" || exit 2\nprintf 'A\\342\\200\\213B' > \"$2\"\n",
+        )
+        .unwrap();
+        let mut permissions = std::fs::metadata(&converter).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&converter, permissions).unwrap();
+
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Mobi,
+            media_type: story_document::CompileFormat::Mobi.media_type(),
+            bytes: b"synthetic MOBI bytes".to_vec(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+        validate_generated_unicode_with_extractors(
+            &mut artifact,
+            Some("en-GB"),
+            std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
+            converter.as_os_str(),
+        )
+        .unwrap();
+
+        let finding = artifact
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == "generated-u200b")
+            .expect("extracted Kindle text uses the shared Unicode scanner");
+        assert_eq!(finding.generated_file.as_deref(), Some("generated.mobi"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_kindle_inspection_is_reported_without_discarding_the_publication() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let converter = directory.path().join("ebook-convert");
+        std::fs::write(&converter, "#!/bin/sh\nexit 3\n").unwrap();
+        let mut permissions = std::fs::metadata(&converter).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&converter, permissions).unwrap();
+
+        let original_bytes = b"generated Kindle publication".to_vec();
+        let mut artifact = story_document::CompileArtifact {
+            format: story_document::CompileFormat::Azw3,
+            media_type: story_document::CompileFormat::Azw3.media_type(),
+            bytes: original_bytes.clone(),
+            source_map: Vec::new(),
+            auxiliary_files: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+        validate_generated_unicode_with_extractors(
+            &mut artifact,
+            Some("en-GB"),
+            std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
+            converter.as_os_str(),
+        )
+        .unwrap();
+
+        let status = artifact.diagnostics.first().unwrap();
+        assert_eq!(status.code, "generated-text-validation-unavailable");
+        assert!(status.message.contains("ebook-convert"));
+        assert!(status.message.contains("could not read the artifact"));
+        assert_eq!(artifact.bytes, original_bytes);
+    }
+
+    #[test]
+    fn generated_azw3_text_round_trips_through_local_calibre_when_available() {
+        use std::process::{Command, Stdio};
+
+        if Command::new("pandoc").arg("--version").output().is_err()
+            || Command::new("ebook-convert")
+                .arg("--version")
+                .output()
+                .is_err()
+        {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let expected_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(
+            scene,
+            Some(&expected_hash),
+            "The tiny lighthouse manuscript is ready.",
+        )
+        .unwrap();
+        let epub = app
+            .compile_artifact(story_document::CompileFormat::Epub, false)
+            .unwrap();
+        let source = directory.path().join("source.epub");
+        let azw3_path = directory.path().join("converted.azw3");
+        let config = directory.path().join("calibre-config");
+        std::fs::create_dir(&config).unwrap();
+        std::fs::write(&source, epub.bytes).unwrap();
+        let conversion = Command::new("ebook-convert")
+            .arg(&source)
+            .arg(&azw3_path)
+            .env("CALIBRE_CONFIG_DIRECTORY", &config)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("start local Calibre conversion");
+        assert!(
+            conversion.success(),
+            "local Calibre EPUB-to-AZW3 conversion failed"
+        );
+
+        let bytes = std::fs::read(azw3_path).unwrap();
+        let payloads = generated_text_payloads_with_extractors(
+            story_document::CompileFormat::Azw3,
+            &bytes,
+            std::ffi::OsStr::new("wide-missing-pdftotext-test-utility"),
+            std::ffi::OsStr::new("ebook-convert"),
+        )
+        .unwrap();
+        assert_eq!(payloads.len(), 1);
+        assert!(payloads[0].1.contains("The tiny lighthouse manuscript"));
+    }
+
+    #[test]
+    fn generated_rtf_compilation_scans_the_actual_rendered_artifact() {
+        if std::process::Command::new("pandoc")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let expected_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&expected_hash), "A\u{200b}B")
+            .unwrap();
+
+        let artifact = app
+            .compile_artifact(story_document::CompileFormat::Rtf, false)
+            .unwrap();
+        assert!(artifact.bytes.starts_with(b"{\\rtf"));
+        assert!(artifact.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "generated-u200b"
+                && diagnostic.generated_file.as_deref() == Some("generated.rtf")
+        }));
     }
 
     #[cfg(unix)]

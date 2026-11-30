@@ -4296,6 +4296,24 @@ sandbox socket permissions in the suite, then passed when rerun separately with
 the previously authorised local socket access. Warnings-denied terminal
 Clippy, formatting and diff checks passed.
 
+### Issue #78 — RTF and Kindle publication text inspection — 30 November 2026
+
+Generated RTF text is decoded with the existing RTF import parser and checked
+by the shared language-aware Unicode hygiene scanner. Optional local Calibre
+`ebook-convert` now inspects generated AZW3/MOBI artifacts through isolated
+temporary input, output and configuration paths. If Calibre is absent or
+cannot read an artifact, compilation keeps the publication and emits an
+informational diagnostic instead of claiming the text was checked. No external
+service or mandatory runtime executable was added.
+
+Verification: all 40 `story-import` tests and all 78 `story-app` tests passed,
+including synthetic RTF Unicode, rendered RTF output, fake converter success
+and failure paths, and an actual EPUB-to-AZW3-to-text round trip through local
+Calibre. Workspace warnings-denied Clippy, formatting and diff checks passed.
+MOBI was exercised through the synthetic converter path but has not yet had a
+real-output round-trip. Private three-book regression and human publication
+acceptance remain open.
+
 ### Alpha UAT 40 scene-card identity display — 30 November 2026
 
 The scene-card reference now renders the configured manuscript status label and
