@@ -61,14 +61,36 @@ mkdir -p "$WORK/source" "$BUNDLE"
 git archive "$RESOLVED_COMMIT" | tar -x -C "$WORK/source"
 
 echo "Building WritersIDE from $RESOLVED_COMMIT (offline release workspace build)..."
-(cd "$WORK/source" && CARGO_TARGET_DIR="$WORK/target" cargo build --offline --workspace --release)
+(cd "$WORK/source" && CARGO_TARGET_DIR="$ROOT/target" cargo build --offline --workspace --release)
 
 mkdir -p "$BUNDLE/bin" "$BUNDLE/data/projects" "$BUNDLE/preferences/config" "$BUNDLE/preferences/data"
-install -m 0755 "$WORK/target/release/writers-ide-terminal" "$BUNDLE/bin/writers-ide-terminal"
-install -m 0755 "$WORK/target/release/writers-ide" "$BUNDLE/bin/writers-ide"
+install -m 0755 "$ROOT/target/release/writers-ide-terminal" "$BUNDLE/bin/writers-ide-terminal"
+install -m 0755 "$ROOT/target/release/writers-ide" "$BUNDLE/bin/writers-ide"
 while IFS= read -r -d '' PROJECT; do
   cp -a -- "$PROJECT" "$BUNDLE/data/projects/"
 done < <(find "$SEED/data/projects" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
+
+# Seed the isolated recent-project list so the first-run chooser's ordinary
+# Resume action opens a disposable sample. Do not pass a project on argv:
+# the startup chooser must not try to reopen an already-open project.
+DEFAULT_PROJECT="$BUNDLE/data/projects/The Glassmaker's Compass"
+if [[ ! -f "$DEFAULT_PROJECT/project.toml" ]]; then
+  DEFAULT_PROJECT=$(find "$BUNDLE/data/projects" -mindepth 1 -maxdepth 1 -type f \
+    -name project.toml -printf '%h\n' | sort -V | head -1)
+fi
+if [[ -z "$DEFAULT_PROJECT" || ! -f "$DEFAULT_PROJECT/project.toml" ]]; then
+  echo "No sample project is available to seed the UAT startup chooser" >&2
+  exit 1
+fi
+python3 - "$BUNDLE/preferences/config/writers-ide/recent-projects.json" "$DEFAULT_PROJECT" <<'PY'
+import json, pathlib, sys
+destination = pathlib.Path(sys.argv[1])
+destination.parent.mkdir(parents=True, exist_ok=True)
+destination.write_text(
+    json.dumps({"version": 1, "paths": [str(pathlib.Path(sys.argv[2]).resolve())]}, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
 
 cat > "$BUNDLE/run.sh" <<'EOF'
 #!/bin/sh
@@ -78,8 +100,7 @@ export XDG_CONFIG_HOME="$BUNDLE_DIR/preferences/config"
 export XDG_DATA_HOME="$BUNDLE_DIR/preferences/data"
 export HOME="$BUNDLE_DIR/data/projects"
 cd "$BUNDLE_DIR/data/projects"
-PROJECT=${1:-"The Glassmaker's Compass"}
-exec "$BUNDLE_DIR/bin/writers-ide-terminal" "$PROJECT"
+exec "$BUNDLE_DIR/bin/writers-ide-terminal"
 EOF
 chmod 0755 "$BUNDLE/run.sh"
 
@@ -89,7 +110,7 @@ cat > "$BUNDLE/UAT-CHECKLIST.md" <<EOF
 Build source: $RESOLVED_COMMIT (Linux x86_64). This bundle has isolated
 HOME, preferences and writable copies of the synthetic sample projects.
 
-- [ ] Launch with ./run.sh; verify the startup chooser and sample project.
+- [ ] Launch with ./run.sh; choose Resume Last Project and verify the sample project.
 - [ ] Create or import a temporary project; write, autosave, explicitly save,
       close and reopen it.
 - [ ] Open the outline and manuscript in independent panes; test pane focus,
