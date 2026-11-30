@@ -1,0 +1,47 @@
+name: Rust CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Format, Clippy, workspace tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Workspace regression suite
+        run: cargo test --workspace -- --test-threads=1
+
+  release-package-smoke:
+    name: Reproducible UAT package smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch locked dependencies for the offline packager
+        run: cargo fetch --locked
+      - name: Build isolated UAT bundle from committed source
+        run: |
+          output="$(mktemp -d "${RUNNER_TEMP}/wide-uat-ci.XXXXXX")"
+          ./tools/package_uat.sh --number 999 --commit "$GITHUB_SHA" --output-root "$output"
+          bundle=$(find "$output" -mindepth 1 -maxdepth 1 -type d -name 'alpha-uat-999-*' -print -quit)
+          test -n "$bundle"
+          (cd "$bundle" && sha256sum --check SHA256SUMS)

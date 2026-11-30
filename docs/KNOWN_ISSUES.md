@@ -1,58 +1,80 @@
-# Current known defects and incomplete v1.0 requirements
+# Outstanding v1.0 requirements and known defects
 
-Updated 30 November 2026. This is an implementation handover, not a change to
-the approved v1.0 scope. Human acceptance remains distinct from test results.
+Status snapshot: 30 November 2026. This is an implementation handover, not a
+change to scope. “Automated evidence” is not author acceptance; #44 and other
+acceptance gates remain open until the author records acceptance. The GitHub
+issue is the source for full acceptance text and later amendments.
 
-## Current priority blockers
+## Priority blockers and acceptance dependencies
 
-- **Pane architecture (#79):** The UAT 58 unregistered Scenes sidebar is now
-  migrated into a numbered, mouse-focusable Outline pane. Spell review now
-  retains focus while the manuscript follows/highlights the finding. However,
-  `AppState` still owns a live editor cache alongside `PaneState`; pane 1 is
-  still privileged by compatibility helpers, and focus transitions still
-  synchronize editor state. The architecture is improved at the reported
-  surface but is not yet the fully buffer-owned/equal-pane target. Windows
-  Terminal over SSH prefix delivery still needs author-side verification.
-- **Spell-check (#33):** Finding navigation/correction and focus retention have
-  production PTY coverage; the complete approved Word-style interactive review
-  pane, suggestions/actions/count and language behaviour remain incomplete.
-- **Project migrations:** older schema upgrades now create and verify a
-  timestamped sibling rollback copy before applying migrations. Test recovery
-  from that copy with older application versions.
-- **Concurrent writers:** Unix project writer locking is implemented in
-  `ProjectStore`; a production PTY now verifies that launching an already
-  locked project exits with plain recovery guidance rather than a Rust debug
-  error. Continue validating lock behavior through terminal/CLI lifecycles,
-  recovery, and process termination.
-- **Authoring latency:** session snapshots no longer read/count every scene;
-  a lightweight identity/placement query is used and session writes are
-  bounded. A production PTY test verifies manuscript autosave during sustained
-  typing. Representative large-project latency still needs measurement. The
-  120-paragraph key-event stress unit test exceeded 60 seconds during the
-  latest broad terminal run and was excluded from its rerun; investigate its
-  runtime separately rather than treating that run as fully passing.
-- **Test stability:** the latest full production PTY run reported one
-  previous-position boundary feedback failure which passed in isolation. The
-  PTY now waits for the command palette and types each command before
-  confirmation; its targeted regression passes. A full-suite rerun is still
-  needed to establish load-safe reliability.
-  The other PTY failure was a test retaining its own project lock while
-  launching a second WIDE process; the test now drops that verification handle
-  and passes independently.
+| Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
+|---|---|---|---|
+| P0 | [#79](https://github.com/rdearman/WritersIDE/issues/79) | Complete equal-pane architecture. Remove primary/secondary compatibility routing and duplicated editor ownership; every displayed working view must be registered, numbered, independently focusable, and share one geometry for rendering and mouse focus. Focus changes must not save, reload, copy, or swap document state. | UAT 58 Scenes pane defect was fixed at the rendered surface and PTY covers mouse plus Ctrl+Backslash focus. Remaining AppState editor cache, pane-1 compatibility and focus synchronization mean the architecture is not complete. Continue the bounded state-ownership refactor; verify every actual pane type and preserve mouse-click focus. Windows Terminal/SSH prefix input still needs author verification. |
+| P0 | [#44](https://github.com/rdearman/WritersIDE/issues/44) | Human release gate: coherent author workflows, regression evidence, known limitations and author acceptance. | Automated checks do not close this issue. Keep open pending author-led acceptance. |
+| P0 | [#53](https://github.com/rdearman/WritersIDE/issues/53) | Reliable Scrivener import through the normal UI; preserve hierarchy, identities, prose, metadata, assets and source inclusion semantics; open an immediately editable project. | Backend and selected production PTY import paths exist. Retest representative nested/private source projects and complete import→edit→save→reopen→compile. Historical EPUB differences remain unresolved and are not authoritative for current source text. |
+| P0 | [#55](https://github.com/rdearman/WritersIDE/issues/55), [#20](https://github.com/rdearman/WritersIDE/issues/20), [#68](https://github.com/rdearman/WritersIDE/issues/68) | One usable hierarchical manuscript outliner for chapters, sections, scenes and direct prose. Preserve inclusion, metadata, ordering, identity, branch operations and recovery. | Core hierarchy and authoring operations are implemented with partial PTY coverage. Verify all node types and transitions, empty structural nodes, branch moves/deletion/recovery, persistence and included-content output. |
+| P0 | [#7](https://github.com/rdearman/WritersIDE/issues/7), [#73](https://github.com/rdearman/WritersIDE/issues/73) | Faithful import-to-publication, inspectable profiles, manuscript order/inclusion, valid output formats and useful diagnostics. | Real corpus harness and EPUBCheck are available. Historical output comparisons still contain material differences; classify source revision, compile settings and WIDE defects; obtain human visual acceptance. |
+| P0 | [#70](https://github.com/rdearman/WritersIDE/issues/70), [#63](https://github.com/rdearman/WritersIDE/issues/63), [#46](https://github.com/rdearman/WritersIDE/issues/46) | Durable save/autosave, bounded loss window, temporary project promotion, recovery, atomic recoverable structural removal and safe project lifecycle. | Two-second bounded editor autosave, temporary project promotion and Unix exclusive writer lock are implemented with focused tests. Full continuous-typing, crash/reopen, process-lock, save-as and recovery drills remain required; migration rollback needs restore verification. |
+| P1 | [#33](https://github.com/rdearman/WritersIDE/issues/33), [#15](https://github.com/rdearman/WritersIDE/issues/15) | Offline multilingual spelling/grammar and compiler-style manuscript diagnostics. Spell review must retain focus while the manuscript follows/highlights the finding; correction, ignore, dictionary and next/previous actions belong in the interactive workflow. | PTY covers selected spelling navigation/correction and focus retention, but the approved Word-style review pane, suggestions/count/language workflow remains incomplete. |
 
-## Remaining v1.0 work
+## Independent audit findings to carry into implementation
 
-- Verify all approved pane/buffer invariants across actual registered views and
-  eliminate incompatible primary/secondary routing without losing functionality.
-- Prove bounded autosave under continuous typing through the production event
-  loop and verify crash/reopen recovery.
-- Backup and restore an older-schema project before migration; verify rollback.
-- Exercise project creation/import, editing, structural changes, search/replace,
-  clipboard, independent panes, spell review, compile/export and recovery as
-  complete production terminal journeys.
-- Resolve current Scrivener import, profile and publication-fidelity findings;
-  human visual publication acceptance remains open.
-- Verify the exclusive writer lock on all supported runtime platforms and
-  provide a plain actionable message when a project is already open.
-- Update issue statuses only with tested evidence; retain #44/#79 and all
-  other human acceptance gates until the author accepts them.
+The eight reports in [`audit/`](audit/) review committed revision
+`33cd407c97c74f1b9c494fefcc5a6c2c9009191f`. Confirmed source defects are not
+all confirmed runtime failures; retain the distinction below.
+
+| Classification | Finding | Existing scope / next action |
+|---|---|---|
+| Confirmed architectural defect | Live editor text/undo state is in `AppState` as well as pane state; pane 1 and primary/secondary compatibility paths persist; focus checkpoints and reloads editor state. | #79: migrate to document-identity keyed shared buffers and per-pane view state; remove compatibility routes incrementally with exact workflow regressions. |
+| Confirmed architectural defect | Legacy view/layout state coexists with recursive layout; some views have promotion/synchronisation paths. | #79/#25: move all working views into one registry/lifecycle/geometry path and reuse it for rendering and hit testing. |
+| Confirmed portability defect | Non-Unix project locking rejects project open. | #23 / existing portability scope: implement and test OS-level exclusive locking for supported platforms; Linux-only check is not portability acceptance. |
+| Confirmed release-process defect | No repository-controlled CI workflow existed at the audited revision. | #44/#59/#76: add repeatable formatting, warnings-denied Clippy, full workspace tests and isolated package smoke. |
+| Confirmed package safety defects | Prior implementation pruned writable bundles, copied mutable samples from previous builds, built at final destination without staging/atomic promotion, and did not run a packaged launch smoke. | Packaging corrections are in progress in `tools/package_uat.sh`; verify from an empty output root before marking complete. Never delete or overwrite an existing bundle. |
+| Confirmed requirement-management defect | The exact SRS v0.1 source is not in the current checkout; its v0.2 addendum and phase report identify it as supplied in the original project brief. | The author confirms it was supplied. Recover the exact source text from the original project material and check it in verbatim; do not reconstruct it from the addendum. |
+| Measured performance evidence | The 120-paragraph/7,450-character key-handler stress test now completes in 20.65s in isolation; key-handling batches are about 4.9–5.1s/30 paragraphs and save/reopen about 0.04–0.05s. | Keep the test in full regression. This measures unit key dispatch and storage, not terminal event-loop/render latency; establish a production PTY measurement separately. |
+| Suspected, not reproduced | ZIP member reads may have no aggregate decompression/parser resource budget; path validation has a check/use interval for hostile local filesystem actors. | #53/import safety: add bounded resource tests. Path-race work needs reproduction/risk assessment; do not report either as an exploited vulnerability. |
+| Unverified | Cross-process write interleaving and sustained real-terminal responsiveness were not reproduced by the audit. | Preserve hash conflicts and journals; add deterministic concurrency tests. Do not claim either data-loss defect or multi-writer safety without evidence. |
+| Environment-blocked | `cargo audit --no-fetch` could not access a cached RustSec database. | Run a current advisory review in a network-enabled environment; unavailable is not pass. |
+
+## Remaining approved v1.0 work register
+
+The issue identifiers below link requirements to their existing GitHub records;
+they do not imply that a feature is absent in every part. Audit the linked
+acceptance criteria before changing code. A workflow is not complete until its
+production interface, visible result, persisted result and restart behaviour
+have been exercised.
+
+| Workstream | Existing issues | Outstanding completion evidence |
+|---|---|---|
+| Project creation, temporary workspaces, open/recent/save/save-as/close/recovery | [#37](https://github.com/rdearman/WritersIDE/issues/37), [#38](https://github.com/rdearman/WritersIDE/issues/38), [#46](https://github.com/rdearman/WritersIDE/issues/46), [#52](https://github.com/rdearman/WritersIDE/issues/52), [#53](https://github.com/rdearman/WritersIDE/issues/53) | New fiction and non-fiction; immediate editing; first Save/Save As; close Save/Discard/Cancel; crash recovery; atomic WIDE-project opening; no destructive import or source mutation. |
+| Pane/workspace architecture, layout and navigation | [#25](https://github.com/rdearman/WritersIDE/issues/25), [#37](https://github.com/rdearman/WritersIDE/issues/37), [#54](https://github.com/rdearman/WritersIDE/issues/54), [#77](https://github.com/rdearman/WritersIDE/issues/77), [#79](https://github.com/rdearman/WritersIDE/issues/79) | Every displayed working pane uses one registry/layout/focus identity; Ctrl+Backslash+Tab and pane number, mouse focus, shared-buffer behavior, pane ownership lifecycle, preserved layout and no focus-triggered content migration. |
+| Keyboard, menus, contextual controls and commands | [#31](https://github.com/rdearman/WritersIDE/issues/31), [#40](https://github.com/rdearman/WritersIDE/issues/40), [#54](https://github.com/rdearman/WritersIDE/issues/54), [#76](https://github.com/rdearman/WritersIDE/issues/76), [#77](https://github.com/rdearman/WritersIDE/issues/77) | One documented key notation/dispatch model; ordinary actions available as named menus; no internal command syntax in routine UI; preserve contextual F6 and remove superseded pane bindings; verify real terminal input and visible effect. |
+| Editor, selection, clipboard, rendering, undo and navigation | [#31](https://github.com/rdearman/WritersIDE/issues/31), [#48](https://github.com/rdearman/WritersIDE/issues/48), [#61](https://github.com/rdearman/WritersIDE/issues/61), [#78](https://github.com/rdearman/WritersIDE/issues/78) | Long-document cursor/viewport; Unicode display columns, tabs and formatting marks; shared internal clipboard across panes and external read-only text; undo scope; search/replace; preservation of selections and edits through focus/save/reopen. |
+| Hierarchy and planning model | [#20](https://github.com/rdearman/WritersIDE/issues/20), [#55](https://github.com/rdearman/WritersIDE/issues/55), [#68](https://github.com/rdearman/WritersIDE/issues/68), [#80](https://github.com/rdearman/WritersIDE/issues/80) | Generic rename/move/type conversion/inclusion/status/delete/duplicate, safe descendant handling, bulk insertion, prose-bearing nodes, direct metadata inspection, single-selection extract/import; any bulk splitting beyond #80’s approved immediate scope awaits author review. |
+| Proofreading, research and diagnostics | [#15](https://github.com/rdearman/WritersIDE/issues/15), [#26](https://github.com/rdearman/WritersIDE/issues/26), [#33](https://github.com/rdearman/WritersIDE/issues/33), [#57](https://github.com/rdearman/WritersIDE/issues/57) | Interactive navigable results with source ranges, focus-retaining spell review, offline dictionaries/language inheritance, custom dictionary, read-only external files in independent panes, references and actionable diagnostics. |
+| Scrivener fidelity and publication profiles | [#6](https://github.com/rdearman/WritersIDE/issues/6), [#7](https://github.com/rdearman/WritersIDE/issues/7), [#35](https://github.com/rdearman/WritersIDE/issues/35), [#53](https://github.com/rdearman/WritersIDE/issues/53), [#60](https://github.com/rdearman/WritersIDE/issues/60), [#64](https://github.com/rdearman/WritersIDE/issues/64), [#66](https://github.com/rdearman/WritersIDE/issues/66), [#67](https://github.com/rdearman/WritersIDE/issues/67), [#73](https://github.com/rdearman/WritersIDE/issues/73) | Per-format compile inclusion/layout/numbering/separators; front/back matter selection; private planning exclusion; tables/assets/links/notes; valid and faithful EPUB/DOCX/PDF; regenerate all three controlled books after relevant repairs; no private assets or manuscript leakage. |
+| Preferences, status configuration, metrics and command profiles | [#5](https://github.com/rdearman/WritersIDE/issues/5), [#32](https://github.com/rdearman/WritersIDE/issues/32), [#61](https://github.com/rdearman/WritersIDE/issues/61), [#74](https://github.com/rdearman/WritersIDE/issues/74) | Persistent discoverable settings; configurable ordered manuscript statuses; keyboard profiles without hidden conflicts; accurate statistics/targets/forecasting policy and correct project reopen behavior. |
+| Backups, revisions, migrations and project integrity | [#38](https://github.com/rdearman/WritersIDE/issues/38), [#55](https://github.com/rdearman/WritersIDE/issues/55), [#63](https://github.com/rdearman/WritersIDE/issues/63), [#70](https://github.com/rdearman/WritersIDE/issues/70) | Verified backup/restore drills, pre-migration rollback copy, cross-process lock, bounded autosave under continuous input, crash injection and content/identity recovery for scenes and direct prose alike. |
+| Regression, documentation and release acceptance | [#44](https://github.com/rdearman/WritersIDE/issues/44), [#59](https://github.com/rdearman/WritersIDE/issues/59), [#76](https://github.com/rdearman/WritersIDE/issues/76), [#77](https://github.com/rdearman/WritersIDE/issues/77) | Complete production PTY author journeys; synthetic public tests; protected local manuscript corpus; full suite with no unexplained exclusions; reproducible isolated UAT package; known issues and human acceptance status current. |
+
+## Current verified checkpoint and next actions
+
+- Current source is recorded in `docs/DEVELOPMENT_STATUS.md`; confirm
+  `git rev-parse HEAD` before using an old candidate.
+- The last frozen candidate is Alpha UAT 59. Its source is immutable, but its
+  sample projects are writable author data and must not be copied over or
+  removed automatically.
+- Prior full PTY execution had two timing/test-setup failures that passed
+  individually after focused repairs. A full rerun is still required.
+- The 120-paragraph sustained-key-editing test previously exceeded 60 seconds,
+  then passed in 20.65 seconds after per-key dispatch/allocation optimisations.
+  It remains in the full suite; profile production redraw and input latency
+  separately before claiming real-terminal responsiveness.
+- `gh auth status` currently reports the stored GitHub token invalid. Git
+  transport push may still work; issue status/comment updates require restoring
+  GitHub CLI authentication.
+
+Immediate sequence: secure and test packaging; measure/fix the sustained
+typing path; run formatting, warnings-denied Clippy, the complete workspace
+suite and full production PTYs; commit and push; then continue the incomplete
+equal-pane state-ownership work under #79. Keep human acceptance issues open.

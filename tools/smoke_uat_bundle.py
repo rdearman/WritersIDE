@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Launch an isolated UAT bundle, open its sample, and exit through the UI."""
+
+import importlib.util
+import pathlib
+import pty
+import select
+import signal
+import struct
+import fcntl
+import os
+import sys
+import termios
+import time
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: smoke_uat_bundle.py BUNDLE_DIRECTORY")
+    bundle = pathlib.Path(sys.argv[1]).resolve()
+    source_root = pathlib.Path(__file__).resolve().parents[1]
+    smoke_path = source_root / "apps/terminal/tests/pty_smoke.py"
+    spec = importlib.util.spec_from_file_location("wide_pty_smoke", smoke_path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"Cannot load terminal snapshot helper: {smoke_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    projects = sorted(path for path in (bundle / "data/projects").iterdir() if (path / "project.toml").is_file())
+    if not projects:
+        raise SystemExit("UAT smoke: no bundled sample project was found")
+    import tomllib
+
+    expected_title = tomllib.loads((projects[0] / "project.toml").read_text(encoding="utf-8"))["title"]
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ["TERM"] = "xterm-256color"
+        os.execv(str(bundle / "run.sh"), [str(bundle / "run.sh")])
+
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 100, 0, 0))
+    captured = bytearray()
+
+    def pump(timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([fd], [], [], min(0.1, deadline - time.monotonic()))
+            if ready:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    return False
+                if not chunk:
+                    return False
+                captured.extend(chunk)
+                if len(captured) > 4_000_000:
+                    del captured[:-2_000_000]
+        return True
+
+    def screen() -> list[str]:
+        return module.terminal_snapshot(bytes(captured), 28, 100)
+
+    try:
+        if not pump(12):
+            raise AssertionError("application exited before showing the startup chooser")
+        if not any("Resume Last Project" in line for line in screen()):
+            raise AssertionError(f"startup chooser not visible: {screen()!r}")
+        os.write(fd, b"\r")
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if not pump(0.15):
+                raise AssertionError("application exited before opening the bundled sample")
+            if any(expected_title in line for line in screen()):
+                break
+        else:
+            raise AssertionError(f"sample title {expected_title!r} not visible: {screen()!r}")
+
+        os.write(fd, b"\x11")  # Ctrl+Q, the normal application quit command.
+        if pump(10):
+            raise AssertionError("application did not exit after Ctrl+Q")
+        waited, status = os.waitpid(pid, 0)
+        if waited != pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+            raise AssertionError(f"application did not exit cleanly (wait status {status})")
+        print(f"UAT PTY smoke passed: chooser → {expected_title} → clean Ctrl+Q exit")
+    finally:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    main()

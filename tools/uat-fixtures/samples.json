@@ -1,0 +1,15 @@
+{
+  "fiction": {
+    "directory": "The Lantern at Low Tide",
+    "title": "The Lantern at Low Tide",
+    "chapter": "Chapter One",
+    "scene": "The Harbour Steps",
+    "text": "At low tide, Mara found a brass lantern beneath the harbour steps. Its blue glass shimmered as the evening boats returned. She carried it to the old keeper, who recognised the mark on its handle.\n"
+  },
+  "nonfiction": {
+    "directory": "A Field Guide to Tidal Gardens",
+    "title": "A Field Guide to Tidal Gardens",
+    "chapter": "Reading the Shore",
+    "text": "Begin at the upper shore, where salt-tolerant plants take root beyond the reach of most tides. Record the time, weather and waterline before comparing one visit with the next.\n"
+  }
+}

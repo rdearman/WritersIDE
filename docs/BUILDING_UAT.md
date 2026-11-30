@@ -1,40 +1,75 @@
-# Building and launching an isolated Alpha UAT bundle
+# Building and launching an independent UAT bundle
 
-From the repository root, with the desired changes committed and the local
-Cargo cache available, build the next numbered Linux bundle with:
+This procedure is self-contained and does not need an existing Alpha bundle.
+It builds a committed revision from a clean Git archive, generates two pristine
+synthetic projects from `tools/uat-fixtures/samples.json` with the bundled
+production CLI, and puts writable project copies and preferences inside the
+isolated distribution.
+
+## Build
+
+From the repository root, with the Rust toolchain and local Cargo cache ready:
 
 ```sh
+cargo fmt --all -- --check
+cargo clippy --offline --workspace --all-targets -- -D warnings
+cargo test --offline --workspace -- --test-threads=1
 ./tools/package_uat.sh
 ```
 
-The script builds the committed `HEAD` from a clean Git archive using
-`cargo build --offline --workspace --release`, reusing the ignored repository
-`target/` build cache. It takes synthetic sample
-projects from the newest existing numbered Alpha bundle, creates isolated
-HOME and preference directories, writes a launcher and checklist, validates
-the sample SQLite databases, and creates/checks `SHA256SUMS` for immutable
-package files. Writable sample projects and preferences are excluded so normal
-UAT editing does not invalidate these distribution checksums. It refuses to
-overwrite an existing bundle. After a successful default packaging run it
-retains the new bundle and no more than the two newest older numbered bundles.
-
-To choose a number, source revision, sample seed or temporary output location:
+The packaging script builds the current committed `HEAD` with:
 
 ```sh
-./tools/package_uat.sh --number 59 --commit HEAD
-./tools/package_uat.sh --number 59 --commit 0123456789abcdef --seed test-builds/alpha-uat-58-0da5bbb
-./tools/package_uat.sh --number 900 --commit HEAD --output-root /tmp/wide-uat-test
+cargo build --offline --workspace --release
 ```
 
-The exact bundle path is printed by the script. Launch the isolated startup
-chooser from the repository root with:
+It uses a private temporary Cargo target directory, validates both sample SQLite
+databases and the immutable-file SHA-256 manifest, then launches the packaged
+application in a Linux PTY. The smoke check selects **Resume Last Project**,
+confirms the sample title is visible, exits with Ctrl+Q and rechecks checksums.
+Only after all checks pass does the script atomically promote its staging
+directory to `test-builds/alpha-uat-N-COMMIT/`.
+
+To package a specific committed revision or output directory:
 
 ```sh
-./test-builds/alpha-uat-59-COMMIT/run.sh
+./tools/package_uat.sh --number 60 --commit HEAD
+./tools/package_uat.sh --number 900 --commit HEAD --output-root /tmp/wide-uat
 ```
 
-The isolated recent-project list is seeded with a disposable sample, so choose
-**Resume Last Project** from the startup chooser. Use **Open Project** to choose
-another bundled sample. The launcher keeps all application preferences and
-project writes inside that bundle. It does not use or modify the author's
-regular WIDE configuration or private regression fixtures.
+The number is selected automatically by default. `--output-root` can point to
+an empty directory; no prior Alpha build is required. An exclusive lock
+prevents concurrent package runs. A failed build removes only its private
+staging/work directories and leaves no numbered candidate. Existing bundles
+are never overwritten or removed automatically.
+
+## Launch and verify
+
+Use the exact path printed by the successful build:
+
+```sh
+./test-builds/alpha-uat-N-COMMIT/run.sh
+```
+
+The first-run chooser is preselected with a disposable generated sample.
+Choose **Resume Last Project** to open it. Project edits and preferences remain
+inside that UAT bundle; do not treat its sample projects as a backup location.
+
+Check the immutable package files at any time with:
+
+```sh
+cd test-builds/alpha-uat-N-COMMIT
+sha256sum --check SHA256SUMS
+```
+
+Mutable project data and preferences are deliberately outside that checksum
+manifest so ordinary authoring does not invalidate it. Validate project data
+separately with `sqlite3 'file:path/to/story.db?mode=ro' 'PRAGMA integrity_check;'`.
+
+## Bundle retention and safety
+
+Packaging does not perform retention cleanup. Previous bundles may contain
+author-created projects and are never deleted by the script. If disk space is
+needed, first inspect every bundle and copy any projects the author wants to
+keep to a separate verified location; only then remove a specific confirmed
+disposable bundle manually. Never use a wildcard `rm -rf` over `test-builds`.

@@ -1,5 +1,50 @@
 # Writer's IDE Development Status
 
+## Active handover — packaging safety and v1.0 authoring baseline — 30 November 2026
+
+Current corrective task: replace the unsafe UAT package workflow. The previous
+script copied from a used Alpha, deleted older Alpha directories automatically,
+created the final candidate before verification, and had a too-shallow fallback
+search for `project.toml`. These are unsafe because UAT projects are writable
+author data. The corrected script now generates samples through the packaged
+production CLI from committed synthetic text inputs, serializes package runs,
+builds in a private staging directory, runs startup/resume/sample/clean-exit
+PTY smoke checks and checksums, then atomically promotes the complete bundle.
+It never removes or overwrites existing bundles. Validation and full regression
+are in progress; do not describe the updated packager as verified until the
+empty-output-root test and complete test suite finish.
+
+The eight independent reports in `docs/audit/` have now been read. They
+confirm the #79 pane defect at the state-ownership level, identify Unix-only
+project locking as a portability limitation, and classify ZIP resource bounds
+and hostile local path races as risks not reproduced by that audit. None of
+the reports reproduced manuscript loss. A checked-in `.github/workflows/ci.yml`
+now defines formatting, Clippy, workspace regression and isolated UAT package
+smoke jobs; execution on GitHub is pending.
+
+The 120-paragraph sustained-edit stress test previously exceeded 60 seconds.
+After reducing full command-registry scans and avoidable per-character buffer
+work, it passed in 20.65 seconds in isolation (120 paragraphs, 7,450 chars;
+about five seconds per 30-paragraph key-handler batch and 0.04–0.05 seconds
+per save/reopen). This unit test excludes actual terminal rendering; the full
+suite and a production event-loop latency measurement remain outstanding.
+
+`docs/KNOWN_ISSUES.md` is the concise continuation register for known v1.0
+work, issue links, current evidence and next acceptance steps. GitHub CLI
+authentication was previously reported invalid; retry before issue updates.
+Git transport has worked in prior checkpoints. Continue #79 equal-pane state ownership after the packaging and
+regression safety work; preserve all existing functionality and accepted mouse
+focus. Do not package a new author-facing candidate solely for this repair.
+
+### Independent UAT build procedure
+
+Use [`BUILDING_UAT.md`](BUILDING_UAT.md) and `./tools/package_uat.sh`. It no
+longer depends on a previous Alpha, retains all existing bundles, and verifies
+the sample-opening path before atomically publishing a new directory. The
+documented command set includes format, Clippy, full workspace tests and
+packaging. Once the updated script is committed, test it with a fresh temporary
+output root to prove it works independently of `test-builds/`.
+
 ## Current corrective work — pane focus and manuscript durability — 30 November 2026
 
 The UAT 58 Scenes sidebar defect is reproduced and corrected in the production
@@ -90,9 +135,13 @@ Independent UAT packaging is available through [`tools/package_uat.sh`](../tools
 with commands documented in [`BUILDING_UAT.md`](BUILDING_UAT.md). The script
 builds a committed revision from a clean archive, retains the existing bundle
 format and sample projects, validates manifests/checksums and project databases,
-and retains only the two older numbered Alpha bundles. The script uses the
-ignored repository `target/` cache while building from the clean archive; this
-avoids a second full release dependency build on repeat packaging runs.
+Historical note: Alpha 59 and earlier used the old mutable-seed and retention
+cleanup procedure. That procedure is superseded and unsafe. The current script
+never deletes or seeds from existing UAT bundles, uses a temporary source
+archive and private Cargo target, builds in sibling staging, checks generated
+sample databases and checksums, runs the packaged application in a PTY, and
+atomically renames a verified result. Its fresh-empty-output-root test is
+pending at this checkpoint.
 
 ## Latest frozen candidate — Alpha UAT 58 — 30 November 2026
 

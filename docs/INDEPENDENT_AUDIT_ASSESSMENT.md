@@ -1,0 +1,50 @@
+# Independent assessment of the WIDE technical audit
+
+## Assessment
+
+I agree with Copilot’s central conclusion: WIDE has substantial working functionality, but the terminal’s pane and editor state do not yet meet the approved equal-pane, shared-buffer design. The audit is persuasive where it cites active state and control flow; it is more tentative, appropriately, about defects it did not reproduce.
+
+This assessment is against the audited revision, `33cd407`. There are already uncommitted changes in the working tree from the preceding packaging and performance work. During this review I made no code, test, specification or GitHub changes.
+
+### Material findings
+
+1. **Pane and editor-state architecture — agree.** `AppState` owns the active editor text, document identity, cursor, dirty flag and undo history, while `PaneState` separately stores content, cursor, selection and scroll. `PaneStates` also exposes special `pane_one()` and `additional()` accessors. See [main.rs:424](../apps/terminal/src/main.rs#L424), [main.rs:735](../apps/terminal/src/main.rs#L735) and [main.rs:799](../apps/terminal/src/main.rs#L799). The focus path checkpoints and reconstructs editor state rather than changing only the focused pane. That is a real architectural mismatch, not merely an awkward naming choice.
+
+2. **Why the compatibility model persisted — no approved rationale is documented.** The likely reason is incrementalism: retaining the old single active editor let existing editing code keep using `AppState.editor` while pane records and layout were introduced around it. That reduced the initial migration surface, but left the adapter architecture acting as a second source of truth. This explanation is an inference, not a documented decision, and it does not justify treating the migration as complete.
+
+3. **Can it be corrected incrementally? — yes, with firm exit criteria.** This does not require rewriting storage, the editor algorithms or the whole application. Introduce stable buffer identities and a single buffer store; migrate editing, saving and undo to it; then migrate every view and remove old routes. The risk is that a “temporary” compatibility layer becomes permanent again. Each phase needs tests for same-document shared edits, independent pane cursors, focus without save/reload, and reopen.
+
+4. **`main.rs` size — agree it is a liability, not a verdict by itself.** At roughly 69,000 lines, it combines application state, dispatch, rendering, project workflows, editing and tests. This makes ownership and regression review harder, especially alongside the duplicated state. The useful response is to extract cohesive modules as those responsibilities migrate—not to reduce line count arbitrarily or split files while preserving global coupling.
+
+5. **Application-service boundaries — partially agree.** The terminal has a substantial `story-app` façade, but it also depends directly on storage and feature crates. That gives UI handlers opportunities to bypass shared validation and use-case logic. The dependency list in [apps/terminal/Cargo.toml](../apps/terminal/Cargo.toml) supports the concern. This is a boundary weakness, not evidence that every direct dependency or call is wrong. Tighten it when migrating workflows; avoid wrapper layers that add no policy or safety.
+
+6. **Recurring UAT failures — partly common-root, partly independent.** The unregistered Scenes view, pane focus, selection and contextual-routing failures fit the state and layout inconsistencies. But the Windows Terminal/SSH prefix failure remains unexplained; a Linux PTY cannot establish what reached Crossterm on the author’s machine. Import, publication fidelity and some dialogue defects also have distinct causes. Treat the architecture as a common source for a class of failures, not a universal explanation.
+
+7. **Tests — useful, but insufficiently aligned to acceptance.** The unit tests provide meaningful coverage of state transitions. There are also production PTY tests. The problem is that many tests call internal handlers or services, while the real failures occurred in complete interface journeys or on a different terminal host. For example, a pane-cycle test is weaker than testing the actual Scenes view that was unnumbered and unfocusable. Passing counts overstated confidence because specific accepted behavior was not traced to a test of visible outcome and persisted result.
+
+8. **Packaging and data safety — agree, with qualifications.** The audited packaging script’s pruning of writable bundles, mutable prior-bundle seed, direct final-path construction and lack of a launch smoke were unacceptable. The current uncommitted changes address these points, but are **not yet verified by a package run from an empty output directory**. Data safety is more nuanced: the audit did not reproduce manuscript loss, and storage has journals, hash checks, synced writes and migration backups. However, project locking is Unix-only ([story-storage/src/lib.rs:572](../crates/story-storage/src/lib.rs#L572)); migration rollback with an older binary and broader recovery acceptance remain unverified. Possible write races should be tested, not described as demonstrated data loss.
+
+9. **Requirements divergence — agree.** The equal-pane contract is explicit, yet the implementation retains privileged editor state and primary/secondary paths. Packaging also violated data-preservation expectations. Other functionality is often present but incomplete or inaccessible. This is implementation divergence, not evidence that the approved scope was unclear.
+
+10. **Completed functionality — the audit is conservative, sometimes conflating three measures.** Search, storage, import, compilation, analysis and recovery contain substantial real implementation. “Partially implemented” can mean the feature is incomplete, the author route is poor, automated verification is limited, or human acceptance is open. Those should be reported separately. Conversely, implementation volume cannot be counted as usable completion where a required workflow has failed UAT.
+
+11. **Additional concerns Copilot underweights.** The production event loop still performs synchronous work, including automatic snapshot checks; active writing challenges also count words and persist draft state in the key-event path ([main.rs:31657](../apps/terminal/src/main.rs#L31657), [main.rs:31688](../apps/terminal/src/main.rs#L31688)). These paths need measurement on realistic documents. I would also track requirement-to-production-test coverage as a release gate, because the recurring gap is often “implemented, but the actual author journey was never exercised.”
+
+12. **Remediation sequence — sound overall, but keep it bounded.** Packaging safety and CI can proceed independently. For panes, reproduce input delivery, then migrate one buffer-backed editor path end to end before broadening it. Protect manuscripts and measure latency alongside that work. Do not wait for human acceptance to continue independent tasks, but do not claim the affected gate is passed.
+
+13. **What I would do differently from the start.** Keep the terminal as a thin adapter over application services; represent document buffers and pane-local view state before building multiple panes; route global and contextual commands through one tested dispatcher; and require each approved workflow to have a production-terminal test before marking it implemented. Extract cohesive modules as functionality lands. The central mistake was allowing a transitional state bridge to satisfy short-term compatibility without enforcing its removal.
+
+14. **Beta 1 before Christmas — at risk, and not currently a credible commitment.** As of 30 November, there are about 25 days. A bounded pane migration, package safety and CI are achievable work; a stable Beta retaining the full approved v1.0 scope also needs import and publication fidelity, recovery verification, remaining author workflows and human acceptance. I would not call that achievable with confidence based on current evidence. A meaningful improvement is possible, but schedule pressure must not be converted into lower acceptance criteria.
+
+### My development approach
+
+I repeatedly treated a passing narrow test or a committed correction as evidence that the broader workflow was repaired. That was especially wrong for panes: the implementation changed, but the tests did not consistently reproduce the exact view and interaction that had failed. The growing test suite did not prevent regression because coverage was not organized around enduring author journeys and architectural invariants. Successive feature fixes also accumulated on top of the same shared-state design, allowing regressions to recur in adjacent paths.
+
+### Conclusions
+
+- **Accepted:** the pane architecture is inconsistent with the approved design; packaging was unsafe; the test suite did not adequately represent several failed workflows; Windows locking is unsupported; import/publication and human acceptance remain open.
+- **Disputed or qualified:** no manuscript loss was reproduced; cross-process data loss and hostile path races are risks, not established incidents; `main.rs` size alone is not a reason for a rewrite; many existing capabilities are more complete than a single “partial” label suggests.
+- **Additional finding:** production-loop synchronous work—especially activity-specific per-key work—needs measurement beyond the existing handler stress test.
+- **Priority:** safe reproducible packaging and CI; then complete buffer ownership and equal-pane behavior under #79; measure and remove real typing-path bottlenecks; continue durability, import/publication and the remaining approved workflows, with human acceptance tracked separately.
+- **Refactoring:** substantial refactoring of the pane/editor state subsystem is unavoidable. A wholesale rewrite of WIDE is not justified.
+- **Beta:** possible only as a focused, evidence-led effort, but a genuine full-scope Beta before Christmas is presently **unlikely enough that it should not be promised**.
