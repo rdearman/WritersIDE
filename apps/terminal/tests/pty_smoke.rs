@@ -3150,6 +3150,34 @@ fn removed_scenes_empty_state_returns_to_cards_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn opening_a_project_locked_by_another_wide_process_shows_recovery_guidance_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Locked Project");
+    drop(WriterApp::create_project(&project, "Locked Project").unwrap());
+    let _held_writer = WriterApp::open_project(&project).unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("locked-project")
+        .output()
+        .expect("run the locked-project Linux PTY regression");
+    assert!(
+        result.status.success(),
+        "locked-project PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

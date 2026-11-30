@@ -20,8 +20,10 @@ the approved v1.0 scope. Human acceptance remains distinct from test results.
   timestamped sibling rollback copy before applying migrations. Test recovery
   from that copy with older application versions.
 - **Concurrent writers:** Unix project writer locking is implemented in
-  `ProjectStore`, with a conflict test. Validate lock behavior through the full
-  terminal and CLI lifecycles, including recovery and process termination.
+  `ProjectStore`; a production PTY now verifies that launching an already
+  locked project exits with plain recovery guidance rather than a Rust debug
+  error. Continue validating lock behavior through terminal/CLI lifecycles,
+  recovery, and process termination.
 - **Authoring latency:** session snapshots no longer read/count every scene;
   a lightweight identity/placement query is used and session writes are
   bounded. A production PTY test verifies manuscript autosave during sustained

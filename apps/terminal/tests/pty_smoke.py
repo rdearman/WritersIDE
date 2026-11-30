@@ -150,6 +150,7 @@ def main():
     binary, project, isolated_home, *modes = sys.argv[1:]
     create_fiction = modes == ["create-fiction"]
     create_nonfiction = modes == ["create-nonfiction"]
+    locked_project = modes == ["locked-project"]
     continue_fiction = modes == ["continue-fiction"]
     tutorial_navigation = modes == ["tutorial-navigation"]
     no_function_authoring = modes == ["no-function-authoring"]
@@ -722,6 +723,28 @@ def main():
                 raise AssertionError("application did not enter raw mode during startup")
             os.write(master, b"\x1c")
         read_for(1.0)
+        if locked_project:
+            if not wait_for_fragments(
+                (b"could not open the project", b"another WIDE session"),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "project writer conflict did not provide plain recovery guidance: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
+                )
+            if b"Storage(Invalid" in output:
+                raise AssertionError("project writer conflict leaked Rust debug error syntax")
+            finished_pid = 0
+            status = 0
+            deadline = time.monotonic() + 3.0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid == 0:
+                    read_for(0.05)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 1:
+                raise AssertionError("failed project open did not exit cleanly with a failure status")
+            print("PTY project-lock workflow passed: plain-language conflict and recovery route.")
+            return
         if prefix_startup:
             if not wait_for_screen_fragments((b"Pane prefix",), timeout=5.0):
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)

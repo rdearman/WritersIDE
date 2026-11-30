@@ -31387,7 +31387,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (command_bindings, command_warning) = load_command_bindings_or_default(&project_path);
     let (context_command_bindings, context_command_warning) =
         load_context_command_bindings_or_default(&project_path);
-    let mut app = WriterApp::open_project(&project_path)?;
+    let mut app = match WriterApp::open_project(&project_path) {
+        Ok(app) => app,
+        Err(error) => {
+            drop(_raw_mode);
+            eprintln!(
+                "WIDE could not open the project at {}: {error}",
+                project_path.display()
+            );
+            eprintln!(
+                "If another WIDE session is using this project, close that session and try again."
+            );
+            std::process::exit(1);
+        }
+    };
     app.recover_interrupted_writing_challenges()?;
     let mut state = AppState::new(app, function_bindings);
     state.workspace = default_authoring_workspace(state.app.get_project()?.book_type);

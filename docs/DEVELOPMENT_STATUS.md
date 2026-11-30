@@ -65,6 +65,13 @@ not invalidate binary and launcher checksums. Human acceptance is pending.
 comments could not be updated; the implementation and packaging commits were
 pushed successfully using the configured Git transport credentials.
 
+After Alpha 59 was frozen, a follow-up production PTY exposed that launching a
+project already locked by another WIDE process printed a Rust debug error.
+Startup now restores terminal mode and prints plain recovery guidance before
+exiting with a failure status. The focused real-PTY regression passes. This
+post-candidate correction is committed separately and is not present in Alpha
+UAT 59.
+
 Before freezing another candidate, rerun the full terminal suite and resolve
 the remaining timing-sensitive previous-position PTY result. The 30 November
 full PTY run had 92 passes, 2 failures and 1 opt-in private-fixture skip; both
