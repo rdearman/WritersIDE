@@ -4332,10 +4332,11 @@ WIDE then compiled book 01 through the production CLI to
 `generated/unicode-output-inspection-20261130-01/book-01-mobi-roundtrip.mobi`.
 Calibre 9.17.0 extracted the MOBI text for the generated-artifact Unicode
 scanner, and a local EPUB-versus-MOBI text check found the complete extracted
-EPUB text as a prefix plus a 1,014-character trailing suffix from the
-conversion/extraction path. This suffix's provenance is not yet established;
-it is retained for local investigation and is not classified as manuscript
-loss. The app test `generated_kindle_text_round_trips_through_local_calibre_when_available`
+EPUB text as a prefix plus a 1,014-character suffix. The source EPUB has 55
+navigation links in its navigation document; the MOBI round-trip EPUB has a
+Calibre-generated in-spine navigation list with the same 55 links. This
+accounts for the suffix as converted navigation text, not manuscript loss.
+The app test `generated_kindle_text_round_trips_through_local_calibre_when_available`
 now exercises actual local EPUB-to-AZW3 and EPUB-to-MOBI conversions when
 Calibre is installed. Its focused run passed with Calibre 9.17.0. The
 historical MOBI/reference discrepancies and human publication acceptance
@@ -4348,3 +4349,14 @@ the character's preferred/full name for POV instead of enum spellings and
 internal character UUIDs. A production PTY verifies the visible status/name
 and absence of the POV identifier. Focused terminal tests, warnings-denied
 terminal Clippy, formatting and diff checks passed; human UAT remains open.
+
+### Full workspace regression after MOBI coverage — 30 November 2026
+
+The complete serial offline workspace suite passed at source commit `0301d1b`:
+all unit, integration, author-workflow and documentation test targets passed.
+The terminal package passed 412 unit tests, all 3 author workflows and 88
+production PTYs; the protected ArrowMaking PTY was ignored because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was not set. This complements the full
+workspace warnings-denied Clippy pass and the real three-book import/reopen/
+EPUBCheck run recorded above. Human UAT and publication fidelity acceptance
+remain open.
