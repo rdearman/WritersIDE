@@ -18,16 +18,21 @@ uses a short debounce with a two-second maximum protection deadline, so
 continuous typing cannot postpone it. Unix project stores hold an exclusive
 OS writer lock for their lifetime; a second WIDE process receives an actionable
 already-open error. The complete story-storage suite passes (112 tests), and
-focused terminal PTYs verify the sidebar, spell-check focus and autosave paths.
-Full workspace verification remains pending. Human UAT remains required,
-especially for Windows Terminal over SSH.
+focused terminal PTYs verify the sidebar, spell-check focus and bounded autosave
+paths. The UAT packaging script built commit `11d4873` from a clean archive,
+verified two sample databases and its SHA-256 manifest, and launched in a PTY;
+the startup chooser resumed the seeded sample and Ctrl+Q exited cleanly. That
+packaging check used `/tmp/wide-uat-package-test/alpha-uat-902-11d4873` and is
+not a release candidate. Full workspace verification remains pending. Human
+UAT remains required, especially for Windows Terminal over SSH.
 
 Independent UAT packaging is available through [`tools/package_uat.sh`](../tools/package_uat.sh),
 with commands documented in [`BUILDING_UAT.md`](BUILDING_UAT.md). The script
 builds a committed revision from a clean archive, retains the existing bundle
 format and sample projects, validates manifests/checksums and project databases,
-and retains only the two older numbered Alpha bundles. Packaging-script and
-launcher verification are pending.
+and retains only the two older numbered Alpha bundles. The script uses the
+ignored repository `target/` cache while building from the clean archive; this
+avoids a second full release dependency build on repeat packaging runs.
 
 ## Latest frozen candidate — Alpha UAT 58 — 30 November 2026
 

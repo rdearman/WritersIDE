@@ -131,7 +131,7 @@ cat > "$BUNDLE/BUILD-MANIFEST.md" <<EOF
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample projects copied from: $SEED (disposable synthetic samples only)
 - Private manuscript fixtures and regression publications: not included
-- Launcher: ./run.sh [project-name]
+- Launcher: ./run.sh (then choose Resume Last Project)
 - Human acceptance: pending
 EOF
 
