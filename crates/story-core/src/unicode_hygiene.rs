@@ -17,9 +17,9 @@ pub enum UnicodeInputPolicy {
     /// Preserve inserted bytes without opening a review.
     Preserve,
     /// Pause for author review when unusual characters are present.
-    #[default]
     Review,
     /// Apply only fully unambiguous, source-mapped safe whitespace changes.
+    #[default]
     Normalise,
 }
 
@@ -34,7 +34,9 @@ pub struct UnicodeHygienePolicy {
 impl Default for UnicodeHygienePolicy {
     fn default() -> Self {
         Self {
-            default: UnicodeInputPolicy::Review,
+            // English projects prevent common non-standard spacing from
+            // entering new prose; ambiguous characters still require review.
+            default: UnicodeInputPolicy::Normalise,
             language_overrides: std::collections::BTreeMap::new(),
         }
     }
@@ -139,9 +141,13 @@ pub fn apply_input_policy(
 /// French typography is preserved by default because NBSP/NNBSP are expected
 /// before punctuation such as `;?!:`.
 pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding> {
-    let french = language
-        .and_then(|tag| tag.split(['-', '_']).next())
-        .is_some_and(|tag| tag.eq_ignore_ascii_case("fr"));
+    let primary_language = language.and_then(|tag| tag.split(['-', '_']).next());
+    let french = primary_language.is_some_and(|tag| tag.eq_ignore_ascii_case("fr"));
+    let zero_width_space_may_be_semantic = primary_language.is_some_and(|tag| {
+        ["th", "lo", "km", "my", "zh", "ja"]
+            .iter()
+            .any(|language| tag.eq_ignore_ascii_case(language))
+    });
     let chars = text.char_indices().collect::<Vec<_>>();
     let code_ranges = markdown_code_ranges(text);
     let mut findings = Vec::new();
@@ -205,6 +211,8 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
             };
             let (action, replacement) = if protected_code {
                 (HygieneAction::Inspect, None)
+            } else if code_point == "U+200B" && zero_width_space_may_be_semantic {
+                (HygieneAction::Review, None)
             } else {
                 (action, replacement)
             };
@@ -577,11 +585,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn input_policy_defaults_to_review_and_language_overrides_inherit_by_tag() {
+    fn input_policy_defaults_to_safe_normalisation_and_language_overrides_inherit_by_tag() {
         let mut policy = UnicodeHygienePolicy::default();
         assert_eq!(
             policy.policy_for_language(Some("en-GB")),
-            UnicodeInputPolicy::Review
+            UnicodeInputPolicy::Normalise
         );
         policy.default = UnicodeInputPolicy::Preserve;
         policy
@@ -617,6 +625,41 @@ mod tests {
             .language_overrides
             .insert("en--GB".into(), UnicodeInputPolicy::Review);
         assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn default_english_input_policy_normalises_only_unambiguous_spacing() {
+        let policy = UnicodeHygienePolicy::default();
+        let result = apply_input_policy(
+            "A\u{00a0}B\u{200b}C\u{200d}D",
+            Some("en-GB"),
+            policy.policy_for_language(Some("en-GB")),
+        )
+        .unwrap();
+        assert_eq!(result.text, "A BC\u{200d}D");
+        assert_eq!(result.normalised_count, 2);
+        assert!(result.findings.iter().any(|finding| {
+            finding.code_point == "U+200D" && finding.suggested_replacement.is_none()
+        }));
+    }
+
+    #[test]
+    fn zero_width_space_requires_review_in_languages_that_use_it_for_breaking() {
+        for language in ["th-TH", "lo-LA", "km-KH", "my-MM", "zh-Hans", "ja-JP"] {
+            let findings = inspect("word\u{200b}boundary", Some(language));
+            assert_eq!(findings.len(), 1, "language {language}");
+            assert_eq!(
+                findings[0].action,
+                HygieneAction::Review,
+                "language {language}"
+            );
+            assert!(
+                findings[0].suggested_replacement.is_none(),
+                "language {language}"
+            );
+        }
+        let english = inspect("word\u{200b}boundary", Some("en-GB"));
+        assert_eq!(english[0].action, HygieneAction::Remove);
     }
 
     #[test]

@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — conflict recovery and import/paste boundary regression — 30 November 2026
+
+External-change recovery now handles the case where another WIDE process has
+already recorded the on-disk version in SQLite: the editor still verifies the
+current file and project state before adopting it, and “Keep My Changes” saves
+the external version to recovery before replacing it. Import and clipboard PTY
+expectations now match the project Unicode policy: safe spacing is normalised
+on the configured path, remains undoable, and is reported after import. The
+actual Scrivener import-to-edit-reopen-compile journey and cross-document plus
+external-file clipboard journey pass through the production Linux PTY.
+
+Verification: `cargo test --offline --workspace -- --test-threads=1` passed,
+including 412 terminal unit tests, 3 integrated author workflows and 92
+production PTYs; one opt-in protected ArrowMaking corpus PTY was ignored
+because `WIDE_PRIVATE_ARROWMAKING_PROJECT` was unset. All other workspace and
+doc tests passed. `cargo fmt --all -- --check`, warnings-denied workspace
+Clippy and `git diff --check` passed. This is automated acceptance evidence;
+human UAT remains open. Next: commit this checkpoint, freeze Alpha UAT 55 from
+that commit, then continue the actionable v1.0 backlog.
+
 ## Current checkpoint — independent secondary workspace author workflow — 30 November 2026
 
 A production Linux PTY now verifies that a secondary pane can switch from its

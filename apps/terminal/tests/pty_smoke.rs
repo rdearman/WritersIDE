@@ -528,6 +528,136 @@ fn unicode_review_inspects_external_text_without_adopting_it_through_the_product
 
 #[cfg(target_os = "linux")]
 #[test]
+fn explicit_external_version_adoption_uses_unicode_policy_before_save_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::fs;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("External Unicode Adoption Project");
+    let mut app = WriterApp::create_project(&project, "External Unicode Adoption").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original manuscript version.")
+        .unwrap();
+    drop(app);
+
+    let manuscript = project.join(format!("manuscript/{scene}.md"));
+    let external = "External revision with an invisible\u{200b} character.";
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let run_pty = |mode: &str| {
+        Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript)
+            .env("WIDE_PTY_EXTERNAL_TEXT", external)
+            .output()
+            .expect("run external Unicode adoption through the production Linux PTY")
+    };
+    let seeded = run_pty("seed-session");
+    assert!(
+        seeded.status.success(),
+        "session seed PTY failed: {}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
+    fs::write(
+        project.join(".writers-ide/unicode-hygiene.toml"),
+        "version = 1\n\n[policy]\ndefault = \"normalise\"\nlanguage_overrides = {}\n",
+    )
+    .unwrap();
+    let result = run_pty("external-unicode-adopt");
+    assert!(
+        result.status.success(),
+        "external Unicode adoption PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&manuscript).unwrap(),
+        "External revision with an invisible character."
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "External revision with an invisible character."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn keep_my_changes_recovers_external_version_before_replacing_it_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::fs;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("External Conflict Keep Project");
+    let mut app = WriterApp::create_project(&project, "External Conflict Keep").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original manuscript version.")
+        .unwrap();
+    drop(app);
+
+    let manuscript = project.join(format!("manuscript/{scene}.md"));
+    let external = "External revision with an invisible\u{200b} character.";
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let run_pty = |mode: &str| {
+        Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript)
+            .env("WIDE_PTY_EXTERNAL_TEXT", external)
+            .env("WIDE_PTY_CONFLICT_ACTION", "keep")
+            .output()
+            .expect("exercise Keep My Changes through the production Linux PTY")
+    };
+    let seeded = run_pty("seed-session");
+    assert!(
+        seeded.status.success(),
+        "session seed PTY failed: {}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
+    fs::write(
+        project.join(".writers-ide/unicode-hygiene.toml"),
+        "version = 1\n\n[policy]\ndefault = \"normalise\"\nlanguage_overrides = {}\n",
+    )
+    .unwrap();
+    let result = run_pty("external-unicode-adopt");
+    assert!(
+        result.status.success(),
+        "Keep My Changes PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let current = fs::read_to_string(&manuscript).unwrap();
+    assert!(current.starts_with('!'));
+    let recovery = project.join(".writers-ide/recovery");
+    let external_copy_retained = fs::read_dir(&recovery)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+        .any(|text| text == external);
+    assert!(
+        external_copy_retained,
+        "external manuscript version was not retained in recovery before replacement"
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, current);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn unicode_policy_is_configured_and_applied_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -565,6 +695,43 @@ fn unicode_policy_is_configured_and_applied_through_the_production_pty() {
         reopened.unicode_hygiene_policy().unwrap().default,
         story_core::unicode_hygiene::UnicodeInputPolicy::Normalise
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn editor_preferences_are_changed_through_the_named_tools_dialogue() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Editor Preferences Project");
+    let mut app = WriterApp::create_project(&project, "Editor Preferences").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "First Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "A short manuscript passage.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("editor-preferences-dialog")
+        .output()
+        .expect("operate editor preferences through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "editor preferences PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let preferences =
+        std::fs::read_to_string(project.join(".writers-ide/editor-preferences.toml")).unwrap();
+    assert!(preferences.contains("show_formatting_marks = true"));
 }
 
 #[cfg(target_os = "linux")]

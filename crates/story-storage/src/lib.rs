@@ -5181,6 +5181,86 @@ impl ProjectStore {
             hash,
         ))
     }
+    /// Read the current file bytes for an explicit external-version review.
+    /// This does not reconcile the file with project metadata.
+    pub fn read_external_scene_text(&self, id: SceneId) -> Result<(String, String)> {
+        let path = self.safe_path(&self.content_path(id)?)?;
+        let bytes = fs::read(path)?;
+        let hash = hash_bytes(&bytes);
+        let text = String::from_utf8(bytes).map_err(|error| {
+            StorageError::Config(format!("external scene text is not valid UTF-8: {error}"))
+        })?;
+        Ok((text, hash))
+    }
+    /// Explicitly accept the externally edited scene as the saved version.
+    /// The document file is read-only here; only its hash and indexes are
+    /// reconciled, in one SQLite transaction after rechecking both versions.
+    pub fn accept_external_scene_text(
+        &mut self,
+        id: SceneId,
+        expected_project_hash: &str,
+        expected_external_hash: &str,
+    ) -> Result<(String, String)> {
+        let relative = self.content_path(id)?;
+        let target = self.safe_path(&relative)?;
+        let project_hash: String = self.conn.query_row(
+            "SELECT sha256 FROM scene_content WHERE scene_id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        if project_hash != expected_project_hash {
+            return Err(StorageError::Conflict(
+                "project metadata changed while resolving the external scene".into(),
+            ));
+        }
+        let bytes = fs::read(&target)?;
+        let external_hash = hash_bytes(&bytes);
+        if external_hash != expected_external_hash {
+            return Err(StorageError::Conflict(
+                "external scene changed while it was being reviewed".into(),
+            ));
+        }
+        let text = String::from_utf8(bytes.clone()).map_err(|error| {
+            StorageError::Config(format!("external scene text is not valid UTF-8: {error}"))
+        })?;
+        let generation: i64 = self.conn.query_row(
+            "SELECT generation+1 FROM scene_content WHERE scene_id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current_hash: String = tx.query_row(
+            "SELECT sha256 FROM scene_content WHERE scene_id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        if current_hash != expected_project_hash {
+            return Err(StorageError::Conflict(
+                "project metadata changed while resolving the external scene".into(),
+            ));
+        }
+        if hash_file(&target)? != expected_external_hash {
+            return Err(StorageError::Conflict(
+                "external scene changed while it was being reviewed".into(),
+            ));
+        }
+        tx.execute(
+            "UPDATE scene_content SET sha256=?2,byte_length=?3,generation=?4 WHERE scene_id=?1",
+            params![
+                id.to_string(),
+                external_hash,
+                bytes.len() as i64,
+                generation
+            ],
+        )?;
+        update_scene_index(&tx, id, &text)?;
+        refresh_scene_mentions(&tx, id, &text, &external_hash)?;
+        revalidate_scene_anchors(&tx, id, &text, &external_hash)?;
+        tx.commit()?;
+        Ok((text, external_hash))
+    }
     fn content_unit_path(&self, id: ContentUnitId) -> Result<PathBuf> {
         let relative: String = self
             .conn
@@ -5217,6 +5297,82 @@ impl ProjectStore {
             String::from_utf8(bytes).map_err(|error| StorageError::Invalid(error.to_string()))?,
             actual,
         ))
+    }
+    /// Read the current file bytes for explicit external content-unit review,
+    /// without reconciling project metadata.
+    pub fn read_external_content_unit_text(&self, id: ContentUnitId) -> Result<(String, String)> {
+        let path = self.safe_path(&self.content_unit_path(id)?)?;
+        let bytes = fs::read(path)?;
+        let hash = hash_bytes(&bytes);
+        let text = String::from_utf8(bytes).map_err(|error| {
+            StorageError::Config(format!(
+                "external manuscript text is not valid UTF-8: {error}"
+            ))
+        })?;
+        Ok((text, hash))
+    }
+    /// Explicitly accept the externally edited content unit as its current
+    /// saved version. The source file is only read; SQLite metadata and search
+    /// content are reconciled atomically after both hashes are rechecked.
+    pub fn accept_external_content_unit_text(
+        &mut self,
+        id: ContentUnitId,
+        expected_project_hash: &str,
+        expected_external_hash: &str,
+    ) -> Result<(String, String)> {
+        let relative = self.content_unit_path(id)?;
+        let target = self.safe_path(&relative)?;
+        let project_hash: String = self.conn.query_row(
+            "SELECT sha256 FROM content_unit WHERE id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        if project_hash != expected_project_hash {
+            return Err(StorageError::Conflict(
+                "project metadata changed while resolving the external document".into(),
+            ));
+        }
+        let bytes = fs::read(&target)?;
+        let external_hash = hash_bytes(&bytes);
+        if external_hash != expected_external_hash {
+            return Err(StorageError::Conflict(
+                "external document changed while it was being reviewed".into(),
+            ));
+        }
+        let text = String::from_utf8(bytes.clone()).map_err(|error| {
+            StorageError::Config(format!(
+                "external manuscript text is not valid UTF-8: {error}"
+            ))
+        })?;
+        let generation: i64 = self.conn.query_row(
+            "SELECT generation+1 FROM content_unit WHERE id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        let word_count_policy = self.get_project()?.word_count_policy;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current_hash: String = tx.query_row(
+            "SELECT sha256 FROM content_unit WHERE id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        if current_hash != expected_project_hash || hash_file(&target)? != expected_external_hash {
+            return Err(StorageError::Conflict(
+                "external document or project metadata changed while it was being reviewed".into(),
+            ));
+        }
+        tx.execute(
+            "UPDATE content_unit SET sha256=?2,byte_length=?3,word_count=?4,generation=?5,updated_at=?6 WHERE id=?1",
+            params![id.to_string(), external_hash, bytes.len() as i64, count_words_with_policy(&text, word_count_policy) as i64, generation, now()],
+        )?;
+        tx.execute(
+            "UPDATE content_unit_search_content SET content=?2 WHERE content_unit_id=?1",
+            params![id.to_string(), text],
+        )?;
+        tx.commit()?;
+        Ok((text, external_hash))
     }
     pub fn save_content_unit_text(
         &mut self,
@@ -17980,6 +18136,72 @@ mod tests {
         fs::write(p.join("manuscript").join(format!("{sc}.md")), "external").unwrap();
         assert!(s.save_text(sc, Some(&h), "ours").is_err());
         assert!(s.explain_scene_query_match(query.id, sc).is_err());
+    }
+    #[test]
+    fn external_scene_version_is_inspected_then_explicitly_accepted_without_writing_source() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("External scene");
+        let mut store = ProjectStore::create(&project, "External scene").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Opening").unwrap();
+        let (_, original_hash) = store.load_text(scene).unwrap();
+        let path = project.join("manuscript").join(format!("{scene}.md"));
+        let external = "Externally edited passage.";
+        fs::write(&path, external).unwrap();
+        assert!(store.load_text(scene).is_err());
+        let (reviewed, external_hash) = store.read_external_scene_text(scene).unwrap();
+        assert_eq!(reviewed, external);
+        assert_eq!(fs::read_to_string(&path).unwrap(), external);
+        assert!(
+            store
+                .accept_external_scene_text(scene, "stale baseline", &external_hash)
+                .is_err()
+        );
+        assert!(store.load_text(scene).is_err());
+        let (accepted, accepted_hash) = store
+            .accept_external_scene_text(scene, &original_hash, &external_hash)
+            .unwrap();
+        assert_eq!(accepted, external);
+        assert_eq!(accepted_hash, external_hash);
+        assert_eq!(
+            store.load_text(scene).unwrap(),
+            (external.into(), external_hash)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), external);
+    }
+    #[test]
+    fn external_content_unit_version_is_explicitly_accepted_and_reindexed() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("External prose");
+        let mut store = ProjectStore::create(&project, "External prose").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let unit = store
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, original_hash) = store.load_content_unit_text(unit).unwrap();
+        let relative = store.content_unit_path(unit).unwrap();
+        let path = project.join(relative);
+        let external = "Externally revised chapter prose.";
+        fs::write(&path, external).unwrap();
+        assert!(store.load_content_unit_text(unit).is_err());
+        let (reviewed, external_hash) = store.read_external_content_unit_text(unit).unwrap();
+        assert_eq!(reviewed, external);
+        let accepted = store
+            .accept_external_content_unit_text(unit, &original_hash, &external_hash)
+            .unwrap();
+        assert_eq!(accepted, (external.into(), external_hash.clone()));
+        assert_eq!(store.load_content_unit_text(unit).unwrap(), accepted);
+        assert_eq!(fs::read_to_string(path).unwrap(), external);
     }
     #[cfg(unix)]
     #[test]

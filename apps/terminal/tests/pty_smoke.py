@@ -216,8 +216,10 @@ def main():
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
     external_unicode_review = modes == ["external-unicode-review"]
+    external_unicode_adopt = modes == ["external-unicode-adopt"]
     seed_session = modes == ["seed-session"]
     unicode_policy = modes == ["unicode-policy"]
+    editor_preferences_dialog = modes == ["editor-preferences-dialog"]
     review_thesaurus = modes == ["review-thesaurus"]
     review_menu = modes in (["review-menu"], ["review-thesaurus"])
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
@@ -293,6 +295,7 @@ def main():
         or card_outline_depth
         or duplicate_outline_branch
         or external_unicode_review
+        or external_unicode_adopt
         or seed_session
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
@@ -1776,9 +1779,9 @@ def main():
                     "the imported hierarchy did not preserve its expected titles; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            if not wait_for_screen_fragments((b"Unicode review",), timeout=2.0):
+            if not wait_for_screen_fragments((b"Unicode normalised: 1",), timeout=2.0):
                 raise AssertionError(
-                    "the import policy finding was not presented after import; screen: "
+                    "the import's safe Unicode normalisation was not reported; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             if expected_titles and not wait_for_screen_fragments(
@@ -2929,16 +2932,25 @@ def main():
             ):
                 raise AssertionError("destination manuscript document did not open")
             os.write(master, b"\x1b[1;5F\x16")  # Ctrl+End, Ctrl+V
-            if not wait_for_screen_fragments((b"Review pasted text", b"Insert unchanged"), timeout=3.0):
+            if not wait_for_screen_fragments(
+                (b"DESTINATION-START", b"MANUSCRIPT-CLIPBOARD-PASSAGE"), timeout=3.0
+            ):
                 raise AssertionError(
-                    "clipboard text with unusual Unicode did not open the visible review dialogue: "
+                    "the internal clipboard did not insert the selected manuscript text: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b[B\r")  # Explicitly choose safe spacing fixes.
+            # The project default explicitly normalises only unambiguous
+            # whitespace at insertion. Verify the paste remains undoable and
+            # redoable through the actual editor shortcuts.
+            os.write(master, b"\x1a")  # Ctrl+Z
+            read_for(0.2)
+            if "MANUSCRIPT-CLIPBOARD-PASSAGE" in "".join(terminal_snapshot(output, 24, 80)):
+                raise AssertionError("the internal clipboard paste could not be undone")
+            os.write(master, b"\x19")  # Ctrl+Y
             if not wait_for_screen_fragments(
-                (b"applied 2 safe whitespace change(s)",), timeout=3.0
+                (b"DESTINATION-START", b"MANUSCRIPT-CLIPBOARD-PASSAGE"), timeout=3.0
             ):
-                raise AssertionError("explicit Unicode spacing choice was not confirmed to the author")
+                raise AssertionError("redo did not restore the internal clipboard paste")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("cross-document paste was not saved")
@@ -3932,6 +3944,45 @@ def main():
             print("PTY Unicode policy passed: Tools dialogue saved project policy and the editor applied it to typed text.")
             return
 
+        if editor_preferences_dialog:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=0.2):
+                if wait_for_workspace_title("Outline", timeout=3.0):
+                    if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                        raise AssertionError("the Opening manuscript document was not selectable")
+                    os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=5.0):
+                    raise AssertionError("project did not open its manuscript editor")
+            os.write(master, b"\x1b[21~")
+            read_for(0.2)
+            for _ in range(8):
+                os.write(master, b"\x1b[C")
+                read_for(0.15)
+            select_visible_menu_item("Editor Preferences")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Editor Preferences", b"Line endings:", b"Show formatting marks:"), timeout=3.0):
+                raise AssertionError("author-facing editor preferences dialogue did not open: " + repr(terminal_snapshot(output, 24, 80)))
+            for _ in range(3):
+                os.write(master, b"\x1b[B")
+            os.write(master, b"\x1b[C")
+            if not wait_for_screen_fragments((b"Show formatting marks: Yes",), timeout=2.0):
+                raise AssertionError("arrow navigation did not toggle formatting marks")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved editor preferences for this project",), timeout=3.0):
+                raise AssertionError("editor preferences were not saved with visible feedback")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("editor preference workflow did not exit cleanly")
+            print("PTY editor preferences passed: visible Tools dialogue changes and saves settings with ordinary arrows and Enter.")
+            return
+
         if inspect_unicode:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
@@ -4033,6 +4084,55 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after external Unicode review")
             print("PTY external Unicode review passed: the external version was inspected read-only and the editor exited cleanly.")
+            return
+
+        if external_unicode_adopt:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("session did not restore the manuscript editor before external change")
+            source_path = os.environ.get("WIDE_PTY_EXTERNAL_MANUSCRIPT")
+            external_text = os.environ.get("WIDE_PTY_EXTERNAL_TEXT")
+            if not source_path or external_text is None:
+                raise AssertionError("external manuscript path and text were not provided")
+            with open(source_path, "w", encoding="utf-8") as source_file:
+                source_file.write(external_text)
+            os.write(master, b"!")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"SAVE FAILED",), timeout=4.0):
+                raise AssertionError("saving after an external file change did not show failure feedback")
+            open_global_menu_category("Review")
+            select_visible_menu_item("Resolve Save Conflict")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Review Versions", b"Use Saved Version"), timeout=4.0):
+                raise AssertionError("external save conflict did not offer its recovery choices: " + repr(terminal_snapshot(output, 24, 80)))
+            conflict_action = os.environ.get("WIDE_PTY_CONFLICT_ACTION", "use")
+            if conflict_action == "keep":
+                os.write(master, b"k")
+                if not wait_for_screen_fragments((b"Keep My Changes?",), timeout=3.0):
+                    raise AssertionError("Keep My Changes did not require its explicit confirmation")
+                os.write(master, b"y")
+                if not wait_for_screen_fragments((b"Kept your changes",), timeout=5.0):
+                    raise AssertionError("Keep My Changes failed to preserve the external copy and retain the editor buffer: " + repr(terminal_snapshot(output, 24, 80)))
+            else:
+                os.write(master, b"u")
+                if not wait_for_screen_fragments((b"normalised 1", b"External revision", b"invisible character"), timeout=4.0):
+                    raise AssertionError("Use Saved Version did not apply the configured safe Unicode policy: " + repr(terminal_snapshot(output, 24, 80)))
+                if "\u200b" not in open(source_path, encoding="utf-8").read():
+                    raise AssertionError("adopting the saved version changed the external source before an explicit save")
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                    raise AssertionError("normalised external text was not saved through the normal editor save path")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("external Unicode adoption workflow did not exit cleanly")
+            print("PTY external Unicode adoption passed: configured policy applied only after explicit adoption; disk changed only after Save.")
             return
 
         if delete_sentence:

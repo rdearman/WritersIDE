@@ -2294,6 +2294,21 @@ impl WriterApp {
     pub fn load_content_unit_text(&self, id: ContentUnitId) -> Result<(String, String)> {
         Ok(self.store.load_content_unit_text(id)?)
     }
+    pub fn read_external_content_unit_text(&self, id: ContentUnitId) -> Result<(String, String)> {
+        Ok(self.store.read_external_content_unit_text(id)?)
+    }
+    pub fn accept_external_content_unit_text(
+        &mut self,
+        id: ContentUnitId,
+        expected_project_hash: &str,
+        expected_external_hash: &str,
+    ) -> Result<(String, String)> {
+        Ok(self.store.accept_external_content_unit_text(
+            id,
+            expected_project_hash,
+            expected_external_hash,
+        )?)
+    }
     pub fn save_content_unit_text(
         &mut self,
         id: ContentUnitId,
@@ -7135,6 +7150,21 @@ impl WriterApp {
     pub fn load_scene_text(&self, id: SceneId) -> Result<(String, String)> {
         Ok(self.store.load_text(id)?)
     }
+    pub fn read_external_scene_text(&self, id: SceneId) -> Result<(String, String)> {
+        Ok(self.store.read_external_scene_text(id)?)
+    }
+    pub fn accept_external_scene_text(
+        &mut self,
+        id: SceneId,
+        expected_project_hash: &str,
+        expected_external_hash: &str,
+    ) -> Result<(String, String)> {
+        Ok(self.store.accept_external_scene_text(
+            id,
+            expected_project_hash,
+            expected_external_hash,
+        )?)
+    }
     pub fn validate_project(&self) -> Result<()> {
         Ok(self.store.validate()?)
     }
@@ -7821,7 +7851,7 @@ mod tests {
         let mut policy = app.unicode_hygiene_policy().unwrap();
         assert_eq!(
             policy.default,
-            story_core::unicode_hygiene::UnicodeInputPolicy::Review
+            story_core::unicode_hygiene::UnicodeInputPolicy::Normalise
         );
         policy.default = story_core::unicode_hygiene::UnicodeInputPolicy::Preserve;
         policy.language_overrides.insert(
@@ -10713,6 +10743,9 @@ unexpected_prose = "must not be silently discarded"
         let source_before = story_import::inspect_scrivener_project(&source).unwrap();
         let source_fingerprint = source_before.source_fingerprint.clone();
         let mut app = WriterApp::create_project(dir.path().join("Imported"), "Imported").unwrap();
+        let mut unicode_policy = app.unicode_hygiene_policy().unwrap();
+        unicode_policy.default = story_core::unicode_hygiene::UnicodeInputPolicy::Review;
+        app.set_unicode_hygiene_policy(&unicode_policy).unwrap();
         let inventory = story_import::inspect_scrivener_project(&source).unwrap();
         assert_eq!(
             inventory.status_labels.get("3").map(String::as_str),

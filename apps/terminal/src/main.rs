@@ -368,6 +368,13 @@ struct UnicodePolicyDialog {
 }
 
 #[derive(Clone, Debug)]
+struct EditorPreferencesDialog {
+    staged: EditorPreferences,
+    selected: usize,
+    editing_custom_date: bool,
+}
+
+#[derive(Clone, Debug)]
 struct UnicodePasteReview {
     source_text: String,
     safe_text: Option<String>,
@@ -486,6 +493,7 @@ struct AppState {
     scene_status_picker: Option<SceneStatusPicker>,
     unicode_scope_picker: Option<UnicodeScopePicker>,
     unicode_policy_dialog: Option<UnicodePolicyDialog>,
+    editor_preferences_dialog: Option<EditorPreferencesDialog>,
     unicode_paste_review: Option<UnicodePasteReview>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
@@ -5268,7 +5276,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("edit.text-expand", "Expand Abbreviation", "Expand the abbreviation immediately before the editor cursor", "Insert", "text-expand", false),
         legacy_command("document.new-content-unit", "Create Direct Prose Unit", "Add chapter or section prose without creating scenes", "Insert", "content-new", true),
         legacy_command("document.open-content-unit", "Open Direct Prose Unit", "Open a chapter or section prose document by stable ID", "Insert", "content-open", true),
-        legacy_command("edit.preferences", "Editor Preferences", "Set project-local line endings and indentation without rewriting until save", "Edit", "editor-preferences", true),
+        legacy_command("edit.preferences", "Editor Preferences…", "Choose project-local editing, formatting mark, date and time preferences", "Edit", "editor-preferences", false),
         legacy_command("edit.bookmark-save", "Save Passage Bookmark", "Save a named stable-ID bookmark for the current passage", "Navigate", "manuscript-bookmark-save", true),
         legacy_command("edit.bookmark-list", "List Passage Bookmarks", "List saved manuscript passage bookmarks", "Navigate", "manuscript-bookmark-list", false),
         legacy_command("edit.bookmark-jump", "Jump to Passage Bookmark", "Navigate to a saved passage, following stable scene identity", "Navigate", "manuscript-bookmark-jump", true),
@@ -9238,6 +9246,7 @@ impl AppState {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -14669,6 +14678,131 @@ impl AppState {
             "Unicode Input Policy · choose project default or a document language".into();
         Ok(())
     }
+    fn open_editor_preferences_dialog(&mut self) {
+        self.editor_preferences_dialog = Some(EditorPreferencesDialog {
+            staged: self.editor_preferences.clone(),
+            selected: 0,
+            editing_custom_date: false,
+        });
+        self.menu = None;
+        self.message =
+            "Editor Preferences · arrows change a choice · Enter saves · Esc cancels".into();
+    }
+    fn handle_editor_preferences_dialog_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = self.editor_preferences_dialog.take() else {
+            return Ok(());
+        };
+        if dialog.editing_custom_date {
+            match key.code {
+                KeyCode::Esc => {
+                    dialog.editing_custom_date = false;
+                }
+                KeyCode::Enter => {
+                    match validate_custom_date_format(&dialog.staged.custom_date_format) {
+                        Ok(()) => {
+                            dialog.staged.date_format = "custom".into();
+                            dialog.editing_custom_date = false;
+                        }
+                        Err(error) => {
+                            self.message = format!("Custom date format was not changed: {error}");
+                        }
+                    }
+                }
+                KeyCode::Backspace => {
+                    dialog.staged.custom_date_format.pop();
+                }
+                KeyCode::Char(ch) if !ch.is_control() => dialog.staged.custom_date_format.push(ch),
+                _ => {}
+            }
+            self.editor_preferences_dialog = Some(dialog);
+            return Ok(());
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.message = "Editor preferences unchanged".into();
+                return Ok(());
+            }
+            KeyCode::Up | KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(8),
+            KeyCode::Enter if dialog.selected == 6 => dialog.editing_custom_date = true,
+            KeyCode::Enter => {
+                validate_editor_preferences(&dialog.staged)?;
+                save_editor_preferences(self.app.project_root(), &dialog.staged)?;
+                self.editor_preferences = dialog.staged;
+                self.message = "Saved editor preferences for this project".into();
+                return Ok(());
+            }
+            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') => {
+                let forward = !matches!(key.code, KeyCode::Left);
+                match dialog.selected {
+                    0 => {
+                        dialog.staged.line_ending = if dialog.staged.line_ending == "lf" {
+                            "crlf"
+                        } else {
+                            "lf"
+                        }
+                        .into()
+                    }
+                    1 => {
+                        dialog.staged.indentation = if dialog.staged.indentation == "tabs" {
+                            "spaces"
+                        } else {
+                            "tabs"
+                        }
+                        .into()
+                    }
+                    2 => {
+                        dialog.staged.indent_width = if forward {
+                            dialog.staged.indent_width % 8 + 1
+                        } else {
+                            (dialog.staged.indent_width + 6) % 8 + 1
+                        }
+                    }
+                    3 => dialog.staged.show_formatting_marks = !dialog.staged.show_formatting_marks,
+                    4 => dialog.staged.rendered_markdown = !dialog.staged.rendered_markdown,
+                    5 => {
+                        const FORMATS: [&str; 8] = [
+                            "auto", "en-GB", "en-US", "european", "korean", "iso", "long", "custom",
+                        ];
+                        let index = FORMATS
+                            .iter()
+                            .position(|value| *value == dialog.staged.date_format)
+                            .unwrap_or(0);
+                        let next = if forward {
+                            (index + 1) % FORMATS.len()
+                        } else {
+                            (index + FORMATS.len() - 1) % FORMATS.len()
+                        };
+                        dialog.staged.date_format = FORMATS[next].into();
+                    }
+                    6 => dialog.editing_custom_date = true,
+                    7 => {
+                        dialog.staged.time_format = match dialog.staged.time_format.as_str() {
+                            "auto" => "12-hour",
+                            "12-hour" => "24-hour",
+                            _ => "auto",
+                        }
+                        .into()
+                    }
+                    8 => {
+                        dialog.staged.time_zone = if dialog.staged.time_zone == "local" {
+                            "utc"
+                        } else {
+                            "local"
+                        }
+                        .into()
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        self.editor_preferences_dialog = Some(dialog);
+        Ok(())
+    }
     fn handle_unicode_policy_dialog_key(
         &mut self,
         key: KeyEvent,
@@ -19160,16 +19294,28 @@ impl AppState {
         Ok(destination)
     }
     fn keep_conflicted_memory_version(&mut self) -> Result<PathBuf, Box<dyn std::error::Error>> {
-        let (disk_text, disk_hash, scene) = if let Some(scene) = self.editing_scene {
-            let (text, hash) = self.app.load_scene_text(scene)?;
-            (text, hash, Some(scene))
-        } else if let Some(unit) = self.editing_content_unit {
-            let (text, hash) = self.app.load_content_unit_text(unit)?;
-            (text, hash, None)
-        } else {
-            return Err("Keep My Changes requires one scene or chapter document".into());
-        };
+        let (disk_text, observed_hash, project_hash, scene) =
+            if let Some(scene) = self.editing_scene {
+                let (text, hash) = self.app.read_external_scene_text(scene)?;
+                let project_hash = self.app.get_scene(scene)?.content_hash;
+                (text, hash, project_hash, Some(scene))
+            } else if let Some(unit) = self.editing_content_unit {
+                let (text, hash) = self.app.read_external_content_unit_text(unit)?;
+                let project_hash = self.app.get_content_unit(unit)?.content_hash;
+                (text, hash, project_hash, None)
+            } else {
+                return Err("Keep My Changes requires one scene or chapter document".into());
+            };
         let recovery = self.write_recovery_text(&disk_text)?;
+        let (_, disk_hash) = if let Some(scene) = scene {
+            self.app
+                .accept_external_scene_text(scene, &project_hash, &observed_hash)?
+        } else if let Some(unit) = self.editing_content_unit {
+            self.app
+                .accept_external_content_unit_text(unit, &project_hash, &observed_hash)?
+        } else {
+            unreachable!()
+        };
         let new_hash = if let Some(scene) = scene {
             self.app
                 .save_scene_text(scene, Some(&disk_hash), &self.editor.join("\n"))?
@@ -20560,6 +20706,10 @@ impl AppState {
         command_id: &str,
         arguments: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if command_id == "edit.preferences" && arguments.is_none() {
+            self.open_editor_preferences_dialog();
+            return Ok(());
+        }
         if command_id == "scene.create" && arguments.is_none() {
             return self.start_scene_creation();
         }
@@ -33667,6 +33817,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.unicode_policy_dialog.is_some() {
         draw_unicode_policy_dialog_overlay(f, s);
     }
+    if s.editor_preferences_dialog.is_some() {
+        draw_editor_preferences_dialog_overlay(f, s);
+    }
     draw_spelling_suggestions_overlay(f, s);
     if s.manuscript_status_settings.is_some() {
         draw_manuscript_status_settings_overlay(f, s);
@@ -34111,6 +34264,91 @@ fn draw_unicode_policy_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
     lines.push(Line::from(match dialog.stage {
         UnicodePolicyDialogStage::Scope => "↑/↓ or Tab choose · Enter continue · Esc close",
         UnicodePolicyDialogStage::Policy { .. } => "↑/↓ choose · Enter save · Esc back",
+    }));
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.editor_preferences_dialog else {
+        return;
+    };
+    let area = f.area();
+    let width = area.width.saturating_sub(4).min(74);
+    let height = 14.min(area.height.saturating_sub(2));
+    if width < 36 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Editor Preferences ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let p = &dialog.staged;
+    let values = [
+        format!("Line endings: {}", p.line_ending.to_uppercase()),
+        format!(
+            "Indentation: {}",
+            if p.indentation == "tabs" {
+                "Tabs"
+            } else {
+                "Spaces"
+            }
+        ),
+        format!("Indent width: {}", p.indent_width),
+        format!(
+            "Show formatting marks: {}",
+            if p.show_formatting_marks { "Yes" } else { "No" }
+        ),
+        format!(
+            "Manuscript display: {}",
+            if p.rendered_markdown {
+                "Formatted"
+            } else {
+                "Markdown source"
+            }
+        ),
+        format!("Date format: {}", p.date_format),
+        format!(
+            "Custom date pattern: {}{}",
+            p.custom_date_format,
+            if dialog.editing_custom_date {
+                "  ← type pattern, Enter accepts"
+            } else {
+                ""
+            }
+        ),
+        format!("Time format: {}", p.time_format),
+        format!("Time zone: {}", p.time_zone),
+    ];
+    let mut lines = values
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            Line::from(Span::styled(
+                format!(
+                    "{} {value}",
+                    if index == dialog.selected { "▸" } else { " " }
+                ),
+                if index == dialog.selected {
+                    Style::default().fg(Color::White).bg(Color::Blue)
+                } else {
+                    Style::default()
+                },
+            ))
+        })
+        .collect::<Vec<_>>();
+    lines.push(Line::from(if dialog.editing_custom_date {
+        "Type pattern · Enter accepts · Esc cancels edit"
+    } else {
+        "↑/↓ select · ←/→ or Space change · Enter save · Esc cancel"
     }));
     f.render_widget(Paragraph::new(lines), inner);
 }
@@ -41367,6 +41605,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.handle_unicode_policy_dialog_key(k)?;
         return Ok(false);
     }
+    if s.editor_preferences_dialog.is_some() {
+        s.handle_editor_preferences_dialog_key(k)?;
+        return Ok(false);
+    }
     if let Some(settings) = s.manuscript_status_settings.as_mut() {
         if settings.adding_status {
             match k.code {
@@ -42755,9 +42997,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 },
                 KeyCode::Char('v' | 'V') => {
                     let loaded = if let Some(scene) = s.editing_scene {
-                        s.app.load_scene_text(scene)
+                        s.app.read_external_scene_text(scene)
                     } else if let Some(unit) = s.editing_content_unit {
-                        s.app.load_content_unit_text(unit)
+                        s.app.read_external_content_unit_text(unit)
                     } else {
                         s.message =
                             "Open a scene or chapter document before reviewing a save conflict"
@@ -42793,19 +43035,75 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('u' | 'U') => {
-                    let loaded = if let Some(scene) = s.editing_scene {
-                        s.app.load_scene_text(scene)
+                    let observed = if let Some(scene) = s.editing_scene {
+                        s.app.read_external_scene_text(scene)
                     } else if let Some(unit) = s.editing_content_unit {
-                        s.app.load_content_unit_text(unit)
+                        s.app.read_external_content_unit_text(unit)
                     } else {
                         s.message =
                             "Open a scene or chapter document before using the saved version"
                                 .into();
                         return Ok(false);
                     };
-                    match loaded {
+                    match observed.and_then(|(observed_text, observed_hash)| {
+                        if let Some(scene) = s.editing_scene {
+                            let expected_project_hash = s.app.get_scene(scene)?.content_hash;
+                            s.app.accept_external_scene_text(
+                                scene,
+                                &expected_project_hash,
+                                &observed_hash,
+                            )
+                        } else if let Some(unit) = s.editing_content_unit {
+                            let expected_project_hash = s.app.get_content_unit(unit)?.content_hash;
+                            s.app.accept_external_content_unit_text(
+                                unit,
+                                &expected_project_hash,
+                                &observed_hash,
+                            )
+                        } else {
+                            Ok((observed_text, observed_hash))
+                        }
+                    }) {
                         Ok((text, hash)) => {
+                            let project = s.app.get_project()?;
+                            let language = if let Some(scene) = s.editing_scene {
+                                s.app
+                                    .get_scene(scene)?
+                                    .scene
+                                    .effective_language_code(&project)
+                                    .to_owned()
+                            } else if let Some(unit) = s.editing_content_unit {
+                                s.app
+                                    .get_content_unit(unit)?
+                                    .effective_language_code(&project)
+                                    .to_owned()
+                            } else {
+                                project.language_code.clone()
+                            };
+                            let findings =
+                                story_core::unicode_hygiene::inspect(&text, Some(&language));
+                            let policy = s
+                                .app
+                                .unicode_hygiene_policy()?
+                                .policy_for_language(Some(&language));
+                            let mut adopted = text.clone();
+                            let mut normalised = 0usize;
+                            if policy == story_core::unicode_hygiene::UnicodeInputPolicy::Normalise
+                            {
+                                let ranges = findings
+                                    .iter()
+                                    .filter(|finding| finding.suggested_replacement.is_some())
+                                    .map(|finding| finding.byte_range.clone())
+                                    .collect::<Vec<_>>();
+                                normalised = ranges.len();
+                                adopted = story_core::unicode_hygiene::apply_selected(
+                                    &text, &findings, &ranges,
+                                )?;
+                            }
                             s.editor = text.split('\n').map(str::to_owned).collect();
+                            if normalised > 0 {
+                                s.editor = adopted.split('\n').map(str::to_owned).collect();
+                            }
                             if s.editor.is_empty() {
                                 s.editor.push(String::new());
                             }
@@ -42814,9 +43112,20 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.editor_selection = None;
                             s.undo_stack.clear();
                             s.redo_stack.clear();
-                            s.dirty = false;
+                            s.dirty = normalised > 0;
                             s.mode = None;
-                            s.message = "Loaded the saved copy; unsaved in-memory edits were discarded by your explicit choice".into();
+                            s.message = if normalised > 0 {
+                                format!(
+                                    "Loaded the saved copy and normalised {normalised} unambiguous whitespace occurrence(s) under the {language} policy. The source file is unchanged until you save."
+                                )
+                            } else if findings.is_empty() {
+                                "Loaded the saved copy; unsaved in-memory edits were discarded by your explicit choice".into()
+                            } else {
+                                format!(
+                                    "Loaded the saved copy unchanged; {} Unicode item(s) need review under the {language} policy. Use Tools > Inspect Unicode. The source file is unchanged.",
+                                    findings.len()
+                                )
+                            };
                         }
                         Err(error) => {
                             s.message = format!("Could not load the saved manuscript: {error}")
@@ -52297,6 +52606,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -56718,6 +57028,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -56909,6 +57220,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57208,6 +57520,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57403,6 +57716,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57748,6 +58062,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -57943,6 +58258,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -59907,6 +60223,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -60319,6 +60636,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -61974,6 +62292,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -62180,6 +62499,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -62438,6 +62758,7 @@ mod tests {
             scene_status_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
+            editor_preferences_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
