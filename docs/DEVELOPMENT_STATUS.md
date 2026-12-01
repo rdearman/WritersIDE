@@ -1,16 +1,14 @@
 # Writer's IDE Development Status
 
-## Prior isolated candidate — Alpha UAT 67 (superseded)
+## Frozen package history
 
 Alpha 67 freezes commit `46e3dee` at
-`test-builds/alpha-uat-67-46e3dee/`. Launch with
-`./test-builds/alpha-uat-67-46e3dee/run.sh`. Clean offline release packaging
-rebuilt the application, generated two pristine synthetic projects, checked
-both SQLite databases, passed the production chooser/open/clean-exit PTY
-smoke, and verified checksums before and after the smoke test. Alpha 67 is
-superseded: its text-only undo snapshot caused a semantic-format undo regression
-and must not be used for acceptance. The corrected implementation is being
-verified for Alpha 68. #79 and human acceptance remain open.
+`test-builds/alpha-uat-67-46e3dee/`; it is superseded because text-only undo
+lost semantic-format selection state. Alpha 68 freezes `780575d` at
+`test-builds/alpha-uat-68-780575d/`. Its clean offline package, synthetic
+project databases, startup/open/exit smoke and immutable-file checksums passed.
+Alpha 68 predates the current #79 Escape/association correction and is not the
+current acceptance candidate. Frozen bundles remain untouched.
 
 For UAT, test opening a populated project, switching among Outline and two
 independent manuscript panes, mouse and approved prefix focus, editing two
@@ -19,6 +17,45 @@ either pane's cursor, selection, scroll, narrowing or extra cursors, Save All,
 close/reopen and restored workspace. Also verify a Unicode review can apply a
 correction without leaving its review pane, and check that no ordinary pane
 switch saves or reloads document text.
+
+## #79 Alpha 65 clarification and idle Escape regression — 1 December 2026
+
+Read the latest comments on #79, #77 and #53 via the connected GitHub issue
+integration. The normative interaction document now records Alpha 65's human
+passes (four-pane session restore; two live views of one manuscript; independent
+cursor/scroll; shared undo; external read-only copy/paste) as preserved
+regression coverage, not overall acceptance. Outstanding #79 criteria include
+peer-view caret placement and deletion, cross-pane redo, selection/view-state
+isolation, focused-pane replacement on ordinary Open, safe buffer close actions,
+source/formatted modes, literal-versus-semantic paste, visible focus frames and
+multi-dirty recovery. #53's temporary-project import failure and truncated
+mapping error are recorded as import acceptance criteria without displacing
+the pane migration.
+
+The author explicitly superseded the old editor `Esc`-to-Outline convention:
+Escape now cancels a pending interaction and leaves all pane associations
+unchanged when idle. Help, status hints, tutorial steps and PTY expectations
+were aligned; the tutorial now teaches an explicit View switch. A production
+three-pane PTY exposed the source defect: a broad Editor+secondary-pane Esc
+branch always focused the primary editor, regardless of whether an activity
+was pending. Removing that branch made the actual three-pane outline/editor,
+shared-buffer, autosave, clipboard and restructuring journey pass (77.15 s).
+The no-function-key workflow passed (13.41 s); focused direct-prose idle-Escape
+and tutorial-state unit tests passed; the corrected tutorial PTY passed
+(15.23 s). The 430-test terminal unit suite passed after correcting obsolete
+Esc-based quit/view assertions. A final review found one more old Escape
+shortcut in Removed Scenes; that handler is removed, its empty-state hint now
+points to the named Outline action, and both focused unit and production PTY
+tests passed (31.33 s). The external-reference PTY now changes Pane 2 from a read-only
+external file to Outline, shifts focus to Pane 1, then verifies Pane 2 remains
+Outline rather than restoring stale external text; the entire clipboard and
+save/reopen journey passed (31.01 s). Earlier test attempts exposed invalid
+menu expectations and a wrong test marker; the corrected workflow uses the
+actual `View > Switch View… > Outline` action. `cargo fmt --all --check` and
+warnings-denied terminal Clippy passed before the final Removed Scenes handler
+change; formatting/Clippy need a final rerun. Full workspace tests and the
+complete PTY suite were not rerun at this checkpoint. Human acceptance remains
+open; this corrects part of the UAT findings and does not complete #79.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 

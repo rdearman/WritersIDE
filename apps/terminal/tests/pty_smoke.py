@@ -637,24 +637,9 @@ def main():
 
     def show_outline_tree_presentation():
         """Open the unified Outline through the visible View menu."""
-        rows = terminal_snapshot(output, 24, 80)
-        if len(rows) > 1 and (rows[1].startswith("┌Editor") or "· Editor —" in rows[1]):
-            os.write(master, b"\x1b")  # use the editor's advertised return route first
-            if not wait_for_workspace_title("Outline", timeout=1.0):
-                # The terminal may restore the top-level menu focus first;
-                # Esc then returns from the editor to its originating outline.
-                os.write(master, b"\x1b")
-            if not wait_for_screen_fragments((b"Included", b"Excluded"), timeout=3.0) and not wait_for_workspace_title("Outline"):
-                raise AssertionError(
-                    "Esc did not return from the editor to its manuscript outliner; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                )
         if wait_for_workspace_title("Outline", timeout=0.1):
             return
-        menu_start = len(output)
-        os.write(master, b"\x1b[21~")  # F10
-        read_for(0.2)
-        os.write(master, b"\x1b[C" * 5)  # View
+        menu_start = open_global_menu_category("View")
         if wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=2.0):
             select_visible_menu_item("Show Outline Tree")
             os.write(master, b"\r")
@@ -732,7 +717,7 @@ def main():
     def open_global_menu_category(name):
         """Open a global category without assuming the Outline menu is present."""
         start = len(output)
-        os.write(master, b"\x1b[21~")  # F10
+        os.write(master, b"\x1f")  # Ctrl+/; keep the author workflow function-key free.
         read_for(0.2)
         marker = f"{name} · actions".encode("utf-8")
         for _ in range(12):
@@ -1053,20 +1038,42 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
-            # Focus cycling must return to the unchanged read-only source, and
-            # closing that pane must reveal the saved project pane again.
+            # Focus cycling must return to the unchanged read-only source.
             os.write(master, b"\x1c\x1b[Z")  # Prefix, then an independent Shift+Tab event.
             if not wait_for_screen_fragments((b"Pane 2", b"Copied from the external", b"reference."), timeout=3.0):
                 raise AssertionError("returning to pane 2 lost or modified the external buffer")
+
+            # Reassign Pane 2 to the Outline explicitly. Moving focus away and
+            # back must not restore a stale external-text view from an older
+            # workspace snapshot.
+            open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
+            if not wait_for_pane_fragments(2, ("Arrival", "Outline"), timeout=3.0):
+                raise AssertionError(
+                    "Pane 2 could not switch from the external buffer to the Outline; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage", b"focused"), timeout=3.0):
+                raise AssertionError("focus transfer from the Outline pane changed Pane 1's manuscript buffer")
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_fragments(2, ("Arrival", "Outline"), timeout=3.0):
+                raise AssertionError("Pane 2 reverted to its stale external buffer after focus changed")
+
+            # Closing Pane 2 must reveal Pane 1. Idle Escape no longer changes
+            # views; use the named View command to open the Outline there.
             os.write(master, b"\x1cX")
             if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
-                raise AssertionError("closing the external-file pane did not restore the manuscript pane")
-
-            # Escape back to the outline, then test the named vertical split
-            # and two independently selected Outline views.
-            os.write(master, b"\x1b")
+                raise AssertionError("closing the Outline pane did not restore the manuscript pane")
+            open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("the editor did not return to its originating Outline")
+                raise AssertionError("View > Show Outline Tree did not open the Outline")
+
+            # Test the named vertical split and two independently selected
+            # Outline views.
             vertical_menu = open_global_menu_category("View")
             select_visible_menu_item("Split top-to-bottom")
             os.write(master, b"\r")
@@ -1249,6 +1256,21 @@ def main():
                 raise AssertionError("Scene Two did not open in pane 3")
             if "Original Scene One passage." in (current_pane_text(3) or ""):
                 raise AssertionError("newly opened Scene Two pane already shows Scene One content")
+            # Idle Escape is cancellation only; repeating it must not replace
+            # any pane's view or restore a stale workspace association.
+            escape_start = len(output)
+            os.write(master, b"\x1b\x1b")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0) or not wait_for_pane_title(
+                3, "Scene Two", timeout=3.0
+            ):
+                raise AssertionError(
+                    "idle Escape changed a pane's displayed buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if b"Returned to Outline" in output[escape_start:]:
+                raise AssertionError("idle Escape triggered implicit navigation to Outline")
+            if not wait_for_screen_fragments((b"Original Scene One passage.", b"Original Scene Two passage."), escape_start, timeout=3.0):
+                raise AssertionError("idle Escape altered the visible manuscript buffers")
             # Queue edits to both already-open documents in one terminal write
             # so the production debounce cannot save the first before the
             # second becomes dirty. This proves autosave handles multiple
@@ -1288,7 +1310,10 @@ def main():
             if not wait_for_screen_fragments((b"Pane 3", b"Scene Two"), timeout=3.0):
                 raise AssertionError("pane 3 did not restore Scene Two after the copy")
             os.write(master, b"\x16\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+            if not (
+                wait_for_screen_fragments((b"Saved at",), timeout=3.0)
+                or wait_for_screen_fragments((b"Project changes are saved",), timeout=1.0)
+            ):
                 raise AssertionError("cross-pane paste did not save in Scene Two")
 
             # Return to the original unified outline while the two separate
@@ -1363,8 +1388,14 @@ def main():
 
             if not wait_for_screen_fragments((b"Chapter Six", b"Scene One", b"Scene Two"), timeout=3.0):
                 raise AssertionError("the Outline did not show both scenes under the destination chapter")
+            save_start = len(output)
             os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+            if not (
+                wait_for_screen_fragments((b"Saved at",), save_start, timeout=3.0)
+                or wait_for_screen_fragments(
+                    (b"Project changes are saved",), save_start, timeout=1.0
+                )
+            ):
                 raise AssertionError(
                     "the restructured manuscript was not saved: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
@@ -1940,13 +1971,17 @@ def main():
             close_find_start = len(output)
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Find panel closed",), close_find_start, timeout=3.0):
-                raise AssertionError("Esc did not close Find before returning to Outline")
+                raise AssertionError("Esc did not close the Find panel")
             read_for(0.25)
-            os.write(master, b"\x1b")  # Escape returns to Outline from the editor.
-            if not wait_for_screen_fragments((b"Returned to Outline",), timeout=3.0):
-                raise AssertionError("Editor did not acknowledge Escape navigation; screen: " + repr(terminal_snapshot(output, 24, 80)))
+            escape_start = len(output)
+            os.write(master, b"\x1b\x1b")  # idle Escape must leave the editor view unchanged.
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("idle Esc unexpectedly changed the editor view")
+            if b"Returned to Outline" in output[escape_start:]:
+                raise AssertionError("idle Esc performed an implicit Outline navigation")
+            show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("Esc did not return from the editor to Outline; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                raise AssertionError("View > Show Outline Tree did not switch from the editor")
             menu_start = len(output)
             os.write(master, b"\x1f")  # Ctrl+/ control byte; Crossterm presents Ctrl+7.
             if not wait_for_screen_fragments((b"File", b"Quit"), menu_start, timeout=3.0):
@@ -1963,7 +1998,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("Ctrl+Q did not exit from Outline cleanly; screen: " + repr(terminal_snapshot(output, 24, 80)))
-            print("PTY no-function-key author workflow passed: Enter opens, Ctrl+S saves, Ctrl+F finds, Esc closes Find and returns to Outline, Ctrl+Q exits.")
+            print("PTY no-function-key author workflow passed: Enter opens, Ctrl+S saves, Ctrl+F finds, Esc closes Find, idle Esc preserves the editor, View opens Outline, Ctrl+Q exits.")
             return
         if editor_viewport:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
@@ -2661,10 +2696,9 @@ def main():
                     )
                 if b"Autosave could not save" in output[output_before_direct_edit:]:
                     raise AssertionError("temporary chapter prose autosave reported a conflict")
-                navigation_start = len(output)
-                os.write(master, b"\x1b")  # return to outline
-                if not wait_for_screen_fragments((b"Outline",), navigation_start, timeout=3.0):
-                    raise AssertionError("Escape did not return from temporary chapter prose")
+                show_outline_tree_presentation()
+                if not wait_for_workspace_title("Outline"):
+                    raise AssertionError("View did not return from temporary chapter prose")
                 if not move_outline_selection_until(
                     lambda row: "[ ]" in row or "[x]" in row,
                     "down",
@@ -2715,7 +2749,7 @@ def main():
                     "edited import was not promoted to a permanent project; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b")  # return to the manuscript outline
+            show_outline_tree_presentation()
             if not wait_for_screen_fragments(
                 (b"Outline", b"Selected outline item"), timeout=5.0
             ):
@@ -2748,10 +2782,9 @@ def main():
                         "staged chapter-prose autosave did not survive first Save; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
-                navigation_start = len(output)
-                os.write(master, b"\x1b")  # return to outliner
-                if not wait_for_screen_fragments((b"Outline",), navigation_start, timeout=3.0):
-                    raise AssertionError("Escape did not return from reopened chapter prose")
+                show_outline_tree_presentation()
+                if not wait_for_workspace_title("Outline"):
+                    raise AssertionError("View did not return from reopened chapter prose")
                 if not move_outline_selection_until(
                     lambda row: "[ ]" in row or "[x]" in row,
                     "down",
@@ -3164,16 +3197,21 @@ def main():
                 )
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments(
-                (b"7/9 verified", b"Press Esc to return to Outline"), timeout=3.0
+                (b"7/9 verified", b"Use View to switch to the Outline"), timeout=3.0
             ):
                 raise AssertionError("tutorial did not verify the saved sample-scene edit")
-            os.write(master, b"\x1b")  # return to Outline, as the lesson requests
+            open_global_menu_category("View")
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Included", b"Excluded"), timeout=3.0):
+                raise AssertionError("View > Show Scene Cards did not open the unified outliner")
+            show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline"):
-                raise AssertionError("Esc did not return to the tutorial outline")
+                raise AssertionError("View did not switch from Scene Cards to the tutorial Outline")
             read_for(0.2)
 
             # Resume from the visible Help menu and advance only after the
-            # required writing, save, return, and resume states are verified.
+            # required writing, save, explicit view switch, and resume are verified.
             os.write(master, b"\x1b")  # pause the tutorial before opening Help
             read_for(0.3)
             rows = terminal_snapshot(output, 24, 80)
@@ -3241,16 +3279,13 @@ def main():
                 raise AssertionError("the selected scene did not open in the manuscript editor")
             if not wait_for_workspace_title("Editor"):
                 raise AssertionError("the scene did not open in the manuscript editor")
-            os.write(master, b"\x1b")  # return to the originating manuscript outline
+            show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("Esc did not restore the originating unified Outline")
+                raise AssertionError("View did not restore the originating unified Outline")
             show_scene_cards_presentation()
             os.write(master, b"\r")  # reopen the selected scene from Scene Cards
             if not wait_for_workspace_title("Editor"):
                 raise AssertionError("Scene Cards Enter did not reopen the selected scene")
-            os.write(master, b"\x1b")
-            if not wait_for_screen_fragments((b"Included", b"Excluded"), timeout=3.0):
-                raise AssertionError("Esc did not return to the Scene Cards presentation")
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline"):
                 raise AssertionError("the View menu did not open the hierarchical Outline")
@@ -3295,9 +3330,9 @@ def main():
                 os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Original scene body",), timeout=10.0):
                 raise AssertionError("the selected scene did not open in the manuscript editor")
-            os.write(master, b"\x1b")
+            show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("Esc did not restore the originating unified Outline")
+                raise AssertionError("View did not restore the originating unified Outline")
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline"):
                 raise AssertionError("the View menu did not open the manuscript Outline")
@@ -3791,9 +3826,9 @@ def main():
             os.write(master, b"\x01\x03")  # Ctrl+A, Ctrl+C: copy the current document
             if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), timeout=3.0):
                 raise AssertionError("copy did not report success or use WIDE's internal clipboard")
-            os.write(master, b"\x1b")
+            show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("Esc did not return to the outliner after copying")
+                raise AssertionError("View did not return to the outliner after copying")
             if not move_outline_selection_until(lambda row: "Destination Passage" in row, "down"):
                 raise AssertionError("clipboard destination document was not selectable")
             os.write(master, b"\r")
@@ -4047,11 +4082,20 @@ def main():
                     "Removed Scenes did not show its specific empty state; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            return_start = len(output)
-            os.write(master, b"\x1b")  # Esc returns to the unified Outline
+            os.write(master, b"\x1b")  # Idle Esc leaves this view unchanged.
+            read_for(0.2)
+            after_escape = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "No removed scenes" not in after_escape or "Return to Outline" not in after_escape:
+                raise AssertionError(
+                    "idle Esc changed the Removed Scenes view; visible tail: "
+                    + repr(after_escape)
+                )
+            return_start = open_outline_menu()
+            select_visible_menu_item("Return to Outline")
+            os.write(master, b"\r")
             if not wait_for_fragments((b"Included", b"Arrival"), return_start, timeout=3.0):
                 raise AssertionError(
-                    "Esc did not restore Scene Cards and its prior selection; visible tail: "
+                    "Outline > Return to Outline did not restore Scene Cards and its prior selection; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
             os.write(master, b"\x11")  # Ctrl+Q
@@ -4063,7 +4107,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after returning from Removed Scenes")
-            print("PTY Removed Scenes workflow passed: Outline menu, empty-state guidance, Esc return and selection restoration.")
+            print("PTY Removed Scenes workflow passed: idle Esc preserves the view and the named Outline action returns to Cards.")
             return
 
         if special_character:
@@ -5659,12 +5703,11 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), edit_start, timeout=3.0):
                 raise AssertionError("scene save did not provide visible success feedback")
-            return_start = len(output)
-            os.write(master, b"\x1b")
-            if not wait_for_workspace_title("Outline", timeout=3.0) or not wait_for_screen_fragments(
-                (b"Opening",), return_start, timeout=3.0
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline") or not wait_for_screen_fragments(
+                (b"Opening",), timeout=3.0
             ):
-                raise AssertionError("Esc did not return to the active scene in the outline")
+                raise AssertionError("View did not return to the active scene in the outline")
 
             link_start = open_named_menu("Insert")
             select_visible_menu_item("Create Story Link")

@@ -1177,7 +1177,7 @@ fn tutorial_navigation_task_label(action: &str) -> &'static str {
         "scene" => "Select the sample scene and press Enter",
         "write" => "Type a few words in the sample scene",
         "save" => "Save your writing from File > Save",
-        "return" => "Press Esc to return to Outline",
+        "show-outline" => "Use View to switch to the Outline",
         "resume" => "Press Esc to pause, then choose Help > Resume Tutorial",
         _ => "Continue the practice in the sample book",
     }
@@ -1227,7 +1227,7 @@ const TUTORIAL_NAVIGATION_ACTIONS: [(&str, &str); 9] = [
     ("scene", "Open the sample scene"),
     ("write", "Write in the scene"),
     ("save", "Save your writing"),
-    ("return", "Return to Outline with Esc"),
+    ("show-outline", "Use View to switch to the Outline"),
     ("resume", "Resume this tutorial from Help"),
 ];
 
@@ -19421,6 +19421,7 @@ impl AppState {
             self.workspace = w;
             if w == Workspace::Outline {
                 self.record_tutorial_action("outline");
+                self.record_tutorial_action("show-outline");
             } else if w == Workspace::Cards {
                 self.record_tutorial_action("cards");
             }
@@ -19962,7 +19963,7 @@ impl AppState {
                     self.selected = row;
                 }
             }
-            Some("write") | Some("save") | Some("return") => {
+            Some("write") | Some("save") | Some("show-outline") => {
                 let scenes = self.app.list_scenes(false)?;
                 let target = demo_scene
                     .and_then(|expected| {
@@ -32221,7 +32222,7 @@ fn workspace_action_hint(state: &AppState) -> String {
     match state.workspace {
         Workspace::Cards => {
             if state.removed_scenes_list {
-                "Removed Scenes · ↑/↓ select · Outline > Restore Selected Scene · Esc returns to Outline".into()
+                "Removed Scenes · ↑/↓ select · Outline > Restore Selected Scene · View commands switch views".into()
             } else {
                 format!(
                     "{}: Include/Exclude · ↑↓ select · ←→ move/place · ⇧↑↓ chapter · ⇧←→ move chapter · ⇧Ins new chapter · Tab columns · Outline > Move Scene to Removed",
@@ -32233,7 +32234,7 @@ fn workspace_action_hint(state: &AppState) -> String {
         Workspace::Outline => {
             format!("↑↓ select · Enter open · Ins scene · ⇧Ins chapter · Ctrl⇧Ins section · ⇧↑↓ move · ⇧←→ nest · Ctrl+R rename · {} include · Del remove", effective_shortcut_label(state, "scene.toggle-inclusion", "Space"))
         }
-        Workspace::Editor => "Esc: Outline".into(),
+        Workspace::Editor => "Esc cancels pending action · idle Esc keeps this view".into(),
         _ => "Tab: next primary view · Shift+Tab: previous".into(),
     }
 }
@@ -32735,7 +32736,7 @@ fn draw_scene_card_collection(
         });
     let items = if rows.is_empty() {
         let empty_state = if title.starts_with("Removed Scenes") {
-            "No removed scenes · Esc or Outline > Return to Outline"
+            "No removed scenes · Outline > Return to Outline"
         } else {
             "No scenes yet · Outline > New Scene"
         };
@@ -32909,7 +32910,7 @@ fn tutorial_expected_action_hint(state: &AppState) -> String {
             "Choose File > Save (or press {})",
             effective_shortcut_label(state, "file.save", "Ctrl+S")
         ),
-        Some("return") => "Press Esc to return to Outline".into(),
+        Some("show-outline") => "Use View to switch to the Outline".into(),
         Some("resume") => "Press Esc to pause, then choose Help > Resume Tutorial".into(),
         Some("cards") => "Choose View > Show Scene Cards".into(),
         Some("reference-open") => "Open View > Open Outline Reference".into(),
@@ -32983,6 +32984,21 @@ fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool {
                             .is_some_and(|command| command.id == "view.outline")
                 }) && matches!(key.code, KeyCode::Enter | KeyCode::Esc)
             }
+            Some("show-outline") => {
+                if matches!(
+                    key.code,
+                    KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down | KeyCode::Esc
+                ) {
+                    return true;
+                }
+                key.code == KeyCode::Enter
+                    && state.menu.is_some_and(|menu| {
+                        MENU_CATEGORIES[menu.top] == "View"
+                            && state.menu_visible_entries().get(menu.selected).is_some_and(
+                                |command| matches!(command.id, "view.outline" | "view.cards"),
+                            )
+                    })
+            }
             Some("scene") => matches!(
                 key.code,
                 KeyCode::Up | KeyCode::Down | KeyCode::Enter | KeyCode::Esc
@@ -33003,7 +33019,6 @@ fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool {
                     || (state.menu.is_none()
                         && tutorial_key_matches_command(state, "file.save", key))
             }
-            Some("return") => key.code == KeyCode::Esc,
             Some("resume") => {
                 matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Esc)
                     || (state
@@ -33049,7 +33064,7 @@ fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool {
         Some("menu") | Some("resume") => false,
         Some("navigate-menu") => false,
         Some("outline-select") => false,
-        Some("outline") => false,
+        Some("outline" | "show-outline") => false,
         Some("scene") => {
             state.workspace == Workspace::Outline
                 && matches!(key.code, KeyCode::Up | KeyCode::Down | KeyCode::Enter)
@@ -33102,7 +33117,6 @@ fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool {
                         )
                 })
         }
-        Some("return") => state.workspace == Workspace::Editor && key.code == KeyCode::Esc,
         _ => true,
     }
 }
@@ -34865,7 +34879,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
                 } else {
-                    "Esc: Outline".into()
+                    "Esc cancels pending action · idle Esc keeps this view".into()
                 }
             } else {
                 workspace_action_hint(s)
@@ -34927,7 +34941,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 )
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
-                    " Save {} · Esc: Outline · {tutorial}",
+                    " Save {} · Esc pauses tutorial · {tutorial}",
                     effective_shortcut_label(s, "file.save", "Ctrl+S")
                 )
             } else {
@@ -35689,15 +35703,15 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
             "Help: {} opens or closes this panel; Esc returns to the previous focus",
             effective_shortcut_label(state, "help.context", "Help menu / command palette")
         ),
-        r"Writing: Ctrl+\ then Tab cycles panes; 1–4 focuses a pane; click a pane to focus it; Esc returns to Outline".to_owned(),
-        "Navigation: outside manuscript editing, Tab cycles Manuscript → Outline → Reference and Shift+Tab goes back. In the editor, Tab inserts indentation; Esc returns to Outline.".to_owned(),
+        r"Writing: Ctrl+\ then Tab cycles panes; 1–4 focuses a pane; click a pane to focus it. Esc cancels a pending action; idle Esc leaves the view unchanged.".to_owned(),
+        "Navigation: outside manuscript editing, Tab cycles Manuscript → Outline → Reference and Shift+Tab goes back. In the editor, Tab inserts indentation; use View > Show Outline Tree to switch to the outline.".to_owned(),
         format!(
             "Save: {} · current buffer is {}",
             effective_shortcut_label(state, "file.save", "Ctrl+S"),
             if state.editor.dirty { "unsaved" } else { "saved" }
         ),
         format!(
-        "Quit: {} · in the manuscript editor, q is text; Esc returns to navigation",
+        "Quit: {} · in the manuscript editor, q is text; use File > Quit. Esc does not change views when idle",
             effective_shortcut_label(state, "file.quit", "Ctrl+Q")
         ),
     ];
@@ -35711,7 +35725,7 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
     }
     if state.workspace == Workspace::Editor {
         lines.push(
-        "Editing: letters, /, ? and q are ordinary manuscript text; Tab inserts indentation. Esc leaves for Outline, where q quits"
+        "Editing: letters, /, ? and q are ordinary manuscript text; Tab inserts indentation. Esc cancels a pending action; idle Esc leaves this view unchanged"
                 .to_owned(),
         );
         lines.push(
@@ -43450,15 +43464,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.message = format!("Next: {}", tutorial_expected_action_hint(s));
         return Ok(false);
     }
-    if tutorial_has_focus
-        && s.menu.is_none()
-        && k.code == KeyCode::Esc
-        && s.workspace == Workspace::Editor
-    {
-        // Esc remains the editor's normal return command while a tutorial
-        // card is visible. The card must not turn a universal workspace
-        // navigation key into a pause command.
-    } else if tutorial_has_focus && s.menu.is_none() && k.code == KeyCode::Esc {
+    if tutorial_has_focus && s.menu.is_none() && k.code == KeyCode::Esc {
         s.help_panel = None;
         s.message = "Tutorial paused · Help > Resume Tutorial returns to this step".into();
         return Ok(false);
@@ -44798,18 +44804,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.workspace == Workspace::Editor
         && s.pane_states.focused_id != 1
-        && k.code == KeyCode::Esc
-        && !s
-            .focused_secondary_pane()
-            .and_then(|pane| pane.unicode.as_ref())
-            .is_some_and(|review| review.preview.is_some())
-    {
-        s.focus_main_editor();
-        s.message = "Manuscript editor focused".into();
-        return Ok(false);
-    }
-    if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
         && s.focused_secondary_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('[' | ']'))
@@ -45221,10 +45215,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     // `q` is a conventional quit key in navigation workspaces, but it is
-    // ordinary prose input while the manuscript editor owns keyboard focus.
-    // Authors can leave the editor with Esc before using the navigation quit
-    // key; dirty text remains buffered and receives the normal save/discard
-    // choices.
+    // ordinary prose input while a manuscript editor owns keyboard focus.
+    // Ctrl+Q and the File > Quit menu remain available from every view.
     if k.code == KeyCode::Char('q') && k.modifiers.is_empty() && s.workspace != Workspace::Editor {
         if s.active_challenge.is_some() {
             s.mode = Some('c');
@@ -45481,42 +45473,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     && !k.modifiers.contains(KeyModifiers::ALT) =>
             {
                 s.insert(c)
-            }
-            KeyCode::Esc => {
-                let scene = s.editing_scene;
-                let content_unit = s.editing_content_unit;
-                let previous = s
-                    .history
-                    .get(s.history_index)
-                    .copied()
-                    .filter(|workspace| *workspace != Workspace::Editor)
-                    .filter(|workspace| *workspace != Workspace::Dashboard)
-                    .unwrap_or(Workspace::Outline);
-                s.switch(previous);
-                s.message = format!("Returned to {}", previous.title());
-                if previous == Workspace::Outline
-                    && let Some(scene) = scene
-                {
-                    if let Some(index) = outline_rows(s)
-                        .iter()
-                        .position(|row| *row == OutlineRow::Scene(scene))
-                    {
-                        s.selected = index;
-                    }
-                } else if previous == Workspace::Outline
-                    && let Some(content_unit) = content_unit
-                    && let Some(index) = outline_rows(s)
-                        .iter()
-                        .position(|row| *row == OutlineRow::ContentUnit(content_unit))
-                {
-                    s.selected = index;
-                } else if previous == Workspace::Cards
-                    && let Some(scene) = scene
-                    && let Some(index) = scene_card_ids(s).iter().position(|id| *id == scene)
-                {
-                    s.selected = index;
-                }
-                s.record_tutorial_action("return");
             }
             _ => {}
         }
@@ -45788,9 +45744,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             if let Some(scene) = selected_scene_for_workspace(s) {
                 toggle_scene_selection(s, scene);
             }
-        }
-        KeyCode::Esc if s.workspace == Workspace::Cards && s.removed_scenes_list => {
-            s.toggle_removed_scenes()?;
         }
         KeyCode::Esc if s.workspace == Workspace::Revisions && s.revision_diff.is_some() => {
             s.revision_diff = None;
@@ -46119,7 +46072,10 @@ mod tests {
         assert_eq!(detail_panel_title(&state), "Proposed story information");
 
         state.workspace = Workspace::Editor;
-        assert_eq!(workspace_action_hint(&state), "Esc: Outline");
+        assert_eq!(
+            workspace_action_hint(&state),
+            "Esc cancels pending action · idle Esc keeps this view"
+        );
     }
 
     #[test]
@@ -50870,10 +50826,9 @@ mod tests {
         state.prompt = "challenge-start 100 600 kamikaze".into();
         state.command().unwrap();
         let quit_id = state.active_challenge.as_ref().unwrap().id.clone();
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         let quit = handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert!(!quit);
@@ -50907,11 +50862,10 @@ mod tests {
         state.command().unwrap();
         state.editor[0] = "save this draft".into();
         let quit_id = state.active_challenge.as_ref().unwrap().id.clone();
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(
             !handle(
                 &mut state,
-                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
             )
             .unwrap()
         );
@@ -53259,7 +53213,8 @@ mod tests {
                 && line.contains("click a pane to focus it")
         }));
         assert!(panel.lines.iter().any(|line| {
-            line.contains("Tab inserts indentation") && line.contains("Esc leaves for Outline")
+            line.contains("Tab inserts indentation")
+                && line.contains("idle Esc leaves this view unchanged")
         }));
         assert!(
             !panel
@@ -54130,7 +54085,7 @@ mod tests {
     }
 
     #[test]
-    fn quit_letter_remains_manuscript_text_until_editor_focus_is_left() {
+    fn quit_letter_remains_manuscript_text_and_ctrl_q_quits_from_editor() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
@@ -54149,12 +54104,16 @@ mod tests {
         assert!(state.editor.dirty);
         assert_eq!(state.mode, None);
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Outline);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.workspace, Workspace::Editor);
         assert!(
             !handle(
                 &mut state,
-                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
             )
             .unwrap()
         );
@@ -58410,7 +58369,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        state.dispatch_registered_command_id("view.cards").unwrap();
         assert_eq!(state.workspace, Workspace::Cards);
 
         let reopened = WriterApp::open_project(state.app.project_root()).unwrap();
@@ -60707,11 +60666,10 @@ mod tests {
         )
         .unwrap();
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(
             !handle(
                 &mut state,
-                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)
             )
             .unwrap()
         );
@@ -60729,11 +60687,10 @@ mod tests {
         assert_eq!(state.mode, None);
         assert_eq!(state.editor.join("\n"), "My in-memory edit");
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(
             !handle(
                 &mut state,
-                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)
             )
             .unwrap()
         );
@@ -60765,11 +60722,10 @@ mod tests {
         state.editor.replace_active(vec!["Unsaved draft".into()]);
         state.editor.dirty = true;
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(
             !handle(
                 &mut state,
-                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)
             )
             .unwrap()
         );
@@ -60817,10 +60773,9 @@ mod tests {
             .save_scene_text(scene, Some(&current_hash), "Newer disk copy")
             .unwrap();
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert!(
@@ -60845,10 +60800,9 @@ mod tests {
             .unwrap()
         );
         assert_eq!(state.mode, Some('R'));
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert!(
@@ -60886,10 +60840,9 @@ mod tests {
             .save_scene_text(scene, Some(&disk_hash), "External on-disk version")
             .unwrap();
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
         )
         .unwrap();
         handle(
@@ -60949,10 +60902,9 @@ mod tests {
             .save_scene_text(scene, Some(&current_hash), "Newer on-disk version")
             .unwrap();
 
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert!(
@@ -61192,10 +61144,9 @@ mod tests {
         assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert!(
@@ -63233,6 +63184,12 @@ mod tests {
         assert!(rendered.contains("Return to Outline"));
         assert!(!rendered.contains("Insert > New Scene"));
 
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(
+            state.removed_scenes_list,
+            "idle Esc leaves this view unchanged"
+        );
+
         let scene_menu = OUTLINE_MENU_INDEX;
         state.open_menu_category(scene_menu);
         let return_command = state
@@ -63251,6 +63208,13 @@ mod tests {
 
         state.toggle_removed_scenes().unwrap();
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(
+            state.removed_scenes_list,
+            "repeated idle Esc still leaves the view unchanged"
+        );
+        state
+            .dispatch_registered_command_id("scene.removed-list")
+            .unwrap();
         assert!(!state.removed_scenes_list);
         assert_eq!(selected_scene_for_workspace(&state), Some(second));
         assert_ne!(first, second);
@@ -65527,7 +65491,7 @@ mod tests {
                     "scene",
                     "write",
                     "save",
-                    "return",
+                    "show-outline",
                     "resume",
                 ]
                 .into_iter()
@@ -65549,7 +65513,7 @@ mod tests {
     }
 
     #[test]
-    fn navigation_tutorial_requires_verified_menu_write_save_return_and_resume_actions() {
+    fn navigation_tutorial_requires_verified_menu_write_save_explicit_view_switch_and_resume() {
         let directory = tempfile::tempdir().unwrap();
         let original_path = directory.path().join("Original");
         let app = WriterApp::create_project(&original_path, "Original").unwrap();
@@ -65666,6 +65630,72 @@ mod tests {
             "tutorial input filtering must let an author finish writing after the first verified character"
         );
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state.workspace,
+            Workspace::Editor,
+            "idle Esc pauses the tutorial without switching the displayed view"
+        );
+        assert!(state.help_panel.is_none());
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
+        )
+        .unwrap();
+        for _ in 0..MENU_CATEGORIES.len() {
+            if MENU_CATEGORIES[state.menu.unwrap().top] == "View" {
+                break;
+            }
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        let visible_view = state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "view.outline")
+            .or_else(|| {
+                state
+                    .menu_visible_entries()
+                    .iter()
+                    .position(|command| command.id == "view.cards")
+            })
+            .expect("View menu exposes an outliner presentation");
+        state.menu.as_mut().unwrap().selected = visible_view;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        if state.workspace != Workspace::Outline {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
+            )
+            .unwrap();
+            for _ in 0..MENU_CATEGORIES.len() {
+                if MENU_CATEGORIES[state.menu.unwrap().top] == "View" {
+                    break;
+                }
+                handle(
+                    &mut state,
+                    KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+                )
+                .unwrap();
+            }
+            let outline = state
+                .menu_visible_entries()
+                .iter()
+                .position(|command| command.id == "view.cards")
+                .expect("Scene Cards menu exposes the Outline presentation toggle");
+            state.menu.as_mut().unwrap().selected = outline;
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
         assert_eq!(state.workspace, Workspace::Outline);
         assert!(
             onboarding::load(&preferences_path)
@@ -65673,8 +65703,8 @@ mod tests {
                 .active_tutorial
                 .unwrap()
                 .verified_actions
-                .contains("return"),
-            "Esc returned to Outline but did not record the tutorial action: {}",
+                .contains("show-outline"),
+            "explicit View command did not record the tutorial action: {}",
             state.message
         );
         handle(
@@ -65827,7 +65857,7 @@ mod tests {
             "scene",
             "write",
             "save",
-            "return",
+            "show-outline",
             "resume",
         ]
         .into_iter()
@@ -65915,7 +65945,7 @@ mod tests {
             "scene",
             "write",
             "save",
-            "return",
+            "show-outline",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -66261,7 +66291,7 @@ mod tests {
             "scene",
             "write",
             "save",
-            "return",
+            "show-outline",
             "resume",
         ]
         .into_iter()
@@ -68999,7 +69029,7 @@ mod tests {
     }
 
     #[test]
-    fn direct_prose_breadcrumb_and_escape_return_use_the_active_document_identity() {
+    fn direct_prose_breadcrumb_and_idle_escape_preserve_the_active_document_identity() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter Four", 0).unwrap();
@@ -69024,12 +69054,19 @@ mod tests {
         state.open_selected().unwrap();
         assert!(state.selected_scene().contains("Chapter Four prose"));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Outline);
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.editing_content_unit, Some(prose));
         assert!(
-            matches!(outline_rows(&state)[state.selected], OutlineRow::Chapter { id, .. } if id == chapter)
+            matches!(outline_rows(&state)[state.selected], OutlineRow::Chapter { id, .. } if id == chapter),
+            "idle Escape must not navigate away from the active buffer"
         );
+        state.switch(Workspace::Outline);
         state.open_scene(first).unwrap();
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.editing_scene, Some(first));
+        state.switch(Workspace::Outline);
         assert_eq!(
             outline_rows(&state)[state.selected],
             OutlineRow::Scene(first)

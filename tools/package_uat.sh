@@ -107,7 +107,7 @@ export XDG_CONFIG_HOME="$BUNDLE_DIR/preferences/config"
 export XDG_DATA_HOME="$BUNDLE_DIR/preferences/data"
 export HOME="$BUNDLE_DIR/data/projects"
 cd "$BUNDLE_DIR/data/projects"
-exec "$BUNDLE_DIR/bin/writers-ide-terminal"
+exec "$BUNDLE_DIR/bin/writers-ide-terminal" "$@"
 EOF
 chmod 0755 "$BUNDLE_STAGE/run.sh"
 

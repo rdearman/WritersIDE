@@ -44,6 +44,46 @@ def main() -> None:
     if fixture is None:
         raise SystemExit(f"UAT smoke: no committed fixture matches {projects[0].name!r}")
     expected_open_content = fixture["chapter"]
+
+    # The launcher must preserve terminal-diagnostic arguments. This mode is
+    # non-destructive and exits without opening a project after one Escape.
+    diagnostic_pid, diagnostic_fd = pty.fork()
+    if diagnostic_pid == 0:
+        os.environ["TERM"] = "xterm-256color"
+        launcher = str(bundle / "run.sh")
+        os.execv(launcher, [launcher, "--diagnose-input"])
+    fcntl.ioctl(diagnostic_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    diagnostic_output = bytearray()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and b"No project will be opened or changed" not in diagnostic_output:
+            ready, _, _ = select.select([diagnostic_fd], [], [], 0.1)
+            if ready:
+                diagnostic_output.extend(os.read(diagnostic_fd, 65536))
+        if b"No project will be opened or changed" not in diagnostic_output:
+            raise AssertionError(
+                "launcher did not forward --diagnose-input: "
+                + repr(bytes(diagnostic_output[-1000:]))
+            )
+        os.write(diagnostic_fd, b"\x1b")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and b"Diagnostic ended" not in diagnostic_output:
+            ready, _, _ = select.select([diagnostic_fd], [], [], 0.1)
+            if ready:
+                diagnostic_output.extend(os.read(diagnostic_fd, 65536))
+        if b"Diagnostic ended" not in diagnostic_output:
+            raise AssertionError("input diagnostic did not exit on Escape")
+        waited, status = os.waitpid(diagnostic_pid, 0)
+        if waited != diagnostic_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+            raise AssertionError(f"input diagnostic did not exit cleanly (wait status {status})")
+        print("UAT launcher argument-forwarding smoke passed: --diagnose-input → Escape → clean exit")
+    finally:
+        try:
+            os.kill(diagnostic_pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        os.close(diagnostic_fd)
+
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
