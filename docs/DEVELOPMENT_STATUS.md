@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## #79 pane-number focus without a primary pane
+
+When no split layout exists and only one pane is registered, focusing pane 1
+now targets that registered pane's stable/layout identity directly instead of
+calling the primary-editor route. The regression uses a sole pane with stable
+ID 17 and layout ID 7, confirming focus works without synthesizing pane 1.
+
+The pane-number regression and Return to Writing routing regression pass;
+formatting, warnings-denied terminal Clippy and diff checks pass. The full
+terminal and production PTY suites were not rerun for this narrow change.
+Other numbered-pane and primary/additional compatibility paths remain open
+under #79; human acceptance is still pending.
+
 ## #79 Return to Writing pane routing
 
 The View > Return to Writing action no longer assumes that the manuscript

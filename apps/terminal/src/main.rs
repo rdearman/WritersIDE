@@ -15421,8 +15421,11 @@ impl AppState {
         Ok(())
     }
     fn focus_window_number(&mut self, number: u8) -> Result<(), Box<dyn std::error::Error>> {
-        if number == 1 && self.pane_layout.is_none() {
-            self.focus_main_editor();
+        if number == 1 && self.pane_layout.is_none() && self.pane_states.panes.len() == 1 {
+            let pane_id = self.pane_states.panes[0]
+                .layout_id
+                .unwrap_or(self.pane_states.panes[0].pane_id);
+            self.focus_manual_pane(pane_id);
             self.message = "Focused pane 1 · manuscript".into();
             return Ok(());
         }
@@ -57133,6 +57136,24 @@ mod tests {
             Workspace::Editor
         );
         assert!(state.pane_states.get(1).is_none());
+    }
+
+    #[test]
+    fn pane_number_one_focuses_the_only_registered_pane_without_primary_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let pane = state.pane_states.get_mut(1).unwrap();
+        pane.pane_id = 17;
+        pane.layout_id = Some(7);
+        state.pane_states.focused_id = 17;
+
+        state.focus_window_number(1).unwrap();
+
+        assert_eq!(state.pane_states.focused_id, 17);
+        assert!(state.pane_states.get(1).is_none());
+        assert!(state.pane_layout.is_none());
+        assert!(state.message.contains("Focused pane 1"));
     }
 
     #[test]
