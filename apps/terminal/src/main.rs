@@ -521,7 +521,6 @@ struct AppState {
     proposal_review_index: usize,
     editor_selection: Option<(usize, usize)>,
     undo_stack: Vec<EditorSnapshot>,
-    typing_undo_group: bool,
     redo_stack: Vec<EditorSnapshot>,
     clipboard: String,
     pending_terminal_clipboard: Option<String>,
@@ -9332,7 +9331,6 @@ impl AppState {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -29352,8 +29350,19 @@ impl AppState {
         let line_cursor = grapheme_byte(line, self.cursor.1);
         let before_line = &line[..line_cursor];
         let trigger_bytes = delimiter.len();
-        if trigger_bytes > before_line.len()
-            || !before_line.ends_with(delimiter)
+        // Enter is handled after the editor has split the current line. In
+        // that case the trigger is the newline between the previous line and
+        // this empty prefix, so inspect the previous line without joining the
+        // complete manuscript on every ordinary keypress.
+        let enter_boundary =
+            trigger == "enter" && delimiter == "\n" && self.cursor.1 == 0 && self.cursor.0 > 0;
+        let candidate_text = if enter_boundary {
+            self.editor[self.cursor.0 - 1].as_str()
+        } else {
+            before_line
+        };
+        if (!enter_boundary
+            && (trigger_bytes > before_line.len() || !before_line.ends_with(delimiter)))
             || (!trigger.is_empty()
                 && !self
                     .text_expansion
@@ -29364,13 +29373,17 @@ impl AppState {
         {
             return false;
         }
-        let token_end_in_line = line_cursor - trigger_bytes;
+        let token_end_in_line = if enter_boundary {
+            candidate_text.len()
+        } else {
+            line_cursor - trigger_bytes
+        };
         let mappings =
             merge_text_expansion_mappings(&self.user_text_expansion, &self.text_expansion);
         let candidates = mappings
             .iter()
             .filter(|(abbreviation, _)| {
-                before_line[..token_end_in_line].ends_with(abbreviation.as_str())
+                candidate_text[..token_end_in_line].ends_with(abbreviation.as_str())
             })
             .collect::<Vec<_>>();
         let Some((abbreviation, replacement)) = candidates
@@ -29390,7 +29403,7 @@ impl AppState {
             return false;
         }
         if token_end_in_line > abbreviation.len() {
-            let previous = before_line[..token_end_in_line - abbreviation.len()]
+            let previous = candidate_text[..token_end_in_line - abbreviation.len()]
                 .chars()
                 .next_back();
             if previous.is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
@@ -31070,7 +31083,6 @@ impl AppState {
     }
     fn push_undo(&mut self) {
         const MAX_UNDO_STEPS: usize = 100;
-        self.typing_undo_group = false;
         self.undo_stack.push(EditorSnapshot {
             lines: self.editor.clone(),
             cursor: self.cursor,
@@ -31083,7 +31095,6 @@ impl AppState {
         self.redo_stack.clear();
     }
     fn undo_edit(&mut self) {
-        self.typing_undo_group = false;
         if let Some(previous) = self.undo_stack.pop() {
             self.redo_stack.push(EditorSnapshot {
                 lines: self.editor.clone(),
@@ -42684,15 +42695,6 @@ fn handle_window_prefix_key(
 
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
     let k = normalize_standard_terminal_key(s, k);
-    let ordinary_editor_character = s.workspace == Workspace::Editor
-        && matches!(k.code, KeyCode::Char(_))
-        && !k
-            .modifiers
-            .contains(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        && s.mode.is_none();
-    if !ordinary_editor_character {
-        s.typing_undo_group = false;
-    }
     if s.window_prefix_active {
         handle_window_prefix_key(s, k)?;
         return Ok(false);
@@ -45212,10 +45214,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 && !k.modifiers.contains(KeyModifiers::ALT)
                 || (k.modifiers.contains(KeyModifiers::CONTROL)
                     && matches!(k.code, KeyCode::Char('x' | 'v')))));
-        let ordinary_text_insertion = matches!(k.code, KeyCode::Char(_))
-            && !k
-                .modifiers
-                .contains(KeyModifiers::CONTROL | KeyModifiers::ALT);
         if matches!(k.code, KeyCode::Backspace | KeyCode::Delete)
             && s.delete_rendered_grapheme(k.code == KeyCode::Backspace)
         {
@@ -45224,14 +45222,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if mutating {
             s.search_locations.clear();
             s.search_result_rows.clear();
-            if ordinary_text_insertion {
-                if !s.typing_undo_group {
-                    s.push_undo();
-                    s.typing_undo_group = true;
-                }
-            } else {
-                s.push_undo();
-            }
+            s.push_undo();
             s.normalize_rendered_cursor();
         }
         if k.modifiers.contains(KeyModifiers::CONTROL) {
@@ -54096,7 +54087,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -55334,38 +55324,6 @@ mod tests {
         assert_eq!(saved, expected);
         assert_eq!(hash, state.saved_hash);
         assert_eq!(state.app.get_scene(scene).unwrap().actual_words, 1080);
-    }
-
-    #[test]
-    fn ordinary_typing_coalesces_undo_snapshots_until_a_control_key() {
-        let directory = tempfile::tempdir().unwrap();
-        let project_path = directory.path().join("Novel");
-        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
-        let scene = app.create_scene(chapter, "Typing", 0).unwrap();
-        let mut state = AppState::new(app, default_bindings());
-        state.open_scene(scene).unwrap();
-        for character in "Mara wrote a sentence.".chars() {
-            handle(
-                &mut state,
-                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
-            )
-            .unwrap();
-        }
-        assert_eq!(state.undo_stack.len(), 1);
-        handle(&mut state, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
-        handle(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
-        )
-        .unwrap();
-        assert_eq!(state.undo_stack.len(), 2);
-        handle(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
-        )
-        .unwrap();
-        assert_eq!(state.editor.join("\n"), "Mara wrote a sentence.");
     }
 
     #[test]
@@ -58687,7 +58645,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: Some((0, 2)),
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -58872,7 +58829,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -59165,7 +59121,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -59354,7 +59309,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -59693,7 +59647,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -59882,7 +59835,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -61844,7 +61796,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -62250,7 +62201,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -63899,7 +63849,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -64099,7 +64048,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
@@ -64351,7 +64299,6 @@ mod tests {
             proposal_review_index: 0,
             editor_selection: None,
             undo_stack: Vec::new(),
-            typing_undo_group: false,
             redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,

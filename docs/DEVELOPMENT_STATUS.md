@@ -4794,3 +4794,24 @@ now explicitly chooses Resume Last Project, and the split and Research PTYs
 pass with that corrected journey. Windows Terminal over SSH remains a human
 verification item: Linux PTYs and installed Screen/tmux wrappers pass, but
 those results do not establish behavior in the author's Windows Terminal host.
+
+### Verification checkpoint — 1 December 2026
+
+The reproducible UAT packaging workflow and repository CI are implemented and
+the isolated package smoke succeeded from an empty output root. The latest
+full `cargo test --offline --workspace -- --test-threads=1` rerun passed,
+including 95 production PTYs (one ignored); `cargo fmt --all -- --check` and
+`cargo clippy --offline --workspace --all-targets -- -D warnings` also passed.
+Recent editor performance work avoids rebuilding the command registry per key
+and joining the entire document during ordinary text expansion. Typing undo
+coalescing was removed after it broke the established character-level undo
+contract; the undo and Enter-triggered expansion regressions pass. The focused
+sustained-edit stress case completed in 20.74s for 120 paragraphs / 7,450
+characters. This measures handler/storage work, not full interactive latency.
+
+These checks do not resolve #79. `AppState` still owns live editor state in
+parallel with `PaneState`; `PaneStates` still exposes pane-one/additional and
+secondary-index compatibility paths, and focus code still checkpoints and
+restores editor state. Pane migration remains the next substantive task. UAT
+57's Windows Terminal over SSH prefix failure also remains unverified in the
+author's environment. No human acceptance is claimed.
