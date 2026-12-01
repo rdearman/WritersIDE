@@ -4834,3 +4834,12 @@ restore/reorder unit workflow, production PTYs for independent panes, numbered
 Outline mouse/keyboard focus and independent scene edit/save, plus terminal
 Clippy and formatting. The full workspace run remains the earlier 1 December
 checkpoint; it has not been repeated after this narrow focus-selection change.
+
+### Pane registry module boundary — 1 December 2026
+
+Moved the pane record, lifecycle ownership and registry implementation into
+`apps/terminal/src/pane_registry.rs` as the first source boundary for the #79
+migration. This is organization only: primary/additional accessors, special
+pane-1 removal and duplicated editor state remain, so no architectural exit
+criterion is claimed. Terminal check, formatting, warnings-denied Clippy, the
+stable-identity unit test and the actual numbered Scenes-pane PTY passed.
