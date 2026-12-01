@@ -8915,8 +8915,11 @@ impl AppState {
                         .is_some_and(|command| command.id == "view.outline")
             }),
             "outline" => self.workspace == Workspace::Outline,
-            "scene" => self.workspace == Workspace::Editor && self.editing_scene.is_some(),
-            "write" => self.workspace == Workspace::Editor && self.editor.dirty,
+            "scene" => {
+                self.workspace == Workspace::Editor
+                    && self.focused_manuscript_document_ids().0.is_some()
+            }
+            "write" => self.workspace == Workspace::Editor && self.focused_pane_buffer_is_dirty(),
             "save" => self.workspace == Workspace::Editor && !self.editor.has_dirty_buffers(),
             "return" => self.workspace == Workspace::Outline,
             "resume" => self
@@ -14615,6 +14618,11 @@ impl AppState {
             && self
                 .pane_buffer_identity(self.focused_pane_id())
                 .is_some_and(|identity| identity.starts_with("scratch-buffer:"))
+    }
+    fn focused_pane_buffer_is_dirty(&self) -> bool {
+        self.pane_buffer_identity(self.focused_pane_id())
+            .and_then(|identity| self.editor.get_buffer(identity))
+            .is_some_and(|buffer| buffer.dirty)
     }
     fn focused_pane_is_editable_manuscript_buffer(&self) -> bool {
         self.workspace == Workspace::Editor
@@ -57399,6 +57407,41 @@ mod tests {
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.editing_scene, Some(first));
         assert_eq!(state.editor.active_id(), format!("scene:{first}"));
+    }
+
+    #[test]
+    fn focused_dirty_state_uses_registered_pane_buffer_not_legacy_active_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+
+        state.editor.activate(format!("scene:{second}"));
+        state.editor.dirty = true;
+        state.editor.activate(format!("scene:{first}"));
+        state.editor.dirty = false;
+        assert!(
+            state.focused_pane_buffer_is_dirty(),
+            "the focused document remains dirty when the active-buffer facade points elsewhere"
+        );
+
+        state
+            .editor
+            .mark_saved(&format!("scene:{second}"), "saved-second".into());
+        state.editor.dirty = true;
+        assert!(
+            !state.focused_pane_buffer_is_dirty(),
+            "another pane's dirty buffer cannot make the focused document appear dirty"
+        );
     }
 
     #[test]

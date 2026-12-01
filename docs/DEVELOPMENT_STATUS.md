@@ -139,6 +139,14 @@ external revision is retained as a recovery file, and verifies that the
 focused document receives the in-memory edits. Focused conflict/recovery tests
 and terminal Clippy pass.
 
+Follow-up migration slice: tutorial completion for “open a scene” and “write”
+now checks the registered focused pane's manuscript identity and dirty buffer,
+not `editing_scene` or the implicit active-buffer facade. A regression points
+the facade at a different clean document while the focused pane's buffer is
+dirty (and then reverses those states) to verify the check follows pane
+identity. This removes two more compatibility reads; the wider active-buffer
+facade and duplicate document IDs remain.
+
 External text viewing no longer assumes it lives in a secondary pane. The
 focused external buffer, its selection/copy handling and its mouse geometry
 resolve through the same focused pane registry. Opening a reference in an
