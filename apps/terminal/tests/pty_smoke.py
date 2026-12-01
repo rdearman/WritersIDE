@@ -3267,7 +3267,12 @@ def main():
             os.write(master, b"Outline\r")
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError(
-                    "lone Scene Cards pane could not return to full Outline; screen: "
+                    "lone Scene Cards pane could not return to Outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if not wait_for_pane_title(2, "Outline", timeout=2.0):
+                raise AssertionError(
+                    "Switch View replaced or demoted the surviving Pane 2 instead of keeping it; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             outline_menu = open_outline_menu()

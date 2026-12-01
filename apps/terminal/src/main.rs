@@ -22226,45 +22226,8 @@ impl AppState {
         &mut self,
         workspace: Workspace,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let focused_layout = self.pane_layout.as_ref();
-        let focused_reference = focused_layout.is_some_and(|layout| layout.focused() != 1);
-        if !focused_reference {
-            self.switch(workspace);
-            if self.pane_layout.is_some() {
-                self.pane_states.pane_one_mut().workspace = self.workspace;
-                self.pane_states.pane_one_mut().selected = self.selected;
-            }
-            self.save_session()?;
-            return Ok(());
-        }
-        // A surviving reference pane must never become a dead end. When it is
-        // the only pane, promote the requested view into the normal interactive
-        // workspace instead of trying to open a static reference rendering.
-        if focused_layout.is_some_and(|layout| layout.pane_count() == 1) {
-            let scene = self.focused_secondary_pane().and_then(|pane| pane.scene_id);
-            self.pane_layout = None;
-            self.pane_states.panes.truncate(1);
-            let _ = self.pane_states.select_additional_index(0);
-            self.focus_primary_pane();
-            if let Some(scene) = scene {
-                self.selected = self
-                    .scenes
-                    .iter()
-                    .position(|row| row.0 == scene)
-                    .unwrap_or(self.selected);
-            }
-            self.switch(workspace);
-            if workspace == Workspace::Outline
-                && let Some(scene) = scene
-            {
-                self.selected = outline_rows(self)
-                    .iter()
-                    .position(|row| *row == OutlineRow::Scene(scene))
-                    .unwrap_or(self.selected);
-            }
-            self.message = format!("{} opened in the full workspace", workspace.title());
-            self.save_session()?;
-            return Ok(());
+        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
+            self.ensure_manual_pane_layout()?;
         }
         if workspace == self.workspace && workspace != Workspace::Editor {
             self.message = format!("{} is already open in this pane", workspace.title());
@@ -22278,8 +22241,10 @@ impl AppState {
                 );
             }
         }
+        let focused_id = self.pane_states.focused_id;
         let scene = self
-            .focused_secondary_pane()
+            .pane_states
+            .get(focused_id)
             .and_then(|pane| pane.scene_id)
             .or_else(|| selected_scene_for_workspace(self));
         if workspace == Workspace::Editor {
@@ -22288,7 +22253,7 @@ impl AppState {
             };
             let row = self.app.get_scene(scene)?;
             let title = row.scene.title.clone();
-            if let Some(pane) = self.focused_secondary_pane_mut() {
+            if let Some(pane) = self.pane_states.get_mut(focused_id) {
                 pane.workspace = Workspace::Editor;
                 pane.source_key = format!("scene:{scene}");
                 pane.scene_id = Some(scene);
@@ -22296,7 +22261,6 @@ impl AppState {
             }
             self.switch(workspace);
             self.open_scene(scene)?;
-            self.focus_secondary_pane();
             self.message = format!("{title} opened for editing in the focused pane");
             self.save_session()?;
             return Ok(());
@@ -22305,7 +22269,8 @@ impl AppState {
         let content = workspace_reference_text(self, workspace);
         {
             let pane = self
-                .focused_secondary_pane_mut()
+                .pane_states
+                .get_mut(focused_id)
                 .ok_or("the focused pane is no longer available")?;
             pane.workspace = workspace;
             pane.scene_id = scene;
@@ -22320,7 +22285,7 @@ impl AppState {
         }
         self.switch(workspace);
         let selected = self.selected;
-        if let Some(pane) = self.focused_secondary_pane_mut() {
+        if let Some(pane) = self.pane_states.get_mut(focused_id) {
             pane.selected = selected;
         }
         self.message = format!("{} opened in the focused pane", workspace.title());
@@ -56323,9 +56288,13 @@ mod tests {
             .unwrap();
 
         assert_eq!(state.workspace, Workspace::Outline);
-        assert!(state.pane_layout.is_none());
-        assert!(state.pane_states.additional().is_empty());
-        assert!(state.pane_states.focused_id == 1);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), vec![pane_id]);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), pane_id);
+        assert_eq!(state.pane_states.focused_id, pane_id);
+        assert_eq!(
+            state.pane_states.get(pane_id).unwrap().workspace,
+            Workspace::Outline
+        );
         assert_eq!(selected_scene_for_workspace(&state), Some(scene));
         assert!(
             workspace_items(&state)

@@ -44,6 +44,12 @@ and split Outline/Editor production PTYs pass after this change. The migration
 still has primary/secondary routing and duplicate workspace identity; this is
 not a complete #79 implementation or a UAT candidate.
 
+Next migration slice in progress: `Switch View` now changes the currently
+focused pane's view without truncating the pane registry or promoting a lone
+non-1 pane to the old full-screen primary. The Pane 2 Scene Cards → Outline
+unit journey and production PTY both pass; the PTY also asserts that Pane 2
+remains the surviving focused registered pane. This is not yet committed.
+
 The migration history: `DocumentBuffers` now stores
 manuscript text, dirty state, saved hashes and undo/redo by stable document key.
 Pane focus activates a buffer without writing it; explicit Save/autosave writes
