@@ -5415,3 +5415,13 @@ own checkpoint. That test, the semantic-formatting regression, cross-pane
 view-state unit test and production PTY workflow pass individually. #79 remains
 incomplete, with registry compatibility accessors, the active-buffer facade
 and legacy primary/reference session representation still present.
+
+Session snapshots now also write pane-view records keyed by stable pane ID,
+covering buffer association, workspace selection, cursor, scroll, text
+selection, narrowing, extra cursors and lifecycle metadata. Restore overlays
+these records by identity rather than array position. A regression reverses
+the serialized records before reopening two panes sharing one scene and
+verifies their distinct cursors/narrowing and focused identity; that test and
+split-layout reopen pass. Legacy primary/reference session fields still
+participate in buffer reconstruction and old-session compatibility, so their
+removal remains outstanding in #79.
