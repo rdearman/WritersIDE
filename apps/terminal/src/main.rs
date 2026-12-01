@@ -18513,27 +18513,64 @@ impl AppState {
         self.open_content_unit(body)
     }
     fn open_scene(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty && (self.editing_scene != Some(id) || self.editing_content_unit.is_some()) {
+        let same_live_document = self.editing_scene == Some(id)
+            && self.editing_content_unit.is_none()
+            && self.assembly_draft.is_none();
+        if self.dirty && !same_live_document {
             self.message =
                 "Unsaved text is open. Save with Ctrl-S before opening another scene.".into();
             return Ok(());
         }
-        let (text, hash) = self.app.load_scene_text(id)?;
-        if self.editing_scene != Some(id) {
+        let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
+        let same_target_view = if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
+            self.pane_states.pane_one().source_key == format!("scene:{id}")
+        } else {
+            let pane_id = focused_layout_pane.unwrap_or(1);
+            self.pane_states
+                .additional()
+                .iter()
+                .find(|pane| pane.layout_id == Some(pane_id))
+                .is_some_and(|pane| pane.source_key == format!("scene:{id}"))
+        };
+        let (text, hash) = if same_live_document {
+            (self.editor.join("\n"), self.saved_hash.clone())
+        } else {
+            self.app.load_scene_text(id)?
+        };
+        if !same_live_document && self.editing_scene != Some(id) {
             self.narrowed_passage = None;
         }
-        self.app.reindex_scene_mentions(id, &text, &hash)?;
-        // Preserve the final empty editor row when prose ends in a newline so
-        // restored end-of-document cursors remain after the last paragraph.
-        self.editor = text.split('\n').map(str::to_owned).collect();
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        if !same_live_document {
+            self.app.reindex_scene_mentions(id, &text, &hash)?;
+            // Preserve the final empty editor row when prose ends in a newline
+            // so restored end-of-document cursors remain after the last paragraph.
+            self.editor = text.split('\n').map(str::to_owned).collect();
+            if self.editor.is_empty() {
+                self.editor.push(String::new());
+            }
+            self.cursor = (0, 0);
+            self.saved_hash = hash.clone();
+            self.undo_stack.clear();
+            self.redo_stack.clear();
+            self.editor_selection = None;
+            self.last_yank = None;
+            self.dirty = false;
+        } else if !same_target_view {
+            let target_view = focused_layout_pane.and_then(|pane_id| {
+                self.pane_states
+                    .additional()
+                    .iter()
+                    .find(|pane| pane.layout_id == Some(pane_id))
+            });
+            if let Some(view) = target_view {
+                self.cursor = view.cursor;
+                self.scroll = view.scroll;
+                self.editor_selection = view.editor_selection;
+            }
         }
-        self.cursor = (0, 0);
-        self.saved_hash = hash;
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
-        let focused_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
+        let focused_pane = focused_layout_pane;
         if focused_pane.is_none_or(|pane_id| pane_id == 1) {
             self.pane_states.pane_one_mut().scene_id = Some(id);
             self.pane_states.pane_one_mut().source_key = format!("scene:{id}");
@@ -18573,12 +18610,7 @@ impl AppState {
                 self.focus_secondary_pane();
             }
         }
-        self.undo_stack.clear();
-        self.redo_stack.clear();
-        self.editor_selection = None;
-        self.last_yank = None;
         self.assembly_draft = None;
-        self.dirty = false;
         self.switch(Workspace::Editor);
         self.record_tutorial_action("scene");
         for pane in self.pane_states.additional_mut() {
@@ -18900,29 +18932,61 @@ impl AppState {
         &mut self,
         id: story_core::ContentUnitId,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty && self.editing_content_unit != Some(id) {
+        let same_live_document = self.editing_content_unit == Some(id)
+            && self.editing_scene.is_none()
+            && self.assembly_draft.is_none();
+        if self.dirty && !same_live_document {
             self.message =
                 "Unsaved text is open. Save with Ctrl-S before opening another document.".into();
             return Ok(());
         }
-        let (text, hash) = self.app.load_content_unit_text(id)?;
+        let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
+        let document_key = format!("content-unit:{id}");
+        let same_target_view = if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
+            self.pane_states.pane_one().source_key == document_key
+        } else {
+            let pane_id = focused_layout_pane.unwrap_or(1);
+            self.pane_states
+                .additional()
+                .iter()
+                .find(|pane| pane.layout_id == Some(pane_id))
+                .is_some_and(|pane| pane.source_key == document_key)
+        };
+        let (text, hash) = if same_live_document {
+            (self.editor.join("\n"), self.saved_hash.clone())
+        } else {
+            self.app.load_content_unit_text(id)?
+        };
         let title = self.app.get_content_unit(id)?.title;
-        self.editor = text.split('\n').map(str::to_owned).collect();
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        if !same_live_document {
+            self.editor = text.split('\n').map(str::to_owned).collect();
+            if self.editor.is_empty() {
+                self.editor.push(String::new());
+            }
+            self.cursor = (0, 0);
+            self.saved_hash = hash;
+            self.assembly_draft = None;
+            self.narrowed_passage = None;
+            self.undo_stack.clear();
+            self.redo_stack.clear();
+            self.editor_selection = None;
+            self.dirty = false;
+            self.scroll = 0;
+        } else if !same_target_view {
+            let target_view = focused_layout_pane.and_then(|pane_id| {
+                self.pane_states
+                    .additional()
+                    .iter()
+                    .find(|pane| pane.layout_id == Some(pane_id))
+            });
+            if let Some(view) = target_view {
+                self.cursor = view.cursor;
+                self.scroll = view.scroll;
+                self.editor_selection = view.editor_selection;
+            }
         }
-        self.cursor = (0, 0);
-        self.saved_hash = hash;
         self.editing_scene = None;
         self.editing_content_unit = Some(id);
-        self.assembly_draft = None;
-        self.narrowed_passage = None;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
-        self.editor_selection = None;
-        self.dirty = false;
-        self.scroll = 0;
-        let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
         if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
             let pane = self.pane_states.pane_one_mut();
             pane.workspace = Workspace::Editor;
@@ -53418,15 +53482,29 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "Second chapter edit.");
         assert_eq!(state.cursor, (0, 7));
 
-        // Open the same non-fiction document in a third pane. Edits and undo
-        // belong to that document, while the two panes keep independent view
-        // state. Focusing Pane 2 must not save/reload the shared live buffer.
+        // Create the peer view before typing so switching into it cannot
+        // require saving another document.
         state
             .split_focused_window(pane_layout::Orientation::Horizontal)
             .unwrap();
         let third_pane = *state.pane_layout.as_ref().unwrap().panes().last().unwrap();
         assert!(state.focus_manual_pane(third_pane));
         state.open_content_unit(second).unwrap();
+        assert!(state.focus_manual_pane(second_pane));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.dirty);
+
+        // Open the same non-fiction document in a third pane. Edits and undo
+        // belong to that document, while the two panes keep independent view
+        // state. Focusing Pane 2 must not save/reload the shared live buffer.
+        assert!(state.focus_manual_pane(third_pane));
+        state.open_content_unit(second).unwrap();
+        assert!(state.dirty, "opening a peer view must retain unsaved prose");
+        assert_eq!(state.editor.join("\n"), "Second !chapter edit.");
         handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
@@ -53443,7 +53521,7 @@ mod tests {
             state.dirty,
             "focus of the same document must preserve unsaved text"
         );
-        assert_eq!(state.editor.join("\n"), "Second chapter edit.X");
+        assert_eq!(state.editor.join("\n"), "Second !chapter edit.X");
         assert_eq!(
             state.app.load_content_unit_text(second).unwrap().0,
             "Second chapter edit.",
@@ -53466,7 +53544,7 @@ mod tests {
             .expect("pane 1 must render its own chapter prose while unfocused");
         let second_column = rendered_rows
             .iter()
-            .find_map(|row| row.find("Second chapter edit.X"))
+            .find_map(|row| row.find("Second !chapter edit.X"))
             .expect("the focused pane must render its own chapter prose");
         assert!(first_column < 80, "pane 1 content must stay on its side");
         assert!(second_column >= 80, "pane 2 content must stay on its side");
@@ -53475,11 +53553,16 @@ mod tests {
         assert!(output.contains("Pane 2 · focused · Chapter Two prose"));
         assert!(output.contains("Pane 3 · Chapter Two prose"));
         assert_eq!(
-            output.matches("Second chapter edit.X").count(),
+            output.matches("Second !chapter edit.X").count(),
             2,
             "both views must render the same unsaved document content"
         );
 
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
@@ -55725,6 +55808,77 @@ mod tests {
         reopened.focus_main_editor();
         assert_eq!(reopened.cursor, (0, 6));
         assert_eq!(reopened.editor.join("\n"), "aXbcdef");
+    }
+
+    #[test]
+    fn opening_a_peer_scene_view_keeps_unsaved_text_and_document_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Shared scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "abcdef").unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(peer));
+        state.open_scene(scene).unwrap();
+        assert!(state.focus_manual_pane(1));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.dirty);
+        assert!(state.focus_manual_pane(peer));
+
+        // This is the production open-document operation used after choosing
+        // the same scene from the outline in a different pane.
+        state.open_scene(scene).unwrap();
+        assert!(state.dirty, "opening a peer view must retain unsaved text");
+        assert_eq!(state.editor.join("\n"), "Xabcdef");
+        assert_eq!(state.undo_stack.len(), 1, "document undo history is shared");
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "abcdef",
+            "opening a peer view must not persist the active edit"
+        );
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let output = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(160)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            output.matches("Xabcdef").count(),
+            2,
+            "both scene views must display their shared unsaved text"
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "abcdef");
+        state.save().unwrap();
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "abcdef");
     }
 
     #[test]
