@@ -4998,3 +4998,9 @@ human-acceptance criteria. No source project or private fixture was modified.
 These results improve the production acceptance evidence but do not complete
 #79. Primary/additional routing, duplicated editor interaction state and
 focus-time restoration remain migration work. Human acceptance remains open.
+
+Pane layout synchronization now resolves each layout leaf through an explicit
+registry lookup and then uses the registered stable pane identity. The same
+lookup is used when opening a scene in the focused pane; the path no longer
+updates the target twice or re-enters the secondary-focus compatibility
+handler. The registry mapping unit test and the three-pane authoring PTY passed.

@@ -284,6 +284,18 @@ impl PaneStates {
         self.panes.iter_mut().find(|pane| pane.pane_id == pane_id)
     }
 
+    pub(super) fn for_layout(&self, layout_id: u64) -> Option<&PaneState> {
+        self.panes
+            .iter()
+            .find(|pane| pane.layout_id == Some(layout_id))
+    }
+
+    pub(super) fn for_layout_mut(&mut self, layout_id: u64) -> Option<&mut PaneState> {
+        self.panes
+            .iter_mut()
+            .find(|pane| pane.layout_id == Some(layout_id))
+    }
+
     pub(super) fn pane_one(&self) -> &PaneState {
         self.get(1).expect("pane 1 is always present")
     }
@@ -369,7 +381,7 @@ impl PaneStates {
 
 #[cfg(test)]
 mod tests {
-    use super::DocumentBuffers;
+    use super::{DocumentBuffers, PaneState, PaneStates};
 
     #[test]
     fn document_contents_and_history_stay_with_stable_buffer_identity() {
@@ -424,5 +436,22 @@ mod tests {
                 .join("\n"),
             "Recovered notes"
         );
+    }
+
+    #[test]
+    fn layout_leaf_resolves_to_stable_pane_identity_without_positional_assumptions() {
+        let mut panes = PaneStates::default();
+        let mut pane = PaneState::primary();
+        pane.pane_id = 17;
+        pane.layout_id = Some(3);
+        pane.title = "Outline".into();
+        panes.push(pane);
+
+        assert_eq!(panes.for_layout(3).map(|pane| pane.pane_id), Some(17));
+        assert_eq!(
+            panes.for_layout(3).map(|pane| pane.title.as_str()),
+            Some("Outline")
+        );
+        assert!(panes.for_layout(17).is_none());
     }
 }

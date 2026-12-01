@@ -14642,24 +14642,20 @@ impl AppState {
         }
     }
     fn sync_focused_window(&mut self, pane_id: u64) {
-        if pane_id == 1 {
-            self.focus_primary_pane();
-            return;
-        }
-        if let Some(index) = self
+        if let Some((identity, workspace, source_key)) = self
             .pane_states
-            .additional()
-            .iter()
-            .position(|pane| pane.layout_id == Some(pane_id))
+            .for_layout(pane_id)
+            .or_else(|| self.pane_states.get(pane_id))
+            .map(|pane| (pane.pane_id, pane.workspace, pane.source_key.clone()))
         {
-            let _ = self.pane_states.select_additional_index(index);
             // Layout IDs may be remapped when a saved layout reconnects to
             // currently open views. Keep the stable pane identity used for
             // input routing, not the transient geometry slot number.
-            self.pane_states.focused_id = self.pane_states.additional()[index].pane_id;
-            let pane = &self.pane_states.additional()[index];
-            let source_key = pane.source_key.clone();
-            if pane.workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
+            self.pane_states.focused_id = identity;
+            if identity != 1 {
+                self.pane_states.selected_additional_id = Some(identity);
+            }
+            if workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
                 self.editor.activate(source_key);
             }
         }
@@ -18557,13 +18553,7 @@ impl AppState {
             // Keep the pane's stable target in sync so focus changes restore
             // the scene the author actually opened instead of the split-time
             // scene.
-            if let Some(index) = self
-                .pane_states
-                .additional()
-                .iter()
-                .position(|pane| pane.layout_id == Some(pane_id))
-            {
-                let pane = &mut self.pane_states.additional_mut()[index];
+            if let Some(pane) = self.pane_states.for_layout_mut(pane_id) {
                 pane.workspace = Workspace::Editor;
                 pane.source_key = format!("scene:{id}");
                 pane.scene_id = Some(id);
@@ -18575,13 +18565,11 @@ impl AppState {
                 pane.shared_scene = true;
                 pane.selection_anchor = None;
                 pane.text_selection_anchor = None;
-                // Layout leaves and pane identities can diverge after a
-                // restored layout is remapped. Keep focus attached to the
-                // registry identity for this leaf without re-entering the
-                // legacy focus migration path.
                 let focused_identity = pane.pane_id;
-                let _ = self.pane_states.select_additional_index(index);
                 self.pane_states.focused_id = focused_identity;
+                if focused_identity != 1 {
+                    self.pane_states.selected_additional_id = Some(focused_identity);
+                }
             }
         }
         self.assembly_draft = None;
