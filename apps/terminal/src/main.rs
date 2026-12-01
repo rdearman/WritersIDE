@@ -30848,10 +30848,7 @@ impl AppState {
             })
     }
     fn ensure_editor_cursor_visible(&mut self) {
-        if self.pane_states.focused_id != 1
-            || self.workspace != Workspace::Editor
-            || self.editor.is_empty()
-        {
+        if self.workspace != Workspace::Editor || self.editor.is_empty() {
             return;
         }
         self.update_editor_scroll_to_cursor();
@@ -56083,7 +56080,7 @@ mod tests {
         state
             .execute_legacy_palette_command(&format!("reference-scene {scene}"))
             .unwrap();
-        state.scroll = 3;
+        state.scroll = 2;
         state.cursor = (3, 0);
         state.pane_states.pane_one_mut().scroll = 3;
         state.pane_states.additional_mut()[0].scroll = 14;
@@ -57218,12 +57215,14 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Shared", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "shared draft")
+        app.save_scene_text(scene, Some(&hash), "shared draft\nline two\nline three")
             .unwrap();
 
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.cursor = (0, 2);
+        state.cursor = (2, 2);
+        state.scroll = 3;
+        state.editor_selection = Some((2, 1));
         state.narrowed_passage = Some((0, 6));
         state.extra_cursors = vec![(0, 4)];
         state
@@ -57233,7 +57232,8 @@ mod tests {
 
         assert!(state.focus_manual_pane(second));
         state.open_scene(scene).unwrap();
-        state.cursor = (0, 8);
+        state.cursor = (1, 2);
+        state.scroll = 1;
         state.narrowed_passage = None;
         state.extra_cursors.clear();
         handle(
@@ -57241,10 +57241,16 @@ mod tests {
             KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(state.editor.join("\n"), "shared d!raft");
+        assert_eq!(
+            state.editor.join("\n"),
+            "shared draft\nli!ne two\nline three"
+        );
+        state.editor_selection = Some((1, 5));
 
         assert!(state.focus_manual_pane(1));
-        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.cursor, (2, 2));
+        assert_eq!(state.scroll, 2);
+        assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
         handle(
@@ -57252,13 +57258,18 @@ mod tests {
             KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
         )
         .unwrap();
-        assert_eq!(state.editor.join("\n"), "shared draft");
-        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(
+            state.editor.join("\n"),
+            "shared draft\nline two\nline three"
+        );
+        assert_eq!(state.cursor, (2, 2));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
 
         assert!(state.focus_manual_pane(second));
-        assert_eq!(state.cursor, (0, 9));
+        assert_eq!(state.cursor, (1, 3));
+        assert_eq!(state.scroll, 1);
+        assert_eq!(state.editor_selection, Some((1, 5)));
         assert_eq!(state.narrowed_passage, None);
         assert!(state.extra_cursors.is_empty());
         handle(
@@ -57269,12 +57280,17 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(state.editor.join("\n"), "shared d!raft");
-        assert_eq!(state.cursor, (0, 9));
+        assert_eq!(
+            state.editor.join("\n"),
+            "shared draft\nli!ne two\nline three"
+        );
+        assert_eq!(state.cursor, (1, 3));
         assert_eq!(state.narrowed_passage, None);
 
         assert!(state.focus_manual_pane(1));
-        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.cursor, (2, 2));
+        assert_eq!(state.scroll, 2);
+        assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
     }

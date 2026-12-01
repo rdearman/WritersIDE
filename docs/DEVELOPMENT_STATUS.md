@@ -2,6 +2,14 @@
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
+The shared-document undo/redo regression now exercises independent pane
+selections and scrolling on different manuscript rows as well as cursor,
+narrowing and extra-cursor state. It exposed and removed an editor visibility
+check that only recalculated scrolling for pane ID 1. The focused regression
+passes with both panes editing the same buffer; this removes one concrete
+privileged-pane behaviour, but does not complete equal pane lifecycle or remove
+all compatibility routing.
+
 The latest persistence regression extends Save All coverage: if one dirty
 document conflicts with an external edit, Save All continues saving unrelated
 dirty documents, reports the conflict, and keeps the conflicted in-memory
