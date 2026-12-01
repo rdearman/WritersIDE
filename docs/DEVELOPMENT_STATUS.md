@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## Latest isolated candidate — Alpha UAT 62
+
+Alpha 62 freezes commit `63cc0c7` at
+`test-builds/alpha-uat-62-63cc0c7/`. Launch with
+`./test-builds/alpha-uat-62-63cc0c7/run.sh`. The packaging script performed a
+clean offline release build, generated two pristine synthetic projects,
+verified both SQLite databases, ran the production chooser/open/clean-exit PTY
+smoke, and verified bundle checksums. It includes the latest pane-neutral
+cursor visibility and multi-buffer conflict-safe Save All changes. It does not
+complete the equal-pane migration; human acceptance remains pending.
+
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
 The shared-document undo/redo regression now exercises independent pane
