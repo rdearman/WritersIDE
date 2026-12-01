@@ -16348,50 +16348,40 @@ impl AppState {
     fn focus_manual_pane(&mut self, pane_id: u64) -> bool {
         let previous_workspace = self.workspace;
         let previous_pane = self.focused_pane_id();
-        let previous_secondary_index = self
-            .pane_states
-            .additional()
-            .iter()
-            .position(|pane| pane.pane_id == previous_pane);
-        if previous_pane != pane_id && previous_workspace == Workspace::Editor {
-            if previous_pane == 1 {
-                self.pane_states.pane_one_mut().scene_id = self.editing_scene;
-                self.pane_states.pane_one_mut().workspace = previous_workspace;
-                self.pane_states.pane_one_mut().selected = self.selected;
-            } else if self.focused_secondary_shares_open_scene() {
-                let title = self
-                    .editing_scene
-                    .and_then(|scene| self.app.get_scene(scene).ok())
-                    .map(|row| row.scene.title);
-                if let Some(pane) = previous_secondary_index
-                    .and_then(|index| self.pane_states.additional_mut().get_mut(index))
+        let previous_layout_id = self
+            .pane_layout
+            .as_ref()
+            .map_or(previous_pane, pane_layout::PaneLayout::focused);
+        if previous_layout_id != pane_id {
+            let selection_key =
+                is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
+            let active_selection = self.selected;
+            let active_cursor = self.cursor;
+            let active_scroll = self.scroll;
+            let active_editor_selection = self.editor_selection;
+            let active_scene_title = self
+                .editing_scene
+                .and_then(|scene| self.app.get_scene(scene).ok())
+                .map(|row| row.scene.title);
+            if let Some(pane) = self.pane_states.get_mut(previous_pane) {
+                pane.workspace = previous_workspace;
+                pane.selected = active_selection;
+                if let Some(selection_key) = selection_key {
+                    pane.selection_key = selection_key;
+                }
+                if previous_workspace == Workspace::Editor
+                    && (pane.source_key == "manuscript-editor"
+                        || pane.source_key.starts_with("scene:"))
                 {
                     pane.scene_id = self.editing_scene;
-                    if let Some(title) = title {
+                    if let Some(title) = active_scene_title {
                         pane.title = title;
                     }
                     pane.content.clear();
                     pane.shared_scene = pane.scene_id.is_some();
-                }
-            }
-        }
-        if previous_pane != pane_id {
-            let selection_key =
-                is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
-            if previous_pane == 1 {
-                self.pane_states.pane_one_mut().workspace = previous_workspace;
-                self.pane_states.pane_one_mut().selected = self.selected;
-                if let Some(selection_key) = selection_key {
-                    self.pane_states.pane_one_mut().selection_key = selection_key;
-                }
-            } else if let Some(pane) = {
-                previous_secondary_index
-                    .and_then(|index| self.pane_states.additional_mut().get_mut(index))
-            } {
-                pane.workspace = previous_workspace;
-                pane.selected = self.selected;
-                if let Some(selection_key) = selection_key {
-                    pane.selection_key = selection_key;
+                    pane.cursor = active_cursor;
+                    pane.scroll = active_scroll;
+                    pane.editor_selection = active_editor_selection;
                 }
             }
         }

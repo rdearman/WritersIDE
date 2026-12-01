@@ -5004,3 +5004,14 @@ registry lookup and then uses the registered stable pane identity. The same
 lookup is used when opening a scene in the focused pane; the path no longer
 updates the target twice or re-enters the secondary-focus compatibility
 handler. The registry mapping unit test and the three-pane authoring PTY passed.
+
+### Focus checkpoint state migration — 1 December 2026
+
+The departing pane's workspace, outline selection, cursor, scroll, and editor
+selection are now checkpointed through its stable registry identity in one
+path. The comparison uses the previous layout leaf ID rather than assuming it
+equals the stable pane ID. Pane-1 and additional-pane checkpoint branches have
+been removed from this part of focus handling. The independent editor/reference
+PTY, three-pane edit/copy/shared-undo/save journey, populated project-open
+outline PTY, formatting, and terminal Clippy passed. Remaining target-pane
+restoration still contains primary/secondary branches; #79 is not complete.
