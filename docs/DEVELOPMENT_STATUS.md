@@ -5503,3 +5503,9 @@ returns only to a registered survivor. Added first-pane, final-pane and dirty
 scratch lifecycle regressions; all focused tests pass, as does the existing
 activity-switch lifecycle test. The complete terminal suite passes (438/438),
 with terminal Clippy, formatting and diff checks clean.
+
+After this lifecycle group, the production Alpha 65 three-pane journey
+(outline restructure, independent documents, shared-document undo, clipboard,
+exit and session restoration) passes again (1/1, 77.13s). The production
+external-text pane/copy/paste workflow also passes (1/1, 30.81s). These are
+automated Linux PTY results; author-side terminal acceptance remains open.
