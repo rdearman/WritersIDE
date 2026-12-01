@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `255b7f0`. Safe reproducible packaging, repository CI,
+Latest pushed revision: `80df8b8`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
@@ -41,6 +41,15 @@ the external-reference copy workflow also passes (16.72s). These establish
 workflow behavior for same-document sharing, not the required architecture:
 the implementation still uses one active editor cache and focus-time
 synchronization, so genuine document-owned buffers remain outstanding.
+
+Current incremental correction: focusing another pane that references the
+same manuscript identity no longer forces a save/reload. A focused regression
+verifies that unsaved shared text and document undo remain available while
+each pane retains its own cursor; the underlying file remains unchanged until
+an explicit save. The production three-pane outline/editor/clipboard/
+restructure/reopen PTY journey still passes after this change (56.96s).
+This reduces focus-time persistence for shared documents but does not remove
+the global editor cache or complete #79.
 
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,

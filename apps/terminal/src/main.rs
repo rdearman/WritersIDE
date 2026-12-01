@@ -16306,6 +16306,18 @@ impl AppState {
                 || source.starts_with("content-unit:")
                 || source.starts_with("scratch-buffer:")
         });
+        // Two panes displaying the same manuscript identity already share
+        // the live editor buffer. Changing which view owns keyboard focus
+        // must not force that document through persistence and reload. The
+        // active text and its document-level undo history stay in place;
+        // only the pane-local cursor, selection and scroll are restored.
+        let previous_source = self
+            .pane_states
+            .get(previous_pane)
+            .map(|pane| pane.source_key.as_str());
+        let target_is_same_document = target_buffer.is_some_and(|(source, _)| {
+            target_is_manuscript_buffer && previous_source == Some(source)
+        });
         let previous_secondary_index = self
             .pane_states
             .additional()
@@ -16316,7 +16328,7 @@ impl AppState {
             // manuscript buffer. Keep its dirty in-memory contents available
             // while changing focus; require a save only when focus would
             // activate a different editable document.
-            if self.dirty && target_is_manuscript_buffer {
+            if self.dirty && target_is_manuscript_buffer && !target_is_same_document {
                 if let Err(error) = self.save() {
                     self.message = format!("Save before changing panes failed: {error}");
                     if let Some(layout) = self.pane_layout.as_mut() {
@@ -55626,9 +55638,18 @@ mod tests {
         state.focus_main_editor();
         assert_eq!(state.cursor, (0, 6));
         assert_eq!(state.pane_states.additional()[0].cursor, secondary_cursor);
-        assert!(!state.dirty, "pane focus change saves the outgoing buffer");
-        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "aXbcdef");
+        assert!(
+            state.dirty,
+            "changing focus between views of one document must retain its dirty shared buffer"
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "abcdef",
+            "focus alone must not persist or reload a shared document"
+        );
+        assert_eq!(state.editor.join("\n"), "aXbcdef");
         state.save().unwrap();
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "aXbcdef");
         state.toggle_reference_focus();
         state.save_session().unwrap();
         let mut reopened = AppState::new(
