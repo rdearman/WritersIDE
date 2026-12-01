@@ -361,27 +361,6 @@ impl PaneStates {
         }
         Some(self.panes.remove(index))
     }
-
-    pub(super) fn focused_secondary(&self) -> Option<&PaneState> {
-        if self.focused_id == 1 {
-            return None;
-        }
-        self.get(self.focused_id)
-            .or_else(|| self.additional().get(self.focused_additional_index()))
-    }
-
-    pub(super) fn focused_secondary_mut(&mut self) -> Option<&mut PaneState> {
-        if self.focused_id == 1 {
-            return None;
-        }
-        let focused_id = self.focused_id;
-        if self.get(focused_id).is_some() {
-            self.get_mut(focused_id)
-        } else {
-            let index = self.focused_additional_index();
-            self.additional_mut().get_mut(index)
-        }
-    }
 }
 
 #[cfg(test)]

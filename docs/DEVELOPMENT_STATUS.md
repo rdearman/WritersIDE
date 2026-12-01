@@ -5521,3 +5521,35 @@ The semantic-formatting regression and both shared-document undo/redo tests pass
 as do formatting, warnings-denied Clippy and diff checks. The full terminal suite
 passes (438/438). This remains an automated checkpoint, not a claim that #79 or
 human acceptance is complete.
+
+## 1 December 2026 — registered-pane routing checkpoint
+
+Current work replaces the `focused_secondary_pane[_mut]` accessors with
+`focused_registered_pane[_mut]`, keyed through the common pane registry's stable
+focused ID. First-pane proofreading review actions are now covered directly;
+reference open/focus availability is no longer gated on the historical
+secondary-pane lookup. Focused temporary-pane lifecycle regressions and the
+first-registered-pane review test pass. Warnings-denied terminal Clippy,
+formatting, and `git diff --check` pass. Production PTYs pass for
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+(1/1) and `production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`
+(1/1). The full terminal suite completed successfully: 439 passed, 0 failed (246.69s).
+
+This is a narrow migration step, not completion of #79. Remaining architectural
+work is to remove explicit pane-1 branches and `focus_primary_pane` routing;
+replace positional `additional()` / `focused_additional_index()` access and
+session fields with stable pane-ID records; remove the focused-buffer
+`active_id` / dereference compatibility facade; move remaining live editor
+state into document buffers while keeping cursor, selection, scroll, narrowing
+and extra cursors pane-local; and make every rendered working view use the
+same registry/layout geometry and contextual dispatch. Then verify dirty
+multi-buffer Save All, bounded autosave, conflicts and recovery, plus the
+complete open/restructure/edit/copy/paste/save/reopen workflow. Human UAT and
+Windows Terminal-over-SSH prefix delivery remain open. Continue #79 before
+returning to Scrivener profile fidelity and the rest of the v1.0 backlog.
+
+The UAT packaging script is `tools/package_uat.sh`; it builds from a committed
+revision, uses freshly generated synthetic samples and isolated preferences,
+verifies package checksums and sample databases, smoke-launches before atomic
+promotion, and never prunes existing bundles. Build the next numbered candidate
+with `./tools/package_uat.sh`; launch the emitted `test-builds/alpha-uat-N-<sha>/run.sh`.
