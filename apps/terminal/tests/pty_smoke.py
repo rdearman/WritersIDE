@@ -465,6 +465,24 @@ def main():
             for heading in rows[1].split("┌")[1:]
         )
 
+    def wait_for_pane_fragments(number, markers, timeout=5.0):
+        """Require content in the numbered pane, even when its narrow title is clipped."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if len(rows) > 1:
+                heading = rows[1]
+                heading_start = heading.find(f"Pane {number} ·")
+                if heading_start >= 0:
+                    pane_start = heading.rfind("┌", 0, heading_start)
+                    next_pane = heading.find("┌", heading_start + 1)
+                    pane_end = next_pane if next_pane >= 0 else len(heading)
+                    region = "\n".join(row[pane_start:pane_end] for row in rows[2:])
+                    if all(marker in region for marker in markers):
+                        return True
+            read_for(0.1)
+        return False
+
     def wait_for_screen_absence(marker, timeout=5.0):
         """Wait until a marker is absent from the reconstructed current screen."""
         deadline = time.monotonic() + timeout
@@ -1254,7 +1272,7 @@ def main():
             screen_rows, screen_columns = 60, 240
             read_for(0.35)
             os.write(master, b"\x1c2")
-            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+            if not wait_for_pane_fragments(2, ("Scene One passage.",), timeout=3.0):
                 raise AssertionError("Pane 2 did not restore Scene One before opening a peer view")
             os.write(master, b"\x1c")
             read_for(0.15)
@@ -1271,19 +1289,19 @@ def main():
             if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene One"), timeout=3.0):
                 raise AssertionError("the peer pane did not offer Scene One for opening")
             os.write(master, b"\r")
-            if not wait_for_pane_title(4, "Scene", timeout=3.0):
+            if not wait_for_pane_fragments(4, ("PANE-TWO-EDIT", "Scene One passage."), timeout=3.0):
                 raise AssertionError(
                     "Pane 4 did not open the same Scene One document; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1c2")
-            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+            if not wait_for_pane_fragments(2, ("Scene One passage.",), timeout=3.0):
                 raise AssertionError("Pane 2 did not restore Scene One before the peer edit")
             os.write(master, b"\x1b[F \xc2\xa4")
             if not wait_for_screen_fragments((b"\xc2\xa4",), timeout=3.0):
                 raise AssertionError("the shared Scene One buffer did not accept the unsaved edit")
             os.write(master, b"\x1c4")
-            if not wait_for_pane_title(4, "Scene", timeout=3.0):
+            if not wait_for_pane_fragments(4, ("PANE-TWO-EDIT", "Scene One passage."), timeout=3.0):
                 raise AssertionError("Pane 4 lost its Scene One document identity")
             open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -1291,9 +1309,7 @@ def main():
             if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene One"), timeout=3.0):
                 raise AssertionError("Pane 4 could not select the already-open Scene One again")
             os.write(master, b"\r")
-            if not wait_for_pane_title(4, "Scene", timeout=3.0) or not wait_for_screen_fragments(
-                (b"\xc2\xa4",), timeout=3.0
-            ):
+            if not wait_for_pane_fragments(4, ("\u00a4",)):
                 raise AssertionError("opening a peer view discarded the shared unsaved manuscript edit")
             os.write(master, b"\x1a")  # Shared document undo history.
             if not wait_for_screen_absence(b"\xc2\xa4", timeout=3.0):
@@ -1302,7 +1318,7 @@ def main():
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("shared-buffer undo did not persist from Pane 2")
             os.write(master, b"\x1c2")
-            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+            if not wait_for_pane_fragments(2, ("Scene One passage.",), timeout=3.0):
                 raise AssertionError("Pane 2 lost its Scene One view after shared undo")
 
             for pane_number, scene_title, marker in (
@@ -1310,7 +1326,8 @@ def main():
                 (3, "Scene Two", "PANE-THREE-EDIT"),
             ):
                 os.write(master, b"\x1c" + str(pane_number).encode())
-                if not wait_for_screen_fragments((f"Pane {pane_number}".encode(), scene_title.encode(), marker.encode()), timeout=3.0):
+                passage = "Scene One passage." if scene_title == "Scene One" else "Scene Two passage."
+                if not wait_for_pane_fragments(pane_number, (passage, marker), timeout=3.0):
                     raise AssertionError(f"pane {pane_number} lost {scene_title}'s identity or edits")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0

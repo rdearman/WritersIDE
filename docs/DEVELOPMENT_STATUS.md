@@ -4974,3 +4974,27 @@ migration. This is organization only: primary/additional accessors, special
 pane-1 removal and duplicated editor state remain, so no architectural exit
 criterion is claimed. Terminal check, formatting, warnings-denied Clippy, the
 stable-identity unit test and the actual numbered Scenes-pane PTY passed.
+
+### Focused scene-open workflow correction — 1 December 2026
+
+The three-pane production PTY exposed that opening a scene through the focused
+pane picker assigned its target twice and re-entered the legacy secondary-focus
+path. Scene opening now updates the registered pane once and keeps the focused
+identity mapped from the layout leaf to the stable pane record. The PTY had
+also treated a clipped narrow-pane title as proof that the scene had not
+opened; it now verifies unique manuscript text and shared edits inside the
+numbered pane region.
+
+The production journey passed: a populated Outline and two independent scene
+buffers remained usable while a fourth pane opened the same scene; edits were
+visible through both panes, shared undo worked, and the saved project reopened
+with the expected content. The project-open confirmation/outline PTY also
+passed. A read-only SQLite integrity check of available local UAT databases
+found no corruption. The author's screenshot project and tested build identity
+were not available locally, so that specific project's state remains
+unverified; the empty-outline/opening report remains mandatory regression and
+human-acceptance criteria. No source project or private fixture was modified.
+
+These results improve the production acceptance evidence but do not complete
+#79. Primary/additional routing, duplicated editor interaction state and
+focus-time restoration remain migration work. Human acceptance remains open.

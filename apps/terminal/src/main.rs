@@ -18575,8 +18575,13 @@ impl AppState {
                 pane.shared_scene = true;
                 pane.selection_anchor = None;
                 pane.text_selection_anchor = None;
+                // Layout leaves and pane identities can diverge after a
+                // restored layout is remapped. Keep focus attached to the
+                // registry identity for this leaf without re-entering the
+                // legacy focus migration path.
+                let focused_identity = pane.pane_id;
                 let _ = self.pane_states.select_additional_index(index);
-                self.focus_secondary_pane();
+                self.pane_states.focused_id = focused_identity;
             }
         }
         self.assembly_draft = None;
@@ -18621,11 +18626,11 @@ impl AppState {
         Ok(())
     }
     fn finish_scene_open_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some((scene, title)) = self
+        let Some(scene) = self
             .scene_open_picker
             .as_ref()
             .and_then(|picker| picker.scenes.get(picker.selected))
-            .cloned()
+            .map(|(scene, _)| *scene)
         else {
             self.message = "Choose a manuscript scene, or Esc to cancel".into();
             return Ok(());
@@ -18636,18 +18641,6 @@ impl AppState {
                 self.message = "Save the current scene before opening another one".into();
                 return Ok(());
             }
-        }
-        if self.pane_states.focused_id != 1
-            && let Some(pane) = self.focused_secondary_pane_mut()
-        {
-            pane.source_key = format!("scene:{scene}");
-            pane.scene_id = Some(scene);
-            pane.title = title;
-            pane.content.clear();
-            pane.cursor = (0, 0);
-            pane.scroll = 0;
-            pane.shared_scene = false;
-            pane.follow_context = false;
         }
         self.scene_open_picker = None;
         self.open_scene(scene)?;
