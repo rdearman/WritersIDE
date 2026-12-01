@@ -5371,3 +5371,16 @@ confirms persisted text. The focused Linux production PTY passed. Broader
 selection/narrowing/extra-cursor isolation and multi-dirty conflict/recovery
 remain open. This test-only checkpoint does not complete the architecture
 migration or constitute human acceptance.
+
+Pane focus no longer checkpoints the departing pane's cursor, scroll,
+selection, narrowing or extra cursors into a second state path, nor restores
+those values into the arriving pane. Cached manuscript buffers are reused;
+focus only invokes document loading when the registered view has no loaded
+buffer. This exposed a session-restore defect: the legacy scalar active-pane
+scroll was being applied to pane 1 before the saved pane layout was restored,
+overwriting its own viewport. Restore now leaves that ambiguous scalar unused
+and relies on per-pane scroll values. Targeted focus, Save All, shared undo/redo
+and scroll-restoration tests pass. The complete terminal unit suite now passes
+(432/432); the production peer-edit/undo/redo PTY and three-pane author workflow
+also pass. Formatting and warnings-denied terminal Clippy pass. The active-buffer
+facade and primary/secondary session fields still remain, so #79 is incomplete.

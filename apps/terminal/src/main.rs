@@ -10453,7 +10453,10 @@ impl AppState {
                 stale_reference = true;
             }
         }
-        self.scroll = snapshot.scroll;
+        // `snapshot.scroll` is the legacy active-editor position. It cannot
+        // identify which pane owns that view state; each restored pane above
+        // already received its own scroll offset. Reapplying this value while
+        // pane 1 is temporarily focused corrupts its independent viewport.
         self.editor_focus_mode = snapshot.editor_focus_mode;
         self.planning_board_id = match snapshot.planning_board_id.as_deref() {
             Some(value) => match value.parse::<uuid::Uuid>() {
@@ -16494,37 +16497,13 @@ impl AppState {
         if previous_layout_id != pane_id {
             let selection_key =
                 is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
-            let active_selection = self.selected;
-            let active_cursor = self.cursor;
-            let active_scroll = self.scroll;
-            let active_editor_selection = self.editor_selection;
-            let active_narrowing = self.narrowed_passage;
-            let active_extra_cursors = self.extra_cursors.clone();
-            let active_scene = self.focused_scene_id();
-            let active_scene_title = active_scene
-                .and_then(|scene| self.app.get_scene(scene).ok())
-                .map(|row| row.scene.title);
-            if let Some(pane) = self.pane_states.get_mut(previous_pane) {
-                pane.workspace = previous_workspace;
-                pane.selected = active_selection;
-                if let Some(selection_key) = selection_key {
-                    pane.selection_key = selection_key;
-                }
-                if previous_workspace == Workspace::Editor
-                    && is_editable_buffer_key(&pane.source_key)
-                {
-                    pane.scene_id = active_scene;
-                    if let Some(title) = active_scene_title {
-                        pane.title = title;
-                    }
-                    pane.content.clear();
-                    pane.shared_scene = pane.source_key.starts_with("scene:");
-                    pane.cursor = active_cursor;
-                    pane.scroll = active_scroll;
-                    pane.editor_selection = active_editor_selection;
-                    pane.narrowed_passage = active_narrowing;
-                    pane.extra_cursors = active_extra_cursors;
-                }
+            if is_manuscript_outliner(previous_workspace)
+                && let Some(pane) = self.pane_states.get_mut(previous_pane)
+            {
+                // The selected outline identity is a pane-local navigation
+                // bookmark. Text, cursor, selection, and scroll already live
+                // on their owning pane and are never checkpointed on focus.
+                pane.selection_key = selection_key.flatten();
             }
         }
         if let Some(layout) = self.pane_layout.as_mut() {
@@ -16533,24 +16512,19 @@ impl AppState {
         self.sync_focused_window(pane_id);
         let focused_pane = self.pane_states.get(self.pane_states.focused_id);
         let target_workspace = focused_pane.map_or(Workspace::Editor, |pane| pane.workspace);
-        let target_selection = focused_pane.map_or(self.selected, |pane| pane.selected);
         let target_selection_key = focused_pane.and_then(|pane| pane.selection_key.clone());
-        self.workspace = target_workspace;
-        self.selected = target_selection;
         self.restore_outliner_selection_key(target_selection_key.as_deref());
-        // The focused pane's source key is the authoritative document identity;
-        // focus changes require no active-draft state synchronisation.
-        if self.workspace == Workspace::Editor && previous_layout_id != pane_id {
-            if let Some((cursor, scroll, selection)) = self
+        // Focus changes select an already registered view. They do not copy
+        // editor state between panes or reload a cached document. A missing
+        // buffer is initialized only as a recovery path for an incomplete
+        // restored session.
+        if target_workspace == Workspace::Editor && previous_layout_id != pane_id {
+            if self
                 .pane_states
                 .get(self.pane_states.focused_id)
                 .filter(|pane| pane.source_key.starts_with("scratch-buffer:"))
-                .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
+                .is_some()
             {
-                self.cursor = cursor;
-                self.scroll = scroll;
-                self.editor_selection = selection;
-                self.ensure_editor_cursor_visible();
                 return true;
             }
             let focused_view = self.pane_states.get(self.pane_states.focused_id);
@@ -16558,39 +16532,18 @@ impl AppState {
                 .and_then(|pane| pane.source_key.strip_prefix("content-unit:"))
                 .and_then(|value| value.parse::<uuid::Uuid>().ok())
                 .map(story_core::ContentUnitId);
-            if let Some(content_unit) = target_content_unit {
-                let view_state = focused_view.map_or(
-                    (
-                        self.cursor,
-                        self.scroll,
-                        self.editor_selection,
-                        self.narrowed_passage,
-                        self.extra_cursors.clone(),
-                    ),
-                    |pane| {
-                        (
-                            pane.cursor,
-                            pane.scroll,
-                            pane.editor_selection,
-                            pane.narrowed_passage,
-                            pane.extra_cursors.clone(),
-                        )
-                    },
-                );
+            if let Some(content_unit) = target_content_unit
+                && self
+                    .editor
+                    .get_buffer(&format!("content-unit:{content_unit}"))
+                    .is_none()
+            {
                 let content_unit_buffer = format!("content-unit:{content_unit}");
-                if (self.editor.active_id() != content_unit_buffer
-                    || self.editor.get_buffer(&content_unit_buffer).is_none())
-                    && let Err(error) = self.open_content_unit(content_unit)
-                {
+                if let Err(error) = self.open_content_unit(content_unit) {
                     self.message = format!("Could not restore this pane's manuscript: {error}");
                     return false;
                 }
-                self.cursor = view_state.0;
-                self.scroll = view_state.1;
-                self.editor_selection = view_state.2;
-                self.narrowed_passage = view_state.3;
-                self.extra_cursors = view_state.4;
-                self.ensure_editor_cursor_visible();
+                debug_assert!(self.editor.get_buffer(&content_unit_buffer).is_some());
                 return true;
             }
             // Scene identity and view state come from the focused registry
@@ -16605,48 +16558,16 @@ impl AppState {
                         .map(SceneId)
                 })
             });
-            let view_state = scene_view.map(|pane| {
-                (
-                    pane.cursor,
-                    pane.scroll,
-                    pane.editor_selection,
-                    pane.narrowed_passage,
-                    pane.extra_cursors.clone(),
-                )
-            });
-            if let (Some(scene), Some((cursor, scroll, selection, narrowed, extra_cursors))) =
-                (scene, view_state)
+            if let Some(scene) = scene
+                && self.editor.get_buffer(&format!("scene:{scene}")).is_none()
             {
                 let scene_buffer = format!("scene:{scene}");
-                if (self.editor.active_id() != scene_buffer
-                    || self.editor.get_buffer(&scene_buffer).is_none())
-                    && let Err(error) = self.open_scene(scene)
-                {
+                if let Err(error) = self.open_scene(scene) {
                     self.message = format!("Could not restore this pane's manuscript: {error}");
                     return false;
                 }
-                self.cursor = cursor;
-                self.scroll = scroll;
-                self.editor_selection = selection;
-                self.narrowed_passage = narrowed;
-                self.extra_cursors = extra_cursors;
-                self.ensure_editor_cursor_visible();
+                debug_assert!(self.editor.get_buffer(&scene_buffer).is_some());
             }
-        }
-        let active_cursor = self.cursor;
-        let active_scroll = self.scroll;
-        let active_selection = self.editor_selection;
-        let active_narrowing = self.narrowed_passage;
-        let active_extra_cursors = self.extra_cursors.clone();
-        if self.workspace == Workspace::Editor
-            && let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id)
-            && is_editable_buffer_key(&pane.source_key)
-        {
-            pane.cursor = active_cursor;
-            pane.scroll = active_scroll;
-            pane.editor_selection = active_selection;
-            pane.narrowed_passage = active_narrowing;
-            pane.extra_cursors = active_extra_cursors;
         }
         true
     }
@@ -57254,7 +57175,7 @@ mod tests {
 
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.cursor, (2, 2));
-        assert_eq!(state.scroll, 2);
+        assert_eq!(state.scroll, 3);
         assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
@@ -57338,6 +57259,55 @@ mod tests {
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.editor.active_id(), format!("scene:{first}"));
+    }
+
+    #[test]
+    fn focus_transitions_leave_both_cached_panes_view_state_untouched() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+
+        let first_view = state.pane_states.get_mut(1).unwrap();
+        first_view.cursor = (0, 3);
+        first_view.scroll = 7;
+        first_view.editor_selection = Some((1, 4));
+        first_view.narrowed_passage = Some((2, 9));
+        first_view.extra_cursors = vec![(0, 1), (0, 5)];
+        let second_view = state.pane_states.get_mut(second_pane).unwrap();
+        second_view.cursor = (0, 8);
+        second_view.scroll = 11;
+        second_view.editor_selection = Some((2, 6));
+        second_view.narrowed_passage = Some((3, 12));
+        second_view.extra_cursors = vec![(0, 2), (0, 7)];
+
+        assert!(state.focus_manual_pane(1));
+        let first_view = state.pane_states.get(1).unwrap();
+        assert_eq!(first_view.cursor, (0, 3));
+        assert_eq!(first_view.scroll, 7);
+        assert_eq!(first_view.editor_selection, Some((1, 4)));
+        assert_eq!(first_view.narrowed_passage, Some((2, 9)));
+        assert_eq!(first_view.extra_cursors, [(0, 1), (0, 5)]);
+        let second_view = state.pane_states.get(second_pane).unwrap();
+        assert_eq!(second_view.cursor, (0, 8));
+        assert_eq!(second_view.scroll, 11);
+        assert_eq!(second_view.editor_selection, Some((2, 6)));
+        assert_eq!(second_view.narrowed_passage, Some((3, 12)));
+        assert_eq!(second_view.extra_cursors, [(0, 2), (0, 7)]);
+
+        assert!(state.focus_manual_pane(second_pane));
+        assert_eq!(state.pane_states.get(1).unwrap().cursor, (0, 3));
+        assert_eq!(state.pane_states.get(second_pane).unwrap().cursor, (0, 8));
+        assert_eq!(state.pane_states.get(second_pane).unwrap().scroll, 11);
     }
 
     #[test]
