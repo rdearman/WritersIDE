@@ -57174,6 +57174,21 @@ mod tests {
         assert!(rendered.contains("Pane 7 ·"), "{rendered}");
         assert!(!rendered.contains("Pane 1 ·"), "{rendered}");
         assert!(rendered.contains("> Stable pane text."), "{rendered}");
+
+        state.save_session().unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert!(reopened.pane_layout.is_none());
+        assert_eq!(reopened.pane_states.panes.len(), 1);
+        assert_eq!(reopened.pane_states.focused_id, 17);
+        assert_eq!(reopened.pane_states.get(17).unwrap().layout_id, Some(7));
+        assert_eq!(
+            reopened.pane_states.get(17).unwrap().source_key,
+            format!("scene:{scene}")
+        );
     }
 
     #[test]

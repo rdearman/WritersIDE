@@ -7,10 +7,12 @@ layout/stable identity rather than always printing “Pane 1”. Cursor-row
 indicators and spelling-review highlights also follow the focused editable
 view instead of being gated on pane ID 1. The single-pane regression remaps
 the view to ID 17/layout 7 and checks the rendered pane label and cursor row;
-the existing two-document pane-render regression remains passing.
+the existing two-document pane-render regression remains passing. The same
+regression now saves and reopens the project, verifying the sole pane retains
+its stable ID, layout identity and scene source without synthesizing pane 1.
 
-Focused renderer tests, formatting, warnings-denied terminal Clippy and diff
-checks pass. Full unit/PTy suites were not rerun for this rendering slice.
+Focused renderer/session tests, formatting, warnings-denied terminal Clippy
+and diff checks pass. Full unit/PTy suites were not rerun for this rendering slice.
 Legacy primary-dependent rendering remains in the no-layout multi-pane
 compatibility path; this increment does not complete #79.
 
