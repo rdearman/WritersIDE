@@ -24,6 +24,17 @@ and cross-document clipboard in the production PTY. This remains an
 incremental migration: pane-one/additional routing and focused-buffer
 compatibility access remain outstanding.
 
+The next migration slice is in progress: read-only external text is keyed in
+`DocumentBuffers`, while its pane record retains only navigation and selection
+state. Session save/restore uses the stable external-text key, and the
+renderer, mouse selection, keyboard navigation and internal clipboard read
+from that buffer. The focused external-text unit tests and cross-document
+clipboard PTY pass. A broader `external_` PTY selection exposed an outdated
+assertion expecting an obsolete autosave phrase; the rendered screen correctly
+shows `[SAVE FAILED]` and preserves the draft. The harness now checks the
+stable visible status marker. Formatting and Clippy pass. This is not yet a
+complete equal-pane migration or a UAT candidate.
+
 Latest local implementation: equal-pane/document-buffer migration in progress;
 the current uncommitted slice is not a UAT build. `DocumentBuffers` now stores
 manuscript text, dirty state, saved hashes and undo/redo by stable document key.

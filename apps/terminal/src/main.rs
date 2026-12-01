@@ -6310,10 +6310,17 @@ fn is_editable_buffer_key(key: &str) -> bool {
         || key.starts_with("scratch-buffer:")
 }
 
-fn reference_selection_byte_range(pane: &PaneState) -> Option<std::ops::Range<usize>> {
+fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
+    buffers
+        .get_buffer(&pane.source_key)
+        .map(|buffer| buffer.join("\n"))
+        .unwrap_or_else(|| pane.content.clone())
+}
+
+fn reference_selection_byte_range(pane: &PaneState, text: &str) -> Option<std::ops::Range<usize>> {
     let anchor = pane.text_selection_anchor?;
-    let start = reference_position_byte(&pane.content, anchor);
-    let end = reference_position_byte(&pane.content, pane.cursor);
+    let start = reference_position_byte(text, anchor);
+    let end = reference_position_byte(text, pane.cursor);
     (start < end)
         .then_some(start..end)
         .or_else(|| (end < start).then_some(end..start))
@@ -6321,19 +6328,18 @@ fn reference_selection_byte_range(pane: &PaneState) -> Option<std::ops::Range<us
 
 fn external_reference_render_lines(
     pane: &PaneState,
+    text: &str,
     focused: bool,
     scroll: usize,
     tab_width: usize,
 ) -> Vec<Line<'static>> {
-    let selection = reference_selection_byte_range(pane);
-    let mut byte_start = pane
-        .content
+    let selection = reference_selection_byte_range(pane, text);
+    let mut byte_start = text
         .split('\n')
         .take(scroll)
         .map(|line| line.len().saturating_add(1))
         .sum::<usize>();
-    pane.content
-        .split('\n')
+    text.split('\n')
         .enumerate()
         .skip(scroll)
         .map(|(row, line)| {
@@ -6382,8 +6388,12 @@ fn external_reference_render_lines(
         .collect()
 }
 
-fn move_external_reference_cursor(pane: &mut PaneState, code: KeyCode, modifiers: KeyModifiers) {
-    let text = pane.content.as_str();
+fn move_external_reference_cursor(
+    pane: &mut PaneState,
+    text: &str,
+    code: KeyCode,
+    modifiers: KeyModifiers,
+) {
     let lines = text.split('\n').collect::<Vec<_>>();
     let old = pane.cursor;
     let mut row = old.0.min(lines.len().saturating_sub(1));
@@ -10141,14 +10151,10 @@ impl AppState {
                 .additional()
                 .iter()
                 .map(|pane| {
-                    if pane.source_key.starts_with("scratch-buffer:") {
-                        self.editor
-                            .get_buffer(&pane.source_key)
-                            .map(|buffer| buffer.join("\n"))
-                            .unwrap_or_else(|| pane.content.clone())
-                    } else {
-                        pane.content.clone()
-                    }
+                    self.editor
+                        .get_buffer(&pane.source_key)
+                        .map(|buffer| buffer.join("\n"))
+                        .unwrap_or_else(|| pane.content.clone())
                 })
                 .collect(),
             reference_scrolls: self
@@ -10552,6 +10558,27 @@ impl AppState {
                         content.split('\n').map(str::to_owned).collect(),
                     );
                     Some((None, "Scratch buffer".into(), String::new()))
+                }
+                "external-text" => {
+                    let content = snapshot
+                        .reference_buffer_contents
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_default();
+                    self.editor.seed_loaded_buffer(
+                        value.clone(),
+                        content.split('\n').map(str::to_owned).collect(),
+                    );
+                    let title = Path::new(source_id)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("External text")
+                        .to_owned();
+                    Some((
+                        None,
+                        format!("External · {title} · read-only"),
+                        String::new(),
+                    ))
                 }
                 "outline" if source_id == "project" => outline_reference_text(&self.app)
                     .ok()
@@ -14559,8 +14586,13 @@ impl AppState {
     }
     fn focused_selection_text(&self) -> Option<String> {
         if let Some(pane) = self.focused_external_text_pane() {
-            let range = reference_selection_byte_range(pane)?;
-            return pane.content.get(range).map(str::to_owned);
+            let text = self
+                .editor
+                .get_buffer(&pane.source_key)
+                .map(|buffer| buffer.join("\n"))
+                .unwrap_or_else(|| pane.content.clone());
+            let range = reference_selection_byte_range(pane, &text)?;
+            return text.get(range).map(str::to_owned);
         }
         self.selected_text()
     }
@@ -16677,6 +16709,15 @@ impl AppState {
         ownership: PaneOwnership,
         reuse_focused_author_pane: bool,
     ) {
+        let content = if source_key.starts_with("external-text:") {
+            self.editor.seed_loaded_buffer(
+                source_key.clone(),
+                content.split('\n').map(str::to_owned).collect(),
+            );
+            String::new()
+        } else {
+            content
+        };
         let activity_id = match &ownership {
             PaneOwnership::Author => None,
             PaneOwnership::ApplicationTemporary { activity_id } => Some(activity_id.as_str()),
@@ -30347,8 +30388,13 @@ impl AppState {
     fn select_all_text(&mut self) {
         if self.focused_external_text_pane().is_some() {
             let viewport_height = self.editor_viewport_height;
+            let text = self
+                .focused_external_text_pane()
+                .and_then(|pane| self.editor.get_buffer(&pane.source_key))
+                .map(|buffer| buffer.join("\n"))
+                .unwrap_or_default();
             if let Some(pane) = self.focused_secondary_pane_mut() {
-                let lines = pane.content.split('\n').collect::<Vec<_>>();
+                let lines = text.split('\n').collect::<Vec<_>>();
                 pane.text_selection_anchor = Some((0, 0));
                 pane.cursor = (
                     lines.len().saturating_sub(1),
@@ -33092,8 +33138,10 @@ fn draw_manual_pane_layout(
             pane_content.lines().map(str::to_owned).collect()
         };
         let content = if pane.source_key.starts_with("external-text:") {
+            let text = pane_text_buffer(&state.editor, pane);
             external_reference_render_lines(
                 pane,
+                &text,
                 focused,
                 pane.scroll,
                 state.editor_preferences.indent_width.clamp(1, 8),
@@ -33207,8 +33255,8 @@ fn draw_inactive_workspace_panes(
         {
             let content = if pane.workspace != Workspace::Editor {
                 workspace_reference_text(state, pane.workspace)
-            } else if pane.source_key.starts_with("scratch-buffer:") {
-                pane.content.clone()
+            } else if state.editor.get_buffer(&pane.source_key).is_some() {
+                pane_text_buffer(&state.editor, pane)
             } else {
                 pane.scene_id
                     .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
@@ -33481,8 +33529,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .min(s.pane_states.additional().len() - 1)];
             let shared_scene = reference.shared_scene && reference.scene_id == s.editing_scene;
             let content = if reference.source_key.starts_with("external-text:") {
+                let text = pane_text_buffer(&s.editor, reference);
                 external_reference_render_lines(
                     reference,
+                    &text,
                     true,
                     reference.scroll,
                     s.editor_preferences.indent_width.clamp(1, 8),
@@ -33992,8 +34042,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 };
                 let rendered_reference_lines = if reference.source_key.starts_with("external-text:")
                 {
+                    let text = pane_text_buffer(&s.editor, reference);
                     external_reference_render_lines(
                         reference,
+                        &text,
                         s.pane_states.focused_id != 1
                             && index == s.pane_states.focused_additional_index(),
                         reference.scroll,
@@ -36628,6 +36680,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
 
 fn mouse_position_in_external_reference(
     pane: &PaneState,
+    text: &str,
     area: Rect,
     mouse: MouseEvent,
     tab_width: usize,
@@ -36646,7 +36699,7 @@ fn mouse_position_in_external_reference(
     let row = pane
         .scroll
         .saturating_add(mouse.row.saturating_sub(area.y).saturating_sub(1) as usize);
-    let lines = pane.content.split('\n').collect::<Vec<_>>();
+    let lines = text.split('\n').collect::<Vec<_>>();
     let line = *lines.get(row)?;
     let target_column = mouse.column.saturating_sub(area.x.saturating_add(3)) as usize;
     let mut byte_column = 0usize;
@@ -36685,7 +36738,7 @@ fn mouse_position_in_external_reference(
         .take(row)
         .map(|line| line.len().saturating_add(1))
         .sum::<usize>();
-    editor_position_from_byte(&pane.content, line_start.saturating_add(byte_column))
+    editor_position_from_byte(text, line_start.saturating_add(byte_column))
 }
 
 fn handle_external_reference_key(
@@ -36702,10 +36755,15 @@ fn handle_external_reference_key(
     }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     if control && key.code == KeyCode::Char('a') {
+        let text = state
+            .focused_secondary_pane()
+            .and_then(|pane| state.editor.get_buffer(&pane.source_key))
+            .map(|buffer| buffer.join("\n"))
+            .unwrap_or_default();
         let Some(pane) = state.focused_secondary_pane_mut() else {
             return Ok(());
         };
-        let lines = pane.content.split('\n').collect::<Vec<_>>();
+        let lines = text.split('\n').collect::<Vec<_>>();
         pane.text_selection_anchor = Some((0, 0));
         pane.cursor = (
             lines.len().saturating_sub(1),
@@ -36715,14 +36773,19 @@ fn handle_external_reference_key(
         return Ok(());
     }
     if control && key.code == KeyCode::Char('c') {
+        let text = state
+            .focused_secondary_pane()
+            .and_then(|pane| state.editor.get_buffer(&pane.source_key))
+            .map(|buffer| buffer.join("\n"))
+            .unwrap_or_default();
         let Some(pane) = state.focused_secondary_pane() else {
             return Ok(());
         };
-        let Some(range) = reference_selection_byte_range(pane) else {
+        let Some(range) = reference_selection_byte_range(pane, &text) else {
             state.message = "Select text in the read-only reference before copying".into();
             return Ok(());
         };
-        let Some(text) = pane.content.get(range).map(str::to_owned) else {
+        let Some(text) = text.get(range).map(str::to_owned) else {
             state.message = "The selected reference text could not be copied".into();
             return Ok(());
         };
@@ -36757,8 +36820,13 @@ fn handle_external_reference_key(
     ) {
         let area = focused_external_reference_area(state);
         let viewport_height = area.map_or(18, |area| area.height.saturating_sub(2).max(1) as usize);
+        let text = state
+            .focused_secondary_pane()
+            .and_then(|pane| state.editor.get_buffer(&pane.source_key))
+            .map(|buffer| buffer.join("\n"))
+            .unwrap_or_default();
         if let Some(pane) = state.focused_secondary_pane_mut() {
-            move_external_reference_cursor(pane, key.code, key.modifiers);
+            move_external_reference_cursor(pane, &text, key.code, key.modifiers);
             if pane.cursor.0 < pane.scroll {
                 pane.scroll = pane.cursor.0;
             } else if pane.cursor.0 >= pane.scroll.saturating_add(viewport_height) {
@@ -36841,8 +36909,10 @@ fn handle_author_mouse(
         let Some(area) = focused_external_reference_area(state) else {
             return Ok(());
         };
+        let text = pane_text_buffer(&state.editor, pane);
         let Some(position) = mouse_position_in_external_reference(
             pane,
+            &text,
             area,
             mouse,
             state.editor_preferences.indent_width.clamp(1, 8),
@@ -67314,8 +67384,14 @@ mod tests {
         assert!(state.file_browser.is_none());
         assert_eq!(state.workspace, Workspace::Editor);
         assert!(state.pane_states.focused_id != 1);
+        let external_pane = state.focused_secondary_pane().unwrap();
+        assert!(external_pane.content.is_empty());
         assert_eq!(
-            state.focused_secondary_pane().unwrap().content,
+            state
+                .editor
+                .get_buffer(&external_pane.source_key)
+                .unwrap()
+                .join("\n"),
             external_text
         );
         assert_eq!(state.app.list_reading_documents().unwrap().len(), 0);
@@ -67407,7 +67483,37 @@ mod tests {
             pane.source_key,
             format!("external-text:{}", source.display())
         );
-        assert_eq!(pane.content, "Read-only reference text");
+        assert!(pane.content.is_empty());
+        assert_eq!(
+            empty_state
+                .editor
+                .get_buffer(&pane.source_key)
+                .unwrap()
+                .join("\n"),
+            "Read-only reference text"
+        );
+        empty_state.save_session().unwrap();
+        let project = directory.path().join("EmptyScratch");
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        let restored_external = reopened
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == format!("external-text:{}", source.display()))
+            .unwrap();
+        assert!(restored_external.content.is_empty());
+        assert_eq!(
+            reopened
+                .editor
+                .get_buffer(&restored_external.source_key)
+                .unwrap()
+                .join("\n"),
+            "Read-only reference text"
+        );
 
         let (mut populated_state, scratch_id) = make_state("PopulatedScratch");
         populated_state
@@ -67445,6 +67551,21 @@ mod tests {
                 .additional()
                 .iter()
                 .any(|pane| pane.source_key == format!("external-text:{}", source.display()))
+        );
+        let external = populated_state
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.source_key == format!("external-text:{}", source.display()))
+            .unwrap();
+        assert!(external.content.is_empty());
+        assert_eq!(
+            populated_state
+                .editor
+                .get_buffer(&external.source_key)
+                .unwrap()
+                .join("\n"),
+            "Read-only reference text"
         );
     }
 

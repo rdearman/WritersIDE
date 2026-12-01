@@ -91,6 +91,10 @@ impl DocumentBuffers {
         let buffer = self.documents.entry(id).or_default();
         buffer.lines = lines;
         buffer.loaded = true;
+        buffer.saved_hash.clear();
+        buffer.dirty = false;
+        buffer.undo_stack.clear();
+        buffer.redo_stack.clear();
     }
 
     pub(super) fn replace_active(&mut self, lines: Vec<String>) {

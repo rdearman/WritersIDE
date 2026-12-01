@@ -6077,7 +6077,7 @@ def main():
             os.write(master, b"Local unsaved draft.")
             conflict_start = len(output)
             if not wait_for_screen_fragments(
-                (b"Autosave could not save", b"Local unsaved draft."),
+                (b"[SAVE FAILED]", b"Local unsaved draft."),
                 conflict_start,
                 timeout=8.0,
             ):
