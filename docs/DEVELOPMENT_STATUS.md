@@ -14,6 +14,10 @@ production pane-buffer PTY verifies opening external text in Pane 1 without
 replacing Pane 2 or adding a third pane. The three-pane Save/clipboard/reopen
 journey passed on the preceding code commit `9056ae6`. Alpha 64 does not
 complete the equal-pane migration; human acceptance remains pending.
+After Alpha 64 was frozen, the focused-pane Save/recovery changes passed 42
+terminal tests matching `save`, including sustained typing/autosave/reopen,
+conflict recovery, Save All and the stale-identity regression. The package is
+unchanged; these later test results apply to the current source tree.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
