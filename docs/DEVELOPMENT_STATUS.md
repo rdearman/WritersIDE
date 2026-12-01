@@ -1,16 +1,18 @@
 # Writer's IDE Development Status
 
-## Latest isolated candidate — Alpha UAT 63
+## Latest isolated candidate — Alpha UAT 64
 
-Alpha 63 freezes commit `9056ae6` at
-`test-builds/alpha-uat-63-9056ae6/`. Launch with
-`./test-builds/alpha-uat-63-9056ae6/run.sh`. The packaging script performed a
+Alpha 64 freezes commit `7d742ab` at
+`test-builds/alpha-uat-64-7d742ab/`. Launch with
+`./test-builds/alpha-uat-64-7d742ab/run.sh`. The packaging script performed a
 clean offline release build, generated two pristine synthetic projects,
 verified both SQLite databases, ran the production chooser/open/clean-exit PTY
 smoke, and verified bundle checksums. It includes the latest pane-neutral
-cursor visibility, focused-pane Save and multi-buffer conflict-safe Save All
-changes. A production three-pane author journey with explicit focused-pane
-Save and close/reopen content checks passed against this commit. It does not
+cursor visibility, focused-pane Save and conflict recovery, multi-buffer
+conflict-safe Save All, and read-only external text in any selected pane. The
+production pane-buffer PTY verifies opening external text in Pane 1 without
+replacing Pane 2 or adding a third pane. The three-pane Save/clipboard/reopen
+journey passed on the preceding code commit `9056ae6`. Alpha 64 does not
 complete the equal-pane migration; human acceptance remains pending.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
