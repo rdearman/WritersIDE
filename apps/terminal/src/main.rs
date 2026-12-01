@@ -676,7 +676,7 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         editor_focus_mode: state.editor_focus_mode,
         references_hidden: state.secondary_panes_hidden,
         reference_layout: state.reference_layout,
-        focused_secondary_index: state.pane_states.focused_secondary_index,
+        focused_secondary_index: state.pane_states.focused_additional_index(),
         reference_count: state.pane_states.additional().len(),
     }
 }
@@ -799,7 +799,9 @@ impl PaneState {
 struct PaneStates {
     panes: Vec<PaneState>,
     focused_id: u64,
-    focused_secondary_index: usize,
+    /// Stable identity of the most recently chosen non-manuscript pane. This
+    /// is a selection target, not a second copy of the actual focus state.
+    selected_additional_id: Option<u64>,
 }
 
 impl Default for PaneStates {
@@ -807,7 +809,7 @@ impl Default for PaneStates {
         Self {
             panes: vec![PaneState::primary()],
             focused_id: 1,
-            focused_secondary_index: 0,
+            selected_additional_id: None,
         }
     }
 }
@@ -839,12 +841,44 @@ impl PaneStates {
         self.panes.get_mut(1..).unwrap_or_default()
     }
 
+    /// The focused pane ID is the focus source of truth. When pane 1 is
+    /// focused, retain the last chosen additional pane by stable identity so
+    /// toggling back does not depend on a stale vector index.
+    fn focused_additional_index(&self) -> usize {
+        let target = if self.focused_id != 1 {
+            self.focused_id
+        } else {
+            self.selected_additional_id
+                .or_else(|| self.additional().first().map(|pane| pane.pane_id))
+                .unwrap_or(0)
+        };
+        self.additional()
+            .iter()
+            .position(|pane| pane.pane_id == target || pane.layout_id == Some(target))
+            .unwrap_or(0)
+    }
+
+    fn select_additional_index(&mut self, index: usize) -> bool {
+        let Some(pane) = self.additional().get(index) else {
+            return false;
+        };
+        self.selected_additional_id = Some(pane.pane_id);
+        true
+    }
+
     fn push(&mut self, pane: PaneState) {
         self.panes.push(pane);
     }
 
     fn remove_id(&mut self, pane_id: u64) -> Option<PaneState> {
         let index = self.panes.iter().position(|pane| pane.pane_id == pane_id)?;
+        if self.selected_additional_id == Some(pane_id) {
+            self.selected_additional_id = self
+                .additional()
+                .iter()
+                .find(|pane| pane.pane_id != pane_id)
+                .map(|pane| pane.pane_id);
+        }
         if index == 0 {
             self.panes
                 .get_mut(index)
@@ -860,7 +894,7 @@ impl PaneStates {
             return None;
         }
         self.get(self.focused_id)
-            .or_else(|| self.additional().get(self.focused_secondary_index))
+            .or_else(|| self.additional().get(self.focused_additional_index()))
     }
 
     fn focused_secondary_mut(&mut self) -> Option<&mut PaneState> {
@@ -872,7 +906,7 @@ impl PaneStates {
             self.get_mut(focused_id)
         } else {
             {
-                let index = self.focused_secondary_index;
+                let index = self.focused_additional_index();
                 self.additional_mut().get_mut(index)
             }
         }
@@ -1679,6 +1713,8 @@ struct SessionSnapshot {
     reference_buffer_contents: Vec<String>,
     #[serde(default)]
     focused_secondary_index: usize,
+    #[serde(default)]
+    selected_additional_pane_id: Option<u64>,
     #[serde(default)]
     reference_scrolls: Vec<usize>,
     #[serde(default)]
@@ -6610,7 +6646,7 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
     let reference_area = splits[usize::from(!state.reference_swapped)];
     let visible = visible_reference_indices(
         state.pane_states.additional().len(),
-        state.pane_states.focused_secondary_index,
+        state.pane_states.focused_additional_index(),
         reference_area.height,
     );
     visible
@@ -6620,7 +6656,7 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
             visible.len(),
             state.width,
         ))
-        .find(|(index, _)| **index == state.pane_states.focused_secondary_index)
+        .find(|(index, _)| **index == state.pane_states.focused_additional_index())
         .map(|(_, area)| area)
 }
 
@@ -10284,7 +10320,8 @@ impl AppState {
                 .iter()
                 .map(|pane| pane.scroll)
                 .collect(),
-            focused_secondary_index: self.pane_states.focused_secondary_index,
+            focused_secondary_index: self.pane_states.focused_additional_index(),
+            selected_additional_pane_id: self.pane_states.selected_additional_id,
             focused_pane_is_secondary: self.pane_states.focused_id != 1,
             reference_layout: self.reference_layout,
             secondary_panes_hidden: self.secondary_panes_hidden,
@@ -10322,7 +10359,7 @@ impl AppState {
                 .enumerate()
                 .map(|(index, pane)| {
                     if self.pane_states.focused_id != 1
-                        && index == self.pane_states.focused_secondary_index
+                        && index == self.pane_states.focused_additional_index()
                         && is_manuscript_outliner(self.workspace)
                     {
                         outliner_selection_key(self)
@@ -10338,7 +10375,7 @@ impl AppState {
                 .enumerate()
                 .map(|(index, pane)| {
                     if self.pane_states.focused_id != 1
-                        && index == self.pane_states.focused_secondary_index
+                        && index == self.pane_states.focused_additional_index()
                     {
                         self.editor_selection
                     } else {
@@ -10365,7 +10402,7 @@ impl AppState {
                 .enumerate()
                 .map(|(index, pane)| {
                     if self.pane_states.focused_id != 1
-                        && index == self.pane_states.focused_secondary_index
+                        && index == self.pane_states.focused_additional_index()
                         && pane.shared_scene
                     {
                         self.cursor
@@ -10916,21 +10953,32 @@ impl AppState {
             }
         }
         if !self.pane_states.additional().is_empty() {
-            self.pane_states.focused_secondary_index = snapshot
-                .focused_secondary_index
-                .min(self.pane_states.additional().len() - 1);
+            let restored_selection = snapshot.selected_additional_pane_id.and_then(|pane_id| {
+                self.pane_states
+                    .additional()
+                    .iter()
+                    .position(|pane| pane.pane_id == pane_id)
+            });
+            let _ = self
+                .pane_states
+                .select_additional_index(restored_selection.unwrap_or_else(|| {
+                    snapshot
+                        .focused_secondary_index
+                        .min(self.pane_states.additional().len() - 1)
+                }));
             self.pane_states.focused_id = if snapshot.focused_pane_is_secondary {
-                self.pane_states.additional()[self.pane_states.focused_secondary_index]
+                self.pane_states.additional()[self.pane_states.focused_additional_index()]
                     .layout_id
                     .unwrap_or(2)
             } else {
                 1
             };
             if self.pane_states.focused_id != 1 && self.focused_secondary_shares_open_scene() {
-                let side_cursor =
-                    self.pane_states.additional()[self.pane_states.focused_secondary_index].cursor;
+                let side_cursor = self.pane_states.additional()
+                    [self.pane_states.focused_additional_index()]
+                .cursor;
                 {
-                    let idx = self.pane_states.focused_secondary_index;
+                    let idx = self.pane_states.focused_additional_index();
                     self.pane_states.additional_mut()[idx].cursor = self.cursor;
                 }
                 self.cursor = (
@@ -14679,7 +14727,7 @@ impl AppState {
         if let Some(pane) = self
             .pane_states
             .additional()
-            .get(self.pane_states.focused_secondary_index)
+            .get(self.pane_states.focused_additional_index())
         {
             let pane_id = pane.layout_id.unwrap_or(2);
             if self
@@ -14709,7 +14757,7 @@ impl AppState {
             .iter()
             .position(|pane| pane.layout_id == Some(pane_id))
         {
-            self.pane_states.focused_secondary_index = index;
+            let _ = self.pane_states.select_additional_index(index);
             // Layout IDs may be remapped when a saved layout reconnects to
             // currently open views. Keep the stable pane identity used for
             // input routing, not the transient geometry slot number.
@@ -14754,7 +14802,7 @@ impl AppState {
             && let Some(id) = self
                 .pane_states
                 .additional()
-                .get(self.pane_states.focused_secondary_index)
+                .get(self.pane_states.focused_additional_index())
                 .and_then(|pane| pane.layout_id)
         {
             layout.focus(id)?;
@@ -14847,7 +14895,7 @@ impl AppState {
             editor_selection: None,
             ownership: PaneOwnership::Author,
         });
-        self.pane_states.focused_secondary_index = pane_index;
+        let _ = self.pane_states.select_additional_index(pane_index);
         self.pane_states.pane_one_mut().layout_id = Some(1);
         self.pane_layout = Some(layout);
         Ok(())
@@ -15021,10 +15069,11 @@ impl AppState {
             }
             if self.pane_states.focused_id != 1 {
                 self.pane_states.remove_id(self.pane_states.focused_id);
-                self.pane_states.focused_secondary_index = self
-                    .pane_states
-                    .focused_secondary_index
-                    .min(self.pane_states.additional().len().saturating_sub(1));
+                let _ = self.pane_states.select_additional_index(
+                    self.pane_states
+                        .focused_additional_index()
+                        .min(self.pane_states.additional().len().saturating_sub(1)),
+                );
                 self.focus_primary_pane();
             } else {
                 if let Some(id) = self
@@ -16307,7 +16356,7 @@ impl AppState {
             return;
         }
         if self.pane_states.focused_id != 1 && self.focused_secondary_shares_open_scene() {
-            let index = self.pane_states.focused_secondary_index;
+            let index = self.pane_states.focused_additional_index();
             if index < self.pane_states.additional().len() {
                 std::mem::swap(
                     &mut self.cursor,
@@ -16335,7 +16384,7 @@ impl AppState {
             return;
         }
         if self.focused_secondary_shares_open_scene() {
-            let index = self.pane_states.focused_secondary_index;
+            let index = self.pane_states.focused_additional_index();
             if index < self.pane_states.additional().len() {
                 std::mem::swap(
                     &mut self.cursor,
@@ -16725,12 +16774,12 @@ impl AppState {
         if keep_reference_focus {
             self.focus_main_editor();
         }
-        self.pane_states.focused_secondary_index = if forward {
-            (self.pane_states.focused_secondary_index + 1) % self.pane_states.additional().len()
+        let _ = self.pane_states.select_additional_index(if forward {
+            (self.pane_states.focused_additional_index() + 1) % self.pane_states.additional().len()
         } else {
-            (self.pane_states.focused_secondary_index + self.pane_states.additional().len() - 1)
+            (self.pane_states.focused_additional_index() + self.pane_states.additional().len() - 1)
                 % self.pane_states.additional().len()
-        };
+        });
         if keep_reference_focus {
             self.toggle_reference_focus();
         }
@@ -16741,16 +16790,20 @@ impl AppState {
             return false;
         }
         let target = if later {
-            self.pane_states.focused_secondary_index.saturating_add(1)
+            self.pane_states
+                .focused_additional_index()
+                .saturating_add(1)
         } else {
-            self.pane_states.focused_secondary_index.saturating_sub(1)
+            self.pane_states
+                .focused_additional_index()
+                .saturating_sub(1)
         };
-        if target >= len || target == self.pane_states.focused_secondary_index {
+        if target >= len || target == self.pane_states.focused_additional_index() {
             return false;
         }
-        let current = self.pane_states.focused_secondary_index;
+        let current = self.pane_states.focused_additional_index();
         self.pane_states.additional_mut().swap(current, target);
-        self.pane_states.focused_secondary_index = target;
+        let _ = self.pane_states.select_additional_index(target);
         true
     }
     fn follow_active_scene_card(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -16931,7 +16984,7 @@ impl AppState {
                     editor_selection: None,
                     ownership: ownership.clone(),
                 };
-                self.pane_states.focused_secondary_index = index;
+                let _ = self.pane_states.select_additional_index(index);
                 self.focus_manual_pane(focused);
                 let _ = self.save_session();
                 return;
@@ -16954,7 +17007,7 @@ impl AppState {
                 PaneOwnership::Author
             ) {
                 let pane_id = self.pane_states.additional()[index].layout_id.unwrap_or(2);
-                self.pane_states.focused_secondary_index = index;
+                let _ = self.pane_states.select_additional_index(index);
                 self.sync_focused_window(pane_id);
                 return;
             }
@@ -16987,7 +17040,7 @@ impl AppState {
                 editor_selection: None,
                 ownership: ownership.clone(),
             };
-            self.pane_states.focused_secondary_index = index;
+            let _ = self.pane_states.select_additional_index(index);
         } else {
             self.pane_states.push(PaneState {
                 pane_id: layout_id.unwrap_or_else(|| {
@@ -17020,7 +17073,9 @@ impl AppState {
                 editor_selection: None,
                 ownership: ownership.clone(),
             });
-            self.pane_states.focused_secondary_index = self.pane_states.additional().len() - 1;
+            let _ = self
+                .pane_states
+                .select_additional_index(self.pane_states.additional().len() - 1);
         }
         if let Some(layout_id) = layout_id {
             self.focus_manual_pane(layout_id);
@@ -18670,7 +18725,7 @@ impl AppState {
                 pane.editor_selection = self.editor_selection;
                 pane.selection_anchor = None;
                 pane.text_selection_anchor = None;
-                self.pane_states.focused_secondary_index = index;
+                let _ = self.pane_states.select_additional_index(index);
                 self.focus_secondary_pane();
             }
         }
@@ -19052,7 +19107,7 @@ impl AppState {
             pane.cursor = self.cursor;
             pane.scroll = self.scroll;
             pane.editor_selection = None;
-            self.pane_states.focused_secondary_index = index;
+            let _ = self.pane_states.select_additional_index(index);
         }
         self.switch(Workspace::Editor);
         self.message = format!("{title} · direct prose");
@@ -22285,7 +22340,7 @@ impl AppState {
             let scene = self.focused_secondary_pane().and_then(|pane| pane.scene_id);
             self.pane_layout = None;
             self.pane_states.panes.truncate(1);
-            self.pane_states.focused_secondary_index = 0;
+            let _ = self.pane_states.select_additional_index(0);
             self.focus_primary_pane();
             if let Some(scene) = scene {
                 self.selected = self
@@ -27130,7 +27185,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
-                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.focused_additional_index() + 1,
                 self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-research ") {
@@ -27146,7 +27201,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
-                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.focused_additional_index() + 1,
                 self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-character ") {
@@ -27161,7 +27216,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Character reference opened in buffer {} of {}",
-                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.focused_additional_index() + 1,
                 self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-location ") {
@@ -27176,7 +27231,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Location reference opened in buffer {} of {}",
-                self.pane_states.focused_secondary_index + 1,
+                self.pane_states.focused_additional_index() + 1,
                 self.pane_states.additional().len()
             );
         } else if let Some(id) = cmd.strip_prefix("reference-plotline ") {
@@ -27196,7 +27251,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Plotline reference opened in buffer {}",
-                self.pane_states.focused_secondary_index + 1
+                self.pane_states.focused_additional_index() + 1
             );
         } else if let Some(id) = cmd.strip_prefix("reference-event ") {
             let id = story_core::EventId(id.parse()?);
@@ -27260,7 +27315,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Event reference opened in buffer {}",
-                self.pane_states.focused_secondary_index + 1
+                self.pane_states.focused_additional_index() + 1
             );
         } else if let Some(id) = cmd.strip_prefix("reference-object ") {
             let id = story_core::StoryObjectId(id.parse()?);
@@ -27279,7 +27334,7 @@ impl AppState {
             self.focus_primary_pane();
             self.message = format!(
                 "Object reference opened in buffer {}",
-                self.pane_states.focused_secondary_index + 1
+                self.pane_states.focused_additional_index() + 1
             );
         } else if cmd == "reference-outline" {
             self.open_reference_buffer(
@@ -33462,7 +33517,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else if maximized_reference {
             let reference = &s.pane_states.additional()[s
                 .pane_states
-                .focused_secondary_index
+                .focused_additional_index()
                 .min(s.pane_states.additional().len() - 1)];
             let shared_scene = reference.shared_scene && reference.scene_id == s.editing_scene;
             let content = if reference.source_key.starts_with("external-text:") {
@@ -33863,7 +33918,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else if has_secondary_panes && compact_single_pane && s.pane_states.focused_id != 1 {
             let index = s
                 .pane_states
-                .focused_secondary_index
+                .focused_additional_index()
                 .min(s.pane_states.additional().len() - 1);
             let reference = &s.pane_states.additional()[index];
             let is_shared_scene = reference.shared_scene
@@ -33953,7 +34008,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             f.render_widget(editor, editor_area);
             let visible = visible_reference_indices(
                 s.pane_states.additional().len(),
-                s.pane_states.focused_secondary_index,
+                s.pane_states.focused_additional_index(),
                 reference_area.height,
             );
             let reference_areas = reference_pane_layout(reference_area, visible.len(), s.width);
@@ -33963,7 +34018,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     && reference.scene_id == s.editing_scene
                     && s.assembly_draft.is_none();
                 let reference_cursor = if s.pane_states.focused_id != 1
-                    && index == s.pane_states.focused_secondary_index
+                    && index == s.pane_states.focused_additional_index()
                     && is_shared_scene
                 {
                     s.cursor
@@ -33980,7 +34035,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     external_reference_render_lines(
                         reference,
                         s.pane_states.focused_id != 1
-                            && index == s.pane_states.focused_secondary_index,
+                            && index == s.pane_states.focused_additional_index(),
                         reference.scroll,
                         s.editor_preferences.indent_width.clamp(1, 8),
                     )
@@ -34050,7 +34105,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                 } else {
                                     "read-only"
                                 },
-                                if index == s.pane_states.focused_secondary_index {
+                                if index == s.pane_states.focused_additional_index() {
                                     if s.pane_states.focused_id != 1 {
                                         " · active · Ctrl+\\ then Tab"
                                     } else {
@@ -50321,7 +50376,7 @@ mod tests {
             .unwrap();
         assert!(state.pane_states.focused_id != 1);
         assert!(
-            state.pane_states.additional()[state.pane_states.focused_secondary_index]
+            state.pane_states.additional()[state.pane_states.focused_additional_index()]
                 .content
                 .contains("intentional draft marker")
         );
@@ -55502,12 +55557,12 @@ mod tests {
             .unwrap();
         state.pane_states.additional_mut()[1].scroll = 2;
         state.pane_states.additional_mut()[1].cursor = (2, 4);
-        assert_eq!(state.pane_states.focused_secondary_index, 1);
+        assert_eq!(state.pane_states.focused_additional_index(), 1);
 
         state
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(state.pane_states.focused_secondary_index, 0);
+        assert_eq!(state.pane_states.focused_additional_index(), 0);
         assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
         assert_eq!(state.pane_states.additional()[1].scene_id, Some(first));
         assert_eq!(state.pane_states.additional()[0].scroll, 2);
@@ -55521,7 +55576,7 @@ mod tests {
             default_bindings(),
         );
         restored.restore_session().unwrap();
-        assert_eq!(restored.pane_states.focused_secondary_index, 0);
+        assert_eq!(restored.pane_states.focused_additional_index(), 0);
         assert_eq!(restored.pane_states.additional()[0].scene_id, Some(second));
         assert_eq!(restored.pane_states.additional()[1].scene_id, Some(first));
         assert_eq!(restored.pane_states.additional()[0].scroll, 2);
@@ -55530,14 +55585,43 @@ mod tests {
         restored
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(restored.pane_states.focused_secondary_index, 0);
+        assert_eq!(restored.pane_states.focused_additional_index(), 0);
         assert_eq!(restored.pane_states.additional()[0].scene_id, Some(second));
         assert!(restored.message.contains("already first"));
         restored
             .execute_legacy_palette_command("reference-move-later")
             .unwrap();
-        assert_eq!(restored.pane_states.focused_secondary_index, 1);
+        assert_eq!(restored.pane_states.focused_additional_index(), 1);
         assert_eq!(restored.pane_states.additional()[1].scene_id, Some(second));
+    }
+
+    #[test]
+    fn selected_additional_pane_tracks_stable_identity_across_reorder_and_close() {
+        let mut panes = PaneStates::default();
+        let mut first = PaneState::primary();
+        first.pane_id = 2;
+        first.layout_id = Some(2);
+        first.source_key = "scratch-buffer:2".into();
+        let mut second = PaneState::primary();
+        second.pane_id = 3;
+        second.layout_id = Some(3);
+        second.source_key = "scratch-buffer:3".into();
+        panes.push(first);
+        panes.push(second);
+
+        assert!(panes.select_additional_index(1));
+        assert_eq!(panes.selected_additional_id, Some(3));
+        panes.additional_mut().swap(0, 1);
+        assert_eq!(panes.focused_id, 1);
+        assert_eq!(panes.focused_additional_index(), 0);
+        assert_eq!(
+            panes.additional()[panes.focused_additional_index()].pane_id,
+            3
+        );
+
+        panes.remove_id(3).unwrap();
+        assert_eq!(panes.selected_additional_id, Some(2));
+        assert_eq!(panes.focused_additional_index(), 0);
     }
 
     #[test]
@@ -55801,7 +55885,7 @@ mod tests {
         state.focus_primary_pane();
         state.pane_states.additional_mut()[0].scroll = 1;
         state.pane_states.additional_mut()[1].scroll = 1;
-        state.pane_states.focused_secondary_index = 1;
+        let _ = state.pane_states.select_additional_index(1);
 
         let backend = ratatui::backend::TestBackend::new(80, 10);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -55862,7 +55946,7 @@ mod tests {
         );
         assert_eq!(state.pane_states.additional()[0].scroll, 1);
         assert_eq!(state.pane_states.additional()[1].scroll, 1);
-        assert_eq!(state.pane_states.focused_secondary_index, 1);
+        assert_eq!(state.pane_states.focused_additional_index(), 1);
     }
 
     #[test]
@@ -56543,7 +56627,7 @@ mod tests {
             .execute_legacy_palette_command("reference-diagnostics")
             .unwrap();
         let content =
-            &state.pane_states.additional()[state.pane_states.focused_secondary_index].content;
+            &state.pane_states.additional()[state.pane_states.focused_additional_index()].content;
         assert!(content.starts_with("1. PUB004 [publication] · Warning"));
         assert!(content.contains(&scene.to_string()));
 
@@ -60284,7 +60368,7 @@ mod tests {
         .unwrap();
         assert!(state.pane_states.focused_id != 1);
         let review =
-            &state.pane_states.additional()[state.pane_states.focused_secondary_index].content;
+            &state.pane_states.additional()[state.pane_states.focused_additional_index()].content;
         assert!(review.contains("Newer disk copy"));
         assert!(review.contains("In-memory copy"));
         assert!(state.dirty);
@@ -68889,7 +68973,7 @@ mod tests {
         });
         layout.focus(reference_id).unwrap();
         state.focus_secondary_pane();
-        state.pane_states.focused_secondary_index = 0;
+        let _ = state.pane_states.select_additional_index(0);
         state.pane_layout = Some(layout.clone());
 
         state

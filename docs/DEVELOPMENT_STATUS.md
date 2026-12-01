@@ -4815,3 +4815,22 @@ secondary-index compatibility paths, and focus code still checkpoints and
 restores editor state. Pane migration remains the next substantive task. UAT
 57's Windows Terminal over SSH prefix failure also remains unverified in the
 author's environment. No human acceptance is claimed.
+
+### Pane focus state step — 1 December 2026
+
+The independently stored non-primary pane index has been removed. Actual
+focus remains the pane ID; the last selected non-primary view is now retained
+by stable pane identity and its current list position is derived after reorder.
+Session snapshots write that stable identity and continue reading older
+index-only snapshots. This closes the order-dependent index drift within the
+existing code, but it is only one migration step: `PaneStates` still uses a
+primary/additional split, pane 1 removal is special, and editor content and
+undo state still live in `AppState` and are copied during focus changes. Those
+remain explicit #79 blockers; this change does not establish equal-pane
+buffer ownership or human acceptance.
+
+Targeted checks passed: stable identity/reorder/close unit test, session
+restore/reorder unit workflow, production PTYs for independent panes, numbered
+Outline mouse/keyboard focus and independent scene edit/save, plus terminal
+Clippy and formatting. The full workspace run remains the earlier 1 December
+checkpoint; it has not been repeated after this narrow focus-selection change.
