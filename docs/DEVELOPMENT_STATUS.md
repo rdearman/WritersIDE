@@ -5327,3 +5327,7 @@ now bypasses that editor-only visibility adjustment. The scroll-retention PTY
 and independent-pane PTY pass after the fix; formatting and warnings-denied
 terminal Clippy pass. A broad primary/secondary registry, `editing_scene`,
 legacy session fields and active-buffer facade still remain; #79 is incomplete.
+The code checkpoint is pushed as `e5b94bf`. Normative WS-06 now explicitly
+forbids prefix input from changing pane-local caret, scroll, selection or
+buffer association; issues #79 and #77 record the verification evidence. No
+UAT package was created for this focused checkpoint.
