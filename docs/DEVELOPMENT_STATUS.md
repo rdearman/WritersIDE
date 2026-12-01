@@ -1,5 +1,30 @@
 # Writer's IDE Development Status
 
+## #79 focused-pane lifecycle migration — 1 December 2026
+
+Removed the pane-ID-1 branch from split creation. Splitting any focused
+registered pane now preserves its view state by stable pane identity and uses
+the same scratch-pane construction and focus synchronization path. Opening
+non-fiction content units now resolves the target registered pane through the
+focused layout identity and updates it directly, rather than routing through
+pane one versus positional `additional()` storage.
+
+Added `splitting_a_registered_pane_preserves_its_identity_and_view_state`,
+which remaps a focused pane to stable ID 17 and verifies split creation keeps
+its document, cursor, selection, scroll and narrowing while retaining focus;
+the other view remains intact and the new pane receives a scratch buffer.
+Validation: all 444 terminal unit tests pass (242.40s); the production
+three-pane author journey PTY passes (78.81s); the first-registered-pane
+external-text PTY passes (6.89s); terminal warnings-denied Clippy and Rust
+format checks pass.
+
+This is a focused migration step, not completion of #79. Pane-one/additional
+accessors and routing, positional session compatibility, and the active
+document-buffer facade remain. The full PTY suite and human UAT were not run
+for this checkpoint. Pre-existing changes in `unicode_hygiene.rs`, the
+real-manuscript regression tools, `README_TMP.md`, and `UAT/` remain untouched
+and unstaged.
+
 ## Frozen package history
 
 Alpha 67 freezes commit `46e3dee` at
