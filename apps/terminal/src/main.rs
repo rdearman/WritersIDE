@@ -33849,12 +33849,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.workspace == Workspace::Cards {
         draw_scene_cards_workspace(f, s, active_workspace_area);
     } else if s.workspace == Workspace::Editor {
-        let main_cursor = if s.pane_states.focused_id != 1 && s.focused_pane_shares_open_scene() {
-            s.focused_registered_pane()
-                .map_or(s.cursor, |pane| pane.cursor)
-        } else {
-            s.cursor
-        };
+        let main_cursor = s.cursor;
         let mention_ranges = (!s.editor.dirty)
             .then_some(s.focused_scene_id())
             .flatten()
@@ -34079,9 +34074,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 })
             });
             let mut line_start_byte = view_start as u64;
-            let spelling_highlight = (s.pane_states.focused_id == 1)
-                .then(|| s.focused_registered_pane())
-                .flatten()
+            let spelling_highlight = s
+                .focused_registered_pane()
                 .and_then(|pane| pane.spelling.as_ref())
                 .filter(|review| {
                     review.jumped_to_source
@@ -34111,9 +34105,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .map(|(row, line)| {
                     let spelling_line = spelling_highlight
                         .is_some_and(|(highlight_row, _, _)| highlight_row == row);
-                    let prefix = if s.pane_states.focused_id == 1 && spelling_line {
+                    let prefix = if spelling_line {
                         "! "
-                    } else if s.pane_states.focused_id == 1 && row == view_cursor.0 {
+                    } else if s.focused_pane_is_editable_manuscript_buffer() && row == view_cursor.0
+                    {
                         "> "
                     } else {
                         "  "
@@ -34296,14 +34291,18 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 layout.number(layout.focused()).unwrap_or(1)
             )
         } else {
-            format!("Pane 1 · {editor_title}")
+            let pane_number = s
+                .focused_registered_pane()
+                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+                .unwrap_or(1);
+            format!("Pane {pane_number} · {editor_title}")
         };
         let editor = Paragraph::new(content)
             .scroll((s.scroll.min(u16::MAX as usize) as u16, 0))
             .wrap(Wrap { trim: false })
             .block(
                 Block::default()
-                    .title(if compact_single_pane && s.pane_states.focused_id == 1 {
+                    .title(if compact_single_pane && s.pane_states.panes.len() == 1 {
                         format!("{editor_title} · compact · Ctrl+\\ then Tab")
                     } else {
                         editor_title
@@ -57141,8 +57140,14 @@ mod tests {
     #[test]
     fn pane_number_one_focuses_the_only_registered_pane_without_primary_identity() {
         let directory = tempfile::tempdir().unwrap();
-        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Stable pane text.")
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
         let pane = state.pane_states.get_mut(1).unwrap();
         pane.pane_id = 17;
         pane.layout_id = Some(7);
@@ -57154,6 +57159,21 @@ mod tests {
         assert!(state.pane_states.get(1).is_none());
         assert!(state.pane_layout.is_none());
         assert!(state.message.contains("Focused pane 1"));
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(100)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(rendered.contains("Pane 7 ·"), "{rendered}");
+        assert!(!rendered.contains("Pane 1 ·"), "{rendered}");
+        assert!(rendered.contains("> Stable pane text."), "{rendered}");
     }
 
     #[test]
