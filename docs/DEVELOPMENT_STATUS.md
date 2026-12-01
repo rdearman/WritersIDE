@@ -24,19 +24,27 @@ and cross-document clipboard in the production PTY. This remains an
 incremental migration: pane-one/additional routing and focused-buffer
 compatibility access remain outstanding.
 
-The next migration slice is in progress: read-only external text is keyed in
-`DocumentBuffers`, while its pane record retains only navigation and selection
-state. Session save/restore uses the stable external-text key, and the
-renderer, mouse selection, keyboard navigation and internal clipboard read
-from that buffer. The focused external-text unit tests and cross-document
-clipboard PTY pass. A broader `external_` PTY selection exposed an outdated
-assertion expecting an obsolete autosave phrase; the rendered screen correctly
-shows `[SAVE FAILED]` and preserves the draft. The harness now checks the
-stable visible status marker. Formatting and Clippy pass. This is not yet a
-complete equal-pane migration or a UAT candidate.
+Commit `85607dd` moves read-only external text into the keyed buffer store,
+while its pane record retains navigation and selection state. Session
+save/restore uses the stable external-text key, and the renderer, mouse
+selection, keyboard navigation and internal clipboard read from that buffer.
+The focused external-text unit tests and cross-document clipboard PTY pass. A
+related conflict PTY had an outdated expected footer phrase; the test now
+checks the stable visible `[SAVE FAILED]` marker and passes. Formatting and
+Clippy pass. This is not yet a complete equal-pane migration or a UAT
+candidate.
 
-Latest local implementation: equal-pane/document-buffer migration in progress;
-the current uncommitted slice is not a UAT build. `DocumentBuffers` now stores
+The current uncommitted renderer migration removes the privileged pane-1
+rendering branch. The focused pane receives the active workspace renderer by
+identity; every other displayed pane is resolved through the pane registry,
+and editor viewport geometry follows the focused layout leaf. The temporary
+project-open outline PTY, former Scenes-sidebar focus PTY, independent
+direct-prose panes, shared-scene peer view, external-file clipboard workflow,
+and split Outline/Editor production PTYs pass after this change. The migration
+still has primary/secondary routing and duplicate workspace identity; this is
+not a complete #79 implementation or a UAT candidate.
+
+The migration history: `DocumentBuffers` now stores
 manuscript text, dirty state, saved hashes and undo/redo by stable document key.
 Pane focus activates a buffer without writing it; explicit Save/autosave writes
 all dirty manuscript buffers using their own expected hashes. Rendering of
@@ -60,11 +68,9 @@ format and diff checks pass. The whole 419-test run has not yet been repeated
 after the last assertion-only correction.
 
 This remains an incremental migration, not completion of #79: `AppState` still
-has an active-buffer convenience facade, `PaneState` still duplicates some
-view text, and pane-one/additional routing remains. Do not claim equal lifecycle
-or complete independent pane architecture yet. Next, continue replacing
-primary/secondary assumptions and ensure every working view is registered;
-retain the passing PTY journey as an integration gate. Git status also contains
+has an active-buffer convenience facade, `PaneState` still carries text for
+some view models, and pane-one/additional routing remains. Do not claim equal
+lifecycle or complete independent pane architecture yet. Git status also contains
 unrelated user-owned changes in `unicode_hygiene.rs`, the real-manuscript tools,
 `README_TMP.md` and `UAT/`; never stage those as part of this migration.
 

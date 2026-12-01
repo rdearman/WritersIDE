@@ -18543,22 +18543,20 @@ impl AppState {
         }
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
+        let scene_title = self.app.get_scene(id)?.scene.title;
         let focused_pane = focused_layout_pane;
         if focused_pane.is_none_or(|pane_id| pane_id == 1) {
-            self.pane_states.pane_one_mut().scene_id = Some(id);
-            self.pane_states.pane_one_mut().source_key = format!("scene:{id}");
-            self.pane_states.pane_one_mut().content.clear();
+            let pane = self.pane_states.pane_one_mut();
+            pane.scene_id = Some(id);
+            pane.source_key = format!("scene:{id}");
+            pane.title = scene_title.clone();
+            pane.content.clear();
         } else if let Some(pane_id) = focused_pane {
             // Opening a scene from a split Outline replaces that pane's
             // reference projection with an independent manuscript buffer.
             // Keep the pane's stable target in sync so focus changes restore
             // the scene the author actually opened instead of the split-time
             // scene.
-            let title = self
-                .app
-                .get_scene(id)
-                .map(|row| row.scene.title)
-                .unwrap_or_else(|_| "Manuscript".into());
             if let Some(index) = self
                 .pane_states
                 .additional()
@@ -18569,7 +18567,7 @@ impl AppState {
                 pane.workspace = Workspace::Editor;
                 pane.source_key = format!("scene:{id}");
                 pane.scene_id = Some(id);
-                pane.title = title;
+                pane.title = scene_title;
                 // Manuscript text has one owner in `DocumentBuffers`; the
                 // pane stores only its stable source identity and view state.
                 pane.content.clear();
@@ -32973,146 +32971,9 @@ fn draw_manual_pane_layout(
     };
     for (pane_id, rect) in layout.rectangles(bounds, 18, 6) {
         let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-        if pane_id == 1 {
-            if layout.focused() != 1 && state.pane_states.pane_one().workspace != Workspace::Editor
-            {
-                let title = state.pane_states.pane_one().workspace.title();
-                let content =
-                    workspace_reference_text(state, state.pane_states.pane_one().workspace);
-                let pane = Paragraph::new(content.lines().map(Line::from).collect::<Vec<_>>())
-                    .wrap(Wrap { trim: false })
-                    .block(
-                        Block::default()
-                            .title(truncate_display_cells(
-                                &format!("Pane 1 · {title}"),
-                                area.width.saturating_sub(4) as usize,
-                            ))
-                            .borders(Borders::ALL),
-                    );
-                f.render_widget(pane, area);
-                continue;
-            }
-            if layout.focused() != 1 {
-                let primary = state.pane_states.pane_one();
-                let (title, text) = if primary.workspace != Workspace::Editor {
-                    (
-                        primary.workspace.title().to_owned(),
-                        workspace_reference_text(state, primary.workspace),
-                    )
-                } else if let Some(value) = primary.source_key.strip_prefix("scene:") {
-                    match value
-                        .parse::<uuid::Uuid>()
-                        .map(SceneId)
-                        .ok()
-                        .and_then(|id| {
-                            let row = state.app.get_scene(id).ok()?;
-                            let text = if state.editing_scene == Some(id) {
-                                state.editor.join("\n")
-                            } else {
-                                state.app.load_scene_text(id).ok()?.0
-                            };
-                            Some((row.scene.title, text))
-                        }) {
-                        Some((title, text)) => (format!("Editor — {title}"), text),
-                        None => (
-                            "Unavailable manuscript".into(),
-                            "This manuscript document is unavailable".into(),
-                        ),
-                    }
-                } else if let Some(value) = primary.source_key.strip_prefix("content-unit:") {
-                    match value
-                        .parse::<uuid::Uuid>()
-                        .map(story_core::ContentUnitId)
-                        .ok()
-                        .and_then(|id| {
-                            let row = state.app.get_content_unit(id).ok()?;
-                            let text = if state.editing_content_unit == Some(id) {
-                                state.editor.join("\n")
-                            } else {
-                                state.app.load_content_unit_text(id).ok()?.0
-                            };
-                            Some((row.title, text))
-                        }) {
-                        Some((title, text)) => (format!("Editor — {title}"), text),
-                        None => (
-                            "Unavailable manuscript".into(),
-                            "This manuscript document is unavailable".into(),
-                        ),
-                    }
-                } else {
-                    (
-                        primary.title.clone(),
-                        if primary.source_key == "manuscript-editor"
-                            && (state.editing_scene.is_some()
-                                || state.editing_content_unit.is_some())
-                        {
-                            state.editor.join("\n")
-                        } else {
-                            primary.content.clone()
-                        },
-                    )
-                };
-                let lines = text
-                    .lines()
-                    .enumerate()
-                    .skip(primary.scroll)
-                    .map(|(row, line)| {
-                        let marker = if row == primary.cursor.0 { "> " } else { "  " };
-                        let Some(selection) = primary.editor_selection else {
-                            return Line::from(format!("{marker}{line}"));
-                        };
-                        let (start, end) = ordered_editor_positions(primary.cursor, selection);
-                        if row < start.0 || row > end.0 {
-                            return Line::from(format!("{marker}{line}"));
-                        }
-                        let characters = line.chars().collect::<Vec<_>>();
-                        let start_column =
-                            if row == start.0 { start.1 } else { 0 }.min(characters.len());
-                        let end_column = if row == end.0 {
-                            end.1
-                        } else {
-                            characters.len()
-                        }
-                        .min(characters.len());
-                        if start_column >= end_column {
-                            return Line::from(format!("{marker}{line}"));
-                        }
-                        let before = characters[..start_column].iter().collect::<String>();
-                        let selected = characters[start_column..end_column]
-                            .iter()
-                            .collect::<String>();
-                        let after = characters[end_column..].iter().collect::<String>();
-                        Line::from(vec![
-                            Span::raw(marker),
-                            Span::raw(before),
-                            Span::styled(
-                                selected,
-                                Style::default()
-                                    .fg(Color::Black)
-                                    .bg(Color::Yellow)
-                                    .add_modifier(Modifier::BOLD),
-                            ),
-                            Span::raw(after),
-                        ])
-                    })
-                    .collect::<Vec<_>>();
-                let pane = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
-                    Block::default()
-                        .title(truncate_display_cells(
-                            &format!("Pane 1 · {title}"),
-                            area.width.saturating_sub(4) as usize,
-                        ))
-                        .borders(Borders::ALL),
-                );
-                f.render_widget(pane, area);
-                continue;
-            }
-            f.render_widget(editor.clone(), area);
-            continue;
-        }
         let Some(pane) = state
             .pane_states
-            .additional()
+            .panes
             .iter()
             .find(|pane| pane.layout_id == Some(pane_id))
         else {
@@ -33123,7 +32984,10 @@ fn draw_manual_pane_layout(
             );
             continue;
         };
-        let focused = pane_id == layout.focused();
+        if pane_id == layout.focused() {
+            f.render_widget(editor.clone(), area);
+            continue;
+        }
         let pane_workspace = pane.workspace;
         let pane_content = if pane_workspace != Workspace::Editor {
             workspace_reference_text(state, pane_workspace)
@@ -33142,7 +33006,7 @@ fn draw_manual_pane_layout(
             external_reference_render_lines(
                 pane,
                 &text,
-                focused,
+                false,
                 pane.scroll,
                 state.editor_preferences.indent_width.clamp(1, 8),
             )
@@ -33152,42 +33016,60 @@ fn draw_manual_pane_layout(
                 .enumerate()
                 .skip(pane.scroll)
                 .map(|(row, line)| {
-                    let focused_cursor = if focused {
-                        state.cursor.0
-                    } else {
-                        pane.cursor.0
+                    let prefix = if row == pane.cursor.0 { "> " } else { "  " };
+                    let Some(selection) = pane.editor_selection else {
+                        return Line::from(format!("{prefix}{line}"));
                     };
-                    let prefix = if focused && row == focused_cursor {
-                        "> "
+                    let (start, end) = ordered_editor_positions(pane.cursor, selection);
+                    if row < start.0 || row > end.0 {
+                        return Line::from(format!("{prefix}{line}"));
+                    }
+                    let characters = line.chars().collect::<Vec<_>>();
+                    let start_column =
+                        if row == start.0 { start.1 } else { 0 }.min(characters.len());
+                    let end_column = if row == end.0 {
+                        end.1
                     } else {
-                        "  "
-                    };
-                    Line::from(format!("{prefix}{line}"))
+                        characters.len()
+                    }
+                    .min(characters.len());
+                    if start_column >= end_column {
+                        return Line::from(format!("{prefix}{line}"));
+                    }
+                    let before = characters[..start_column].iter().collect::<String>();
+                    let selected = characters[start_column..end_column]
+                        .iter()
+                        .collect::<String>();
+                    let after = characters[end_column..].iter().collect::<String>();
+                    Line::from(vec![
+                        Span::raw(prefix),
+                        Span::raw(before),
+                        Span::styled(
+                            selected,
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(Color::Yellow)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw(after),
+                    ])
                 })
                 .collect::<Vec<_>>()
         };
         let number = layout.number(pane_id).unwrap_or(0);
         let pane_title = if pane_workspace == Workspace::Editor {
-            pane.title.as_str()
+            format!("Editor — {}", pane.title)
         } else {
-            pane_workspace.title()
+            pane_workspace.title().to_owned()
         };
-        let title = if focused {
-            format!("Pane {number} · focused · {pane_title}")
-        } else {
-            format!("Pane {number} · {pane_title}")
-        };
+        let title = format!("Pane {number} · {pane_title}");
         let block = Block::default()
             .title(truncate_display_cells(
                 &title,
                 area.width.saturating_sub(4) as usize,
             ))
             .borders(Borders::ALL)
-            .border_style(if focused {
-                Style::default().fg(Color::Cyan)
-            } else {
-                Style::default()
-            });
+            .border_style(Style::default());
         f.render_widget(
             Paragraph::new(content)
                 .wrap(Wrap { trim: false })
@@ -33219,68 +33101,51 @@ fn draw_inactive_workspace_panes(
             continue;
         }
         let pane_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-        let (workspace, title, content, scroll) = if pane_id == 1 {
-            let workspace = state.pane_states.pane_one().workspace;
-            let (title, content) = if workspace == Workspace::Editor {
-                let title = state
-                    .pane_states
-                    .pane_one()
-                    .scene_id
-                    .and_then(|id| state.app.get_scene(id).ok().map(|row| row.scene.title))
-                    .unwrap_or_else(|| "Manuscript".into());
-                let content = state
-                    .pane_states
-                    .pane_one()
-                    .scene_id
-                    .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
-                    .unwrap_or_else(|| "No manuscript document is open".into());
-                (title, content)
-            } else {
-                (
-                    workspace.title().to_owned(),
-                    workspace_reference_text(state, workspace),
-                )
-            };
-            (
-                workspace,
-                title,
-                content,
-                state.pane_states.pane_one().scroll,
-            )
-        } else if let Some(pane) = state
+        let pane_state = state
             .pane_states
-            .additional()
+            .panes
             .iter()
-            .find(|pane| pane.layout_id == Some(pane_id))
-        {
-            let content = if pane.workspace != Workspace::Editor {
-                workspace_reference_text(state, pane.workspace)
-            } else if state.editor.get_buffer(&pane.source_key).is_some() {
-                pane_text_buffer(&state.editor, pane)
-            } else {
-                pane.scene_id
-                    .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
-                    .unwrap_or_else(|| pane.content.clone())
-            };
-            (pane.workspace, pane.title.clone(), content, pane.scroll)
-        } else {
-            (
+            .find(|pane| pane.layout_id == Some(pane_id));
+        let (workspace, title, content, scroll) = match pane_state {
+            Some(pane) => {
+                let content = if pane.workspace != Workspace::Editor {
+                    workspace_reference_text(state, pane.workspace)
+                } else if state.editor.get_buffer(&pane.source_key).is_some() {
+                    pane_text_buffer(&state.editor, pane)
+                } else {
+                    pane.scene_id
+                        .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
+                        .unwrap_or_else(|| pane.content.clone())
+                };
+                (pane.workspace, pane.title.clone(), content, pane.scroll)
+            }
+            None => (
                 Workspace::Dashboard,
                 "Unavailable pane".into(),
                 "This view is no longer available".into(),
                 0,
-            )
+            ),
         };
         let number = layout.number(pane_id).unwrap_or(0);
-        let pane = Paragraph::new(
-            content
-                .lines()
-                .skip(scroll)
-                .map(Line::from)
-                .collect::<Vec<_>>(),
-        )
-        .wrap(Wrap { trim: false })
-        .block(
+        let lines = pane_state
+            .filter(|pane| pane.source_key.starts_with("external-text:"))
+            .map(|pane| {
+                external_reference_render_lines(
+                    pane,
+                    &content,
+                    false,
+                    scroll,
+                    state.editor_preferences.indent_width.clamp(1, 8),
+                )
+            })
+            .unwrap_or_else(|| {
+                content
+                    .lines()
+                    .skip(scroll)
+                    .map(Line::from)
+                    .collect::<Vec<_>>()
+            });
+        let pane = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
             Block::default()
                 .title(truncate_display_cells(
                     &format!("Pane {number} · {} · {title}", workspace.title()),
@@ -33462,7 +33327,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     6,
                 )
                 .into_iter()
-                .find_map(|(id, rect)| (id == 1).then_some(rect))
+                .find_map(|(id, rect)| (id == layout.focused()).then_some(rect))
             {
                 editor_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
             }
@@ -33514,7 +33379,40 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             || s.editing_content_unit.is_some()
             || s.assembly_draft.is_some()
             || s.active_challenge.is_some();
-        let (content, editor_title) = if !has_open_document {
+        let active_editor_view = s.pane_states.get(s.pane_states.focused_id).filter(|pane| {
+            pane.workspace == Workspace::Editor
+                && pane.source_key != "manuscript-editor"
+                && !pane.source_key.starts_with("scene:")
+                && !pane.source_key.starts_with("content-unit:")
+        });
+        let (content, editor_title) = if let Some(pane) = active_editor_view {
+            let title = pane.title.clone();
+            if pane.source_key.starts_with("external-text:") {
+                let text = pane_text_buffer(&s.editor, pane);
+                (
+                    external_reference_render_lines(
+                        pane,
+                        &text,
+                        true,
+                        0,
+                        s.editor_preferences.indent_width.clamp(1, 8),
+                    ),
+                    title,
+                )
+            } else {
+                let text = pane_text_buffer(&s.editor, pane);
+                (
+                    text.lines()
+                        .enumerate()
+                        .map(|(row, line)| {
+                            let prefix = if row == pane.cursor.0 { "> " } else { "  " };
+                            Line::from(format!("{prefix}{line}"))
+                        })
+                        .collect::<Vec<_>>(),
+                    title,
+                )
+            }
+        } else if !has_open_document {
             (
                 vec![
                     Line::from("No manuscript document is open."),
@@ -33885,14 +33783,22 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         let compact_single_pane =
             has_secondary_panes && should_collapse_to_single_pane(editor_and_reference);
         let editor_title = if let Some(layout) = s.pane_layout.as_ref() {
-            let focused = if layout.focused() == 1 {
-                " · focused"
-            } else {
-                ""
-            };
+            let focused_pane = s.pane_states.get(s.pane_states.focused_id);
+            let focused_title = focused_pane
+                .map(|pane| {
+                    if pane.source_key == "manuscript-editor"
+                        || pane.source_key.starts_with("scene:")
+                        || pane.source_key.starts_with("content-unit:")
+                    {
+                        format!("Editor — {}", pane.title)
+                    } else {
+                        pane.title.clone()
+                    }
+                })
+                .unwrap_or_else(|| editor_title.clone());
             format!(
-                "Pane {}{focused} · {editor_title}",
-                layout.number(1).unwrap_or(1)
+                "Pane {} · focused · {focused_title}",
+                layout.number(layout.focused()).unwrap_or(1)
             )
         } else {
             format!("Pane 1 · {editor_title}")
@@ -33911,7 +33817,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .border_style(
                         if s.pane_layout
                             .as_ref()
-                            .is_some_and(|layout| layout.focused() == 1)
+                            .is_some_and(|layout| layout.focused() == s.pane_states.focused_id)
                         {
                             Style::default().fg(Color::Cyan)
                         } else {
@@ -53626,8 +53532,11 @@ mod tests {
         assert!(second_column >= 80, "pane 2 content must stay on its side");
         let output = rendered_rows.join("\n");
         assert!(output.contains("Pane 1 · Editor — Chapter One prose"));
-        assert!(output.contains("Pane 2 · focused · Chapter Two prose"));
-        assert!(output.contains("Pane 3 · Chapter Two prose"));
+        assert!(
+            output.contains("Pane 2 · focused · Editor — Chapter Two prose"),
+            "focused pane should be rendered as the active editor; output:\n{output}"
+        );
+        assert!(output.contains("Pane 3 · Editor — Chapter Two prose"));
         assert_eq!(
             output.matches("Second !chapter edit.X").count(),
             2,
