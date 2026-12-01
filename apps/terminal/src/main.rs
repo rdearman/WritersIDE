@@ -14835,12 +14835,9 @@ impl AppState {
         &mut self,
         keep_activity: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
-            self.ensure_manual_pane_layout()?;
-        }
-        let retiring = self
+        let mut retiring = self
             .pane_states
-            .additional()
+            .panes
             .iter()
             .filter_map(|pane| match &pane.ownership {
                 PaneOwnership::Author => None,
@@ -14855,38 +14852,115 @@ impl AppState {
         if retiring.is_empty() {
             return Ok(());
         }
-        if self.editor.dirty {
-            self.save()?;
-            if self.editor.dirty {
-                return Err("temporary pane cleanup deferred because the active manuscript has unsaved changes".into());
-            }
+        if self.editor.has_dirty_manuscript_buffers() {
+            self.save_all_dirty_buffers()?;
+        }
+        // An unsaved scratch or non-manuscript buffer stays visible; ending a
+        // tool activity must never turn pane cleanup into a destructive close.
+        retiring.retain(|pane_id| {
+            let Some(pane) = self.pane_states.get(*pane_id) else {
+                return false;
+            };
+            let buffer_dirty = self
+                .editor
+                .get_buffer(&pane.source_key)
+                .is_some_and(|buffer| buffer.dirty);
+            let focused_dirty = self.pane_states.focused_id == *pane_id && self.editor.dirty;
+            !buffer_dirty && !focused_dirty
+        });
+        if retiring.is_empty() {
+            return Ok(());
         }
         let mut removed_focused = false;
         for pane_id in retiring {
-            if let Some(layout) = self.pane_layout.as_mut()
-                && layout.panes().contains(&pane_id)
-                && layout.pane_count() > 1
+            removed_focused |= self.pane_states.focused_id == pane_id;
+            let layout_id = self
+                .pane_states
+                .get(pane_id)
+                .and_then(|pane| pane.layout_id);
+            if let Some(layout_id) = layout_id
+                && self
+                    .pane_layout
+                    .as_ref()
+                    .is_some_and(|layout| layout.panes().contains(&layout_id))
             {
-                if layout.focused() == pane_id {
-                    removed_focused = true;
+                let needs_restore = self.pane_layout.as_ref().is_some_and(|layout| {
+                    layout.pane_count() == 1
+                        && self.restore_pane_layout.as_ref().is_some_and(|restore| {
+                            restore.pane_count() > 1 && restore.panes().contains(&layout_id)
+                        })
+                });
+                if needs_restore {
+                    self.pane_layout = self.restore_pane_layout.take();
                 }
-                layout.close(pane_id)?;
+                let visible_count = self
+                    .pane_layout
+                    .as_ref()
+                    .map_or(0, pane_layout::PaneLayout::pane_count);
+                if visible_count > 1 {
+                    let layout = self.pane_layout.as_mut().expect("layout checked above");
+                    if layout.focused() == layout_id {
+                        removed_focused = true;
+                    }
+                    layout.close(layout_id)?;
+                    self.pane_states.remove_id(pane_id);
+                } else {
+                    self.reset_temporary_pane_to_outline(pane_id);
+                }
+            } else if self.pane_states.panes.len() > 1 {
+                removed_focused |= self.pane_states.focused_id == pane_id;
+                self.pane_states.remove_id(pane_id);
+            } else {
+                self.reset_temporary_pane_to_outline(pane_id);
             }
-            if self.pane_states.focused_id == pane_id {
-                removed_focused = true;
-            }
-            self.pane_states.remove_id(pane_id);
         }
-        if let Some(layout) = self.pane_layout.as_ref() {
-            let focused = layout.focused();
-            self.pane_states.focused_id = focused;
-            if removed_focused && !self.focus_manual_pane(focused) {
-                self.focus_primary_pane();
+        if removed_focused {
+            if let Some(layout) = self.pane_layout.as_ref() {
+                let target = layout.panes().into_iter().find_map(|layout_id| {
+                    self.pane_states
+                        .for_layout(layout_id)
+                        .map(|pane| (layout_id, pane.pane_id))
+                });
+                if let Some((layout_id, pane_id)) = target {
+                    self.pane_states.focused_id = pane_id;
+                    if self.focus_manual_pane(layout_id) {
+                        return Ok(());
+                    }
+                    self.message =
+                        "A surviving pane could not be focused after activity cleanup".into();
+                }
+            } else if let Some(focused) = self.pane_states.panes.first().map(|pane| pane.pane_id) {
+                self.pane_states.focused_id = focused;
+                if !self.focus_manual_pane(focused) {
+                    self.message =
+                        "A surviving pane could not be focused after activity cleanup".into();
+                }
             }
-        } else if removed_focused {
-            self.focus_primary_pane();
         }
         Ok(())
+    }
+
+    fn reset_temporary_pane_to_outline(&mut self, pane_id: u64) {
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.workspace = Workspace::Outline;
+            pane.selected = 0;
+            pane.selection_key = None;
+            pane.source_key = format!("author-manuscript-outline:{pane_id}");
+            pane.scene_id = None;
+            pane.title = "Manuscript Outline".into();
+            pane.content.clear();
+            pane.scroll = 0;
+            pane.follow_context = false;
+            pane.shared_scene = false;
+            pane.proofreading = None;
+            pane.spelling = None;
+            pane.unicode = None;
+            pane.thesaurus = None;
+            pane.editor_selection = None;
+            pane.narrowed_passage = None;
+            pane.extra_cursors.clear();
+            pane.ownership = PaneOwnership::Author;
+        }
     }
 
     fn focused_secondary_pane(&self) -> Option<&PaneState> {
@@ -53640,6 +53714,86 @@ mod tests {
         state.switch(Workspace::Outline);
         assert!(state.pane_states.get(detached_id).is_none());
         assert!(state.pane_states.get(author_id).is_some());
+    }
+
+    #[test]
+    fn temporary_pane_cleanup_includes_first_pane_and_preserves_author_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(directory.path().join("Lifecycle"), "Lifecycle").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_states.pane_one_mut().ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "review".into(),
+        };
+        let mut layout = pane_layout::PaneLayout::default();
+        let pane_id = layout
+            .split(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                pane_layout::PaneRect {
+                    x: 0,
+                    y: 0,
+                    width: 120,
+                    height: 40,
+                },
+                18,
+                6,
+            )
+            .unwrap();
+        let mut author = PaneState::primary();
+        author.pane_id = pane_id;
+        author.layout_id = Some(pane_id);
+        author.workspace = Workspace::Outline;
+        author.source_key = "author-outline:project".into();
+        author.title = "Author Outline".into();
+        state.pane_states.push(author);
+        state.pane_layout = Some(layout);
+
+        state.retire_temporary_panes_except(None).unwrap();
+
+        assert!(state.pane_states.get(1).is_none());
+        assert_eq!(state.pane_states.focused_id, pane_id);
+        assert_eq!(
+            state.pane_states.get(pane_id).unwrap().title,
+            "Author Outline"
+        );
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [pane_id]);
+    }
+
+    #[test]
+    fn final_temporary_pane_becomes_default_outline_and_dirty_temporary_buffer_stays_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Default"), "Default").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_states.pane_one_mut().ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "review".into(),
+        };
+
+        state.retire_temporary_panes_except(None).unwrap();
+        assert_eq!(state.pane_states.panes.len(), 1);
+        assert_eq!(
+            state.pane_states.get(1).unwrap().workspace,
+            Workspace::Outline
+        );
+        assert_eq!(
+            state.pane_states.get(1).unwrap().ownership,
+            PaneOwnership::Author
+        );
+
+        state.pane_states.pane_one_mut().ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "scratch-review".into(),
+        };
+        state.pane_states.pane_one_mut().source_key = "scratch-buffer:1".into();
+        state.editor.activate("scratch-buffer:1");
+        state.editor.replace_active(vec!["Unsaved notes".into()]);
+        state.editor.dirty = true;
+        state.retire_temporary_panes_except(None).unwrap();
+        assert_eq!(
+            state.pane_states.get(1).unwrap().source_key,
+            "scratch-buffer:1"
+        );
+        assert_eq!(state.editor.join("\n"), "Unsaved notes");
+        assert!(state.editor.dirty);
     }
 
     #[test]

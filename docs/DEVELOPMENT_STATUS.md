@@ -5493,3 +5493,13 @@ available. The full terminal suite passes (436/436). The production PTY
 workflow now closes the final Scene Cards pane and confirms Outline remains
 available in the same project; it passes along with the existing
 last-reference-pane test, warnings-denied Clippy, formatting and diff checks.
+
+Application-temporary pane cleanup now scans the full pane registry rather
+than the historical additional-pane slice. It saves dirty manuscript buffers,
+leaves dirty scratch/non-manuscript buffers visible, removes clean temporary
+views by their registered layout identity, and turns a sole temporary view
+into the default Outline rather than leaving an invalid empty layout. Focus
+returns only to a registered survivor. Added first-pane, final-pane and dirty
+scratch lifecycle regressions; all focused tests pass, as does the existing
+activity-switch lifecycle test. The complete terminal suite passes (438/438),
+with terminal Clippy, formatting and diff checks clean.
