@@ -5553,3 +5553,21 @@ revision, uses freshly generated synthetic samples and isolated preferences,
 verifies package checksums and sample databases, smoke-launches before atomic
 promotion, and never prunes existing bundles. Build the next numbered candidate
 with `./tools/package_uat.sh`; launch the emitted `test-builds/alpha-uat-N-<sha>/run.sh`.
+
+### Alpha UAT 70 — pane routing checkpoint — 1 December 2026
+
+Frozen at `test-builds/alpha-uat-70-61205ef/` from pushed commit
+`61205efe43ce263f5b691fc6bacb32263895e057`. Launch with:
+
+```sh
+./test-builds/alpha-uat-70-61205ef/run.sh
+```
+
+The isolated clean-archive release build passed. Both generated synthetic
+sample databases passed SQLite integrity checks; the immutable bundle checksum
+manifest passed before and after the package smoke; diagnostic argument
+forwarding exited cleanly; the production PTY opened the sample project and
+exited cleanly. Private manuscript fixtures are not included. This candidate
+contains the generic focused-pane routing increment described above; human
+acceptance remains pending. A GitHub REST API attempt to update #79 failed with
+`error connecting to api.github.com`; retry when GitHub API connectivity returns.
