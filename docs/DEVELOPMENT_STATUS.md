@@ -1,5 +1,37 @@
 # Writer's IDE Development Status
 
+## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
+
+The latest #79 acceptance additions are now tracked in implementation and
+tests: undo/redo history contains document text and pane-tagged cursor/selection
+hints; those hints restore only in the pane that initiated the edit. Scrolling,
+narrowing and extra cursors remain pane presentation state and are not stored in
+document history. Pane-local narrowing and extra-cursor state persists in
+session snapshots. Shared-document undo/redo tests verify that another pane's
+view is not overwritten. This is still transitional because the editor uses a
+shared active-buffer facade for input and mirrors some view state through
+`AppState`.
+
+A production three-pane PTY exposed a concrete identity defect: after focusing
+Scene One in Pane 2, editing/copying, and returning from Pane 3, Pane 2 could be
+relabelled as Scene Two. Focus restoration was applying the focused pane's
+stable buffer key but then copying stale global `editing_scene` identity back
+over the pane record. Focus now adopts manuscript identity from the destination
+pane's source key and no longer rewrites that key from the shared editor facade.
+The previously failing complete outline + two editors + cross-pane clipboard +
+outline move PTY now passes.
+
+Verified for this checkpoint: focused stable-identity regression, shared-buffer
+undo/redo with independent cursor/narrowing/extra cursors, Save All across two
+dirty scene buffers, dirty-buffer conflict preservation, dirty-buffer switching,
+terminal unit checks for undo/redo, formatting and multiline paste, `cargo
+check`, formatting, Clippy, and the production three-pane PTY. The PTY journey
+passed after previously failing on Pane 2 identity drift. Multi-buffer autosave
+and crash-recovery still need end-to-end verification. Equal pane
+lifecycle, removal of primary/additional compatibility routes, and full
+document-owned per-pane interaction state remain incomplete; no UAT candidate
+or human acceptance is claimed for this checkpoint.
+
 ## Current checkpoint — pane architecture work — 1 December 2026
 
 UAT reported an empty outline and zero Included/Excluded scenes while the

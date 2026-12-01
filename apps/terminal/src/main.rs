@@ -1008,9 +1008,12 @@ impl ReferenceLayout {
 #[derive(Clone, Debug)]
 struct EditorSnapshot {
     lines: Vec<String>,
+    /// Cursor and selection are an operation hint for the pane that initiated
+    /// this edit, never document state. Undo/redo applies them only when that
+    /// same pane is focused; other panes retain their own view state.
+    view_owner: u64,
     cursor: (usize, usize),
     selection: Option<(usize, usize)>,
-    narrowed_passage: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy)]
@@ -1506,6 +1509,10 @@ struct SessionSnapshot {
     primary_pane_selection_key: Option<String>,
     #[serde(default)]
     primary_editor_selection: Option<(usize, usize)>,
+    #[serde(default)]
+    primary_narrowed_passage: Option<(usize, usize)>,
+    #[serde(default)]
+    primary_extra_cursors: Vec<(usize, usize)>,
     cursor: (usize, usize),
     scroll: usize,
     selected: usize,
@@ -1585,6 +1592,10 @@ struct SessionSnapshot {
     reference_selection_keys: Vec<Option<String>>,
     #[serde(default)]
     reference_editor_selections: Vec<Option<(usize, usize)>>,
+    #[serde(default)]
+    reference_narrowed_passages: Vec<Option<(usize, usize)>>,
+    #[serde(default)]
+    reference_extra_cursors: Vec<Vec<(usize, usize)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -10100,6 +10111,16 @@ impl AppState {
             } else {
                 self.pane_states.pane_one().editor_selection
             },
+            primary_narrowed_passage: if self.pane_states.focused_id == 1 {
+                self.narrowed_passage
+            } else {
+                self.pane_states.pane_one().narrowed_passage
+            },
+            primary_extra_cursors: if self.pane_states.focused_id == 1 {
+                self.extra_cursors.clone()
+            } else {
+                self.pane_states.pane_one().extra_cursors.clone()
+            },
             cursor: if self.pane_states.focused_id != 1 {
                 self.focused_secondary_pane()
                     .filter(|pane| pane.shared_scene)
@@ -10223,6 +10244,36 @@ impl AppState {
                         self.editor_selection
                     } else {
                         pane.editor_selection
+                    }
+                })
+                .collect(),
+            reference_narrowed_passages: self
+                .pane_states
+                .additional()
+                .iter()
+                .enumerate()
+                .map(|(index, pane)| {
+                    if self.pane_states.focused_id != 1
+                        && index == self.pane_states.focused_additional_index()
+                    {
+                        self.narrowed_passage
+                    } else {
+                        pane.narrowed_passage
+                    }
+                })
+                .collect(),
+            reference_extra_cursors: self
+                .pane_states
+                .additional()
+                .iter()
+                .enumerate()
+                .map(|(index, pane)| {
+                    if self.pane_states.focused_id != 1
+                        && index == self.pane_states.focused_additional_index()
+                    {
+                        self.extra_cursors.clone()
+                    } else {
+                        pane.extra_cursors.clone()
                     }
                 })
                 .collect(),
@@ -10415,6 +10466,8 @@ impl AppState {
         self.pane_states.pane_one_mut().selected = snapshot.primary_pane_selected;
         self.pane_states.pane_one_mut().selection_key = snapshot.primary_pane_selection_key.clone();
         self.pane_states.pane_one_mut().editor_selection = snapshot.primary_editor_selection;
+        self.pane_states.pane_one_mut().narrowed_passage = snapshot.primary_narrowed_passage;
+        self.pane_states.pane_one_mut().extra_cursors = snapshot.primary_extra_cursors.clone();
         if self.editing_scene.is_some()
             && let Some((start, end)) = snapshot.narrowed_passage
         {
@@ -10806,6 +10859,16 @@ impl AppState {
                         .get(index)
                         .copied()
                         .flatten(),
+                    narrowed_passage: snapshot
+                        .reference_narrowed_passages
+                        .get(index)
+                        .copied()
+                        .flatten(),
+                    extra_cursors: snapshot
+                        .reference_extra_cursors
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_default(),
                     // Older session snapshots predate ownership metadata. Treat
                     // their panes as author-owned so migration can never cause
                     // an explicit user pane to be reclaimed automatically.
@@ -10976,6 +11039,10 @@ impl AppState {
             .pane_layout
             .as_ref()
             .map_or(1, |layout| layout.focused());
+        if let Some(pane) = self.pane_states.get(focused_pane) {
+            self.narrowed_passage = pane.narrowed_passage;
+            self.extra_cursors = pane.extra_cursors.clone();
+        }
         let focused_selection_key = if focused_pane == 1 {
             self.pane_states.pane_one().selection_key.clone()
         } else {
@@ -14789,6 +14856,8 @@ impl AppState {
             unicode: None,
             thesaurus: None,
             editor_selection: None,
+            narrowed_passage: None,
+            extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
         let _ = self.pane_states.select_additional_index(pane_index);
@@ -14821,6 +14890,9 @@ impl AppState {
             self.pane_states.pane_one_mut().scene_id = scene_id;
             self.pane_states.pane_one_mut().cursor = self.cursor;
             self.pane_states.pane_one_mut().scroll = self.scroll;
+            self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
+            self.pane_states.pane_one_mut().narrowed_passage = self.narrowed_passage;
+            self.pane_states.pane_one_mut().extra_cursors = self.extra_cursors.clone();
             self.pane_states.pane_one_mut().workspace = self.workspace;
             self.pane_states.pane_one_mut().selected = self.selected;
             if is_manuscript_outliner(self.workspace) {
@@ -14847,6 +14919,8 @@ impl AppState {
                 unicode: None,
                 thesaurus: None,
                 editor_selection: None,
+                narrowed_passage: None,
+                extra_cursors: Vec::new(),
                 ownership: PaneOwnership::Author,
             }
         } else {
@@ -14871,6 +14945,8 @@ impl AppState {
                 unicode: None,
                 thesaurus: None,
                 editor_selection: None,
+                narrowed_passage: None,
+                extra_cursors: Vec::new(),
                 ownership: PaneOwnership::Author,
             }
         };
@@ -16240,10 +16316,7 @@ impl AppState {
         })
     }
     fn focused_pane_is_manuscript_editor(&self) -> bool {
-        self.workspace == Workspace::Editor
-            && (self.pane_states.focused_id == 1
-                || self.focused_secondary_shares_open_scene()
-                || self.focused_pane_is_scratch_buffer())
+        self.focused_pane_is_editable_manuscript_buffer()
     }
     fn focus_main_editor(&mut self) {
         if self
@@ -16349,9 +16422,10 @@ impl AppState {
         let previous_workspace = self.workspace;
         let previous_pane = self.focused_pane_id();
         let previous_layout_id = self
-            .pane_layout
-            .as_ref()
-            .map_or(previous_pane, pane_layout::PaneLayout::focused);
+            .pane_states
+            .get(previous_pane)
+            .and_then(|pane| pane.layout_id)
+            .unwrap_or(previous_pane);
         if previous_layout_id != pane_id {
             let selection_key =
                 is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
@@ -16370,18 +16444,19 @@ impl AppState {
                     pane.selection_key = selection_key;
                 }
                 if previous_workspace == Workspace::Editor
-                    && (pane.source_key == "manuscript-editor"
-                        || pane.source_key.starts_with("scene:"))
+                    && is_editable_buffer_key(&pane.source_key)
                 {
                     pane.scene_id = self.editing_scene;
                     if let Some(title) = active_scene_title {
                         pane.title = title;
                     }
                     pane.content.clear();
-                    pane.shared_scene = pane.scene_id.is_some();
+                    pane.shared_scene = pane.source_key.starts_with("scene:");
                     pane.cursor = active_cursor;
                     pane.scroll = active_scroll;
                     pane.editor_selection = active_editor_selection;
+                    pane.narrowed_passage = self.narrowed_passage;
+                    pane.extra_cursors = self.extra_cursors.clone();
                 }
             }
         }
@@ -16396,20 +16471,54 @@ impl AppState {
         self.workspace = target_workspace;
         self.selected = target_selection;
         self.restore_outliner_selection_key(target_selection_key.as_deref());
-        if self.workspace == Workspace::Editor && previous_pane != pane_id {
-            if pane_id != 1 && self.focused_pane_is_scratch_buffer() {
-                let (cursor, scroll) = self
-                    .focused_secondary_pane()
-                    .map(|pane| (pane.cursor, pane.scroll))
-                    .expect("focused scratch pane exists");
+        // The pane's stable buffer identity is authoritative. The shared
+        // editor facade can still hold an identity from the pane just left,
+        // so never infer the destination document from `editing_scene`.
+        if self.workspace == Workspace::Editor
+            && let Some(source_key) = self
+                .pane_states
+                .get(self.pane_states.focused_id)
+                .map(|pane| pane.source_key.as_str())
+        {
+            if let Some(scene) = source_key
+                .strip_prefix("scene:")
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                .map(SceneId)
+            {
+                self.editing_scene = Some(scene);
+                self.editing_content_unit = None;
+                self.assembly_draft = None;
+            } else if let Some(unit) = source_key
+                .strip_prefix("content-unit:")
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                .map(story_core::ContentUnitId)
+            {
+                self.editing_scene = None;
+                self.editing_content_unit = Some(unit);
+                self.assembly_draft = None;
+            } else if source_key.starts_with("scratch-buffer:") {
+                self.editing_scene = None;
+                self.editing_content_unit = None;
+                self.assembly_draft = None;
+            }
+        }
+        if let Some(pane) = self.pane_states.get(self.pane_states.focused_id) {
+            self.narrowed_passage = pane.narrowed_passage;
+            self.extra_cursors = pane.extra_cursors.clone();
+        }
+        if self.workspace == Workspace::Editor && previous_layout_id != pane_id {
+            if let Some((cursor, scroll, selection)) = self
+                .pane_states
+                .get(self.pane_states.focused_id)
+                .filter(|pane| pane.source_key.starts_with("scratch-buffer:"))
+                .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
+            {
                 self.editing_scene = None;
                 self.editing_content_unit = None;
                 self.assembly_draft = None;
                 self.cursor = cursor;
                 self.scroll = scroll;
-                self.editor_selection = self
-                    .focused_secondary_pane()
-                    .and_then(|pane| pane.editor_selection);
+                self.editor_selection = selection;
                 self.ensure_editor_cursor_visible();
                 return true;
             }
@@ -16419,11 +16528,27 @@ impl AppState {
                 .and_then(|value| value.parse::<uuid::Uuid>().ok())
                 .map(story_core::ContentUnitId);
             if let Some(content_unit) = target_content_unit {
-                let view_state = focused_view
-                    .map_or((self.cursor, self.scroll, self.editor_selection), |pane| {
-                        (pane.cursor, pane.scroll, pane.editor_selection)
-                    });
-                if self.editing_content_unit != Some(content_unit)
+                let view_state = focused_view.map_or(
+                    (
+                        self.cursor,
+                        self.scroll,
+                        self.editor_selection,
+                        self.narrowed_passage,
+                        self.extra_cursors.clone(),
+                    ),
+                    |pane| {
+                        (
+                            pane.cursor,
+                            pane.scroll,
+                            pane.editor_selection,
+                            pane.narrowed_passage,
+                            pane.extra_cursors.clone(),
+                        )
+                    },
+                );
+                let content_unit_buffer = format!("content-unit:{content_unit}");
+                if (self.editor.active_id() != content_unit_buffer
+                    || self.editor.get_buffer(&content_unit_buffer).is_none())
                     && let Err(error) = self.open_content_unit(content_unit)
                 {
                     self.message = format!("Could not restore this pane's manuscript: {error}");
@@ -16432,6 +16557,8 @@ impl AppState {
                 self.cursor = view_state.0;
                 self.scroll = view_state.1;
                 self.editor_selection = view_state.2;
+                self.narrowed_passage = view_state.3;
+                self.extra_cursors = view_state.4;
                 self.ensure_editor_cursor_visible();
                 return true;
             }
@@ -16447,10 +16574,21 @@ impl AppState {
                         .map(SceneId)
                 })
             });
-            let view_state =
-                scene_view.map(|pane| (pane.cursor, pane.scroll, pane.editor_selection));
-            if let (Some(scene), Some((cursor, scroll, selection))) = (scene, view_state) {
-                if self.editing_scene != Some(scene)
+            let view_state = scene_view.map(|pane| {
+                (
+                    pane.cursor,
+                    pane.scroll,
+                    pane.editor_selection,
+                    pane.narrowed_passage,
+                    pane.extra_cursors.clone(),
+                )
+            });
+            if let (Some(scene), Some((cursor, scroll, selection, narrowed, extra_cursors))) =
+                (scene, view_state)
+            {
+                let scene_buffer = format!("scene:{scene}");
+                if (self.editor.active_id() != scene_buffer
+                    || self.editor.get_buffer(&scene_buffer).is_none())
                     && let Err(error) = self.open_scene(scene)
                 {
                     self.message = format!("Could not restore this pane's manuscript: {error}");
@@ -16459,31 +16597,25 @@ impl AppState {
                 self.cursor = cursor;
                 self.scroll = scroll;
                 self.editor_selection = selection;
+                self.narrowed_passage = narrowed;
+                self.extra_cursors = extra_cursors;
                 self.ensure_editor_cursor_visible();
             }
         }
         let active_cursor = self.cursor;
         let active_scroll = self.scroll;
         let active_selection = self.editor_selection;
+        let active_narrowing = self.narrowed_passage;
+        let active_extra_cursors = self.extra_cursors.clone();
         if self.workspace == Workspace::Editor
             && let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id)
-            && (pane.source_key == "manuscript-editor"
-                || pane.source_key.starts_with("scene:")
-                || pane.source_key.starts_with("content-unit:"))
+            && is_editable_buffer_key(&pane.source_key)
         {
-            pane.scene_id = self.editing_scene;
-            pane.source_key = self.editing_content_unit.map_or_else(
-                || {
-                    self.editing_scene.map_or_else(
-                        || "manuscript-editor".into(),
-                        |scene| format!("scene:{scene}"),
-                    )
-                },
-                |unit| format!("content-unit:{unit}"),
-            );
             pane.cursor = active_cursor;
             pane.scroll = active_scroll;
             pane.editor_selection = active_selection;
+            pane.narrowed_passage = active_narrowing;
+            pane.extra_cursors = active_extra_cursors;
         }
         true
     }
@@ -16725,6 +16857,8 @@ impl AppState {
                     unicode: None,
                     thesaurus: None,
                     editor_selection: None,
+                    narrowed_passage: None,
+                    extra_cursors: Vec::new(),
                     ownership: ownership.clone(),
                 };
                 let _ = self.pane_states.select_additional_index(index);
@@ -16781,6 +16915,8 @@ impl AppState {
                 unicode: None,
                 thesaurus: None,
                 editor_selection: None,
+                narrowed_passage: None,
+                extra_cursors: Vec::new(),
                 ownership: ownership.clone(),
             };
             let _ = self.pane_states.select_additional_index(index);
@@ -16814,6 +16950,8 @@ impl AppState {
                 unicode: None,
                 thesaurus: None,
                 editor_selection: None,
+                narrowed_passage: None,
+                extra_cursors: Vec::new(),
                 ownership: ownership.clone(),
             });
             let _ = self
@@ -18417,11 +18555,20 @@ impl AppState {
     }
     fn open_scene(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
         let buffer_key = format!("scene:{id}");
+        let pane_keeps_view_state = self
+            .pane_states
+            .get(self.pane_states.focused_id)
+            .is_some_and(|pane| pane.source_key == buffer_key);
+        if !pane_keeps_view_state {
+            self.narrowed_passage = None;
+            self.extra_cursors.clear();
+        }
         let cached = self.editor.get_buffer(&buffer_key).cloned();
         let same_live_document = self.editing_scene == Some(id)
             && self.editing_content_unit.is_none()
             && self.assembly_draft.is_none()
-            && self.editor.active_id() == buffer_key;
+            && self.editor.active_id() == buffer_key
+            && cached.is_some();
         let already_shown_in_pane = self
             .pane_states
             .get(self.pane_states.focused_id)
@@ -18463,12 +18610,22 @@ impl AppState {
         self.editing_content_unit = None;
         let scene_title = self.app.get_scene(id)?.scene.title;
         let focused_pane = focused_layout_pane;
+        let view_cursor = self.cursor;
+        let view_scroll = self.scroll;
+        let view_selection = self.editor_selection;
+        let view_narrowing = self.narrowed_passage;
+        let view_extra_cursors = self.extra_cursors.clone();
         if focused_pane.is_none_or(|pane_id| pane_id == 1) {
             let pane = self.pane_states.pane_one_mut();
             pane.scene_id = Some(id);
             pane.source_key = format!("scene:{id}");
             pane.title = scene_title.clone();
             pane.content.clear();
+            pane.cursor = view_cursor;
+            pane.scroll = view_scroll;
+            pane.editor_selection = view_selection;
+            pane.narrowed_passage = view_narrowing;
+            pane.extra_cursors = view_extra_cursors;
         } else if let Some(pane_id) = focused_pane {
             // Opening a scene from a split Outline replaces that pane's
             // reference projection with an independent manuscript buffer.
@@ -18487,6 +18644,11 @@ impl AppState {
                 pane.shared_scene = true;
                 pane.selection_anchor = None;
                 pane.text_selection_anchor = None;
+                pane.narrowed_passage = view_narrowing;
+                pane.extra_cursors = view_extra_cursors;
+                pane.editor_selection = view_selection;
+                pane.cursor = view_cursor;
+                pane.scroll = view_scroll;
                 let focused_identity = pane.pane_id;
                 self.pane_states.focused_id = focused_identity;
                 if focused_identity != 1 {
@@ -18800,11 +18962,20 @@ impl AppState {
         id: story_core::ContentUnitId,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let buffer_key = format!("content-unit:{id}");
+        let pane_keeps_view_state = self
+            .pane_states
+            .get(self.pane_states.focused_id)
+            .is_some_and(|pane| pane.source_key == buffer_key);
+        if !pane_keeps_view_state {
+            self.narrowed_passage = None;
+            self.extra_cursors.clear();
+        }
         let cached = self.editor.get_buffer(&buffer_key).cloned();
         let same_live_document = self.editing_content_unit == Some(id)
             && self.editing_scene.is_none()
             && self.assembly_draft.is_none()
-            && self.editor.active_id() == buffer_key;
+            && self.editor.active_id() == buffer_key
+            && cached.is_some();
         let already_shown_in_pane = self
             .pane_states
             .get(self.pane_states.focused_id)
@@ -18841,6 +19012,11 @@ impl AppState {
         }
         self.editing_scene = None;
         self.editing_content_unit = Some(id);
+        let view_cursor = self.cursor;
+        let view_scroll = self.scroll;
+        let view_selection = self.editor_selection;
+        let view_narrowing = self.narrowed_passage;
+        let view_extra_cursors = self.extra_cursors.clone();
         if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
             let pane = self.pane_states.pane_one_mut();
             pane.workspace = Workspace::Editor;
@@ -18849,7 +19025,11 @@ impl AppState {
             pane.title = title.clone();
             pane.content.clear();
             pane.shared_scene = false;
-            pane.editor_selection = None;
+            pane.editor_selection = view_selection;
+            pane.cursor = view_cursor;
+            pane.scroll = view_scroll;
+            pane.narrowed_passage = view_narrowing;
+            pane.extra_cursors = view_extra_cursors.clone();
         } else if let Some(layout_id) = focused_layout_pane
             && let Some(index) = self
                 .pane_states
@@ -18864,7 +19044,11 @@ impl AppState {
             pane.title = title.clone();
             pane.content.clear();
             pane.shared_scene = false;
-            pane.editor_selection = None;
+            pane.editor_selection = view_selection;
+            pane.cursor = view_cursor;
+            pane.scroll = view_scroll;
+            pane.narrowed_passage = view_narrowing;
+            pane.extra_cursors = view_extra_cursors;
             let _ = self.pane_states.select_additional_index(index);
         }
         if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
@@ -22152,7 +22336,55 @@ impl AppState {
             .or_else(|| selected_scene_for_workspace(self));
         if workspace == Workspace::Editor {
             let Some(scene) = scene else {
-                return Err("select a manuscript scene before opening the editor".into());
+                let scratch_key = format!("scratch-buffer:{focused_id}");
+                let already_scratch = self
+                    .pane_states
+                    .get(focused_id)
+                    .is_some_and(|pane| pane.source_key == scratch_key);
+                if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                    pane.workspace = Workspace::Editor;
+                    pane.source_key = scratch_key.clone();
+                    pane.scene_id = None;
+                    pane.title = "Scratch buffer".into();
+                    pane.content.clear();
+                    pane.shared_scene = false;
+                    if !already_scratch {
+                        pane.cursor = (0, 0);
+                        pane.scroll = 0;
+                        pane.editor_selection = None;
+                        pane.narrowed_passage = None;
+                        pane.extra_cursors.clear();
+                    }
+                }
+                self.editor.activate(scratch_key);
+                self.editing_scene = None;
+                self.editing_content_unit = None;
+                self.assembly_draft = None;
+                self.cursor = self
+                    .pane_states
+                    .get(focused_id)
+                    .map_or((0, 0), |pane| pane.cursor);
+                self.scroll = self
+                    .pane_states
+                    .get(focused_id)
+                    .map_or(0, |pane| pane.scroll);
+                self.editor_selection = self
+                    .pane_states
+                    .get(focused_id)
+                    .and_then(|pane| pane.editor_selection);
+                self.narrowed_passage = self
+                    .pane_states
+                    .get(focused_id)
+                    .and_then(|pane| pane.narrowed_passage);
+                self.extra_cursors = self
+                    .pane_states
+                    .get(focused_id)
+                    .map_or_else(Vec::new, |pane| pane.extra_cursors.clone());
+                self.switch(Workspace::Editor);
+                self.message =
+                    "Scratch editor opened · choose a manuscript item to begin editing".into();
+                self.save_session()?;
+                return Ok(());
             };
             let row = self.app.get_scene(scene)?;
             let title = row.scene.title.clone();
@@ -30939,9 +31171,9 @@ impl AppState {
         const MAX_UNDO_STEPS: usize = 100;
         let snapshot = EditorSnapshot {
             lines: self.editor.to_vec(),
+            view_owner: self.pane_states.focused_id,
             cursor: self.cursor,
             selection: self.editor_selection,
-            narrowed_passage: self.narrowed_passage,
         };
         self.editor.undo_stack.push(snapshot);
         if self.editor.undo_stack.len() > MAX_UNDO_STEPS {
@@ -30949,20 +31181,68 @@ impl AppState {
         }
         self.editor.redo_stack.clear();
     }
+    /// Keep the focused pane's presentation coordinates valid after a shared
+    /// document edit changes shape. Undo/redo never restores view state from a
+    /// document snapshot; it only clamps the currently owned pane state.
+    fn clamp_focused_editor_view_after_text_change(&mut self) {
+        let clamp_position = |position: (usize, usize), lines: &[String]| {
+            let row = position.0.min(lines.len().saturating_sub(1));
+            (row, position.1.min(grapheme_count(&lines[row])))
+        };
+        self.cursor = clamp_position(self.cursor, &self.editor);
+        self.editor_selection = self
+            .editor_selection
+            .map(|position| clamp_position(position, &self.editor));
+        self.extra_cursors = std::mem::take(&mut self.extra_cursors)
+            .into_iter()
+            .map(|position| clamp_position(position, &self.editor))
+            .filter(|position| *position != self.cursor)
+            .collect();
+
+        if let Some((start, end)) = self.narrowed_passage {
+            let text = self.editor.join("\n");
+            let safe_boundary = |offset: usize| {
+                let mut offset = offset.min(text.len());
+                while !text.is_char_boundary(offset) {
+                    offset = offset.saturating_sub(1);
+                }
+                offset
+            };
+            let start = safe_boundary(start);
+            let end = safe_boundary(end);
+            self.narrowed_passage = (start <= end).then_some((start, end));
+        }
+
+        self.ensure_editor_cursor_visible();
+        let cursor = self.cursor;
+        let editor_selection = self.editor_selection;
+        let narrowed_passage = self.narrowed_passage;
+        let extra_cursors = self.extra_cursors.clone();
+        if let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id)
+            && is_editable_buffer_key(&pane.source_key)
+        {
+            pane.cursor = cursor;
+            pane.editor_selection = editor_selection;
+            pane.narrowed_passage = narrowed_passage;
+            pane.extra_cursors = extra_cursors;
+        }
+    }
     fn undo_edit(&mut self) {
         if let Some(previous) = self.editor.undo_stack.pop() {
             let snapshot = EditorSnapshot {
                 lines: self.editor.to_vec(),
+                view_owner: self.pane_states.focused_id,
                 cursor: self.cursor,
                 selection: self.editor_selection,
-                narrowed_passage: self.narrowed_passage,
             };
             self.editor.redo_stack.push(snapshot);
             self.editor.replace_active(previous.lines);
-            self.cursor = previous.cursor;
-            self.editor_selection = previous.selection;
-            self.narrowed_passage = previous.narrowed_passage;
             self.editor.dirty = true;
+            if previous.view_owner == self.pane_states.focused_id {
+                self.cursor = previous.cursor;
+                self.editor_selection = previous.selection;
+            }
+            self.clamp_focused_editor_view_after_text_change();
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
             match self.app.restore_structural_subtree(removal_id) {
@@ -30982,16 +31262,18 @@ impl AppState {
         if let Some(next) = self.editor.redo_stack.pop() {
             let snapshot = EditorSnapshot {
                 lines: self.editor.to_vec(),
+                view_owner: self.pane_states.focused_id,
                 cursor: self.cursor,
                 selection: self.editor_selection,
-                narrowed_passage: self.narrowed_passage,
             };
             self.editor.undo_stack.push(snapshot);
             self.editor.replace_active(next.lines);
-            self.cursor = next.cursor;
-            self.editor_selection = next.selection;
-            self.narrowed_passage = next.narrowed_passage;
             self.editor.dirty = true;
+            if next.view_owner == self.pane_states.focused_id {
+                self.cursor = next.cursor;
+                self.editor_selection = next.selection;
+            }
+            self.clamp_focused_editor_view_after_text_change();
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
             match self.app.redo_structural_removal(removal_id) {
@@ -54450,7 +54732,11 @@ mod tests {
         assert_eq!(state.narrowed_passage, Some((7, 14)));
         state.undo_edit();
         assert_eq!(state.editor.join("\n"), "before middle after");
-        assert_eq!(state.narrowed_passage, Some((7, 13)));
+        assert_eq!(
+            state.narrowed_passage,
+            Some((7, 14)),
+            "undo changes shared document text but preserves pane-local narrowing"
+        );
         state.redo_edit();
         assert_eq!(state.editor.join("\n"), "before !middle after");
         assert_eq!(state.narrowed_passage, Some((7, 14)));
@@ -56822,7 +57108,7 @@ mod tests {
     }
 
     #[test]
-    fn editor_undo_redo_restores_text_cursor_and_selection() {
+    fn shared_document_undo_redo_preserves_pane_local_view_state() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -56841,18 +57127,41 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "ab");
+        state.cursor = (0, 1);
+        state.editor_selection = Some((0, 1));
+        state.narrowed_passage = Some((0, 2));
+        state.extra_cursors = vec![(0, 0)];
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "a");
+        assert_eq!(state.cursor, (0, 1));
+        assert_eq!(
+            state.editor_selection, None,
+            "same-pane undo restores its own pre-edit selection context"
+        );
+        assert_eq!(
+            state.narrowed_passage,
+            Some((0, 1)),
+            "pane-local narrowing is clamped to the restored document length"
+        );
+        assert_eq!(state.extra_cursors, [(0, 0)]);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL),
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "ab");
+        assert_eq!(state.cursor, (0, 1));
+        assert_eq!(state.editor_selection, Some((0, 1)));
+        assert_eq!(
+            state.narrowed_passage,
+            Some((0, 1)),
+            "redo does not restore document-owned narrowing state"
+        );
+        assert_eq!(state.extra_cursors, [(0, 0)]);
         handle(
             &mut state,
             KeyEvent::new(
@@ -56862,7 +57171,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "ab");
-        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.cursor, (0, 1));
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
@@ -56870,6 +57179,152 @@ mod tests {
         .unwrap();
         assert_eq!(state.editor.join("\n"), "a");
         assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn shared_document_undo_redo_keeps_each_panes_cursor_and_narrowing_independent() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Shared", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "shared draft")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 2);
+        state.narrowed_passage = Some((0, 6));
+        state.extra_cursors = vec![(0, 4)];
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second = state.pane_layout.as_ref().unwrap().panes()[1];
+
+        assert!(state.focus_manual_pane(second));
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 8);
+        state.narrowed_passage = None;
+        state.extra_cursors.clear();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "shared d!raft");
+
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.narrowed_passage, Some((0, 6)));
+        assert_eq!(state.extra_cursors, [(0, 4)]);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "shared draft");
+        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.narrowed_passage, Some((0, 6)));
+        assert_eq!(state.extra_cursors, [(0, 4)]);
+
+        assert!(state.focus_manual_pane(second));
+        assert_eq!(state.cursor, (0, 9));
+        assert_eq!(state.narrowed_passage, None);
+        assert!(state.extra_cursors.is_empty());
+        handle(
+            &mut state,
+            KeyEvent::new(
+                KeyCode::Char('z'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "shared d!raft");
+        assert_eq!(state.cursor, (0, 9));
+        assert_eq!(state.narrowed_passage, None);
+
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.narrowed_passage, Some((0, 6)));
+        assert_eq!(state.extra_cursors, [(0, 4)]);
+    }
+
+    #[test]
+    fn refocusing_a_cached_document_uses_the_focused_panes_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.editing_scene, Some(first));
+        assert!(state.focus_manual_pane(second_pane));
+        assert_eq!(state.editing_scene, Some(second));
+        assert_eq!(
+            state.pane_buffer_identity(second_pane),
+            Some(format!("scene:{second}").as_str())
+        );
+        assert_eq!(state.editor.active_id(), format!("scene:{second}"));
+
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.editing_scene, Some(first));
+        assert_eq!(state.editor.active_id(), format!("scene:{first}"));
+    }
+
+    #[test]
+    fn save_all_persists_each_dirty_document_buffer_independently() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT),
+        )
+        .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT),
+        )
+        .unwrap();
+
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{first}"))
+                .unwrap()
+                .dirty
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{second}"))
+                .unwrap()
+                .dirty
+        );
+        state.save_all_dirty_buffers().unwrap();
+
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "A");
+        assert_eq!(state.app.load_scene_text(second).unwrap().0, "B");
+        assert!(!state.editor.has_dirty_manuscript_buffers());
     }
 
     #[test]
@@ -69194,6 +69649,8 @@ mod tests {
             unicode: None,
             thesaurus: None,
             editor_selection: None,
+            narrowed_passage: None,
+            extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
         layout.focus(reference_id).unwrap();
@@ -69286,6 +69743,8 @@ mod tests {
             unicode: None,
             thesaurus: None,
             editor_selection: None,
+            narrowed_passage: None,
+            extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
         state.pane_layout = Some(layout);
@@ -69351,6 +69810,8 @@ mod tests {
             unicode: None,
             thesaurus: None,
             editor_selection: None,
+            narrowed_passage: None,
+            extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
         state.pane_layout = Some(saved);
@@ -69430,6 +69891,8 @@ mod tests {
             unicode: None,
             thesaurus: None,
             editor_selection: Some((0, 4)),
+            narrowed_passage: None,
+            extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
         state.pane_layout = Some(layout);

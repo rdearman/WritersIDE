@@ -205,17 +205,25 @@ pub(super) struct PaneState {
     pub(super) scene_id: Option<SceneId>,
     pub(super) title: String,
     pub(super) content: String,
+    /// Vertical position within this pane's buffer or view.
     pub(super) scroll: usize,
     pub(super) follow_context: bool,
     pub(super) shared_scene: bool,
+    /// Text cursor in this pane; never part of a document undo snapshot.
     pub(super) cursor: (usize, usize),
+    /// Selection in a read-only/reference text view.
     pub(super) selection_anchor: Option<usize>,
     pub(super) text_selection_anchor: Option<(usize, usize)>,
     pub(super) proofreading: Option<ProofreadingReview>,
     pub(super) spelling: Option<SpellCheckReview>,
     pub(super) unicode: Option<UnicodeReview>,
     pub(super) thesaurus: Option<ThesaurusReview>,
+    /// Selection in editable manuscript text, owned by this pane.
     pub(super) editor_selection: Option<(usize, usize)>,
+    /// Editor presentation state belongs to this pane, even when another pane
+    /// shows the same document buffer.
+    pub(super) narrowed_passage: Option<(usize, usize)>,
+    pub(super) extra_cursors: Vec<(usize, usize)>,
     pub(super) ownership: PaneOwnership,
 }
 
@@ -250,6 +258,8 @@ impl PaneState {
             unicode: None,
             thesaurus: None,
             editor_selection: None,
+            narrowed_passage: None,
+            extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         }
     }
@@ -392,9 +402,9 @@ mod tests {
         buffers.dirty = true;
         buffers.undo_stack.push(crate::EditorSnapshot {
             lines: vec!["Before edit".into()],
+            view_owner: 1,
             cursor: (0, 0),
             selection: None,
-            narrowed_passage: None,
         });
 
         buffers.activate("scene:second");

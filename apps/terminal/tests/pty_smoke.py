@@ -453,35 +453,73 @@ def main():
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             rows = terminal_snapshot(output, screen_rows, screen_columns)
-            if len(rows) > 1 and any(
-                f"Pane {number}" in heading and title in heading
-                for heading in rows[1].split("┌")[1:]
-            ):
+            heading = pane_heading(number, rows)
+            if heading is not None and title in heading:
                 return True
             read_for(0.1)
         rows = terminal_snapshot(output, screen_rows, screen_columns)
-        return len(rows) > 1 and any(
-            f"Pane {number}" in heading and title in heading
-            for heading in rows[1].split("┌")[1:]
-        )
+        heading = pane_heading(number, rows)
+        return heading is not None and title in heading
 
     def wait_for_pane_fragments(number, markers, timeout=5.0):
         """Require content in the numbered pane, even when its narrow title is clipped."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            rows = terminal_snapshot(output, screen_rows, screen_columns)
-            if len(rows) > 1:
-                heading = rows[1]
-                heading_start = heading.find(f"Pane {number} ·")
-                if heading_start >= 0:
-                    pane_start = heading.rfind("┌", 0, heading_start)
-                    next_pane = heading.find("┌", heading_start + 1)
-                    pane_end = next_pane if next_pane >= 0 else len(heading)
-                    region = "\n".join(row[pane_start:pane_end] for row in rows[2:])
-                    if all(marker in region for marker in markers):
-                        return True
+            region = current_pane_text(number)
+            visible = " ".join(region.split()) if region is not None else ""
+            if all(" ".join(marker.split()) in visible for marker in markers):
+                return True
             read_for(0.1)
         return False
+
+    def current_pane_text(number):
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
+        heading_row, heading = find_pane_heading(number, rows)
+        if heading_row is None or heading is None:
+            return None
+        heading_start = heading.find(f"Pane {number} ·")
+        pane_start = heading.rfind("┌", 0, heading_start)
+        pane_end = heading.find("┐", heading_start)
+        if pane_start < 0 or pane_end <= pane_start:
+            return None
+        bottom = next(
+            (
+                row_index
+                for row_index in range(heading_row + 1, len(rows))
+                if len(rows[row_index]) > pane_end
+                and rows[row_index][pane_start] == "└"
+                and rows[row_index][pane_end] == "┘"
+            ),
+            None,
+        )
+        # In stacked pane layouts, the pane below may use T-junctions instead
+        # of matching bottom corner glyphs. Bound the text region by that next
+        # pane's title rather than including its manuscript buffer.
+        next_vertical_title = next(
+            (
+                row_index
+                for row_index in range(heading_row + 1, len(rows))
+                if re.search(r"Pane \d+ ·", rows[row_index])
+                and pane_start <= re.search(r"Pane \d+ ·", rows[row_index]).start() <= pane_end
+            ),
+            None,
+        )
+        bounds = [value for value in (bottom, next_vertical_title) if value is not None]
+        bottom = min(bounds) if bounds else len(rows)
+        return "\n".join(
+            row[pane_start + 1 : pane_end].replace("│", " ")
+            for row in rows[heading_row + 1 : bottom]
+        )
+
+    def find_pane_heading(number, rows):
+        marker = f"Pane {number} ·"
+        for row_index, row in enumerate(rows):
+            if marker in row:
+                return row_index, row
+        return None, None
+
+    def pane_heading(number, rows):
+        return find_pane_heading(number, rows)[1]
 
     def wait_for_screen_absence(marker, timeout=5.0):
         """Wait until a marker is absent from the reconstructed current screen."""
@@ -1150,6 +1188,8 @@ def main():
                     "Scene One did not open in pane 2; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            if "Original Scene Two passage." in (current_pane_text(2) or ""):
+                raise AssertionError("newly opened Scene One pane already shows Scene Two content")
 
             # Split the editor and choose another document through the
             # ordinary Navigate command. Each pane must own a separate live
@@ -1172,6 +1212,8 @@ def main():
                 (b"Original Scene Two passage.",), timeout=3.0
             ):
                 raise AssertionError("Scene Two did not open in pane 3")
+            if "Original Scene One passage." in (current_pane_text(3) or ""):
+                raise AssertionError("newly opened Scene Two pane already shows Scene One content")
             os.write(master, b" PANE-THREE-EDIT")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
@@ -1187,6 +1229,11 @@ def main():
             open_global_menu_category("Edit")
             select_visible_menu_item("Select All")
             os.write(master, b"\r")
+            if not wait_for_pane_fragments(2, ("PANE-TWO-EDIT",), timeout=3.0):
+                raise AssertionError(
+                    "Select All did not return to the independently focused Scene One editor; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             open_global_menu_category("Edit")
             select_visible_menu_item("Copy Selection")
             os.write(master, b"\r")
@@ -1255,6 +1302,19 @@ def main():
                         f"Outline did not confirm moving {scene_title} to Chapter Six; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                if not wait_for_pane_title(2, "Scene One", timeout=1.0) or not wait_for_pane_title(
+                    3, "Scene Two", timeout=1.0
+                ):
+                    raise AssertionError(
+                        f"moving {scene_title} changed an editor pane's document identity; pane headings: "
+                        + repr(
+                            [
+                                row.strip()
+                                for row in terminal_snapshot(output, screen_rows, screen_columns)
+                                if "Pane 2 ·" in row or "Pane 3 ·" in row
+                            ]
+                        )
+                    )
 
             if not wait_for_screen_fragments((b"Chapter Six", b"Scene One", b"Scene Two"), timeout=3.0):
                 raise AssertionError("the Outline did not show both scenes under the destination chapter")
@@ -1272,8 +1332,52 @@ def main():
             screen_rows, screen_columns = 60, 240
             read_for(0.35)
             os.write(master, b"\x1c2")
-            if not wait_for_pane_fragments(2, ("Scene One passage.",), timeout=3.0):
-                raise AssertionError("Pane 2 did not restore Scene One before opening a peer view")
+            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+                raise AssertionError(
+                    "approved Ctrl+Backslash, 2 did not focus pane 2 after outline restructuring; "
+                    + repr(
+                        [
+                            row.strip()
+                            for row in terminal_snapshot(output, screen_rows, screen_columns)
+                            if "Pane " in row
+                        ]
+                    )
+                )
+            if not wait_for_pane_fragments(
+                2, ("Scene One passage.", "PANE-TWO-EDIT"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Pane 2 did not restore Scene One before opening a peer view; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\npane 2 text: "
+                    + repr(current_pane_text(2))
+                )
+            pane_two = current_pane_text(2) or ""
+            if "Original Scene Two passage." in pane_two or "PANE-THREE-EDIT" in pane_two:
+                raise AssertionError(
+                    "Pane 2 displayed content from Scene Two instead of its Scene One buffer: "
+                    + repr(pane_two)
+                    + "; pane headings: "
+                    + repr(
+                        [
+                            (index, row.find("Pane "), row.strip())
+                            for index, row in enumerate(
+                                terminal_snapshot(output, screen_rows, screen_columns)
+                            )
+                            if "Pane 2 ·" in row or "Pane 3 ·" in row
+                        ]
+                    )
+                    + "; rendered marker rows: "
+                    + repr(
+                        [
+                            (index, row[:240])
+                            for index, row in enumerate(
+                                terminal_snapshot(output, screen_rows, screen_columns)
+                            )
+                            if any(marker in row for marker in ("PANE-TWO-EDIT", "PANE-THREE-EDIT", "Original Scene"))
+                        ]
+                    )
+                )
             os.write(master, b"\x1c")
             read_for(0.15)
             os.write(master, b"V")
