@@ -1231,7 +1231,10 @@ def main():
                 raise AssertionError("the Outline did not show both scenes under the destination chapter")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                raise AssertionError("the restructured manuscript was not saved")
+                raise AssertionError(
+                    "the restructured manuscript was not saved: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             # Open a second view of Scene One in a fourth pane. Editing and
             # undoing through that view must update the same document buffer

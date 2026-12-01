@@ -40,7 +40,7 @@ pub mod onboarding;
 pub mod pane_layout;
 mod pane_registry;
 
-use pane_registry::{PaneOwnership, PaneState, PaneStates};
+use pane_registry::{DocumentBuffers, PaneOwnership, PaneState, PaneStates};
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
 type OutlineMoveDestinations = Vec<(Option<NodeId>, String)>;
@@ -435,12 +435,10 @@ struct AppState {
     scene_move_target: Option<SceneId>,
     structural_move_target: Option<NodeId>,
     prose_move_target: Option<story_core::ContentUnitId>,
-    editor: Vec<String>,
+    editor: DocumentBuffers,
     editing_scene: Option<SceneId>,
     editing_content_unit: Option<story_core::ContentUnitId>,
     narrowed_passage: Option<(usize, usize)>,
-    saved_hash: String,
-    dirty: bool,
     mode: Option<char>,
     prompt: String,
     prompt_cursor: usize,
@@ -520,8 +518,6 @@ struct AppState {
     proposal_review_active: bool,
     proposal_review_rows: Vec<String>,
     proposal_review_index: usize,
-    undo_stack: Vec<EditorSnapshot>,
-    redo_stack: Vec<EditorSnapshot>,
     clipboard: String,
     pending_terminal_clipboard: Option<String>,
     snippets: BTreeMap<String, String>,
@@ -6307,6 +6303,13 @@ fn reference_position_byte(text: &str, position: (usize, usize)) -> usize {
     prefix.saturating_add(grapheme_byte(lines.next().unwrap_or_default(), position.1))
 }
 
+fn is_editable_buffer_key(key: &str) -> bool {
+    key == "manuscript-editor"
+        || key.starts_with("scene:")
+        || key.starts_with("content-unit:")
+        || key.starts_with("scratch-buffer:")
+}
+
 fn reference_selection_byte_range(pane: &PaneState) -> Option<std::ops::Range<usize>> {
     let anchor = pane.text_selection_anchor?;
     let start = reference_position_byte(&pane.content, anchor);
@@ -8806,7 +8809,7 @@ impl AppState {
             {
                 continue;
             }
-            if self.editing_scene == Some(result.scene_id) && self.dirty {
+            if self.editing_scene == Some(result.scene_id) && self.editor.dirty {
                 continue;
             }
             let Ok((_, current_hash)) = self.app.load_scene_text(result.scene_id) else {
@@ -8925,8 +8928,8 @@ impl AppState {
             }),
             "outline" => self.workspace == Workspace::Outline,
             "scene" => self.workspace == Workspace::Editor && self.editing_scene.is_some(),
-            "write" => self.workspace == Workspace::Editor && self.dirty,
-            "save" => self.workspace == Workspace::Editor && !self.dirty,
+            "write" => self.workspace == Workspace::Editor && self.editor.dirty,
+            "save" => self.workspace == Workspace::Editor && !self.editor.has_dirty_buffers(),
             "return" => self.workspace == Workspace::Outline,
             "resume" => self
                 .help_panel
@@ -9108,12 +9111,10 @@ impl AppState {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::default(),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -9205,8 +9206,6 @@ impl AppState {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: tools.snippets,
@@ -10002,10 +10001,11 @@ impl AppState {
         }
         self.push_undo();
         text.replace_range(last.range.clone(), &replacement);
-        self.editor = text.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(text.split('\n').map(str::to_owned).collect());
         self.cursor = editor_position_from_byte(&text, last.range.start + replacement.len())
             .ok_or("replacement cursor is not a valid UTF-8 position")?;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.kill_ring_index = next_index;
         self.last_yank = Some(LastYank {
             scene_id: self.editing_scene,
@@ -10040,6 +10040,22 @@ impl AppState {
                 if pane.source_key.starts_with("scratch-buffer:") {
                     pane.content = self.editor.join("\n");
                 }
+            }
+        }
+        let scratch_contents = self
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| pane.source_key.starts_with("scratch-buffer:"))
+            .filter_map(|pane| {
+                self.editor
+                    .get_buffer(&pane.source_key)
+                    .map(|buffer| (pane.pane_id, buffer.join("\n")))
+            })
+            .collect::<Vec<_>>();
+        for (pane_id, content) in scratch_contents {
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.content = content;
             }
         }
         let path = self.session_path();
@@ -10330,7 +10346,7 @@ impl AppState {
                     stale_reference = true;
                     active_document_needs_external_review = true;
                     self.editing_scene = None;
-                    self.editor = vec![String::new()];
+                    self.editor.replace_active(vec![String::new()]);
                 } else {
                     self.open_scene(scene_id)?;
                     self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
@@ -10356,7 +10372,7 @@ impl AppState {
                 stale_reference = true;
                 active_document_needs_external_review = true;
                 self.editing_content_unit = None;
-                self.editor = vec![String::new()];
+                self.editor.replace_active(vec![String::new()]);
             } else if self.app.get_content_unit(content_id).is_ok() {
                 self.open_content_unit(content_id)?;
                 self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
@@ -10856,10 +10872,12 @@ impl AppState {
         {
             match self.app.load_assembly_draft(id) {
                 Ok(draft) => {
-                    self.editor = format_assembly_draft(&draft)
-                        .lines()
-                        .map(str::to_owned)
-                        .collect();
+                    self.editor.replace_active(
+                        format_assembly_draft(&draft)
+                            .lines()
+                            .map(str::to_owned)
+                            .collect(),
+                    );
                     if self.editor.is_empty() {
                         self.editor.push(String::new());
                     }
@@ -11302,7 +11320,7 @@ impl AppState {
     }
 
     fn open_series_book(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.has_dirty_buffers() {
             return Err(
                 "save the current manuscript buffer before opening another series book".into(),
             );
@@ -11536,9 +11554,9 @@ impl AppState {
                 "finish or quit the active writing challenge before saving the project".into(),
             );
         }
-        if self.dirty {
-            self.save()?;
-            if self.dirty {
+        if self.editor.has_dirty_buffers() {
+            self.save_all_dirty_buffers()?;
+            if self.editor.has_dirty_buffers() {
                 return Err(
                     "the manuscript still has unsaved changes; resolve the save conflict first"
                         .into(),
@@ -11549,8 +11567,8 @@ impl AppState {
     }
 
     fn save_project_copy(&mut self, destination: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
-            return Err("save the active manuscript buffer before copying the project".into());
+        if self.editor.has_dirty_buffers() {
+            return Err("save all manuscript buffers before copying the project".into());
         }
         if self.active_challenge.is_some() {
             return Err(
@@ -12593,7 +12611,7 @@ impl AppState {
                         }
                     }
                     FileBrowserPurpose::NewProject => {
-                        if self.dirty || self.active_challenge.is_some() {
+                        if self.editor.dirty || self.active_challenge.is_some() {
                             self.message = "Save or finish the active writing session before creating a project".into();
                             self.file_browser = Some(browser);
                             return Ok(());
@@ -12678,7 +12696,7 @@ impl AppState {
                     }
                     FileBrowserPurpose::BackupProjectArchive => {
                         self.save()?;
-                        if self.dirty {
+                        if self.editor.dirty {
                             self.message =
                                 "Backup not created: save the manuscript successfully first".into();
                             self.file_browser = Some(browser);
@@ -13077,7 +13095,7 @@ impl AppState {
         path: PathBuf,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.has_dirty_buffers() {
             return Err("save the current manuscript buffer before changing books".into());
         }
         if self.active_challenge.is_some() {
@@ -13107,7 +13125,7 @@ impl AppState {
         // Validate the selected project before prompting to leave the current
         // one. An invalid target must not disturb the active workspace.
         drop(WriterApp::open_project(&path)?);
-        if self.dirty || self.temporary_project {
+        if self.editor.has_dirty_buffers() || self.temporary_project {
             self.pending_project_open = Some(path.clone());
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
@@ -13133,7 +13151,7 @@ impl AppState {
         app: WriterApp,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.has_dirty_buffers() {
             return Err("save the current manuscript buffer before changing books".into());
         }
         if self.active_challenge.is_some() {
@@ -13383,7 +13401,7 @@ impl AppState {
         Ok(())
     }
     fn commit_scrivener_import(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.has_dirty_buffers() {
             return Err(
                 "save the current manuscript buffer before importing or opening another book"
                     .into(),
@@ -13544,7 +13562,7 @@ impl AppState {
         folder_name: &str,
         title: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err(
                 "save the current manuscript buffer before creating or opening another book".into(),
             );
@@ -13799,7 +13817,7 @@ impl AppState {
         self.record_tutorial_action("search");
         self.search_location_index = self.search_locations.len().saturating_sub(1);
         let (scene, title) = &found[0];
-        if self.dirty && self.editing_scene != Some(*scene) {
+        if self.editor.dirty && self.editing_scene != Some(*scene) {
             self.message = format!(
                 "{} matches found; save the current scene before navigating to {title}",
                 self.search_locations.len()
@@ -13904,7 +13922,7 @@ impl AppState {
         Ok(())
     }
     fn remember_editor_location(&mut self) {
-        if self.dirty {
+        if self.editor.dirty {
             return;
         }
         let Some(bookmark) = self.editor_bookmark_at_cursor() else {
@@ -13975,7 +13993,7 @@ impl AppState {
             self.message = "No previous manuscript position".into();
             return Ok(());
         };
-        if self.dirty {
+        if self.editor.dirty {
             self.message =
                 "Save the current manuscript before returning to the previous position".into();
             return Ok(());
@@ -13998,7 +14016,7 @@ impl AppState {
             self.message = "No next manuscript position".into();
             return Ok(());
         };
-        if self.dirty {
+        if self.editor.dirty {
             self.message =
                 "Save the current manuscript before returning to the next position".into();
             return Ok(());
@@ -14257,14 +14275,15 @@ impl AppState {
             .checked_add(inserted_length)
             .ok_or("replacement cursor position overflowed")?;
         self.push_undo();
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         self.cursor =
             editor_position_from_byte(&self.editor.join("\n"), cursor_byte).unwrap_or((0, 0));
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.search_locations.clear();
         self.search_result_rows.clear();
         self.message = format!("Replaced the next match in scene {scene}; Ctrl-S to save");
@@ -14313,14 +14332,15 @@ impl AppState {
             &selected,
         )?;
         self.push_undo();
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         self.cursor =
             editor_position_from_byte(&self.editor.join("\n"), first_start).unwrap_or((0, 0));
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.search_locations.clear();
         self.search_result_rows.clear();
         self.message = format!(
@@ -14336,7 +14356,7 @@ impl AppState {
         Ok(())
     }
     fn undo_last_scoped_replace(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err(
                 "save the current manuscript buffer before undoing a scoped replacement".into(),
             );
@@ -14407,11 +14427,12 @@ impl AppState {
             && undo.entries.iter().any(|entry| entry.scene_id == scene)
         {
             let (text, hash) = self.app.load_scene_text(scene)?;
-            self.editor = text.split('\n').map(str::to_owned).collect();
-            self.saved_hash = hash;
+            self.editor
+                .replace_active(text.split('\n').map(str::to_owned).collect());
+            self.editor.saved_hash = hash;
             self.cursor = (0, 0);
             self.editor_selection = None;
-            self.dirty = false;
+            self.editor.dirty = false;
         }
         self.message = format!(
             "Undid scoped replacement across {} scene(s)",
@@ -14425,7 +14446,7 @@ impl AppState {
         scope: &str,
     ) -> Result<(String, String), Box<dyn std::error::Error>> {
         if self.editing_scene == Some(scene) {
-            return Ok((self.editor.join("\n"), self.saved_hash.clone()));
+            return Ok((self.editor.join("\n"), self.editor.saved_hash.clone()));
         }
         if scope == "open"
             && let Some(draft_id) = self.assembly_draft
@@ -14472,9 +14493,9 @@ impl AppState {
         if retiring.is_empty() {
             return Ok(());
         }
-        if self.dirty {
+        if self.editor.dirty {
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("temporary pane cleanup deferred because the active manuscript has unsaved changes".into());
             }
         }
@@ -14560,6 +14581,13 @@ impl AppState {
             return;
         }
         self.pane_states.focused_id = 1;
+        let (pane_workspace, source_key) = {
+            let pane = self.pane_states.pane_one();
+            (pane.workspace, pane.source_key.clone())
+        };
+        if pane_workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
+            self.editor.activate(source_key);
+        }
         self.pane_states.pane_one_mut().layout_id = Some(1);
         if let Some(layout) = self.pane_layout.as_mut() {
             let _ = layout.focus(1);
@@ -14604,6 +14632,11 @@ impl AppState {
             // currently open views. Keep the stable pane identity used for
             // input routing, not the transient geometry slot number.
             self.pane_states.focused_id = self.pane_states.additional()[index].pane_id;
+            let pane = &self.pane_states.additional()[index];
+            let source_key = pane.source_key.clone();
+            if pane.workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
+                self.editor.activate(source_key);
+            }
         }
     }
     fn ensure_manual_pane_layout(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -14936,9 +14969,9 @@ impl AppState {
         let closing = layout.focused();
         layout.close(closing)?;
         let surviving_focus = layout.focused();
-        if self.dirty {
+        if self.editor.dirty {
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("the focused pane could not retain its unsaved buffer".into());
             }
         }
@@ -15597,7 +15630,7 @@ impl AppState {
         let finding = entry.finding;
         let scene_id = document.scene_id;
         let content_unit_id = document.content_unit_id;
-        if self.dirty
+        if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
                 || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
         {
@@ -15659,7 +15692,7 @@ impl AppState {
         let source = document.source_text.clone();
         let scene_id = document.scene_id;
         let content_unit_id = document.content_unit_id;
-        if self.dirty
+        if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
                 || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
         {
@@ -15693,14 +15726,15 @@ impl AppState {
             .map(|finding| finding.finding.byte_range.clone())
             .unwrap_or(0..0);
         self.push_undo();
-        self.editor = updated.lines().map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.lines().map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         self.cursor = editor_position_from_byte(&updated, old_range.start.min(updated.len()))
             .unwrap_or(self.cursor);
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.save()?;
         if let Some(pane) = self.focused_secondary_pane_mut()
             && let Some(review) = pane.unicode.as_mut()
@@ -15832,7 +15866,7 @@ impl AppState {
         let source_text = review.source_text.clone();
         let scene_id = review.scene_id;
         let content_unit_id = review.content_unit_id;
-        if self.dirty
+        if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
                 || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
         {
@@ -15977,7 +16011,7 @@ impl AppState {
         let source_text = review.source_text.clone();
         let scene_id = review.scene_id;
         let content_unit_id = review.content_unit_id;
-        if self.dirty
+        if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
                 || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
         {
@@ -16004,7 +16038,8 @@ impl AppState {
         let mut corrected = current.clone();
         corrected.replace_range(occurrence.byte_range.clone(), replacement);
         self.push_undo();
-        self.editor = corrected.lines().map(str::to_owned).collect();
+        self.editor
+            .replace_active(corrected.lines().map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
@@ -16012,7 +16047,7 @@ impl AppState {
             editor_position_from_byte(&corrected, occurrence.byte_range.start + replacement.len())
                 .unwrap_or(self.cursor);
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&current);
         self.focus_main_editor();
         self.message = format!(
@@ -16050,14 +16085,15 @@ impl AppState {
         let mut updated = current.clone();
         updated.replace_range(range.clone(), &replacement);
         self.push_undo();
-        self.editor = updated.lines().map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.lines().map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         self.cursor = editor_position_from_byte(&updated, range.start + replacement.len())
             .unwrap_or(self.cursor);
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&current);
         self.focus_main_editor();
         self.message = format!("Replaced selected text with ‘{replacement}’ · Undo available");
@@ -16115,7 +16151,7 @@ impl AppState {
             self.message = "This finding has no automatic replacement suggestion".into();
             return Ok(());
         };
-        if self.dirty {
+        if self.editor.dirty {
             self.message =
                 "Save or discard the current edit before applying a proofreading suggestion".into();
             return Ok(());
@@ -16123,7 +16159,7 @@ impl AppState {
         if self.editing_scene != Some(action.scene_id) {
             self.open_scene(action.scene_id)?;
         }
-        if self.saved_hash != action.source_hash {
+        if self.editor.saved_hash != action.source_hash {
             self.message =
                 "Suggestion is stale · run Grammar Check again for the current text".into();
             return Ok(());
@@ -16138,18 +16174,19 @@ impl AppState {
         ) {
             Ok(hash) => hash,
             Err(error) => {
-                self.undo_stack.pop();
+                self.editor.undo_stack.pop();
                 self.message = format!("Suggestion was not applied: {error}");
                 return Ok(());
             }
         };
         let (text, _) = self.app.load_scene_text(action.scene_id)?;
-        self.editor = text.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(text.split('\n').map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
-        self.saved_hash = hash;
-        self.dirty = false;
+        self.editor.saved_hash = hash;
+        self.editor.dirty = false;
         if let Some(pane) = self.focused_secondary_pane_mut()
             && let Some(review) = &mut pane.proofreading
             && let Some(finding) = review.findings.get_mut(review.selected)
@@ -16290,65 +16327,12 @@ impl AppState {
     fn focus_manual_pane(&mut self, pane_id: u64) -> bool {
         let previous_workspace = self.workspace;
         let previous_pane = self.focused_pane_id();
-        let target_buffer = if pane_id == 1 {
-            Some((
-                self.pane_states.pane_one().source_key.as_str(),
-                self.pane_states.pane_one().scene_id,
-            ))
-        } else {
-            self.pane_states
-                .additional()
-                .iter()
-                .find(|pane| pane.layout_id == Some(pane_id))
-                .map(|pane| (pane.source_key.as_str(), pane.scene_id))
-        };
-        let target_is_manuscript_buffer = target_buffer.is_some_and(|(source, _)| {
-            source == "manuscript-editor"
-                || source.starts_with("scene:")
-                || source.starts_with("content-unit:")
-                || source.starts_with("scratch-buffer:")
-        });
-        // Two panes displaying the same manuscript identity already share
-        // the live editor buffer. Changing which view owns keyboard focus
-        // must not force that document through persistence and reload. The
-        // active text and its document-level undo history stay in place;
-        // only the pane-local cursor, selection and scroll are restored.
-        let previous_source = self
-            .pane_states
-            .get(previous_pane)
-            .map(|pane| pane.source_key.as_str());
-        let target_is_same_document = target_buffer.is_some_and(|(source, _)| {
-            target_is_manuscript_buffer && previous_source == Some(source)
-        });
         let previous_secondary_index = self
             .pane_states
             .additional()
             .iter()
             .position(|pane| pane.pane_id == previous_pane);
         if previous_pane != pane_id && previous_workspace == Workspace::Editor {
-            // A read-only/reference destination does not replace the active
-            // manuscript buffer. Keep its dirty in-memory contents available
-            // while changing focus; require a save only when focus would
-            // activate a different editable document.
-            if self.dirty && target_is_manuscript_buffer && !target_is_same_document {
-                if let Err(error) = self.save() {
-                    self.message = format!("Save before changing panes failed: {error}");
-                    if let Some(layout) = self.pane_layout.as_mut() {
-                        let _ = layout.focus(previous_pane);
-                    }
-                    return false;
-                }
-                if self.dirty {
-                    let save_status = self.message.clone();
-                    self.message = format!(
-                        "Pane focus stayed here because the current document could not be saved · {save_status}"
-                    );
-                    if let Some(layout) = self.pane_layout.as_mut() {
-                        let _ = layout.focus(previous_pane);
-                    }
-                    return false;
-                }
-            }
             if previous_pane == 1 {
                 self.pane_states.pane_one_mut().scene_id = self.editing_scene;
                 self.pane_states.pane_one_mut().workspace = previous_workspace;
@@ -16435,14 +16419,15 @@ impl AppState {
                 self.editing_scene = None;
                 self.editing_content_unit = None;
                 self.assembly_draft = None;
-                self.editor = content.split('\n').map(str::to_owned).collect();
+                self.editor
+                    .replace_active(content.split('\n').map(str::to_owned).collect());
                 if self.editor.is_empty() {
                     self.editor.push(String::new());
                 }
                 self.cursor = cursor;
                 self.scroll = scroll;
-                self.saved_hash.clear();
-                self.dirty = false;
+                self.editor.saved_hash.clear();
+                self.editor.dirty = false;
                 self.editor_selection = self
                     .focused_secondary_pane()
                     .and_then(|pane| pane.editor_selection);
@@ -16761,13 +16746,13 @@ impl AppState {
                         // only while it is genuinely empty; otherwise create a
                         // new pane so the author's text remains available.
                         && (!pane.source_key.starts_with("scratch-buffer:")
-                            || (!self.dirty && pane.content.is_empty())))
+                            || (!self.editor.dirty && pane.content.is_empty())))
             })
         {
             let focused = layout.focused();
-            if self.dirty {
+            if self.editor.dirty {
                 let _ = self.save();
-                if self.dirty {
+                if self.editor.dirty {
                     self.message =
                         "The focused pane has unsaved changes; save them before changing its view"
                             .into();
@@ -16977,9 +16962,13 @@ impl AppState {
         let source_range = parse_compile_range(line);
         let scene = SceneId(id);
         if self.app.get_scene(scene).is_ok() {
+            // A compile result is an application-owned view. Reuse the
+            // manuscript pane before opening its source so the target buffer
+            // and selection are installed in the pane that will receive
+            // editing focus.
+            self.focus_primary_pane();
             self.open_scene(scene)?;
             if self.editing_scene == Some(scene) {
-                self.focus_primary_pane();
                 self.message = format!("Opened Compile source scene {scene}");
                 if let Some(range) = source_range {
                     self.select_compile_source_range(range);
@@ -16989,8 +16978,8 @@ impl AppState {
         }
         let content = story_core::ContentUnitId(id);
         if self.app.get_content_unit(content).is_ok() {
-            self.open_content_unit(content)?;
             self.focus_primary_pane();
+            self.open_content_unit(content)?;
             self.message = format!("Opened Compile source chapter content {content}");
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
@@ -17023,7 +17012,7 @@ impl AppState {
         &mut self,
         diagnostic: story_document::CompileDiagnostic,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             self.message =
                 "Save the dirty editor buffer before navigating to Compile diagnostics".into();
             return Ok(());
@@ -17087,7 +17076,7 @@ impl AppState {
                 % self.search_locations.len()
         };
         let (scene, start, end) = self.search_locations[index];
-        if self.editing_scene != Some(scene) && self.dirty {
+        if self.editing_scene != Some(scene) && self.editor.dirty {
             self.message =
                 "Save the dirty scene before navigating to a match in another scene".into();
             return Ok(());
@@ -17194,7 +17183,7 @@ impl AppState {
         if dialog.restoring {
             self.app.restore_reading_document(dialog.id)?;
         } else {
-            if self.dirty {
+            if self.editor.dirty {
                 self.message =
                     "Save or cancel the active manuscript edit before removing a reference".into();
                 return Ok(());
@@ -17298,7 +17287,7 @@ impl AppState {
             };
             return Ok(());
         };
-        if self.dirty && self.editing_scene == Some(id) {
+        if self.editor.dirty && self.editing_scene == Some(id) {
             self.message =
                 "Save or cancel this scene's unsaved edits before moving it to Removed Scenes"
                     .into();
@@ -17325,8 +17314,8 @@ impl AppState {
             if self.editing_scene == Some(dialog.id) {
                 self.editing_scene = None;
                 self.editor.clear();
-                self.saved_hash.clear();
-                self.dirty = false;
+                self.editor.saved_hash.clear();
+                self.editor.dirty = false;
                 self.cursor = (0, 0);
             }
         }
@@ -18096,7 +18085,7 @@ impl AppState {
             self.message = "Select a chapter or section prose document first".into();
             return Ok(());
         };
-        if self.dirty && self.editing_content_unit == Some(id) {
+        if self.editor.dirty && self.editing_content_unit == Some(id) {
             self.message = "Save or cancel this document's unsaved edits before removing it".into();
             return Ok(());
         }
@@ -18120,8 +18109,8 @@ impl AppState {
             if self.editing_content_unit == Some(dialog.id) {
                 self.editing_content_unit = None;
                 self.editor.clear();
-                self.saved_hash.clear();
-                self.dirty = false;
+                self.editor.saved_hash.clear();
+                self.editor.dirty = false;
                 self.cursor = (0, 0);
             }
         }
@@ -18372,7 +18361,7 @@ impl AppState {
         &mut self,
         node_id: story_core::NodeId,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             self.message =
                 "Save the open manuscript text before navigating from the outline".into();
             return Ok(());
@@ -18488,38 +18477,48 @@ impl AppState {
         self.open_content_unit(body)
     }
     fn open_scene(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
+        let buffer_key = format!("scene:{id}");
+        let cached = self.editor.get_buffer(&buffer_key).cloned();
         let same_live_document = self.editing_scene == Some(id)
             && self.editing_content_unit.is_none()
-            && self.assembly_draft.is_none();
-        if self.dirty && !same_live_document {
-            self.message =
-                "Unsaved text is open. Save with Ctrl-S before opening another scene.".into();
-            return Ok(());
-        }
+            && self.assembly_draft.is_none()
+            && self.editor.active_id() == buffer_key;
+        let already_shown_in_pane = self
+            .pane_states
+            .get(self.pane_states.focused_id)
+            .is_some_and(|pane| pane.source_key == buffer_key);
+        self.editor.activate(buffer_key);
         let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
         let (text, hash) = if same_live_document {
-            (self.editor.join("\n"), self.saved_hash.clone())
+            (self.editor.join("\n"), self.editor.saved_hash.clone())
+        } else if let Some(buffer) = cached.as_ref() {
+            (buffer.join("\n"), buffer.saved_hash.clone())
         } else {
             self.app.load_scene_text(id)?
         };
         if !same_live_document && self.editing_scene != Some(id) {
             self.narrowed_passage = None;
         }
-        if !same_live_document {
+        if !same_live_document && cached.is_none() {
             self.app.reindex_scene_mentions(id, &text, &hash)?;
             // Preserve the final empty editor row when prose ends in a newline
             // so restored end-of-document cursors remain after the last paragraph.
-            self.editor = text.split('\n').map(str::to_owned).collect();
+            self.editor
+                .replace_active(text.split('\n').map(str::to_owned).collect());
             if self.editor.is_empty() {
                 self.editor.push(String::new());
             }
             self.cursor = (0, 0);
-            self.saved_hash = hash.clone();
-            self.undo_stack.clear();
-            self.redo_stack.clear();
+            self.editor.saved_hash = hash.clone();
+            self.editor.undo_stack.clear();
+            self.editor.redo_stack.clear();
             self.editor_selection = None;
             self.last_yank = None;
-            self.dirty = false;
+            self.editor.dirty = false;
+        } else if !same_live_document && !already_shown_in_pane {
+            self.cursor = (0, 0);
+            self.scroll = 0;
+            self.editor_selection = None;
         }
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
@@ -18609,9 +18608,9 @@ impl AppState {
             self.message = "Choose a manuscript scene, or Esc to cancel".into();
             return Ok(());
         };
-        if self.editing_scene != Some(scene) && self.dirty {
+        if self.editing_scene != Some(scene) && self.editor.dirty {
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 self.message = "Save the current scene before opening another one".into();
                 return Ok(());
             }
@@ -18692,7 +18691,7 @@ impl AppState {
             self.message = "Select a chapter in Outline to write its prose".into();
             return Ok(());
         };
-        if self.dirty {
+        if self.editor.dirty {
             self.message = "Save the open document before switching to chapter prose".into();
             return Ok(());
         }
@@ -18876,35 +18875,45 @@ impl AppState {
         &mut self,
         id: story_core::ContentUnitId,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let buffer_key = format!("content-unit:{id}");
+        let cached = self.editor.get_buffer(&buffer_key).cloned();
         let same_live_document = self.editing_content_unit == Some(id)
             && self.editing_scene.is_none()
-            && self.assembly_draft.is_none();
-        if self.dirty && !same_live_document {
-            self.message =
-                "Unsaved text is open. Save with Ctrl-S before opening another document.".into();
-            return Ok(());
-        }
+            && self.assembly_draft.is_none()
+            && self.editor.active_id() == buffer_key;
+        let already_shown_in_pane = self
+            .pane_states
+            .get(self.pane_states.focused_id)
+            .is_some_and(|pane| pane.source_key == buffer_key);
+        self.editor.activate(buffer_key);
         let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
         let (text, hash) = if same_live_document {
-            (self.editor.join("\n"), self.saved_hash.clone())
+            (self.editor.join("\n"), self.editor.saved_hash.clone())
+        } else if let Some(buffer) = cached.as_ref() {
+            (buffer.join("\n"), buffer.saved_hash.clone())
         } else {
             self.app.load_content_unit_text(id)?
         };
         let title = self.app.get_content_unit(id)?.title;
-        if !same_live_document {
-            self.editor = text.split('\n').map(str::to_owned).collect();
+        if !same_live_document && cached.is_none() {
+            self.editor
+                .replace_active(text.split('\n').map(str::to_owned).collect());
             if self.editor.is_empty() {
                 self.editor.push(String::new());
             }
             self.cursor = (0, 0);
-            self.saved_hash = hash;
+            self.editor.saved_hash = hash;
             self.assembly_draft = None;
             self.narrowed_passage = None;
-            self.undo_stack.clear();
-            self.redo_stack.clear();
+            self.editor.undo_stack.clear();
+            self.editor.redo_stack.clear();
             self.editor_selection = None;
-            self.dirty = false;
+            self.editor.dirty = false;
             self.scroll = 0;
+        } else if !same_live_document && !already_shown_in_pane {
+            self.cursor = (0, 0);
+            self.scroll = 0;
+            self.editor_selection = None;
         }
         self.editing_scene = None;
         self.editing_content_unit = Some(id);
@@ -18958,15 +18967,17 @@ impl AppState {
         &mut self,
         id: story_core::AssemblyDraftId,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             self.message = "Save the current editor buffer before opening an assembly".into();
             return Ok(());
         }
         let draft = self.app.load_assembly_draft(id)?;
-        self.editor = format_assembly_draft(&draft)
-            .lines()
-            .map(str::to_owned)
-            .collect();
+        self.editor.replace_active(
+            format_assembly_draft(&draft)
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+        );
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
@@ -18975,7 +18986,7 @@ impl AppState {
         self.editing_scene = None;
         self.editing_content_unit = None;
         self.assembly_draft = Some(id);
-        self.dirty = false;
+        self.editor.dirty = false;
         self.workspace = Workspace::Editor;
         self.message = format!(
             "Editing {} · save to update its included scenes",
@@ -18986,7 +18997,7 @@ impl AppState {
     fn save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some() {
             self.persist_challenge_draft()?;
-            self.dirty = false;
+            self.editor.dirty = false;
             self.message =
                 "Challenge draft checkpointed separately; it has not changed manuscript prose"
                     .into();
@@ -19001,7 +19012,7 @@ impl AppState {
                 pane.cursor = cursor;
                 pane.scroll = scroll;
             }
-            self.dirty = false;
+            self.editor.dirty = false;
             self.message = "Scratch buffer retained in this pane for the current session".into();
             return Ok(());
         }
@@ -19012,7 +19023,7 @@ impl AppState {
                     Ok(()) => match self.app.commit_assembly_draft(draft_id) {
                         Ok(()) => {
                             self.assembly_draft = None;
-                            self.dirty = false;
+                            self.editor.dirty = false;
                             if self.writing_stats_enabled {
                                 self.successful_saves = self.successful_saves.saturating_add(1);
                             }
@@ -19038,7 +19049,8 @@ impl AppState {
             }
             return Ok(());
         }
-        if self.dirty && self.editing_scene.is_none() && self.editing_content_unit.is_none() {
+        if self.editor.dirty && self.editing_scene.is_none() && self.editing_content_unit.is_none()
+        {
             return Err(io::Error::other(
                 "This edited buffer is not attached to a manuscript document. Its text remains open and unsaved; open or create a document before saving.",
             )
@@ -19051,10 +19063,13 @@ impl AppState {
             } else {
                 canonical_text
             };
-            match self.app.save_scene_text(id, Some(&self.saved_hash), &text) {
+            match self
+                .app
+                .save_scene_text(id, Some(&self.editor.saved_hash), &text)
+            {
                 Ok(hash) => {
-                    self.saved_hash = hash;
-                    self.dirty = false;
+                    self.editor.saved_hash = hash;
+                    self.editor.dirty = false;
                     self.queue_background_grammar_check(id)?;
                     self.record_tutorial_action("save");
                     if self.writing_stats_enabled {
@@ -19079,11 +19094,11 @@ impl AppState {
             };
             match self
                 .app
-                .save_content_unit_text(id, Some(&self.saved_hash), &text)
+                .save_content_unit_text(id, Some(&self.editor.saved_hash), &text)
             {
                 Ok(hash) => {
-                    self.saved_hash = hash;
-                    self.dirty = false;
+                    self.editor.saved_hash = hash;
+                    self.editor.dirty = false;
                     if self.writing_stats_enabled {
                         self.successful_saves = self.successful_saves.saturating_add(1);
                     }
@@ -19092,11 +19107,55 @@ impl AppState {
                 Err(error) => self.message = format!("Save conflict/error: {error}"),
             }
         }
-        if !self.dirty {
+        if !self.editor.dirty {
             self.refresh()?;
         }
         Ok(())
     }
+
+    fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some()
+            || self.assembly_draft.is_some()
+            || (self.focused_pane_is_scratch_buffer() && self.editor.dirty)
+        {
+            self.save()?;
+        }
+        let buffers = self.editor.dirty_manuscript_buffers();
+        let mut saved_any = false;
+        for (buffer_id, lines, expected_hash) in buffers {
+            let canonical_text = lines.join("\n");
+            let text = if self.editor_preferences.line_ending == "crlf" {
+                canonical_text.replace('\n', "\r\n")
+            } else {
+                canonical_text
+            };
+            let new_hash = if let Some(identity) = buffer_id.strip_prefix("scene:") {
+                let scene = SceneId(identity.parse()?);
+                let hash = self
+                    .app
+                    .save_scene_text(scene, Some(&expected_hash), &text)?;
+                self.queue_background_grammar_check(scene)?;
+                hash
+            } else if let Some(identity) = buffer_id.strip_prefix("content-unit:") {
+                let unit = story_core::ContentUnitId(identity.parse()?);
+                self.app
+                    .save_content_unit_text(unit, Some(&expected_hash), &text)?
+            } else {
+                continue;
+            };
+            self.editor.mark_saved(&buffer_id, new_hash);
+            saved_any = true;
+            if self.writing_stats_enabled {
+                self.successful_saves = self.successful_saves.saturating_add(1);
+            }
+        }
+        if saved_any {
+            self.record_tutorial_action("save");
+        }
+        self.message = manual_save_confirmation();
+        Ok(())
+    }
+
     fn persist_challenge_draft(&self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(challenge) = &self.active_challenge else {
             return Ok(());
@@ -19622,7 +19681,7 @@ impl AppState {
                 progress.track
             });
         if let Some(progress) = progress {
-            if self.dirty {
+            if self.editor.dirty {
                 self.save()?;
             }
             let original = PathBuf::from(progress.return_project);
@@ -19652,7 +19711,7 @@ impl AppState {
         demo_path: PathBuf,
         preferences_path: PathBuf,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err(
                 "save or resolve the current manuscript buffer before starting the tutorial".into(),
             );
@@ -19728,7 +19787,7 @@ impl AppState {
             self.help_panel = None;
             return Ok(());
         };
-        if self.dirty {
+        if self.editor.dirty {
             self.save()?;
         }
         let recent_projects_path = self.recent_projects_path.take();
@@ -19821,7 +19880,7 @@ impl AppState {
                             .into();
                     return Ok(false);
                 };
-                if self.dirty && self.editing_scene != Some(target.scene.id) {
+                if self.editor.dirty && self.editing_scene != Some(target.scene.id) {
                     self.message =
                         "Save your current tutorial text before restoring the lesson".into();
                     return Ok(false);
@@ -19951,7 +20010,7 @@ impl AppState {
                 progress.step -= 1;
             }
         } else if progress.step >= last {
-            if self.dirty {
+            if self.editor.dirty {
                 self.save()?;
             }
             let original = PathBuf::from(&progress.return_project);
@@ -20044,10 +20103,10 @@ impl AppState {
         } else {
             unreachable!()
         };
-        self.saved_hash = new_hash;
-        self.dirty = false;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.editor.saved_hash = new_hash;
+        self.editor.dirty = false;
+        self.editor.undo_stack.clear();
+        self.editor.redo_stack.clear();
         Ok(recovery)
     }
     fn save_conflict_context(&self) -> String {
@@ -20095,7 +20154,11 @@ impl AppState {
             .unwrap_or_else(|| "unavailable".to_owned());
         format!(
             "Project: {project} · Document: {document} · On-disk modified: {modified} · In-memory edits: {}",
-            if self.dirty { "unsaved" } else { "saved" }
+            if self.editor.dirty {
+                "unsaved"
+            } else {
+                "saved"
+            }
         )
     }
     fn open_menu_category(&mut self, index: usize) {
@@ -20335,7 +20398,7 @@ impl AppState {
         }
         match spec.id {
             "edit.undo"
-                if self.undo_stack.is_empty()
+                if self.editor.undo_stack.is_empty()
                     && load_replace_undo(self.app.project_root())
                         .ok()
                         .flatten()
@@ -20350,7 +20413,7 @@ impl AppState {
                 return Some("There is no edit or structural change to undo");
             }
             "edit.redo"
-                if self.redo_stack.is_empty()
+                if self.editor.redo_stack.is_empty()
                     && self
                         .app
                         .latest_structural_removal(true)
@@ -20670,7 +20733,7 @@ impl AppState {
             return Some("Restore the scene before changing its manuscript data");
         }
         match spec.action {
-            CommandAction::NewProject if self.dirty => {
+            CommandAction::NewProject if self.editor.dirty => {
                 Some("Save the manuscript buffer before creating a project")
             }
             CommandAction::NewProject if self.active_challenge.is_some() => {
@@ -20706,7 +20769,7 @@ impl AppState {
             {
                 Some("Select a scene first")
             }
-            CommandAction::ResolveSaveConflict if !self.dirty => {
+            CommandAction::ResolveSaveConflict if !self.editor.dirty => {
                 Some("There are no unsaved manuscript changes to resolve")
             }
             CommandAction::ResolveSaveConflict
@@ -20717,13 +20780,13 @@ impl AppState {
             CommandAction::RestoreRevisionHunk if self.revision_diff.is_none() => {
                 Some("Open a revision diff first")
             }
-            CommandAction::RestoreRevisionHunk if self.dirty => {
+            CommandAction::RestoreRevisionHunk if self.editor.dirty => {
                 Some("Save the manuscript buffer first")
             }
             CommandAction::RestoreRevisionDocument if self.revision_diff.is_none() => {
                 Some("Open a revision diff first")
             }
-            CommandAction::RestoreRevisionDocument if self.dirty => {
+            CommandAction::RestoreRevisionDocument if self.editor.dirty => {
                 Some("Save the manuscript buffer first")
             }
             _ if matches!(
@@ -21183,7 +21246,7 @@ impl AppState {
                     }
                     if spec.id == "proofread.grammar-check" {
                         self.menu = None;
-                        if self.dirty {
+                        if self.editor.dirty {
                             return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
                         }
                         let scene = self
@@ -22191,9 +22254,9 @@ impl AppState {
             self.message = format!("{} is already open in this pane", workspace.title());
             return Ok(());
         }
-        if self.workspace == Workspace::Editor && self.dirty {
+        if self.workspace == Workspace::Editor && self.editor.dirty {
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err(
                     "the current manuscript could not be saved; this pane was not changed".into(),
                 );
@@ -22381,7 +22444,7 @@ impl AppState {
             CommandAction::OpenSpecialCharacterPicker => self.open_special_character_picker(),
             CommandAction::UndoEdit => {
                 if self.workspace == Workspace::Editor
-                    && self.undo_stack.is_empty()
+                    && self.editor.undo_stack.is_empty()
                     && load_replace_undo(self.app.project_root())?.is_some()
                 {
                     self.undo_last_scoped_replace()?;
@@ -22492,7 +22555,7 @@ impl AppState {
                     || self.assembly_draft.is_some()
                     || self.active_challenge.is_some()
                 {
-                    self.save()?;
+                    self.save_all_dirty_buffers()?;
                 } else {
                     self.save_session()?;
                     self.message = "Project changes are saved".into();
@@ -22593,7 +22656,7 @@ impl AppState {
             self.mode = Some('c');
             self.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
             self.message = "Choose whether to keep the isolated challenge draft".into();
-        } else if self.dirty || self.temporary_project {
+        } else if self.editor.has_dirty_buffers() || self.temporary_project {
             self.quit_requested = false;
             self.mode = Some('q');
             self.prompt = if self.temporary_project {
@@ -22620,7 +22683,7 @@ impl AppState {
         self.menu = None;
         self.command_palette = None;
         self.help_panel = None;
-        if self.dirty || self.temporary_project {
+        if self.editor.has_dirty_buffers() || self.temporary_project {
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
                 "Save Project and Close (s) · Discard and Close (d) · Cancel (Esc)".into()
@@ -22639,7 +22702,7 @@ impl AppState {
     }
 
     fn close_project_to_start_screen(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.has_dirty_buffers() {
             return Err("save or discard the manuscript buffer before closing the project".into());
         }
         if self.active_challenge.is_some() {
@@ -23624,7 +23687,7 @@ impl AppState {
             if self.active_challenge.is_some() {
                 return Err("finish the current challenge before starting another".into());
             }
-            if self.dirty {
+            if self.editor.dirty {
                 return Err(
                     "save existing manuscript edits before starting an isolated challenge".into(),
                 );
@@ -23642,11 +23705,12 @@ impl AppState {
                     .create_snapshot(scene, &format!("Before {} word challenge", target))?;
             }
             let id = self.app.start_writing_challenge(target, seconds, &mode)?;
-            let previous_editor = std::mem::replace(&mut self.editor, vec![String::new()]);
+            let previous_editor = self.editor.to_vec();
+            self.editor.replace_active(vec![String::new()]);
             let previous_cursor = self.cursor;
-            let previous_dirty = self.dirty;
+            let previous_dirty = self.editor.dirty;
             let previous_scene = self.editing_scene;
-            let previous_hash = self.saved_hash.clone();
+            let previous_hash = self.editor.saved_hash.clone();
             let previous_selection = self.editor_selection;
             let previous_workspace = self.workspace;
             let initial_words = 0;
@@ -23678,9 +23742,9 @@ impl AppState {
             });
             self.cursor = (0, 0);
             self.editor_selection = None;
-            self.undo_stack.clear();
-            self.redo_stack.clear();
-            self.dirty = false;
+            self.editor.undo_stack.clear();
+            self.editor.redo_stack.clear();
+            self.editor.dirty = false;
             self.workspace = Workspace::Editor;
             self.message = if mode == "kamikaze" {
                 format!(
@@ -23904,11 +23968,12 @@ impl AppState {
             self.push_undo();
             let original = self.editor.join("\n");
             let updated = story_core::insert_at_anchors(&original, &anchors, text)?;
-            self.editor = updated.lines().map(str::to_owned).collect();
+            self.editor
+                .replace_active(updated.lines().map(str::to_owned).collect());
             if self.editor.is_empty() {
                 self.editor.push(String::new());
             }
-            self.dirty = true;
+            self.editor.dirty = true;
             self.message = format!(
                 "Inserted at {} distinct UTF-8 cursor anchors",
                 anchors.iter().collect::<BTreeSet<_>>().len()
@@ -24059,9 +24124,9 @@ impl AppState {
             } else {
                 self.macro_preview = None;
                 let snapshot = if needs_preview {
-                    if self.dirty {
+                    if self.editor.dirty {
                         self.save()?;
-                        if self.dirty {
+                        if self.editor.dirty {
                             return Err("repeated destructive macro cancelled because the manuscript could not be saved safely".into());
                         }
                     }
@@ -24319,7 +24384,7 @@ impl AppState {
                 .collect::<Vec<_>>()
                 .join(" | ");
         } else if let Some(name) = cmd.strip_prefix("manuscript-bookmark-jump ") {
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save the current manuscript before jumping to a bookmark".into());
             }
             let bookmark = self
@@ -24394,7 +24459,7 @@ impl AppState {
                 marks
             };
         } else if let Some(name) = cmd.strip_prefix("mark-jump ") {
-            if self.dirty {
+            if self.editor.dirty {
                 return Err(
                     "save the current manuscript before jumping to a temporary mark".into(),
                 );
@@ -25258,13 +25323,14 @@ impl AppState {
             let result = self.app.merge_review_text(scene, &base, &reviewed)?;
             self.message = if let Some(merged) = result.merged_text {
                 if self.editing_scene == Some(scene) {
-                    self.editor = merged.lines().map(str::to_owned).collect();
-                    self.dirty = false;
+                    self.editor
+                        .replace_active(merged.lines().map(str::to_owned).collect());
+                    self.editor.dirty = false;
                     self.cursor = (0, 0);
                 }
                 "Editorial merge applied through the manuscript write journal".into()
             } else {
-                if self.dirty {
+                if self.editor.dirty {
                     return Err(
                         "save the open scene buffer before reviewing an editorial merge".into(),
                     );
@@ -25307,8 +25373,9 @@ impl AppState {
                 .app
                 .resolve_review_text(scene, &base, &reviewed, &choices)?;
             if self.editing_scene == Some(scene) {
-                self.editor = merged.lines().map(str::to_owned).collect();
-                self.dirty = false;
+                self.editor
+                    .replace_active(merged.lines().map(str::to_owned).collect());
+                self.editor.dirty = false;
                 self.cursor = (0, 0);
             }
             self.message = format!(
@@ -25367,13 +25434,14 @@ impl AppState {
                 .merge_docx_review(scene, &base, review_path, accept_changes)?;
             self.message = if let Some(merged) = result.merged_text {
                 if self.editing_scene == Some(scene) {
-                    self.editor = merged.lines().map(str::to_owned).collect();
+                    self.editor
+                        .replace_active(merged.lines().map(str::to_owned).collect());
                     if self.editor.is_empty() {
                         self.editor.push(String::new());
                     }
-                    self.dirty = false;
+                    self.editor.dirty = false;
                     self.cursor = (0, 0);
-                    self.saved_hash = self.app.load_scene_text(scene)?.1;
+                    self.editor.saved_hash = self.app.load_scene_text(scene)?.1;
                 }
                 format!(
                     "DOCX review changes {} and merged through the durable save journal",
@@ -25452,7 +25520,7 @@ impl AppState {
             };
             let id = parts.next().ok_or("missing entity UUID")?;
             let rows = self.app.confirmed_entity_mention_appearances(kind, id)?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err(
                     "save the current scene before navigating to confirmed mentions".into(),
                 );
@@ -25540,7 +25608,7 @@ impl AppState {
                 .collect::<Vec<_>>()
                 .join(" | ");
         } else if cmd == "mention-preview" {
-            if self.dirty {
+            if self.editor.dirty {
                 self.message =
                     "Save the scene before previewing indexed story-bible mentions".into();
                 return Ok(());
@@ -25623,7 +25691,7 @@ impl AppState {
                 .editing_scene
                 .or_else(|| self.active_scene())
                 .ok_or("open or select a scene first")?;
-            if self.dirty {
+            if self.editor.dirty {
                 self.message = "Save the scene before previewing language typography".into();
                 return Ok(());
             }
@@ -25715,7 +25783,7 @@ impl AppState {
             self.app.dismiss_scene_mention(id)?;
             self.message = "Mention dismissed".into();
         } else if let Some(body) = cmd.strip_prefix("comment ") {
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save the current scene before creating a passage comment".into());
             }
             let scene = self.editing_scene.ok_or("open a scene first")?;
@@ -26475,7 +26543,7 @@ impl AppState {
                 if enabled { "enabled" } else { "disabled" }
             );
         } else if let Some(label) = cmd.strip_prefix("git-snapshot ") {
-            if self.dirty {
+            if self.editor.dirty {
                 self.save()?;
             }
             self.message = match self.app.git_snapshot(label)? {
@@ -26521,7 +26589,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-back-up REMOTE BRANCH".into());
             }
-            if self.dirty {
+            if self.editor.dirty {
                 self.save()?;
             }
             let commit = self.app.back_up_git_branch(remote, branch)?;
@@ -26534,7 +26602,7 @@ impl AppState {
                 return Err("use git-retrieve REMOTE BRANCH".into());
             }
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save conflict; remote retrieval was not started".into());
             }
             let commit = self.app.retrieve_git_branch(remote, branch)?;
@@ -26546,9 +26614,10 @@ impl AppState {
                     .any(|record| record.scene.id == scene)
             {
                 let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor = text.split('\n').map(str::to_owned).collect();
-                self.saved_hash = hash;
-                self.dirty = false;
+                self.editor
+                    .replace_active(text.split('\n').map(str::to_owned).collect());
+                self.editor.saved_hash = hash;
+                self.editor.dirty = false;
             }
             self.refresh()?;
             self.message = format!("Retrieved {remote}/{branch} at {commit}");
@@ -26594,7 +26663,7 @@ impl AppState {
                 return Err("review git-restore-preview first, then pass --confirm".into());
             }
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save conflict; full project restore was not started".into());
             }
             let current_preview = self.app.preview_git_restore(commit)?;
@@ -26621,13 +26690,14 @@ impl AppState {
             {
                 self.editing_scene = None;
                 self.editor.clear();
-                self.saved_hash.clear();
-                self.dirty = false;
+                self.editor.saved_hash.clear();
+                self.editor.dirty = false;
                 self.workspace = Workspace::Outline;
             } else if let Some(scene) = self.editing_scene {
                 let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor = text.split('\n').map(str::to_owned).collect();
-                self.saved_hash = hash;
+                self.editor
+                    .replace_active(text.split('\n').map(str::to_owned).collect());
+                self.editor.saved_hash = hash;
             }
             self.refresh()?;
             self.message = format!(
@@ -26674,8 +26744,9 @@ impl AppState {
             self.app.restore_scene_from_git(commit, scene)?;
             if self.editing_scene == Some(scene) {
                 let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor = text.split('\n').map(str::to_owned).collect();
-                self.saved_hash = hash;
+                self.editor
+                    .replace_active(text.split('\n').map(str::to_owned).collect());
+                self.editor.saved_hash = hash;
                 self.cursor.0 = self.cursor.0.min(self.editor.len().saturating_sub(1));
                 self.cursor.1 = 0;
             }
@@ -26690,14 +26761,15 @@ impl AppState {
                 .ok_or("use git-restore-scene-archived COMMIT SCENE-UUID")?;
             let scene = story_core::SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save conflict; archived-scene recovery was not started".into());
             }
             self.app.restore_archived_scene_from_git(commit, scene)?;
             if self.editing_scene == Some(scene) {
                 let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor = text.split('\n').map(str::to_owned).collect();
-                self.saved_hash = hash;
+                self.editor
+                    .replace_active(text.split('\n').map(str::to_owned).collect());
+                self.editor.saved_hash = hash;
                 self.cursor.0 = self.cursor.0.min(self.editor.len().saturating_sub(1));
                 self.cursor.1 = 0;
             }
@@ -26727,7 +26799,7 @@ impl AppState {
                 .ok_or("missing destination position")?
                 .parse::<u32>()?;
             self.save()?;
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save conflict; deleted-scene recovery was not started".into());
             }
             let restored = self
@@ -26788,8 +26860,8 @@ impl AppState {
             let id = story_core::SnapshotId(rest.parse()?);
             let (_, hash) = self.app.load_scene_text(scene)?;
             let new = self.app.restore_snapshot(scene, id, &hash)?;
-            self.saved_hash = new;
-            self.dirty = false;
+            self.editor.saved_hash = new;
+            self.editor.dirty = false;
             self.message = "Snapshot restored; prior text was snapshotted".into();
         } else if let Some(rest) = cmd.strip_prefix("restore-lines ") {
             let (id,ranges)=rest.split_once(' ').ok_or("use restore-lines <snapshot> <current-start>:<current-end> <snapshot-start>:<snapshot-end>")?;
@@ -26810,7 +26882,7 @@ impl AppState {
                 .ok_or("select a scene first")?;
             let id = story_core::SnapshotId(id.parse()?);
             let (_, hash) = self.app.load_scene_text(scene)?;
-            self.saved_hash = self.app.restore_snapshot_lines(
+            self.editor.saved_hash = self.app.restore_snapshot_lines(
                 scene,
                 id,
                 &hash,
@@ -26821,7 +26893,7 @@ impl AppState {
                     snapshot_end: se.parse()?,
                 },
             )?;
-            self.dirty = false;
+            self.editor.dirty = false;
             self.message = "Selected lines restored; prior text was snapshotted".into();
         } else if cmd == "annotations" {
             let id = self
@@ -27672,7 +27744,7 @@ impl AppState {
                 );
             }
         } else if cmd == "grammar-check" || cmd.starts_with("grammar-check ") {
-            if self.dirty {
+            if self.editor.dirty {
                 return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
             }
             let scope = cmd.split_whitespace().nth(1).unwrap_or("current");
@@ -28671,7 +28743,7 @@ impl AppState {
             }
             self.search_location_index = self.search_locations.len().saturating_sub(1);
             if let Some((scene, title, _)) = found.first() {
-                if self.dirty && self.editing_scene != Some(*scene) {
+                if self.editor.dirty && self.editing_scene != Some(*scene) {
                     self.message = format!(
                         "{} matches found; save the current scene before navigating to {title}",
                         self.search_locations.len()
@@ -28719,7 +28791,7 @@ impl AppState {
                 .pending_replace
                 .clone()
                 .ok_or("run replace-preview before replace-apply")?;
-            if self.dirty
+            if self.editor.dirty
                 && self
                     .editing_scene
                     .is_some_and(|scene| targets.iter().any(|target| target.scene == scene))
@@ -28730,7 +28802,7 @@ impl AppState {
                         .into(),
                 );
             }
-            if self.dirty && self.assembly_draft.is_some() {
+            if self.editor.dirty && self.assembly_draft.is_some() {
                 return Err(
                     "save the dirty assembly buffer before applying a replacement preview".into(),
                 );
@@ -28895,15 +28967,16 @@ impl AppState {
                 && let Some((target, hash)) =
                     applied.iter().find(|(target, _)| target.scene == active)
             {
-                self.editor = target.proposed.split('\n').map(str::to_owned).collect();
+                self.editor
+                    .replace_active(target.proposed.split('\n').map(str::to_owned).collect());
                 if self.editor.is_empty() {
                     self.editor.push(String::new());
                 }
-                self.saved_hash = hash.clone();
-                self.dirty = false;
+                self.editor.saved_hash = hash.clone();
+                self.editor.dirty = false;
             }
-            self.undo_stack.clear();
-            self.redo_stack.clear();
+            self.editor.undo_stack.clear();
+            self.editor.redo_stack.clear();
             self.pending_replace = None;
             self.message =
                 format!("Applied {replacements} replacement(s) to {changed_files} scene(s)");
@@ -28939,12 +29012,13 @@ impl AppState {
                     changed += 1;
                     replacements += count;
                     if self.editing_scene == Some(record.scene.id) {
-                        self.editor = updated.split('\n').map(str::to_owned).collect();
+                        self.editor
+                            .replace_active(updated.split('\n').map(str::to_owned).collect());
                         if self.editor.is_empty() {
                             self.editor.push(String::new());
                         }
-                        self.dirty = false;
-                        self.saved_hash = saved_hash;
+                        self.editor.dirty = false;
+                        self.editor.saved_hash = saved_hash;
                     }
                 }
             }
@@ -28982,15 +29056,15 @@ impl AppState {
             challenge.destination_scene,
         )?;
         self.active_challenge = None;
-        self.editor = challenge.previous_editor;
+        self.editor.replace_active(challenge.previous_editor);
         self.cursor = challenge.previous_cursor;
-        self.dirty = challenge.previous_dirty;
+        self.editor.dirty = challenge.previous_dirty;
         self.editing_scene = challenge.previous_scene;
-        self.saved_hash = challenge.previous_hash;
+        self.editor.saved_hash = challenge.previous_hash;
         self.editor_selection = challenge.previous_selection;
         self.workspace = challenge.previous_workspace;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.editor.undo_stack.clear();
+        self.editor.redo_stack.clear();
         let success = outcome == "success";
         let seconds_remaining = challenge
             .deadline
@@ -29028,14 +29102,15 @@ impl AppState {
         self.push_undo();
         let (updated, selection) =
             story_core::run_edit_macro(&self.editor.join("\n"), selection, operations)?;
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         if let Some((row, column)) = editor_position_from_byte(&updated, selection.end) {
             self.cursor = (row, column);
         }
-        self.dirty = true;
+        self.editor.dirty = true;
         Ok(())
     }
     fn macro_selection(&self) -> std::ops::Range<usize> {
@@ -29093,7 +29168,7 @@ impl AppState {
         Ok(())
     }
     fn insert(&mut self, ch: char) {
-        let was_dirty = self.dirty;
+        let was_dirty = self.editor.dirty;
         self.last_yank = None;
         let insertion = if ch == '\t' && self.editor_preferences.indentation == "spaces" {
             " ".repeat(self.editor_preferences.indent_width)
@@ -29114,7 +29189,7 @@ impl AppState {
         } else if ch == '\t' {
             self.expand_text_before_cursor("tab", &insertion, false);
         }
-        if !was_dirty && self.dirty {
+        if !was_dirty && self.editor.dirty {
             self.record_tutorial_action("write");
         }
         if let Some(challenge) = &mut self.active_challenge {
@@ -29189,23 +29264,24 @@ impl AppState {
                 .as_mut()
                 .expect("challenge remains active")
                 .words_deleted = previous_deleted.saturating_add(removed);
-            self.editor = after.lines().map(str::to_owned).collect();
+            self.editor
+                .replace_active(after.lines().map(str::to_owned).collect());
             if self.editor.is_empty() {
                 self.editor.push(String::new());
             }
             self.cursor =
                 editor_position_from_byte(&self.editor.join("\n"), self.editor.join("\n").len())
                     .unwrap_or((0, 0));
-            self.dirty = true;
-            self.undo_stack.clear();
-            self.redo_stack.clear();
+            self.editor.dirty = true;
+            self.editor.undo_stack.clear();
+            self.editor.redo_stack.clear();
             self.message = format!(
                 "Kamikaze removed {deleted} word(s) after {idle_seconds}s idle. Penalties cannot be undone during the challenge."
             );
         } else {
             self.message = "Kamikaze is armed; the isolated draft is empty".into();
         }
-        Ok(self.dirty)
+        Ok(self.editor.dirty)
     }
     fn pause_challenge_inactivity(&mut self) {
         if let Some(challenge) = &mut self.active_challenge {
@@ -29297,7 +29373,8 @@ impl AppState {
         let before = original.clone();
         let mut updated = original;
         updated.replace_range(start..token_end, &replacement);
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
@@ -29306,7 +29383,7 @@ impl AppState {
         {
             self.cursor = (row, column);
         }
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&before);
         true
     }
@@ -29326,14 +29403,15 @@ impl AppState {
         }
         self.push_undo();
         updated.insert_str(at, insertion);
-        self.editor = updated.lines().map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.lines().map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         if let Some((row, column)) = editor_position_from_byte(&updated, at + insertion.len()) {
             self.cursor = (row, column);
         }
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&before);
         Ok(())
     }
@@ -29410,14 +29488,15 @@ impl AppState {
         }
 
         self.push_undo();
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         let selection_start = editor_position_from_byte(&updated, start)
             .ok_or("formatted selection start is not a grapheme boundary")?;
         let selection_end = editor_position_from_byte(&updated, end)
             .ok_or("formatted selection end is not a grapheme boundary")?;
         self.editor_selection = Some(selection_start);
         self.cursor = selection_end;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&source);
         self.message = format!("{label} formatting updated · manuscript stored as Markdown");
         Ok(())
@@ -29482,14 +29561,15 @@ impl AppState {
         let mut updated = source;
         updated.replace_range(start..end, replacement);
         self.push_undo();
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
         self.cursor =
             editor_position_from_byte(&updated, start + replacement.len()).unwrap_or((0, 0));
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&before);
         self.message = format!("{label} · Undo available");
     }
@@ -29565,7 +29645,8 @@ impl AppState {
         }
         let before = source;
         self.push_undo();
-        self.editor = updated.split('\n').map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.split('\n').map(str::to_owned).collect());
         self.cursor = editor_position_from_byte(
             &updated,
             cursor_byte.saturating_add_signed(delta_before_cursor),
@@ -29578,7 +29659,7 @@ impl AppState {
             )
             .or(Some(self.cursor));
         }
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&before);
         self.message = if indent {
             "Paragraph indented · Undo available"
@@ -29744,13 +29825,14 @@ impl AppState {
                         .unwrap_or((0, 0))
                 })
                 .collect::<Vec<_>>();
-            self.editor = updated.lines().map(str::to_owned).collect();
+            self.editor
+                .replace_active(updated.lines().map(str::to_owned).collect());
             if self.editor.is_empty() {
                 self.editor.push(String::new());
             }
             self.cursor = mapped[0];
             self.extra_cursors = mapped.into_iter().skip(1).collect();
-            self.dirty = true;
+            self.editor.dirty = true;
             return;
         }
         let insertion_at = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
@@ -29775,7 +29857,7 @@ impl AppState {
         let byte = grapheme_byte(line, col);
         line.insert(byte, ch);
         self.cursor.1 = grapheme_count(&line[..byte + ch.len_utf8()]);
-        self.dirty = true;
+        self.editor.dirty = true;
         if let Some(original) = original.as_deref() {
             self.update_narrowed_passage(original);
         }
@@ -29807,7 +29889,7 @@ impl AppState {
             let start = grapheme_byte(line, col - 1);
             line.replace_range(start..end, "");
             self.cursor.1 -= 1;
-            self.dirty = true;
+            self.editor.dirty = true;
             self.update_narrowed_passage(&original);
         } else if row > 0 {
             let original = self.editor.join("\n");
@@ -29820,7 +29902,7 @@ impl AppState {
             self.cursor.1 = grapheme_count(&self.editor[self.cursor.0]);
             let destination_row = self.cursor.0;
             self.editor[destination_row].push_str(&tail);
-            self.dirty = true;
+            self.editor.dirty = true;
             self.update_narrowed_passage(&original);
         }
     }
@@ -29851,7 +29933,7 @@ impl AppState {
             let start = grapheme_byte(line, col);
             let end = grapheme_byte(line, col + 1);
             line.replace_range(start..end, "");
-            self.dirty = true;
+            self.editor.dirty = true;
             self.update_narrowed_passage(&original);
         } else if row + 1 < self.editor.len() {
             let original = self.editor.join("\n");
@@ -29861,7 +29943,7 @@ impl AppState {
             }
             let tail = self.editor.remove(row + 1);
             self.editor[row].push_str(&tail);
-            self.dirty = true;
+            self.editor.dirty = true;
             self.update_narrowed_passage(&original);
         }
     }
@@ -29938,7 +30020,7 @@ impl AppState {
         let tail = line.split_off(byte);
         self.editor.insert(row + 1, tail);
         self.cursor = (row + 1, 0);
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&original);
     }
     fn selection_bounds(&self) -> Option<((usize, usize), (usize, usize))> {
@@ -29985,7 +30067,7 @@ impl AppState {
         if self.delete_selection() {
             self.message = "Selection cut · Undo restores it".into();
         } else {
-            self.undo_stack.pop();
+            self.editor.undo_stack.pop();
             self.message = "Selection is outside the active editing range".into();
         }
         Ok(())
@@ -30129,7 +30211,7 @@ impl AppState {
         self.push_undo();
         self.paste_text(text);
         if self.editor.join("\n") == before {
-            self.undo_stack.pop();
+            self.editor.undo_stack.pop();
             self.message = "Text could not be inserted at the current editing position".into();
             false
         } else {
@@ -30241,7 +30323,7 @@ impl AppState {
         if self.delete_selection() {
             self.message = "Selection deleted · Undo restores it".into();
         } else {
-            self.undo_stack.pop();
+            self.editor.undo_stack.pop();
             self.message = "Selection is outside the active editing range".into();
         }
     }
@@ -30674,7 +30756,7 @@ impl AppState {
         }
         self.cursor = (start_row, start_col);
         self.editor_selection = None;
-        self.dirty = true;
+        self.editor.dirty = true;
         self.update_narrowed_passage(&original);
         true
     }
@@ -30948,7 +31030,8 @@ impl AppState {
                     .unwrap_or((0, 0))
             })
             .collect::<Vec<_>>();
-        self.editor = updated.lines().map(str::to_owned).collect();
+        self.editor
+            .replace_active(updated.lines().map(str::to_owned).collect());
         if self.editor.is_empty() {
             self.editor.push(String::new());
         }
@@ -30960,35 +31043,37 @@ impl AppState {
             .collect();
         self.extra_cursors.sort_unstable();
         self.extra_cursors.dedup();
-        self.dirty = true;
+        self.editor.dirty = true;
         true
     }
     fn push_undo(&mut self) {
         const MAX_UNDO_STEPS: usize = 100;
-        self.undo_stack.push(EditorSnapshot {
-            lines: self.editor.clone(),
+        let snapshot = EditorSnapshot {
+            lines: self.editor.to_vec(),
             cursor: self.cursor,
             selection: self.editor_selection,
             narrowed_passage: self.narrowed_passage,
-        });
-        if self.undo_stack.len() > MAX_UNDO_STEPS {
-            self.undo_stack.remove(0);
+        };
+        self.editor.undo_stack.push(snapshot);
+        if self.editor.undo_stack.len() > MAX_UNDO_STEPS {
+            self.editor.undo_stack.remove(0);
         }
-        self.redo_stack.clear();
+        self.editor.redo_stack.clear();
     }
     fn undo_edit(&mut self) {
-        if let Some(previous) = self.undo_stack.pop() {
-            self.redo_stack.push(EditorSnapshot {
-                lines: self.editor.clone(),
+        if let Some(previous) = self.editor.undo_stack.pop() {
+            let snapshot = EditorSnapshot {
+                lines: self.editor.to_vec(),
                 cursor: self.cursor,
                 selection: self.editor_selection,
                 narrowed_passage: self.narrowed_passage,
-            });
-            self.editor = previous.lines;
+            };
+            self.editor.redo_stack.push(snapshot);
+            self.editor.replace_active(previous.lines);
             self.cursor = previous.cursor;
             self.editor_selection = previous.selection;
             self.narrowed_passage = previous.narrowed_passage;
-            self.dirty = true;
+            self.editor.dirty = true;
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
             match self.app.restore_structural_subtree(removal_id) {
@@ -31005,18 +31090,19 @@ impl AppState {
         }
     }
     fn redo_edit(&mut self) {
-        if let Some(next) = self.redo_stack.pop() {
-            self.undo_stack.push(EditorSnapshot {
-                lines: self.editor.clone(),
+        if let Some(next) = self.editor.redo_stack.pop() {
+            let snapshot = EditorSnapshot {
+                lines: self.editor.to_vec(),
                 cursor: self.cursor,
                 selection: self.editor_selection,
                 narrowed_passage: self.narrowed_passage,
-            });
-            self.editor = next.lines;
+            };
+            self.editor.undo_stack.push(snapshot);
+            self.editor.replace_active(next.lines);
             self.cursor = next.cursor;
             self.editor_selection = next.selection;
             self.narrowed_passage = next.narrowed_passage;
-            self.dirty = true;
+            self.editor.dirty = true;
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
             match self.app.redo_structural_removal(removal_id) {
@@ -31070,7 +31156,7 @@ impl AppState {
     }
 
     fn request_revision_hunk_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err("save the current manuscript buffer before restoring a revision".into());
         }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
@@ -31101,7 +31187,7 @@ impl AppState {
     }
 
     fn confirm_revision_hunk_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err("save the current manuscript buffer before restoring a revision".into());
         }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
@@ -31116,8 +31202,9 @@ impl AppState {
             .restore_snapshot_lines(scene, snapshot, &expected_hash, hunk.selection)?;
         if self.editing_scene == Some(scene) {
             let (text, hash) = self.app.load_scene_text(scene)?;
-            self.editor = text.split('\n').map(str::to_owned).collect();
-            self.saved_hash = hash;
+            self.editor
+                .replace_active(text.split('\n').map(str::to_owned).collect());
+            self.editor.saved_hash = hash;
             self.cursor = (0, 0);
             self.editor_selection = None;
         }
@@ -31131,7 +31218,7 @@ impl AppState {
     }
 
     fn request_revision_document_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err("save the current manuscript buffer before restoring a revision".into());
         }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
@@ -31158,7 +31245,7 @@ impl AppState {
     }
 
     fn confirm_revision_document_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.dirty {
+        if self.editor.dirty {
             return Err("save the current manuscript buffer before restoring a revision".into());
         }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
@@ -31167,8 +31254,9 @@ impl AppState {
         self.app.restore_snapshot(scene, snapshot, &expected_hash)?;
         if self.editing_scene == Some(scene) {
             let (text, saved_hash) = self.app.load_scene_text(scene)?;
-            self.editor = text.split('\n').map(str::to_owned).collect();
-            self.saved_hash = saved_hash;
+            self.editor
+                .replace_active(text.split('\n').map(str::to_owned).collect());
+            self.editor.saved_hash = saved_hash;
             self.cursor = (0, 0);
             self.editor_selection = None;
         }
@@ -31658,7 +31746,7 @@ fn run(
                         s.persist_challenge_draft()?;
                     }
                     let now = Instant::now();
-                    if s.dirty {
+                    if s.editor.has_dirty_manuscript_buffers() {
                         let maximum =
                             *autosave_max_deadline.get_or_insert(now + Duration::from_secs(2));
                         autosave_deadline = Some((now + Duration::from_millis(500)).min(maximum));
@@ -31698,7 +31786,7 @@ fn run(
                         s.persist_challenge_draft()?;
                     }
                     let now = Instant::now();
-                    if s.dirty {
+                    if s.editor.has_dirty_manuscript_buffers() {
                         let maximum =
                             *autosave_max_deadline.get_or_insert(now + Duration::from_secs(2));
                         autosave_deadline = Some((now + Duration::from_millis(500)).min(maximum));
@@ -31739,11 +31827,11 @@ fn run(
         s.tick_challenge()?;
         if autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             autosave_deadline = None;
-            if let Err(error) = s.save() {
+            if let Err(error) = s.save_all_dirty_buffers() {
                 autosave_max_deadline = Some(Instant::now() + Duration::from_secs(2));
                 s.message =
                     format!("Autosave failed; in-memory text remains open and unsaved: {error}");
-            } else if s.dirty {
+            } else if s.editor.has_dirty_manuscript_buffers() {
                 autosave_max_deadline = Some(Instant::now() + Duration::from_secs(2));
                 s.message = format!(
                     "Autosave could not save this buffer. Your in-memory text remains open and unsaved. Press q for safe quit choices or Ctrl+S to retry. {}",
@@ -33012,23 +33100,17 @@ fn draw_manual_pane_layout(
             );
             continue;
         };
-        let shared_scene = pane.shared_scene && pane.scene_id == state.editing_scene;
-        let shared_content_unit = state
-            .editing_content_unit
-            .is_some_and(|unit| pane.source_key == format!("content-unit:{unit}"));
-        let shared_document = shared_scene || shared_content_unit;
         let focused = pane_id == layout.focused();
         let pane_workspace = pane.workspace;
-        let scratch_buffer = pane.source_key.starts_with("scratch-buffer:");
         let pane_content = if pane_workspace != Workspace::Editor {
             workspace_reference_text(state, pane_workspace)
+        } else if let Some(buffer) = state.editor.get_buffer(&pane.source_key) {
+            buffer.join("\n")
         } else {
             pane.content.clone()
         };
         let lines = if pane_workspace != Workspace::Editor {
             pane_content.lines().map(str::to_owned).collect::<Vec<_>>()
-        } else if (focused && scratch_buffer) || shared_document {
-            state.editor.clone()
         } else {
             pane_content.lines().map(str::to_owned).collect()
         };
@@ -33050,9 +33132,7 @@ fn draw_manual_pane_layout(
                     } else {
                         pane.cursor.0
                     };
-                    let prefix = if (shared_document || (focused && scratch_buffer))
-                        && row == focused_cursor
-                    {
+                    let prefix = if focused && row == focused_cursor {
                         "> "
                     } else {
                         "  "
@@ -33392,7 +33472,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 s.cursor
             };
-        let mention_ranges = (!s.dirty)
+        let mention_ranges = (!s.editor.dirty)
             .then_some(s.editing_scene)
             .flatten()
             .and_then(|scene| s.app.list_scene_mentions(scene).ok())
@@ -33432,7 +33512,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 )
             } else {
                 let lines = if shared_scene {
-                    s.editor.clone()
+                    s.editor.to_vec()
                 } else {
                     reference.content.lines().map(str::to_owned).collect()
                 };
@@ -33828,7 +33908,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && reference.scene_id == s.editing_scene
                 && s.assembly_draft.is_none();
             let lines = if is_shared_scene {
-                s.editor.clone()
+                s.editor.to_vec()
             } else {
                 reference.content.lines().map(str::to_owned).collect()
             };
@@ -33929,7 +34009,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     reference.cursor
                 };
                 let reference_lines = if is_shared_scene {
-                    s.editor.clone()
+                    s.editor.to_vec()
                 } else {
                     reference.content.lines().map(str::to_owned).collect()
                 };
@@ -34500,7 +34580,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
                     " Active:{focus} · {} · Save {} · {tutorial}",
-                    if s.dirty {
+                    if s.editor.dirty {
                         "UNSAVED"
                     } else if s.temporary_project {
                         "temporary · not saved to a project folder"
@@ -34512,7 +34592,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 format!(
                     " Active:{focus} · {} · Save {} · Menu {} · Help {} · {pane_hint}",
-                    if s.dirty {
+                    if s.editor.dirty {
                         "UNSAVED"
                     } else if s.temporary_project {
                         "temporary · not saved to a project folder"
@@ -34548,7 +34628,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 format!(
                     " {tutorial} · Ctrl+/ Menu · {} · {}{}",
                     workspace_action_hint(s),
-                    if s.dirty {
+                    if s.editor.dirty {
                         "unsaved"
                     } else if s.temporary_project {
                         "temporary · File > Save Project chooses a permanent location"
@@ -34578,7 +34658,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     } else {
                         s.message.clone()
                     },
-                    if s.dirty {
+                    if s.editor.dirty {
                         "[UNSAVED]"
                     } else if s.temporary_project {
                         "[TEMPORARY]"
@@ -34596,7 +34676,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     "navigation"
                 };
-                let save_state = if s.dirty {
+                let save_state = if s.editor.dirty {
                     "unsaved"
                 } else if s.temporary_project {
                     "temporary"
@@ -34651,7 +34731,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 || s.message.starts_with("Autosave could not save")
             {
                 ("[SAVE FAILED]", Color::Red)
-            } else if s.dirty {
+            } else if s.editor.has_dirty_buffers() {
                 ("[UNSAVED]", Color::Yellow)
             } else if s.temporary_project {
                 ("[TEMPORARY]", Color::Yellow)
@@ -35526,7 +35606,7 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
         format!(
             "Save: {} · current buffer is {}",
             effective_shortcut_label(state, "file.save", "Ctrl+S"),
-            if state.dirty { "unsaved" } else { "saved" }
+            if state.editor.dirty { "unsaved" } else { "saved" }
         ),
         format!(
         "Quit: {} · in the manuscript editor, q is text; Esc returns to navigation",
@@ -43267,11 +43347,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if tutorial_has_focus
         && s.menu.is_none()
         && k.code == KeyCode::Esc
-        && tutorial_next_action(s) == Some("return")
         && s.workspace == Workspace::Editor
     {
-        // At this point Esc is the lesson action, so let the editor return to
-        // Outline instead of treating the same key as Pause.
+        // Esc remains the editor's normal return command while a tutorial
+        // card is visible. The card must not turn a universal workspace
+        // navigation key into a pause command.
     } else if tutorial_has_focus && s.menu.is_none() && k.code == KeyCode::Esc {
         s.help_panel = None;
         s.message = "Tutorial paused · Help > Resume Tutorial returns to this step".into();
@@ -43645,9 +43725,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 if preview.proposed != preview.source {
                     let snapshot = if preview.ranges.len() > 1 {
-                        if s.dirty {
+                        if s.editor.dirty {
                             s.save()?;
-                            if s.dirty {
+                            if s.editor.dirty {
                                 s.message = "Multi-selection replacement cancelled because the source could not be saved safely".into();
                                 return Ok(false);
                             }
@@ -43658,7 +43738,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         None
                     };
                     s.push_undo();
-                    s.editor = preview.proposed.lines().map(str::to_owned).collect();
+                    s.editor
+                        .replace_active(preview.proposed.lines().map(str::to_owned).collect());
                     if s.editor.is_empty() {
                         s.editor.push(String::new());
                     }
@@ -43667,7 +43748,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         editor_position_from_byte(&preview.proposed, first.start).unwrap_or((0, 0));
                     s.editor_selection = None;
                     s.extra_cursors.clear();
-                    s.dirty = true;
+                    s.editor.dirty = true;
                     s.update_narrowed_passage(&preview.source);
                     s.message = format!(
                         "Applied {} exact match replacements as one undoable edit{}",
@@ -43791,8 +43872,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.message = format!("Project remains open; it was not saved: {error}");
                         }
                     } else {
-                        match s.save() {
-                            Ok(()) if !s.dirty => {
+                        match s.save_all_dirty_buffers() {
+                            Ok(()) if !s.editor.has_dirty_buffers() => {
                                 s.mode = None;
                                 s.prompt.clear();
                                 if let Some(target) = s.pending_project_open.take() {
@@ -43823,7 +43904,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('d' | 'D') => {
-                    s.dirty = false;
+                    s.editor.discard_dirty_buffers();
                     s.mode = None;
                     s.prompt.clear();
                     if let Some(target) = s.pending_project_open.take() {
@@ -44161,19 +44242,22 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                     &text, &findings, &ranges,
                                 )?;
                             }
-                            s.editor = text.split('\n').map(str::to_owned).collect();
+                            s.editor
+                                .replace_active(text.split('\n').map(str::to_owned).collect());
                             if normalised > 0 {
-                                s.editor = adopted.split('\n').map(str::to_owned).collect();
+                                s.editor.replace_active(
+                                    adopted.split('\n').map(str::to_owned).collect(),
+                                );
                             }
                             if s.editor.is_empty() {
                                 s.editor.push(String::new());
                             }
-                            s.saved_hash = hash;
+                            s.editor.saved_hash = hash;
                             s.cursor = (0, 0);
                             s.editor_selection = None;
-                            s.undo_stack.clear();
-                            s.redo_stack.clear();
-                            s.dirty = normalised > 0;
+                            s.editor.undo_stack.clear();
+                            s.editor.redo_stack.clear();
+                            s.editor.dirty = normalised > 0;
                             s.mode = None;
                             s.message = if normalised > 0 {
                                 format!(
@@ -44243,15 +44327,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         }
                         return Ok(false);
                     }
-                    if let Err(error) = s.save() {
+                    if let Err(error) = s.save_all_dirty_buffers() {
                         s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
-                            "Save failed. The on-disk manuscript was not replaced and your in-memory text is still unsaved: {error}. Review the versions, save a separate recovery copy, retry, discard and quit, or return to editing. {}",
+                            "Save failed: your changes were not saved, the on-disk manuscript was not replaced, and your in-memory text is still unsaved: {error}. Review the versions, save a separate recovery copy, retry, discard and quit, or return to editing. {}",
                             s.save_conflict_context()
                         );
                         return Ok(false);
                     }
-                    if s.dirty {
+                    if s.editor.has_dirty_buffers() {
                         let reason = s.message.clone();
                         s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
@@ -44264,6 +44348,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(true);
                 }
                 KeyCode::Char('d' | 'D') => {
+                    s.editor.discard_dirty_buffers();
                     if let Err(error) = mark_staged_project_for_discard(s.app.project_root()) {
                         s.message = format!(
                             "Temporary project was not discarded; it remains available for recovery: {error}"
@@ -45041,7 +45126,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.message = "Choose whether to keep the isolated challenge draft".into();
             return Ok(false);
         }
-        if s.dirty {
+        if s.editor.dirty {
             s.mode = Some('q');
             s.prompt = "Save and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into();
             s.message = "Choose how to leave the current unsaved text".into();
@@ -45148,7 +45233,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             && !k.modifiers.contains(KeyModifiers::SHIFT)
             && k.code == KeyCode::Char('z')
         {
-            if s.undo_stack.is_empty() && load_replace_undo(s.app.project_root())?.is_some() {
+            if s.editor.undo_stack.is_empty() && load_replace_undo(s.app.project_root())?.is_some()
+            {
                 if let Err(error) = s.undo_last_scoped_replace() {
                     s.message = error.to_string();
                 }
@@ -46967,14 +47053,14 @@ mod tests {
             KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
 
         state
             .dispatch_registered_command_id("file.close-project")
             .unwrap();
         assert_eq!(state.mode, Some('X'));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert_eq!(state.app.get_project().unwrap().title, "Novel");
 
         state
@@ -46986,7 +47072,7 @@ mod tests {
         )
         .unwrap();
         assert!(state.temporary_project);
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         let reopened = WriterApp::open_project(&project_path).unwrap();
         assert_eq!(reopened.load_scene_text(scene).unwrap().0, "Saved prose.");
     }
@@ -47232,7 +47318,7 @@ mod tests {
         let app =
             WriterApp::create_project(current_root.path().join("Current"), "Current").unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.dirty = true;
+        state.editor.dirty = true;
         state.mode = Some(':');
         state.prompt = format!("open-project {}", target_path.display());
 
@@ -47296,9 +47382,9 @@ mod tests {
         for ch in "Argument with evidence.".chars() {
             state.insert(ch);
         }
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         state.save().unwrap();
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert_eq!(
             state.app.load_content_unit_text(unit).unwrap().0,
             "Argument with evidence."
@@ -47769,8 +47855,10 @@ mod tests {
         let body = state.app.get_content_unit(prose).unwrap();
         assert_eq!(body.parent_id, Some(empty));
         assert_eq!(body.kind, story_core::ContentUnitKind::ChapterBody);
-        state.editor = vec!["Direct prose begins here.".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Direct prose begins here.".into()]);
+        state.editor.dirty = true;
         state.save().unwrap();
         assert_eq!(state.app.load_scene_text(previous_scene).unwrap().0, "");
         assert_eq!(
@@ -50171,7 +50259,7 @@ mod tests {
         .unwrap();
         assert!(state.command_palette.is_none());
         assert_eq!(state.editor.join("\n"), ":");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -50463,7 +50551,7 @@ mod tests {
         );
         state.prompt = "challenge-start 10 60 kamikaze".into();
         state.command().unwrap();
-        state.editor = vec!["one two three".into()];
+        state.editor.replace_active(vec!["one two three".into()]);
         state.cursor = (0, 13);
         for remaining in [1, 0] {
             state.active_challenge.as_mut().unwrap().last_activity =
@@ -50606,7 +50694,7 @@ mod tests {
             "{words} retained; {deleted} lost"
         );
         assert_eq!(render_challenge_taunt("{words}/{deleted}", 9, 4), "9/4");
-        state.editor = vec!["one two three".into()];
+        state.editor.replace_active(vec!["one two three".into()]);
         state.active_challenge.as_mut().unwrap().last_activity =
             Instant::now() - Duration::from_secs(11);
         state.tick_challenge().unwrap();
@@ -50626,7 +50714,7 @@ mod tests {
         let mut state = AppState::new(project, default_bindings());
         state.prompt = format!("challenge-start 100 600 pressure scene={scene}");
         state.command().unwrap();
-        state.editor = vec!["한국어".into()];
+        state.editor.replace_active(vec!["한국어".into()]);
         state.persist_challenge_draft().unwrap();
         let challenge_id = state.active_challenge.as_ref().unwrap().id.clone();
         drop(state);
@@ -50741,7 +50829,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(project, default_bindings());
-        state.editor = vec!["ab".into(), "cd".into()];
+        state.editor.replace_active(vec!["ab".into(), "cd".into()]);
         state.cursor = (0, 1);
         state.prompt = "cursor-add 1 1".into();
         state.command().unwrap();
@@ -50996,8 +51084,8 @@ mod tests {
         let scene = project.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(project, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["word".into()];
-        state.dirty = true;
+        state.editor.replace_active(vec!["word".into()]);
+        state.editor.dirty = true;
         state
             .macros
             .insert("trim".into(), vec![story_core::EditMacroOp::Backspace]);
@@ -51070,7 +51158,7 @@ mod tests {
             .mappings
             .insert("%USER%".into(), "personal dictionary".into());
 
-        state.editor = vec!["%DWAP%".into()];
+        state.editor.replace_active(vec!["%DWAP%".into()]);
         state.cursor = (0, 6);
         state.push_undo();
         state.insert(' ');
@@ -51078,41 +51166,41 @@ mod tests {
         state.undo_edit();
         assert_eq!(state.editor, ["%DWAP%"]);
 
-        state.editor = vec!["word%D%".into()];
+        state.editor.replace_active(vec!["word%D%".into()]);
         state.cursor = (0, 7);
         state.push_undo();
         state.insert(' ');
         assert_eq!(state.editor, ["word%D% "]);
 
-        state.editor = vec!["%D%".into()];
+        state.editor.replace_active(vec!["%D%".into()]);
         state.cursor = (0, 3);
         state.paste_text(" ");
         assert_eq!(state.editor, ["%D% "]);
 
-        state.editor = vec!["%D%".into()];
+        state.editor.replace_active(vec!["%D%".into()]);
         state.cursor = (0, 3);
         state.push_undo();
         state.insert('\t');
         assert_eq!(state.editor, ["short\t"]);
 
-        state.editor = vec!["%USER%".into()];
+        state.editor.replace_active(vec!["%USER%".into()]);
         state.cursor = (0, 6);
         state.insert(' ');
         assert_eq!(state.editor, ["personal dictionary "]);
 
         state.user_text_expansion.enabled = false;
-        state.editor = vec!["%USER%".into()];
+        state.editor.replace_active(vec!["%USER%".into()]);
         state.cursor = (0, 6);
         state.insert(' ');
         assert_eq!(state.editor, ["%USER% "]);
         state.user_text_expansion.enabled = true;
 
-        state.editor = vec!["%D%".into()];
+        state.editor.replace_active(vec!["%D%".into()]);
         state.cursor = (0, 3);
         assert!(state.expand_text_before_cursor("", "", true));
         assert_eq!(state.editor, ["short"]);
 
-        state.editor = vec!["%DWAP%".into()];
+        state.editor.replace_active(vec!["%DWAP%".into()]);
         state.cursor = (0, 6);
         state.enter();
         assert_eq!(state.editor, ["Department of Work and Pensions", ""]);
@@ -51252,7 +51340,7 @@ mod tests {
         let mut state = AppState::new(project, default_bindings());
         state.remember_kill("first passage".into()).unwrap();
         state.remember_kill("second passage".into()).unwrap();
-        state.editor = vec!["Before: ".into()];
+        state.editor.replace_active(vec!["Before: ".into()]);
         state.cursor = (0, 8);
         state.insert_kill_ring_entry(0).unwrap();
         assert_eq!(state.editor, ["Before: second passage"]);
@@ -51286,14 +51374,16 @@ mod tests {
             .execute_legacy_palette_command("editor-preferences indent-width 2")
             .unwrap();
         state.open_scene(scene).unwrap();
-        state.editor = vec!["first".into(), "second".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["first".into(), "second".into()]);
+        state.editor.dirty = true;
         state.save().unwrap();
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "first\r\nsecond"
         );
-        state.editor = vec![String::new()];
+        state.editor.replace_active(vec![String::new()]);
         state.cursor = (0, 0);
         state.insert('\t');
         assert_eq!(state.editor, ["  "]);
@@ -51436,7 +51526,7 @@ mod tests {
         let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(project, default_bindings());
         state.switch(Workspace::Editor);
-        state.editor = vec!["abc".into()];
+        state.editor.replace_active(vec!["abc".into()]);
         state.cursor = (0, 3);
         state.prompt = "macro-record replace-last".into();
         state.command().unwrap();
@@ -51456,7 +51546,7 @@ mod tests {
             ]
         );
 
-        state.editor = vec!["def".into()];
+        state.editor.replace_active(vec!["def".into()]);
         state.cursor = (0, 3);
         state.editor_selection = None;
         state
@@ -51494,7 +51584,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(project, default_bindings());
-        state.editor = vec!["ab".into(), "cd".into()];
+        state.editor.replace_active(vec!["ab".into(), "cd".into()]);
         state.cursor = (0, 2);
         state.extra_cursors = vec![(1, 2)];
         state.move_editor_cursors(CursorMotion::Left, false);
@@ -51579,8 +51669,10 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["🙂 cat, cat and e\u{301} cat".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["🙂 cat, cat and e\u{301} cat".into()]);
+        state.editor.dirty = true;
         let original = state.editor.join("\n");
 
         state.prompt = "multi-replace-matches cat => feline".into();
@@ -51741,19 +51833,23 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.scenes = vec![(scene, "Scene".into(), SceneStatus::Idea, 0)];
-        state.editor = vec!["one two".into()];
+        state.editor.replace_active(vec!["one two".into()]);
         state.editing_scene = Some(scene);
         state
             .execute_legacy_palette_command("writing-stats on")
             .unwrap();
-        state.editor = vec!["one two three four".into()];
+        state
+            .editor
+            .replace_active(vec!["one two three four".into()]);
         state
             .execute_legacy_palette_command("writing-stats off")
             .unwrap();
         state
             .execute_legacy_palette_command("writing-stats on")
             .unwrap();
-        state.editor = vec!["one two three four five".into()];
+        state
+            .editor
+            .replace_active(vec!["one two three four five".into()]);
         state
             .execute_legacy_palette_command("writing-stats off")
             .unwrap();
@@ -52115,8 +52211,10 @@ mod tests {
                 .unwrap()
         );
         state.open_scene(scene).unwrap();
-        state.editor = vec!["Draft prose remains canonical.".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Draft prose remains canonical.".into()]);
+        state.editor.dirty = true;
         state.save().unwrap();
         assert!(state.message.contains("Story dates are optional"));
         assert!(!state.message.contains(&scene.to_string()));
@@ -53257,9 +53355,11 @@ mod tests {
         assert_eq!(state.pane_states.focused_id, second);
         assert_eq!(state.editing_scene, None);
         assert_eq!(state.editor.join("\n"), "");
-        state.editor = vec!["Scratch notes stay in pane two.".into()];
+        state
+            .editor
+            .replace_active(vec!["Scratch notes stay in pane two.".into()]);
         state.cursor = (0, 7);
-        state.dirty = true;
+        state.editor.dirty = true;
         state.save().unwrap();
 
         handle(&mut state, decoded_ctrl_backslash).unwrap();
@@ -53388,9 +53488,11 @@ mod tests {
             state.pane_states.get(second_pane).unwrap().source_key,
             format!("content-unit:{second}")
         );
-        state.editor = vec!["Second chapter edit.".into()];
+        state
+            .editor
+            .replace_active(vec!["Second chapter edit.".into()]);
         state.cursor = (0, 7);
-        state.dirty = true;
+        state.editor.dirty = true;
         state.save().unwrap();
 
         assert!(state.focus_manual_pane(1));
@@ -53415,14 +53517,17 @@ mod tests {
             KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
 
         // Open the same non-fiction document in a third pane. Edits and undo
         // belong to that document, while the two panes keep independent view
         // state. Focusing Pane 2 must not save/reload the shared live buffer.
         assert!(state.focus_manual_pane(third_pane));
         state.open_content_unit(second).unwrap();
-        assert!(state.dirty, "opening a peer view must retain unsaved prose");
+        assert!(
+            state.editor.dirty,
+            "opening a peer view must retain unsaved prose"
+        );
         assert_eq!(state.editor.join("\n"), "Second !chapter edit.");
         handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
         handle(
@@ -53431,13 +53536,13 @@ mod tests {
         )
         .unwrap();
         assert!(
-            state.dirty,
+            state.editor.dirty,
             "typing in the shared direct-prose buffer must mark the document dirty (editor={:?}, workspace={:?}, focused={})",
             state.editor, state.workspace, state.pane_states.focused_id
         );
         assert!(state.focus_manual_pane(second_pane));
         assert!(
-            state.dirty,
+            state.editor.dirty,
             "focus of the same document must preserve unsaved text"
         );
         assert_eq!(state.editor.join("\n"), "Second !chapter edit.X");
@@ -53688,7 +53793,9 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["one two".into(), "three".into()];
+        state
+            .editor
+            .replace_active(vec!["one two".into(), "three".into()]);
         state.cursor = (0, 2);
         state
             .execute_legacy_palette_command("keybinding-manager")
@@ -53739,7 +53846,9 @@ mod tests {
         let scene = app.create_scene(chapter, "Draft", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["Existing draft text".into()];
+        state
+            .editor
+            .replace_active(vec!["Existing draft text".into()]);
 
         let prefix = KeyEvent::new(KeyCode::Char('4'), KeyModifiers::CONTROL);
         assert_eq!(parse_shortcut(r"Ctrl+\").unwrap(), prefix);
@@ -53899,7 +54008,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "?");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -53919,7 +54028,7 @@ mod tests {
             .unwrap()
         );
         assert_eq!(state.editor.join("\n"), "q");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert_eq!(state.mode, None);
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
@@ -53981,8 +54090,8 @@ mod tests {
         let chapter = clean.app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = clean.app.create_scene(chapter, "Scene", 0).unwrap();
         clean.open_scene(scene).unwrap();
-        clean.editor = vec!["unsaved draft".into()];
-        clean.dirty = true;
+        clean.editor.replace_active(vec!["unsaved draft".into()]);
+        clean.editor.dirty = true;
         clean.quit_requested = false;
         assert!(
             !handle(
@@ -53993,7 +54102,7 @@ mod tests {
         );
         assert_eq!(clean.mode, Some('q'));
         assert!(clean.prompt.contains("Quit Without Saving"));
-        assert!(clean.dirty);
+        assert!(clean.editor.dirty);
         assert!(
             handle(
                 &mut clean,
@@ -54021,12 +54130,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec!["text".into()],
+            editor: DocumentBuffers::from(vec!["text".into()]),
             editing_scene: Some(scene),
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash,
-            dirty: true,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -54106,8 +54213,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -54165,6 +54270,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = saved_hash;
+        state.editor.dirty = true;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 4);
         state.scroll = 0;
         state.editor_selection = None;
@@ -54185,7 +54294,7 @@ mod tests {
         assert_eq!(state.editor, vec!["text/".to_owned()]);
         assert_eq!(state.cursor, (0, 5));
         assert_eq!(state.editor_selection, selection);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.menu.is_some());
         assert_eq!(
             state.command_disabled_reason(command_by_id("file.save").unwrap()),
@@ -54344,7 +54453,7 @@ mod tests {
         state.workspace = Workspace::PlanningBoards;
         state.selected = 0;
         state.mode = None;
-        state.dirty = false;
+        state.editor.dirty = false;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL),
@@ -54697,9 +54806,11 @@ mod tests {
         let saved_hash = app.load_scene_text(first).unwrap().1;
         let mut state = AppState::new(app, default_bindings());
         state.editing_scene = Some(first);
-        state.editor = vec!["A cat waits after an unsaved edit.".into()];
-        state.saved_hash = saved_hash;
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["A cat waits after an unsaved edit.".into()]);
+        state.editor.saved_hash = saved_hash;
+        state.editor.dirty = true;
         state
             .execute_legacy_palette_command("replace-preview normal all cat => fox")
             .unwrap();
@@ -54711,7 +54822,7 @@ mod tests {
                 .contains("save the dirty editor buffer")
         );
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "A cat waits.");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert_eq!(
             state.editor.join("\n"),
             "A cat waits after an unsaved edit."
@@ -54762,9 +54873,11 @@ mod tests {
         let saved_hash = app.load_scene_text(scene).unwrap().1;
         let mut state = AppState::new(app, default_bindings());
         state.editing_scene = Some(scene);
-        state.editor = vec!["A cat waits, and the new sentence remains.".into()];
-        state.saved_hash = saved_hash;
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["A cat waits, and the new sentence remains.".into()]);
+        state.editor.saved_hash = saved_hash;
+        state.editor.dirty = true;
         state
             .execute_legacy_palette_command("replace normal all cat => fox")
             .unwrap();
@@ -54777,7 +54890,7 @@ mod tests {
             state.editor.join("\n"),
             "A fox waits, and the new sentence remains."
         );
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert_ne!(saved, state.editor.join("\n"));
     }
 
@@ -55316,10 +55429,10 @@ mod tests {
             typing_duration += batch_started.elapsed();
 
             if total_paragraphs % 30 == 29 {
-                assert!(state.dirty);
+                assert!(state.editor.dirty);
                 let save_started = Instant::now();
                 state.save().unwrap();
-                assert!(!state.dirty);
+                assert!(!state.editor.dirty);
                 state.save_session().unwrap();
                 drop(state);
                 state = AppState::new(
@@ -55345,7 +55458,7 @@ mod tests {
 
         let (saved, hash) = state.app.load_scene_text(scene).unwrap();
         assert_eq!(saved, expected);
-        assert_eq!(hash, state.saved_hash);
+        assert_eq!(hash, state.editor.saved_hash);
         assert_eq!(state.app.get_scene(scene).unwrap().actual_words, 1080);
     }
 
@@ -55703,7 +55816,7 @@ mod tests {
         assert_eq!(state.cursor, (0, 6));
         assert_eq!(state.pane_states.additional()[0].cursor, secondary_cursor);
         assert!(
-            state.dirty,
+            state.editor.dirty,
             "changing focus between views of one document must retain its dirty shared buffer"
         );
         assert_eq!(
@@ -55758,15 +55871,22 @@ mod tests {
             KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.focus_manual_pane(peer));
 
         // This is the production open-document operation used after choosing
         // the same scene from the outline in a different pane.
         state.open_scene(scene).unwrap();
-        assert!(state.dirty, "opening a peer view must retain unsaved text");
+        assert!(
+            state.editor.dirty,
+            "opening a peer view must retain unsaved text"
+        );
         assert_eq!(state.editor.join("\n"), "Xabcdef");
-        assert_eq!(state.undo_stack.len(), 1, "document undo history is shared");
+        assert_eq!(
+            state.editor.undo_stack.len(),
+            1,
+            "document undo history is shared"
+        );
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "abcdef",
@@ -55860,14 +55980,14 @@ mod tests {
         let scene = app.create_scene(chapter, "Draft", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["PROSEVISIBLE".into()];
+        state.editor.replace_active(vec!["PROSEVISIBLE".into()]);
         state.open_reference_buffer(
             "research:fixture".into(),
             None,
             "Pinned reference".into(),
             "REFERENCEHIDDEN".into(),
         );
-        state.dirty = true;
+        state.editor.dirty = true;
         assert!(state.focus_manual_pane(1));
         let backend = ratatui::backend::TestBackend::new(120, 30);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -55916,7 +56036,7 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
         state.open_scene(scene).unwrap();
-        state.editor = vec!["BOOKLENGTHPROSE".into()];
+        state.editor.replace_active(vec!["BOOKLENGTHPROSE".into()]);
         state.cursor = (0, 6);
         state.open_reference_buffer(
             "research:first".into(),
@@ -55952,7 +56072,7 @@ mod tests {
         // Model an edited editor buffer: focus changes must checkpoint it
         // before activating another pane so the inactive pane renders the
         // same persisted document content.
-        state.dirty = true;
+        state.editor.dirty = true;
         assert!(state.focus_manual_pane(3));
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let reference_only = terminal
@@ -56129,8 +56249,10 @@ mod tests {
         // Type through the active editor cache, as the author does. The focus
         // transition must checkpoint this text into Pane 3 before activating
         // Pane 4; mutating the stored record directly would bypass that path.
-        state.editor = vec!["Author scratch text survives reopening.".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Author scratch text survives reopening.".into()]);
+        state.editor.dirty = true;
         assert!(state.focus_manual_pane(4));
         state
             .switch_view_in_focused_window(Workspace::Timeline)
@@ -56329,9 +56451,10 @@ mod tests {
         state
             .switch_view_in_focused_window(Workspace::Editor)
             .unwrap();
+        state.push_undo();
         state.editor[0].push_str(" Edited.");
         state.cursor = (0, grapheme_count(&state.editor[0]));
-        state.dirty = true;
+        state.editor.dirty = true;
 
         state.focus_manual_pane(1);
         assert_eq!(state.editing_scene, Some(first));
@@ -56339,13 +56462,23 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "First scene prose.");
         assert_eq!(
             state.app.load_scene_text(second).unwrap().0,
-            "Second scene prose. Edited."
+            "Second scene prose.",
+            "switching focus must not implicitly write a manuscript buffer"
         );
 
         state.focus_manual_pane(second_pane);
         assert_eq!(state.editing_scene, Some(second));
         assert_eq!(state.editor.join("\n"), "Second scene prose. Edited.");
         assert_eq!(state.pane_layout.as_ref().unwrap().focused(), second_pane);
+        state.save_all_dirty_buffers().unwrap();
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "Second scene prose. Edited."
+        );
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), "Second scene prose.");
+        state.redo_edit();
+        assert_eq!(state.editor.join("\n"), "Second scene prose. Edited.");
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -56377,7 +56510,7 @@ mod tests {
     }
 
     #[test]
-    fn pane_focus_stays_put_when_conflict_prevents_saving_the_active_scene() {
+    fn pane_focus_does_not_write_and_conflicts_keep_the_document_buffer_dirty() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -56409,19 +56542,27 @@ mod tests {
             .switch_view_in_focused_window(Workspace::Editor)
             .unwrap();
         state.editor[0].push_str(" Unsaved edit.");
-        state.dirty = true;
+        state.editor.dirty = true;
         let (_, hash) = state.app.load_scene_text(second).unwrap();
         state
             .app
             .save_scene_text(second, Some(&hash), "External edit.")
             .unwrap();
 
-        assert!(!state.focus_manual_pane(1));
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), second_pane);
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 1);
+        assert_eq!(state.editing_scene, Some(first));
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "External edit.",
+            "focus changes must not write over external changes"
+        );
+        assert!(state.focus_manual_pane(second_pane));
         assert_eq!(state.editing_scene, Some(second));
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.editor.join("\n").contains("Unsaved edit."));
-        assert!(state.message.contains("Save conflict/error"));
+        assert!(state.save_all_dirty_buffers().is_err());
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -56447,8 +56588,10 @@ mod tests {
             .unwrap();
         state.pane_layout.as_mut().unwrap().focus(2).unwrap();
         state.sync_focused_window(2);
-        state.editor = vec!["Unsaved pane text".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Unsaved pane text".into()]);
+        state.editor.dirty = true;
         let before = state.pane_layout.clone().unwrap();
         let view = MENU_CATEGORIES
             .iter()
@@ -56485,7 +56628,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap(), &before);
         assert_eq!(state.editor, ["Unsaved pane text"]);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -56888,7 +57031,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "a");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -56977,8 +57120,8 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         state.editor[0].push_str(" Unsaved changes.");
-        state.dirty = true;
-        let original_editor = state.editor.clone();
+        state.editor.dirty = true;
+        let original_editor = state.editor.to_vec();
         let original_cursor = state.cursor;
 
         let navigate = MENU_CATEGORIES
@@ -57000,7 +57143,7 @@ mod tests {
         assert_eq!(state.editing_scene, Some(scene));
         assert_eq!(state.editor, original_editor);
         assert_eq!(state.cursor, original_cursor);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert_eq!(state.message, "No previous manuscript position");
 
         assert!(!handle_interactive_result(
@@ -57009,7 +57152,7 @@ mod tests {
         ));
         assert!(state.message.contains("test recoverable command failure"));
         assert_eq!(state.editor, original_editor);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -57092,7 +57235,7 @@ mod tests {
         state.prompt = ":%s/^CH/Ch/g".into();
         state.command().unwrap();
         assert_eq!(state.editor.join("\n"), "Ch12\nCh34\nxCH56");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.message.contains("all matches per line"));
     }
 
@@ -57465,7 +57608,7 @@ mod tests {
 
         handle(&mut state, KeyEvent::new(KeyCode::F(9), KeyModifiers::NONE)).unwrap();
         assert!(state.find_panel.is_none());
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.message.contains("Replaced one match"));
         assert_eq!(state.editor.join("\n"), "term word");
 
@@ -58253,8 +58396,10 @@ mod tests {
         .unwrap();
         assert_eq!(state.selected_scenes, BTreeSet::from([second]));
         state.open_scene(first).unwrap();
-        state.editor = vec!["An unsaved passage mentions Mara.".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["An unsaved passage mentions Mara.".into()]);
+        state.editor.dirty = true;
         state.find_panel = Some(FindPanel {
             replacing: false,
             mode: story_core::FindMode::Normal,
@@ -58296,12 +58441,14 @@ mod tests {
         let draft = app.create_assembly_draft(assembly).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_assembly_draft(draft.id).unwrap();
-        state.editor = format_assembly_draft(&state.app.load_assembly_draft(draft.id).unwrap())
-            .replace("The cat waits.", "The unsaved cat waits.")
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        state.dirty = true;
+        state.editor.replace_active(
+            format_assembly_draft(&state.app.load_assembly_draft(draft.id).unwrap())
+                .replace("The cat waits.", "The unsaved cat waits.")
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+        );
+        state.editor.dirty = true;
         state.find_panel = Some(FindPanel {
             replacing: false,
             mode: story_core::FindMode::Normal,
@@ -58343,7 +58490,7 @@ mod tests {
             state.app.load_scene_text(scene).unwrap().0,
             "The cat waits."
         );
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -58638,10 +58785,10 @@ mod tests {
         });
         state.replace_next_in_current_scene().unwrap();
         assert_eq!(state.editor.join("\n"), "fox cat");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         state.undo_edit();
         assert_eq!(state.editor.join("\n"), "cat cat");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -58688,12 +58835,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec!["alpha".into(), "beta".into()],
+            editor: DocumentBuffers::from(vec!["alpha".into(), "beta".into()]),
             editing_scene: Some(scene),
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash,
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -58773,8 +58918,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -58832,6 +58975,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = saved_hash;
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (1, 2);
         state.scroll = 0;
         state.editor_selection = Some((0, 2));
@@ -58855,7 +59002,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor, vec!["alpha", "beta"]);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -58872,12 +59019,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec!["hello".into()],
+            editor: DocumentBuffers::from(vec!["hello".into()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -58957,8 +59102,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -59016,6 +59159,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 1);
         state.scroll = 0;
         state.editor_selection = None;
@@ -59033,10 +59180,12 @@ mod tests {
         assert_eq!(state.editor_selection, None);
         assert_eq!(state.cursor, (0, 3));
 
-        state.editor = vec!["alpha".into(), "beta".into(), "gamma".into()];
+        state
+            .editor
+            .replace_active(vec!["alpha".into(), "beta".into(), "gamma".into()]);
         state.cursor = (0, 0);
         state.select_all_text();
-        let original = state.editor.clone();
+        let original = state.editor.to_vec();
         handle(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.editor_selection, None);
         assert_eq!(state.cursor, (1, 4));
@@ -59049,8 +59198,8 @@ mod tests {
         .unwrap();
         assert_eq!(state.cursor, (0, 5));
         assert_eq!(state.editor, original);
-        assert!(!state.dirty);
-        assert!(state.undo_stack.is_empty());
+        assert!(!state.editor.dirty);
+        assert!(state.editor.undo_stack.is_empty());
     }
 
     #[test]
@@ -59089,8 +59238,8 @@ mod tests {
                 .any(|cell| cell.modifier.contains(Modifier::REVERSED))
         );
         assert_eq!(state.editor.join("\n"), original);
-        assert!(!state.dirty);
-        assert!(state.undo_stack.is_empty());
+        assert!(!state.editor.dirty);
+        assert!(state.editor.undo_stack.is_empty());
     }
 
     #[test]
@@ -59164,12 +59313,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new(), "next".into()],
+            editor: DocumentBuffers::from(vec![String::new(), "next".into()]),
             editing_scene: Some(scene),
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash,
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59249,8 +59396,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -59308,6 +59453,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = saved_hash;
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -59329,7 +59478,7 @@ mod tests {
     }
 
     #[test]
-    fn editor_keeps_dirty_scene_identity_and_refuses_silent_switch() {
+    fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -59352,12 +59501,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59437,8 +59584,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -59496,6 +59641,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -59503,13 +59652,18 @@ mod tests {
         state.insert('A');
         state.selected = 1;
         state.open_selected().unwrap();
-        assert_eq!(state.editing_scene, Some(first));
-        assert_eq!(state.editor[0], "A");
-        assert!(state.message.contains("Save with Ctrl-S"));
-        state.save().unwrap();
+        assert_eq!(state.editing_scene, Some(second));
+        assert_eq!(state.editor[0], "");
+        let first_buffer = state
+            .editor
+            .get_buffer(&format!("scene:{first}"))
+            .expect("first scene remains cached");
+        assert_eq!(first_buffer[0], "A");
+        assert!(first_buffer.dirty);
+        state.save_all_dirty_buffers().unwrap();
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "A");
         assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         state.mode = Some(':');
         state.prompt = "query-save ideas status=idea".into();
         state.command().unwrap();
@@ -59690,12 +59844,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59775,8 +59927,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -59834,6 +59984,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -59878,12 +60032,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59963,8 +60115,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -60022,6 +60172,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -60033,7 +60187,7 @@ mod tests {
             .save_scene_text(scene, Some(&external_hash), "Another writer changed this.")
             .unwrap();
         state.save().unwrap();
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.message.contains("Save conflict/error"));
         assert_eq!(state.editor[0], "A");
     }
@@ -60050,8 +60204,10 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["My in-memory edit".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["My in-memory edit".into()]);
+        state.editor.dirty = true;
         fs::write(
             project.join("manuscript").join(format!("{scene}.md")),
             "Newer disk version",
@@ -60074,7 +60230,7 @@ mod tests {
             )
             .unwrap()
         );
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(!state.message.is_empty());
         assert!(!handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap());
         assert_eq!(state.mode, None);
@@ -60113,8 +60269,8 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["Unsaved draft".into()];
-        state.dirty = true;
+        state.editor.replace_active(vec!["Unsaved draft".into()]);
+        state.editor.dirty = true;
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(
@@ -60136,7 +60292,10 @@ mod tests {
             )
             .unwrap()
         );
-        assert!(state.dirty);
+        assert!(
+            !state.editor.dirty,
+            "discard clears the active buffer's dirty flag"
+        );
         assert_eq!(
             fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
             "Saved version"
@@ -60157,8 +60316,8 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["In-memory edits".into()];
-        state.dirty = true;
+        state.editor.replace_active(vec!["In-memory edits".into()]);
+        state.editor.dirty = true;
         let mut concurrent = WriterApp::open_project(&project).unwrap();
         let (_, current_hash) = concurrent.load_scene_text(scene).unwrap();
         concurrent
@@ -60179,7 +60338,7 @@ mod tests {
             .unwrap()
         );
         assert_eq!(state.mode, Some('q'));
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.message.contains("unsaved"));
         assert!(state.message.contains("Project: Novel"));
         assert!(state.message.contains("Document: Scene"));
@@ -60224,8 +60383,10 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["Unsaved in-memory version".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Unsaved in-memory version".into()]);
+        state.editor.dirty = true;
         let mut concurrent = WriterApp::open_project(&project).unwrap();
         let (_, disk_hash) = concurrent.load_scene_text(scene).unwrap();
         concurrent
@@ -60244,7 +60405,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.mode, Some('q'));
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.message.contains("not saved"));
         assert!(state.message.contains("Project: Novel"));
 
@@ -60284,8 +60445,10 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["My in-memory edits".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["My in-memory edits".into()]);
+        state.editor.dirty = true;
 
         let mut concurrent = WriterApp::open_project(&project).unwrap();
         let (_, current_hash) = concurrent.load_scene_text(scene).unwrap();
@@ -60316,7 +60479,7 @@ mod tests {
             )
             .unwrap()
         );
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(state.message.contains("separate recovery copy"));
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
@@ -60358,8 +60521,8 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["In-memory copy".into()];
-        state.dirty = true;
+        state.editor.replace_active(vec!["In-memory copy".into()]);
+        state.editor.dirty = true;
         let (_, current_hash) = state.app.load_scene_text(scene).unwrap();
         state
             .app
@@ -60393,7 +60556,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.mode, None);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         let recovery = project.join(".writers-ide/recovery");
         let copies = fs::read_dir(&recovery)
             .unwrap()
@@ -60419,7 +60582,7 @@ mod tests {
             &state.pane_states.additional()[state.pane_states.focused_additional_index()].content;
         assert!(review.contains("Newer disk copy"));
         assert!(review.contains("In-memory copy"));
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
 
         state.focus_primary_pane();
         state
@@ -60430,7 +60593,7 @@ mod tests {
             KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert_eq!(state.editor.join("\n"), "Newer disk copy");
     }
 
@@ -60446,8 +60609,10 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["My confirmed version".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["My confirmed version".into()]);
+        state.editor.dirty = true;
         let mut concurrent = WriterApp::open_project(&project).unwrap();
         let (_, current_hash) = concurrent.load_scene_text(scene).unwrap();
         concurrent
@@ -60481,7 +60646,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(state.mode, None);
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "My confirmed version"
@@ -60512,8 +60677,8 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["Unsaved memory".into()];
-        state.dirty = true;
+        state.editor.replace_active(vec!["Unsaved memory".into()]);
+        state.editor.dirty = true;
 
         let recovery = project.join(".writers-ide/recovery");
         fs::remove_dir(&recovery).unwrap();
@@ -60577,8 +60742,10 @@ mod tests {
         let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(project, default_bindings());
         state.workspace = Workspace::Editor;
-        state.editor = vec!["unattached text that must remain visible".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["unattached text that must remain visible".into()]);
+        state.editor.dirty = true;
 
         let error = state.save().unwrap_err();
 
@@ -60587,7 +60754,7 @@ mod tests {
                 .to_string()
                 .contains("not attached to a manuscript document")
         );
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert_eq!(
             state.editor.join("\n"),
             "unattached text that must remain visible"
@@ -61406,7 +61573,9 @@ mod tests {
         let scene = app.create_scene(chapter, "Opening", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["A sentence ready for drafting.".into()];
+        state
+            .editor
+            .replace_active(vec!["A sentence ready for drafting.".into()]);
         assert!(state.editor_focus_mode);
         handle(
             &mut state,
@@ -61437,7 +61606,7 @@ mod tests {
         assert!(!rendered.contains(&scene.to_string()));
         assert!(!rendered.contains("Scenes"));
 
-        state.dirty = true;
+        state.editor.dirty = true;
         state.message = "Save conflict/error: the file changed on disk".into();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let failed = terminal
@@ -61449,7 +61618,7 @@ mod tests {
             .collect::<String>();
         assert!(failed.contains("[SAVE FAILED]"));
 
-        state.dirty = false;
+        state.editor.dirty = false;
         state.message = "Autosaved".into();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let autosaved = terminal
@@ -61605,7 +61774,7 @@ mod tests {
         }
 
         let (_, saved_hash) = state.app.load_scene_text(scene).unwrap();
-        assert_eq!(saved_hash, state.saved_hash);
+        assert_eq!(saved_hash, state.editor.saved_hash);
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, manuscript);
     }
 
@@ -61839,12 +62008,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -61924,8 +62091,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -61983,6 +62148,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -62244,12 +62413,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -62329,8 +62496,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -62388,6 +62553,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -63015,7 +63184,7 @@ mod tests {
 
         state.pending_scene_removal = None;
         state.open_scene(scene).unwrap();
-        state.editor = vec!["abc".into()];
+        state.editor.replace_active(vec!["abc".into()]);
         state.cursor = (0, 1);
         handle(
             &mut state,
@@ -63892,12 +64061,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -63977,8 +64144,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -64036,6 +64201,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -64091,12 +64260,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -64176,8 +64343,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -64235,6 +64400,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -64342,12 +64511,10 @@ mod tests {
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
-            editor: vec![String::new()],
+            editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
             narrowed_passage: None,
-            saved_hash: String::new(),
-            dirty: false,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -64427,8 +64594,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -64486,6 +64651,10 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.editor.saved_hash = String::new();
+        state.editor.dirty = false;
+        state.editor.undo_stack = Vec::new();
+        state.editor.redo_stack = Vec::new();
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
@@ -64937,13 +65106,23 @@ mod tests {
             KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
         )
         .unwrap();
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert!(
             state.editor.join("\n").contains("X additional words"),
             "tutorial input filtering must let an author finish writing after the first verified character"
         );
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.workspace, Workspace::Outline);
+        assert!(
+            onboarding::load(&preferences_path)
+                .unwrap()
+                .active_tutorial
+                .unwrap()
+                .verified_actions
+                .contains("return"),
+            "Esc returned to Outline but did not record the tutorial action: {}",
+            state.message
+        );
         handle(
             &mut state,
             KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE),
@@ -65364,7 +65543,7 @@ mod tests {
             KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(
             onboarding::load(&preferences_path)
                 .unwrap()
@@ -65694,7 +65873,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(state.editor.join("\n"), "q");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(
             state.help_panel.is_some(),
             "tutorial guidance remains visible"
@@ -65899,8 +66078,8 @@ mod tests {
         app.save_proofreading_config(&config).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["They is ready.".into()];
-        state.dirty = true;
+        state.editor.replace_active(vec!["They is ready.".into()]);
+        state.editor.dirty = true;
         state.save().unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -66028,7 +66207,7 @@ mod tests {
         let accepted = state.app.load_scene_text(scene).unwrap().0;
         assert!(accepted.contains("They are ready."), "{accepted}");
         assert!(state.pane_states.focused_id == 1);
-        assert_eq!(state.undo_stack.len(), 1);
+        assert_eq!(state.editor.undo_stack.len(), 1);
 
         handle(
             &mut state,
@@ -66036,7 +66215,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), original);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         // Undo is the normal in-memory editor operation; saving it restores
         // the pre-suggestion manuscript through the journalled write path.
         handle(
@@ -66343,10 +66522,12 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(temporary_text.contains("[TEMPORARY]"), "{temporary_text}");
-        state.editor = vec!["Beginning with saved changes.".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Beginning with saved changes.".into()]);
+        state.editor.dirty = true;
         state.dispatch_registered(CommandAction::Save).unwrap();
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert_eq!(
             state.file_browser.as_ref().unwrap().purpose,
             FileBrowserPurpose::SaveProjectAs
@@ -67151,7 +67332,7 @@ mod tests {
             external_text
         );
         assert_eq!(state.app.list_reading_documents().unwrap().len(), 0);
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
@@ -67242,8 +67423,10 @@ mod tests {
         assert_eq!(pane.content, "Read-only reference text");
 
         let (mut populated_state, scratch_id) = make_state("PopulatedScratch");
-        populated_state.editor = vec!["Keep this scratch text".into()];
-        populated_state.dirty = true;
+        populated_state
+            .editor
+            .replace_active(vec!["Keep this scratch text".into()]);
+        populated_state.editor.dirty = true;
         populated_state.open_external_text_file(&source).unwrap();
         assert_eq!(populated_state.pane_states.additional().len(), 2);
         assert_eq!(
@@ -67443,8 +67626,10 @@ mod tests {
         state.help_panel = None;
         let scene = state.app.list_scenes(false).unwrap()[0].scene.id;
         state.open_scene(scene).unwrap();
-        state.editor = vec!["Unsaved sentence stays here.".into()];
-        state.dirty = true;
+        state
+            .editor
+            .replace_active(vec!["Unsaved sentence stays here.".into()]);
+        state.editor.dirty = true;
         state.menu = Some(MenuState {
             top: help_menu,
             selected: 0,
@@ -67472,7 +67657,7 @@ mod tests {
         .unwrap();
         assert!(state.menu.is_none());
         assert_eq!(state.editor, ["Unsaved sentence stays here."]);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -67497,7 +67682,7 @@ mod tests {
         );
         assert!(footer.contains("Help > Resume Tutorial"), "{footer}");
         assert_eq!(state.editor, ["Unsaved sentence stays here."]);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -67792,7 +67977,7 @@ mod tests {
         run_edit_menu(&mut state, "edit.undo");
         assert_eq!(state.editor.join("\n"), source);
 
-        state.editor = vec!["Only paragraph.".into()];
+        state.editor.replace_active(vec!["Only paragraph.".into()]);
         state.cursor = (0, 2);
         run_edit_menu(&mut state, "edit.join-paragraphs");
         assert_eq!(state.editor.join("\n"), "Only paragraph.");
@@ -67855,13 +68040,13 @@ mod tests {
             "alpha beta\n\ngamma\ngamma"
         );
 
-        state.editor = vec![String::new()];
+        state.editor.replace_active(vec![String::new()]);
         state.cursor = (0, 0);
         state.editor_selection = None;
-        state.dirty = false;
+        state.editor.dirty = false;
         run_duplicate(&mut state);
         assert_eq!(state.editor.join("\n"), "");
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert!(state.message.contains("non-empty paragraph"));
     }
 
@@ -67935,7 +68120,7 @@ mod tests {
         assert_eq!(state.editor[0], "the first line wraps");
 
         let long_line = format!("{} second line", "word ".repeat(18).trim_end());
-        state.editor = vec![long_line.clone()];
+        state.editor.replace_active(vec![long_line.clone()]);
         state.cursor = (0, 0);
         state.editor_selection = None;
         run_menu(&mut state, FORMAT_MENU_INDEX, "edit.reflow-paragraph");
@@ -68047,7 +68232,9 @@ mod tests {
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Editor;
-        state.editor = vec!["Temporary container text".into()];
+        state
+            .editor
+            .replace_active(vec!["Temporary container text".into()]);
         for id in [
             "edit.insert-date",
             "edit.insert-time",
@@ -68056,7 +68243,10 @@ mod tests {
             let command = command_by_id(id).unwrap();
             assert!(state.command_disabled_reason(command).is_some(), "{id}");
             state.dispatch_registered_command_id(id).unwrap();
-            assert!(!state.dirty, "{id} must not dirty an unattached buffer");
+            assert!(
+                !state.editor.dirty,
+                "{id} must not dirty an unattached buffer"
+            );
             assert_eq!(state.editor, ["Temporary container text"]);
             assert!(state.message.contains("document first"));
         }
@@ -68638,9 +68828,11 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.editor = vec!["A line".into(), String::new(), "\tB line".into()];
-        state.dirty = true;
-        let original = state.editor.clone();
+        state
+            .editor
+            .replace_active(vec!["A line".into(), String::new(), "\tB line".into()]);
+        state.editor.dirty = true;
+        let original = state.editor.to_vec();
 
         let view_menu = MENU_CATEGORIES
             .iter()
@@ -68667,7 +68859,7 @@ mod tests {
             "Hide Formatting Marks"
         );
         assert_eq!(state.editor, original);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(!state.message.contains("unsaved"));
 
         let stored = load_editor_preferences(state.app.project_root()).unwrap();
@@ -68677,7 +68869,7 @@ mod tests {
             .unwrap();
         assert!(!state.editor_preferences.show_formatting_marks);
         assert_eq!(state.editor, original);
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
         assert!(
             !load_editor_preferences(state.app.project_root())
                 .unwrap()
@@ -68717,7 +68909,7 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.dirty = false;
+        state.editor.dirty = false;
 
         let view_menu = MENU_CATEGORIES
             .iter()
@@ -68748,7 +68940,7 @@ mod tests {
         assert!(!screen.contains("# Heading"));
         assert!(screen.contains("rendered"));
         assert_eq!(state.editor.join("\n"), original_source);
-        assert!(!state.dirty);
+        assert!(!state.editor.dirty);
         assert_eq!(
             displayed_command_label(&state, command),
             "Show Markdown Source"
@@ -68805,7 +68997,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), source);
-        assert!(!state.dirty, "backspace at the visible start is a no-op");
+        assert!(
+            !state.editor.dirty,
+            "backspace at the visible start is a no-op"
+        );
 
         handle(
             &mut state,
@@ -68890,7 +69085,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "**boYld** and *café* 🙂");
-        assert!(state.dirty);
+        assert!(state.editor.dirty);
     }
 
     #[test]
@@ -68905,7 +69100,7 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), source).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
-        state.dirty = false;
+        state.editor.dirty = false;
         state.editor_preferences.rendered_markdown = true;
 
         let bold = command_by_id("edit.bold-selection").unwrap();
@@ -68946,7 +69141,10 @@ mod tests {
 
         state.undo_edit();
         assert_eq!(state.editor.join("\n"), source);
-        assert!(state.dirty, "undo remains an unsaved manuscript change");
+        assert!(
+            state.editor.dirty,
+            "undo remains an unsaved manuscript change"
+        );
         state
             .dispatch_registered(CommandAction::ToggleItalicSelection)
             .unwrap();

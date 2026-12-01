@@ -6,6 +6,180 @@
 
 use super::*;
 
+/// In-memory manuscript texts indexed by stable document identity. Panes refer
+/// to these identities through `source_key`; focusing another view selects a
+/// buffer without moving its text out of or into a pane.
+#[derive(Clone, Debug)]
+pub(super) struct DocumentBuffers {
+    active_id: String,
+    documents: BTreeMap<String, DocumentBuffer>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct DocumentBuffer {
+    lines: Vec<String>,
+    loaded: bool,
+    pub(super) saved_hash: String,
+    pub(super) dirty: bool,
+    pub(super) undo_stack: Vec<EditorSnapshot>,
+    pub(super) redo_stack: Vec<EditorSnapshot>,
+}
+
+impl Default for DocumentBuffers {
+    fn default() -> Self {
+        let initial = DocumentBuffer {
+            loaded: true,
+            ..DocumentBuffer::default()
+        };
+        Self {
+            active_id: "manuscript-editor".into(),
+            documents: BTreeMap::from([("manuscript-editor".into(), initial)]),
+        }
+    }
+}
+
+impl From<Vec<String>> for DocumentBuffers {
+    fn from(lines: Vec<String>) -> Self {
+        let mut buffers = Self::default();
+        buffers.replace_active(lines);
+        buffers
+    }
+}
+
+impl Default for DocumentBuffer {
+    fn default() -> Self {
+        Self {
+            lines: vec![String::new()],
+            loaded: false,
+            saved_hash: String::new(),
+            dirty: false,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        }
+    }
+}
+
+impl std::ops::Deref for DocumentBuffer {
+    type Target = Vec<String>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.lines
+    }
+}
+
+impl std::ops::DerefMut for DocumentBuffer {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.lines
+    }
+}
+
+impl DocumentBuffers {
+    pub(super) fn active_id(&self) -> &str {
+        &self.active_id
+    }
+
+    pub(super) fn activate(&mut self, id: impl Into<String>) {
+        self.active_id = id.into();
+        self.documents.entry(self.active_id.clone()).or_default();
+    }
+
+    pub(super) fn replace_active(&mut self, lines: Vec<String>) {
+        let buffer = self
+            .documents
+            .get_mut(&self.active_id)
+            .expect("active document buffer must be registered");
+        buffer.lines = lines;
+        buffer.loaded = true;
+    }
+
+    pub(super) fn get_buffer(&self, id: &str) -> Option<&DocumentBuffer> {
+        self.documents.get(id).filter(|buffer| buffer.loaded)
+    }
+
+    pub(super) fn dirty_manuscript_buffers(&self) -> Vec<(String, Vec<String>, String)> {
+        self.documents
+            .iter()
+            .filter(|(id, buffer)| {
+                buffer.dirty && (id.starts_with("scene:") || id.starts_with("content-unit:"))
+            })
+            .map(|(id, buffer)| (id.clone(), buffer.lines.clone(), buffer.saved_hash.clone()))
+            .collect()
+    }
+
+    pub(super) fn has_dirty_manuscript_buffers(&self) -> bool {
+        self.documents.iter().any(|(id, buffer)| {
+            buffer.dirty && (id.starts_with("scene:") || id.starts_with("content-unit:"))
+        })
+    }
+
+    pub(super) fn has_dirty_buffers(&self) -> bool {
+        self.documents.values().any(|buffer| buffer.dirty)
+    }
+
+    pub(super) fn mark_saved(&mut self, id: &str, hash: String) {
+        if let Some(buffer) = self.documents.get_mut(id) {
+            buffer.saved_hash = hash;
+            buffer.dirty = false;
+        }
+    }
+
+    pub(super) fn discard_dirty_buffers(&mut self) {
+        for buffer in self.documents.values_mut() {
+            buffer.dirty = false;
+        }
+    }
+}
+
+impl std::ops::Deref for DocumentBuffers {
+    type Target = DocumentBuffer;
+
+    fn deref(&self) -> &Self::Target {
+        self.documents
+            .get(&self.active_id)
+            .expect("active document buffer must be registered")
+    }
+}
+
+impl std::ops::DerefMut for DocumentBuffers {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.documents
+            .get_mut(&self.active_id)
+            .expect("active document buffer must be registered")
+    }
+}
+
+impl<T, const N: usize> PartialEq<[T; N]> for DocumentBuffers
+where
+    String: PartialEq<T>,
+{
+    fn eq(&self, other: &[T; N]) -> bool {
+        self.lines_eq(other.as_slice())
+    }
+}
+
+impl<T> PartialEq<Vec<T>> for DocumentBuffers
+where
+    String: PartialEq<T>,
+{
+    fn eq(&self, other: &Vec<T>) -> bool {
+        self.lines_eq(other.as_slice())
+    }
+}
+
+impl DocumentBuffers {
+    fn lines_eq<T>(&self, other: &[T]) -> bool
+    where
+        String: PartialEq<T>,
+    {
+        let lines = &self
+            .documents
+            .get(&self.active_id)
+            .expect("active document buffer must be registered")
+            .lines;
+        lines.len() == other.len() && lines.iter().zip(other).all(|(line, other)| line == other)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct PaneState {
     pub(super) pane_id: u64,

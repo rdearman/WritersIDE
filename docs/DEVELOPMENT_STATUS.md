@@ -2,23 +2,38 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest verified implementation: current local pane-view-state migration (not yet committed). Safe reproducible packaging, repository CI,
-bounded autosave, Unix single-writer locking, pre-migration backup work and the
-typing hot-path correction are recorded below. The active priority is #79.
-Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
-this is only a module boundary: `AppState` still owns the live editor buffer,
-`PaneState` still duplicates text, and pane-one/additional compatibility
-methods remain. Equal document-owned buffers are not implemented or accepted.
+Latest local implementation: equal-pane/document-buffer migration in progress;
+the current uncommitted slice is not a UAT build. `DocumentBuffers` now stores
+manuscript text, dirty state, saved hashes and undo/redo by stable document key.
+Pane focus activates a buffer without writing it; explicit Save/autosave writes
+all dirty manuscript buffers using their own expected hashes. Rendering of
+registered editor panes now reads the keyed buffer, so peer views display the
+same unsaved document contents while retaining per-pane cursor and scroll.
+Conflicts preserve the in-memory dirty buffer. The production three-pane PTY
+journey passed after removing a flaky assertion that mistook normal timed
+autosave for a focus-triggered write. Two focused pane tests initially exposed
+old expectations that focus must save/refuse on conflict; they now assert the
+approved no-write focus semantics and explicit conflict handling. Registered
+editor panes render from the keyed buffer store, and compile-result navigation
+now focuses the manuscript pane before opening/selecting its source. Save All
+also records the verified tutorial Save action; Escape remains the editor's
+return command while a tutorial card is visible. The complete terminal unit
+run had 418/419 pass; its sole remaining failure was a test assertion placed
+before the test actually selected Discard. That assertion is restored, and
+the affected test passes individually. The five prior failures all pass in
+focused reruns. Pane unit tests pass (38/38), pane-related production PTY tests
+pass (8/8), the three-pane author journey passes (63.50s), and terminal Clippy,
+format and diff checks pass. The whole 419-test run has not yet been repeated
+after the last assertion-only correction.
 
-Current migration slice: removed the duplicate `AppState` cursor, scroll and
-editor-selection fields. These now resolve to the currently focused pane's
-`PaneState`; focus no longer swaps or checkpoints these view fields. Added a
-focused-pane view-state regression test. Terminal `cargo check`, formatting,
-warnings-denied Clippy, the shared-document peer-view test, distinct direct-
-prose buffers test, and three-pane production PTY author workflow pass. This
-does not yet remove primary/additional pane routing or create document-owned
-text/undo buffers; those remain the next architecture work, and #79 remains
-unresolved pending complete production workflows and human UAT.
+This remains an incremental migration, not completion of #79: `AppState` still
+has an active-buffer convenience facade, `PaneState` still duplicates some
+view text, and pane-one/additional routing remains. Do not claim equal lifecycle
+or complete independent pane architecture yet. Next, continue replacing
+primary/secondary assumptions and ensure every working view is registered;
+retain the passing PTY journey as an integration gate. Git status also contains
+unrelated user-owned changes in `unicode_hygiene.rs`, the real-manuscript tools,
+`README_TMP.md` and `UAT/`; never stage those as part of this migration.
 
 Alpha UAT 60 is available at
 `test-builds/alpha-uat-60-14ba0da/` (frozen source commit
