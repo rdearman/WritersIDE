@@ -5294,3 +5294,17 @@ passed this two-Escape and explicit-switch workflow (30.69s). The broad
 primary/secondary accessors and global editor facade remain and the pane
 migration is still incomplete; no UAT candidate was generated for this narrow
 correction.
+
+### Pane-owned active workspace checkpoint — 1 December 2026
+
+Removed `AppState.workspace`; existing view dispatch now resolves through the
+focused pane's registered `PaneState.workspace`. This eliminates one duplicate
+active-view identity instead of mirroring it during focus changes. Legacy
+session JSON still reads/writes its workspace field for older project-session
+compatibility, while pane records remain authoritative when present. The
+focused-view and split-workspace save/reopen unit tests passed, as did the
+production independent-pane/reference/clipboard/save-reopen PTY (30.89s).
+The broad `primary()`/`additional()` registry accessors, primary-pane session
+fields, and `DocumentBuffers.active_id` compatibility facade still remain;
+this is an incremental ownership step, not completion of #79. Formatting,
+Clippy and full-suite verification for this slice are pending.

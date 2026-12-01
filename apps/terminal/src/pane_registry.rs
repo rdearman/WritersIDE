@@ -1,8 +1,9 @@
-//! Pane identity and view state registry.
+//! Pane identity, pane-local view state, and document buffer registry.
 //!
-//! This module is the current boundary for pane lifecycle state. It is being
-//! migrated incrementally; the terminal still has legacy primary/additional
-//! consumers which are tracked as architectural debt in DEVELOPMENT_STATUS.
+//! Workspace selection is owned by each registered pane. The terminal's
+//! focused-pane dereference exposes that view to existing command handlers;
+//! `AppState` does not keep a second active-workspace field. Some older
+//! primary/additional consumers remain and are tracked in DEVELOPMENT_STATUS.
 
 use super::*;
 
@@ -286,6 +287,12 @@ impl Default for PaneStates {
 }
 
 impl PaneStates {
+    pub(super) fn for_workspace(workspace: Workspace) -> Self {
+        let mut panes = Self::default();
+        panes.panes[0].workspace = workspace;
+        panes
+    }
+
     pub(super) fn get(&self, pane_id: u64) -> Option<&PaneState> {
         self.panes.iter().find(|pane| pane.pane_id == pane_id)
     }
