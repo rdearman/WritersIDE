@@ -5468,3 +5468,11 @@ focused-buffer compatibility facade, and primary/additional call sites remain
 for subsequent migration. Alpha 65's accepted shared-buffer, cross-pane undo,
 clipboard and four-pane restoration behaviours remain protected by the
 existing regression suite; no new human acceptance is claimed.
+
+The no-recursive-layout focus-cycle fallback now advances through every
+registered pane identity rather than toggling between pane 1 and an
+"additional" pane. A targeted regression removes pane 1, cycles 2 → 3 → 2 and
+checks both registered views remain unchanged. The full terminal unit suite
+passes (435/435), with the focused regression, production PTY close/return
+workflow, terminal Clippy, formatting and diff checks passing. The existing
+approved Ctrl+Backslash prefix and Tab/number continuations are unchanged.

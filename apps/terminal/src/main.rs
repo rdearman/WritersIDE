@@ -16716,11 +16716,7 @@ impl AppState {
                 return;
             }
         }
-        if self.pane_states.focused_id != 1 {
-            self.focus_main_editor();
-            return;
-        }
-        self.focus_secondary_pane();
+        self.cycle_reference(true);
         self.record_tutorial_action("reference-focus");
     }
     fn restore_outliner_selection_key(&mut self, key: Option<&str>) {
@@ -16878,7 +16874,7 @@ impl AppState {
         true
     }
     fn cycle_reference(&mut self, forward: bool) {
-        if self.pane_states.additional().is_empty() {
+        if self.pane_states.panes.len() < 2 {
             return;
         }
         if let Some(layout) = self.pane_layout.as_mut()
@@ -16889,19 +16885,22 @@ impl AppState {
             self.focus_manual_pane(pane_id);
             return;
         }
-        let keep_reference_focus = self.pane_states.focused_id != 1;
-        if keep_reference_focus {
-            self.focus_main_editor();
-        }
-        let _ = self.pane_states.select_additional_index(if forward {
-            (self.pane_states.focused_additional_index() + 1) % self.pane_states.additional().len()
+        let ids = self
+            .pane_states
+            .panes
+            .iter()
+            .map(|pane| pane.pane_id)
+            .collect::<Vec<_>>();
+        let index = ids
+            .iter()
+            .position(|id| *id == self.pane_states.focused_id)
+            .unwrap_or(0);
+        let next = if forward {
+            (index + 1) % ids.len()
         } else {
-            (self.pane_states.focused_additional_index() + self.pane_states.additional().len() - 1)
-                % self.pane_states.additional().len()
-        });
-        if keep_reference_focus {
-            self.toggle_reference_focus();
-        }
+            (index + ids.len() - 1) % ids.len()
+        };
+        self.focus_manual_pane(ids[next]);
     }
     fn move_focused_secondary_index(&mut self, later: bool) -> bool {
         let len = self.pane_states.additional().len();
@@ -56056,6 +56055,36 @@ mod tests {
         panes.remove_id(3).unwrap();
         assert_eq!(panes.selected_additional_id, Some(2));
         assert_eq!(panes.focused_additional_index(), 0);
+    }
+
+    #[test]
+    fn no_layout_focus_cycle_uses_registered_panes_without_a_primary_endpoint() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_states.remove_id(1).unwrap();
+        for id in [2, 3] {
+            let mut pane = PaneState::primary();
+            pane.pane_id = id;
+            pane.layout_id = Some(id);
+            pane.workspace = Workspace::Outline;
+            pane.title = format!("Outline {id}");
+            pane.source_key = format!("outline:{id}");
+            pane.content = format!("View {id}");
+            state.pane_states.push(pane);
+        }
+        state.pane_states.focused_id = 2;
+        state.pane_layout = None;
+
+        state.cycle_reference(true);
+        assert_eq!(state.pane_states.focused_id, 3);
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(state.pane_states.get(2).unwrap().content, "View 2");
+        assert_eq!(state.pane_states.get(3).unwrap().content, "View 3");
+
+        state.cycle_reference(true);
+        assert_eq!(state.pane_states.focused_id, 2);
+        assert!(state.pane_states.get(1).is_none());
     }
 
     #[test]
