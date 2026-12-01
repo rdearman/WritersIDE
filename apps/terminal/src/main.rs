@@ -10827,7 +10827,7 @@ impl AppState {
                 stale_reference = true;
             }
         }
-        if !self.pane_states.additional().is_empty() {
+        if snapshot.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
             let restored_selection = snapshot.selected_additional_pane_id.and_then(|pane_id| {
                 self.pane_states
                     .additional()
@@ -10984,16 +10984,10 @@ impl AppState {
         } else {
             self.selected = snapshot.selected.min(self.scenes.len().saturating_sub(1));
         }
-        let focused_pane = self
-            .pane_layout
-            .as_ref()
-            .map_or(1, |layout| layout.focused());
-        let focused_selection_key = if focused_pane == 1 {
-            self.pane_states.pane_one().selection_key.clone()
-        } else {
-            self.focused_secondary_pane()
-                .and_then(|pane| pane.selection_key.clone())
-        };
+        let focused_selection_key = self
+            .pane_states
+            .get(self.pane_states.focused_id)
+            .and_then(|pane| pane.selection_key.clone());
         self.restore_outliner_selection_key(focused_selection_key.as_deref());
         if stale_reference {
             self.message =

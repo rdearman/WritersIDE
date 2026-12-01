@@ -5395,3 +5395,8 @@ New session snapshots no longer serialize ambiguous top-level `scroll` or
 `narrowed_passage` values. The regression test checks their absence so those
 legacy active-view values cannot regain authority; older session JSON remains
 readable because unknown legacy fields are ignored.
+For layouts stored with pane identities, restore now derives the selected
+pane's outline bookmark from the registry's focused identity and skips the
+legacy primary/additional cursor-transfer block. Non-layout historical session
+snapshots still use that fallback. Shared-scroll, split-project-reopen and
+different-narrowing restore tests pass after the change.
