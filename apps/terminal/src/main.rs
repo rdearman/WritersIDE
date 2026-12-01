@@ -16413,33 +16413,25 @@ impl AppState {
                 self.ensure_editor_cursor_visible();
                 return true;
             }
-            let target_content_unit = if pane_id == 1 {
-                self.pane_states.pane_one().source_key.as_str()
-            } else {
-                self.focused_secondary_pane()
-                    .map_or("", |pane| pane.source_key.as_str())
-            }
-            .strip_prefix("content-unit:")
-            .and_then(|value| value.parse::<uuid::Uuid>().ok())
-            .map(story_core::ContentUnitId);
+            let focused_view = self.pane_states.get(self.pane_states.focused_id);
+            let target_content_unit = focused_view
+                .and_then(|pane| pane.source_key.strip_prefix("content-unit:"))
+                .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                .map(story_core::ContentUnitId);
             if let Some(content_unit) = target_content_unit {
-                let (cursor, scroll, editor_selection) = if pane_id == 1 {
-                    let pane = self.pane_states.pane_one();
-                    (pane.cursor, pane.scroll, pane.editor_selection)
-                } else {
-                    self.focused_secondary_pane()
-                        .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
-                        .unwrap_or((self.cursor, self.scroll, self.editor_selection))
-                };
+                let view_state = focused_view
+                    .map_or((self.cursor, self.scroll, self.editor_selection), |pane| {
+                        (pane.cursor, pane.scroll, pane.editor_selection)
+                    });
                 if self.editing_content_unit != Some(content_unit)
                     && let Err(error) = self.open_content_unit(content_unit)
                 {
                     self.message = format!("Could not restore this pane's manuscript: {error}");
                     return false;
                 }
-                self.cursor = cursor;
-                self.scroll = scroll;
-                self.editor_selection = editor_selection;
+                self.cursor = view_state.0;
+                self.scroll = view_state.1;
+                self.editor_selection = view_state.2;
                 self.ensure_editor_cursor_visible();
                 return true;
             }
@@ -63301,6 +63293,77 @@ mod tests {
                 .unwrap()
                 .parent_id,
             Some(removed)
+        );
+    }
+
+    #[test]
+    fn focusing_nonfiction_panes_restores_direct_prose_from_the_registered_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Nonfiction");
+        let mut app = WriterApp::create_project_with_type(
+            &project,
+            "Nonfiction",
+            story_core::BookType::Nonfiction,
+        )
+        .unwrap();
+        let first_section = app
+            .create_structural_node(None, story_core::NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let second_section = app
+            .create_structural_node(None, story_core::NodeKind::Section, "Part Two", 1)
+            .unwrap();
+        let first = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Part One prose",
+                Some(first_section),
+                0,
+                None,
+            )
+            .unwrap();
+        let second = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Part Two prose",
+                Some(second_section),
+                0,
+                None,
+            )
+            .unwrap();
+        for (unit, text) in [
+            (first, "First section text."),
+            (second, "Second section text."),
+        ] {
+            let (_, hash) = app.load_content_unit_text(unit).unwrap();
+            app.save_content_unit_text(unit, Some(&hash), text).unwrap();
+        }
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_content_unit(first).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 48,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_content_unit(second).unwrap();
+        state.pane_states.get_mut(second_pane).unwrap().cursor = (0, 7);
+
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.editing_content_unit, Some(first));
+        assert_eq!(state.editor.join("\n"), "First section text.");
+        assert!(state.focus_manual_pane(second_pane));
+        assert_eq!(state.editing_content_unit, Some(second));
+        assert_eq!(state.editor.join("\n"), "Second section text.");
+        assert_eq!(state.cursor, (0, 7));
+        assert_eq!(
+            state.pane_states.get(second_pane).unwrap().source_key,
+            format!("content-unit:{second}")
         );
     }
 

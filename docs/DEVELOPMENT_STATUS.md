@@ -5020,3 +5020,12 @@ The target workspace, selected row and stable outline key are also now restored
 from the registry entry resolved by the focused pane identity, with no separate
 Pane 1 branch. The same production three-pane and populated project-open PTYs,
 formatting, and terminal Clippy passed after this follow-up.
+
+Direct-prose restoration now reads the focused document identity and view
+state from the registry, rather than selecting Pane 1 versus the secondary
+accessor. A synthetic non-fiction focus test verifies that two section prose
+buffers and the second pane cursor survive switching away and back. The focused
+test and terminal Clippy/format checks passed. The production three-pane PTY
+passed on repeat; one preceding run failed to reopen the Edit menu after the
+Select All action. Treat that as an unresolved PTY/menu timing reliability
+observation, not as data-loss evidence or a code regression conclusion.
