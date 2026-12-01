@@ -27780,34 +27780,23 @@ impl AppState {
             self.message = format!("Reference layout: {}", value.trim());
             self.save_session()?;
         } else if cmd == "reference-return" {
-            if self
-                .pane_layout
-                .as_ref()
-                .is_some_and(|layout| layout.panes().contains(&1))
-            {
-                self.focus_manual_pane(1);
-                self.save_session()?;
-            } else if let Some(layout) = self.pane_layout.as_mut() {
-                let focused = layout.focused();
-                let rect = layout
-                    .rectangles(self.pane_bounds, 18, 6)
-                    .into_iter()
-                    .find(|(id, _)| *id == focused)
-                    .map(|(_, rect)| rect)
-                    .unwrap_or(self.pane_bounds);
-                layout.split_with_existing_id(
-                    pane_layout::Orientation::Vertical,
-                    5_000,
-                    rect,
-                    18,
-                    6,
-                    1,
-                )?;
-                self.pane_states.pane_one_mut().layout_id = Some(1);
-                self.focus_manual_pane(1);
+            let editor_pane = self
+                .pane_states
+                .panes
+                .iter()
+                .find(|pane| {
+                    pane.workspace == Workspace::Editor && is_editable_buffer_key(&pane.source_key)
+                })
+                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+            if let Some(editor_pane) = editor_pane.filter(|pane_id| {
+                self.pane_layout
+                    .as_ref()
+                    .is_none_or(|layout| layout.panes().contains(pane_id))
+            }) {
+                self.focus_manual_pane(editor_pane);
                 self.save_session()?;
             } else {
-                self.focus_main_editor();
+                self.switch_view_in_focused_window(Workspace::Editor)?;
             }
             self.message = "Manuscript editor focused".into();
         } else if cmd == "reference-next" {
@@ -57072,6 +57061,78 @@ mod tests {
                 .iter()
                 .any(|row| row.contains("Chapter Six"))
         );
+    }
+
+    #[test]
+    fn return_to_writing_focuses_editor_by_registered_pane_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_states.get_mut(1).unwrap().pane_id = 17;
+        state.pane_states.focused_id = 17;
+        state.pane_states.get_mut(17).unwrap().layout_id = Some(7);
+
+        let mut layout = pane_layout::PaneLayout::default();
+        let outline_layout_id = layout
+            .split(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                state.pane_bounds,
+                18,
+                6,
+            )
+            .unwrap();
+        layout
+            .remap_panes(&[(1, 7), (outline_layout_id, outline_layout_id)])
+            .unwrap();
+        let mut outline = PaneState::primary();
+        outline.pane_id = 23;
+        outline.layout_id = Some(outline_layout_id);
+        outline.workspace = Workspace::Outline;
+        outline.source_key = "outline:project".into();
+        outline.title = "Outline".into();
+        state.pane_states.push(outline);
+        layout.focus(outline_layout_id).unwrap();
+        state.pane_layout = Some(layout);
+        state.sync_focused_window(outline_layout_id);
+
+        state
+            .execute_legacy_palette_command("reference-return")
+            .unwrap();
+
+        assert_eq!(
+            state.pane_layout.as_ref().unwrap().focused(),
+            7,
+            "returning to writing should focus the registered editor pane"
+        );
+        assert_eq!(state.pane_states.focused_id, 17);
+        assert_eq!(
+            state.pane_layout.as_ref().unwrap().panes(),
+            [7, outline_layout_id]
+        );
+        assert!(state.pane_states.get(1).is_none());
+
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state
+            .execute_legacy_palette_command("reference-return")
+            .unwrap();
+
+        assert_eq!(
+            state.pane_layout.as_ref().unwrap().panes(),
+            [7, outline_layout_id]
+        );
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(state.pane_states.focused_id, 17);
+        assert_eq!(
+            state.pane_states.get(17).unwrap().workspace,
+            Workspace::Editor
+        );
+        assert!(state.pane_states.get(1).is_none());
     }
 
     #[test]

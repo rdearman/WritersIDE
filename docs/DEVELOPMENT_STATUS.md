@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## #79 Return to Writing pane routing
+
+The View > Return to Writing action no longer assumes that the manuscript
+editor is layout pane 1 or creates a replacement pane with that reserved ID.
+It focuses an existing editable pane by registered pane identity; when none is
+open, it changes the focused pane to the editor in place. Regression coverage
+remaps the editor to stable pane ID 17, verifies focus returns to its layout
+leaf, and verifies the no-editor fallback preserves the existing split without
+creating pane 1.
+
+The focused route and the existing final-reference-to-Outline behavior pass;
+formatting, warnings-denied terminal Clippy and diff checks pass. The full
+terminal suite and production PTY suite were not rerun for this narrow change.
+This removes one concrete legacy route only; #79 remains open and human
+acceptance is pending.
+
 ## #79 named pane-layout restore — stable identity checkpoint
 
 Named window layout save/load now resolves every pane through the registered
