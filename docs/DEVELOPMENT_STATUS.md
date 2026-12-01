@@ -5313,3 +5313,17 @@ view. Transitions now run before replacing the focused pane view. The complete
 terminal unit suite then passed (431/431), including the three repaired cases;
 the external-reference PTY passed (30.78s), as did the three-pane authoring
 journey (77.01s), formatting, and terminal Clippy with warnings denied.
+
+The following checkpoint removes the duplicate live `AppState.editing_content_unit`
+identity; direct-prose identity now comes from the focused registered pane's
+stable buffer key. Legacy session records remain readable and are serialized
+from that identity. Direct-prose identity, focus restoration, and independent
+prose-buffer tests passed. Production PTY checks passed for independent
+manuscript/external panes with clipboard and save/reopen, plus the three-pane
+outline/editor/clipboard journey. A further scroll-retention PTY caught a real
+dispatch bug: the global caret-visibility wrapper was moving the viewport when
+the Ctrl+Backslash prefix (or its rejected key) was consumed. Prefix handling
+now bypasses that editor-only visibility adjustment. The scroll-retention PTY
+and independent-pane PTY pass after the fix; formatting and warnings-denied
+terminal Clippy pass. A broad primary/secondary registry, `editing_scene`,
+legacy session fields and active-buffer facade still remain; #79 is incomplete.

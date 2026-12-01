@@ -436,7 +436,6 @@ struct AppState {
     prose_move_target: Option<story_core::ContentUnitId>,
     editor: DocumentBuffers,
     editing_scene: Option<SceneId>,
-    editing_content_unit: Option<story_core::ContentUnitId>,
     mode: Option<char>,
     prompt: String,
     prompt_cursor: usize,
@@ -9110,7 +9109,6 @@ impl AppState {
             prose_move_target: None,
             editor: DocumentBuffers::default(),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -9388,7 +9386,7 @@ impl AppState {
         for source in &saved.panes {
             if source.source_key == "manuscript-editor" {
                 if self.editing_scene.is_none()
-                    && self.editing_content_unit.is_none()
+                    && self.focused_content_unit_id().is_none()
                     && self.assembly_draft.is_none()
                 {
                     return Err("Open a manuscript before loading this window layout".into());
@@ -9826,7 +9824,7 @@ impl AppState {
             cursor_byte: editor_position_byte(&self.editor, self.cursor.0, self.cursor.1),
             expansion_cursor_byte: expansion.cursor_byte,
             scene_id: self.editing_scene,
-            content_unit_id: self.editing_content_unit,
+            content_unit_id: self.focused_content_unit_id(),
         });
         self.message = format!("Previewing {scope} snippet {name} · Enter inserts, Esc cancels");
         Ok(())
@@ -10056,7 +10054,7 @@ impl AppState {
             workspace: self.workspace.title().to_owned(),
             selected_scene: self.active_scene().map(|id| id.to_string()),
             editing_scene: self.editing_scene.map(|id| id.to_string()),
-            editing_content_unit: self.editing_content_unit.map(|id| id.to_string()),
+            editing_content_unit: self.focused_content_unit_id().map(|id| id.to_string()),
             primary_pane_scene: self
                 .pane_states
                 .pane_one()
@@ -10391,7 +10389,6 @@ impl AppState {
             {
                 stale_reference = true;
                 active_document_needs_external_review = true;
-                self.editing_content_unit = None;
                 self.editor.replace_active(vec![String::new()]);
             } else if self.app.get_content_unit(content_id).is_ok() {
                 self.open_content_unit(content_id)?;
@@ -10402,7 +10399,6 @@ impl AppState {
                     .min(grapheme_count(&self.editor[self.cursor.0]));
             } else {
                 stale_reference = true;
-                self.editing_content_unit = None;
             }
         }
         self.pane_states.pane_one_mut().scene_id = snapshot
@@ -11638,7 +11634,7 @@ impl AppState {
         }
         let source = self.app.project_root().to_owned();
         let resume_scene = self.editing_scene;
-        let resume_content_unit = self.editing_content_unit;
+        let resume_content_unit = self.focused_content_unit_id();
         let resume_workspace = self.workspace;
         let resume_cursor = self.cursor;
         let parent = destination
@@ -14594,6 +14590,20 @@ impl AppState {
             .get(pane_id)
             .map(|pane| pane.source_key.as_str())
     }
+    fn focused_content_unit_id(&self) -> Option<story_core::ContentUnitId> {
+        (self.workspace == Workspace::Editor)
+            .then(|| self.pane_buffer_identity(self.focused_pane_id()))
+            .flatten()
+            .and_then(|identity| identity.strip_prefix("content-unit:"))
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(story_core::ContentUnitId)
+    }
+
+    fn set_focused_pane_source_key(&mut self, source_key: impl Into<String>) {
+        if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
+            pane.source_key = source_key.into();
+        }
+    }
     fn focused_manuscript_document_ids(
         &self,
     ) -> (Option<SceneId>, Option<story_core::ContentUnitId>) {
@@ -14796,7 +14806,7 @@ impl AppState {
             .editing_scene
             .map(|scene| format!("scene:{scene}"))
             .or_else(|| {
-                self.editing_content_unit
+                self.focused_content_unit_id()
                     .map(|unit| format!("content-unit:{unit}"))
             });
         let selected = selected_key
@@ -15139,7 +15149,7 @@ impl AppState {
     }
     fn open_unicode_scope_picker(&mut self) {
         let current = self.workspace == Workspace::Editor
-            && (self.editing_scene.is_some() || self.editing_content_unit.is_some());
+            && (self.editing_scene.is_some() || self.focused_content_unit_id().is_some());
         let branch = self.selected_unicode_branch().is_some();
         let mut choices = Vec::new();
         if current {
@@ -15433,7 +15443,7 @@ impl AppState {
                 if let Some(scene) = self.editing_scene {
                     Some((None, Some(scene), None))
                 } else {
-                    self.editing_content_unit
+                    self.focused_content_unit_id()
                         .map(|unit| (None, None, Some(unit)))
                 }
             }
@@ -15506,7 +15516,7 @@ impl AppState {
                     scene_id: Some(scene),
                     content_unit_id: None,
                 }
-            } else if let Some(unit) = self.editing_content_unit {
+            } else if let Some(unit) = self.focused_content_unit_id() {
                 let record = self.app.get_content_unit(unit)?;
                 let external =
                     external_versions.get(&("content-unit".to_owned(), unit.to_string()));
@@ -15615,7 +15625,7 @@ impl AppState {
             };
             let source_text = if external.is_some() {
                 saved
-            } else if self.editing_content_unit == Some(record.id) {
+            } else if self.focused_content_unit_id() == Some(record.id) {
                 self.editor.join("\n")
             } else {
                 saved
@@ -15719,7 +15729,7 @@ impl AppState {
         let content_unit_id = document.content_unit_id;
         if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
-                || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
+                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
         {
             self.message =
                 "Save the current document before navigating to the Unicode finding".into();
@@ -15730,7 +15740,7 @@ impl AppState {
                 self.open_scene(scene)?;
             }
         } else if let Some(unit) = content_unit_id
-            && self.editing_content_unit != Some(unit)
+            && self.focused_content_unit_id() != Some(unit)
         {
             self.open_content_unit(unit)?;
         }
@@ -15781,7 +15791,7 @@ impl AppState {
         let content_unit_id = document.content_unit_id;
         if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
-                || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
+                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
         {
             self.message = "Save the current document before applying this Unicode change".into();
             return Ok(());
@@ -15791,7 +15801,7 @@ impl AppState {
                 self.open_scene(scene)?;
             }
         } else if let Some(unit) = content_unit_id
-            && self.editing_content_unit != Some(unit)
+            && self.focused_content_unit_id() != Some(unit)
         {
             self.open_content_unit(unit)?;
         }
@@ -15971,7 +15981,7 @@ impl AppState {
         let content_unit_id = review.content_unit_id;
         if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
-                || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
+                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
         {
             self.message =
                 "Save the current document before navigating to the spelling result".into();
@@ -15982,7 +15992,7 @@ impl AppState {
                 self.open_scene(scene)?;
             }
         } else if let Some(content) = content_unit_id
-            && self.editing_content_unit != Some(content)
+            && self.focused_content_unit_id() != Some(content)
         {
             self.open_content_unit(content)?;
         }
@@ -16116,7 +16126,7 @@ impl AppState {
         let content_unit_id = review.content_unit_id;
         if self.editor.dirty
             && ((scene_id.is_some() && self.editing_scene != scene_id)
-                || (content_unit_id.is_some() && self.editing_content_unit != content_unit_id))
+                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
         {
             self.message =
                 "Save the current document before correcting this spelling result".into();
@@ -16127,7 +16137,7 @@ impl AppState {
                 self.open_scene(scene)?;
             }
         } else if let Some(content) = content_unit_id
-            && self.editing_content_unit != Some(content)
+            && self.focused_content_unit_id() != Some(content)
         {
             self.open_content_unit(content)?;
         }
@@ -16494,19 +16504,11 @@ impl AppState {
                 .map(SceneId)
             {
                 self.editing_scene = Some(scene);
-                self.editing_content_unit = None;
                 self.assembly_draft = None;
-            } else if let Some(unit) = source_key
-                .strip_prefix("content-unit:")
-                .and_then(|id| id.parse::<uuid::Uuid>().ok())
-                .map(story_core::ContentUnitId)
+            } else if source_key.starts_with("content-unit:")
+                || source_key.starts_with("scratch-buffer:")
             {
                 self.editing_scene = None;
-                self.editing_content_unit = Some(unit);
-                self.assembly_draft = None;
-            } else if source_key.starts_with("scratch-buffer:") {
-                self.editing_scene = None;
-                self.editing_content_unit = None;
                 self.assembly_draft = None;
             }
         }
@@ -16518,7 +16520,6 @@ impl AppState {
                 .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
             {
                 self.editing_scene = None;
-                self.editing_content_unit = None;
                 self.assembly_draft = None;
                 self.cursor = cursor;
                 self.scroll = scroll;
@@ -18163,7 +18164,7 @@ impl AppState {
             self.message = "Select a chapter or section prose document first".into();
             return Ok(());
         };
-        if self.editor.dirty && self.editing_content_unit == Some(id) {
+        if self.editor.dirty && self.focused_content_unit_id() == Some(id) {
             self.message = "Save or cancel this document's unsaved edits before removing it".into();
             return Ok(());
         }
@@ -18184,12 +18185,12 @@ impl AppState {
             self.removed_content_units_list = false;
         } else {
             self.app.archive_content_unit(dialog.id)?;
-            if self.editing_content_unit == Some(dialog.id) {
-                self.editing_content_unit = None;
+            if self.focused_content_unit_id() == Some(dialog.id) {
                 self.editor.clear();
                 self.editor.saved_hash.clear();
                 self.editor.dirty = false;
                 self.cursor = (0, 0);
+                self.set_focused_pane_source_key("empty-editor");
             }
         }
         self.pending_content_unit_removal = None;
@@ -18609,7 +18610,6 @@ impl AppState {
         // record is updated below after the transition.
         self.switch(Workspace::Editor);
         self.editing_scene = Some(id);
-        self.editing_content_unit = None;
         let scene_title = self.app.get_scene(id)?.scene.title;
         let focused_pane = focused_layout_pane;
         let view_cursor = self.cursor;
@@ -18952,7 +18952,7 @@ impl AppState {
             self.extra_cursors.clear();
         }
         let cached = self.editor.get_buffer(&buffer_key).cloned();
-        let same_live_document = self.editing_content_unit == Some(id)
+        let same_live_document = self.focused_content_unit_id() == Some(id)
             && self.editing_scene.is_none()
             && self.assembly_draft.is_none()
             && self.editor.active_id() == buffer_key
@@ -18993,7 +18993,6 @@ impl AppState {
         }
         self.switch(Workspace::Editor);
         self.editing_scene = None;
-        self.editing_content_unit = Some(id);
         let view_cursor = self.cursor;
         let view_scroll = self.scroll;
         let view_selection = self.editor_selection;
@@ -19076,8 +19075,8 @@ impl AppState {
         self.cursor = (0, 0);
         self.scroll = 0;
         self.editing_scene = None;
-        self.editing_content_unit = None;
         self.assembly_draft = Some(id);
+        self.set_focused_pane_source_key(format!("assembly-draft:{id}"));
         self.editor.dirty = false;
         self.workspace = Workspace::Editor;
         self.message = format!(
@@ -19331,7 +19330,7 @@ impl AppState {
                 )
             ) || card_chapter.is_some();
             let chapter_body_parent = (previous == Workspace::Editor && w == Workspace::Outline)
-                .then_some(self.editing_content_unit)
+                .then_some(self.focused_content_unit_id())
                 .flatten()
                 .and_then(|unit| self.app.get_content_unit(unit).ok())
                 .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
@@ -19385,7 +19384,7 @@ impl AppState {
                         .iter()
                         .position(|row| *row == OutlineRow::Scene(scene))
                         .unwrap_or(self.selected.min(rows.len().saturating_sub(1)));
-                } else if let Some(content_unit) = self.editing_content_unit {
+                } else if let Some(content_unit) = self.focused_content_unit_id() {
                     self.selected = rows
                         .iter()
                         .position(|row| *row == OutlineRow::ContentUnit(content_unit))
@@ -19426,7 +19425,7 @@ impl AppState {
         }
     }
     fn selected_scene(&self) -> String {
-        if let Some(id) = self.editing_content_unit {
+        if let Some(id) = self.focused_content_unit_id() {
             let Ok(unit) = self.app.get_content_unit(id) else {
                 return "Manuscript document unavailable".into();
             };
@@ -20489,7 +20488,7 @@ impl AppState {
             "edit.insert-date" | "edit.insert-time" | "edit.insert-date-time"
         ) && self.workspace == Workspace::Editor
             && self.editing_scene.is_none()
-            && self.editing_content_unit.is_none()
+            && self.focused_content_unit_id().is_none()
         {
             return Some("Open a chapter, section, or scene document first");
         }
@@ -20870,7 +20869,7 @@ impl AppState {
                 Some("There are no unsaved manuscript changes to resolve")
             }
             CommandAction::ResolveSaveConflict
-                if self.editing_scene.is_none() && self.editing_content_unit.is_none() =>
+                if self.editing_scene.is_none() && self.focused_content_unit_id().is_none() =>
             {
                 Some("Open an unsaved scene or chapter document first")
             }
@@ -21381,7 +21380,7 @@ impl AppState {
                                 Some(scene.id),
                                 None,
                             )
-                        } else if let Some(content_unit) = self.editing_content_unit {
+                        } else if let Some(content_unit) = self.focused_content_unit_id() {
                             let project = self.app.get_project()?;
                             (
                                 self.app.get_content_unit(content_unit)?.title,
@@ -22354,7 +22353,6 @@ impl AppState {
                 }
                 self.editor.activate(scratch_key);
                 self.editing_scene = None;
-                self.editing_content_unit = None;
                 self.assembly_draft = None;
                 self.cursor = self
                     .pane_states
@@ -24087,7 +24085,7 @@ impl AppState {
                 anchors.iter().collect::<BTreeSet<_>>().len()
             );
         } else if let Some(rest) = cmd.strip_prefix("multi-replace-matches ") {
-            if self.editing_scene.is_none() && self.editing_content_unit.is_none() {
+            if self.editing_scene.is_none() && self.focused_content_unit_id().is_none() {
                 return Err("open a manuscript scene or direct-prose document first".into());
             }
             let (needle, replacement) = rest
@@ -24109,7 +24107,7 @@ impl AppState {
             let proposed = story_core::replace_at_grapheme_ranges(&source, &ranges, replacement)?;
             self.multi_replace_preview = Some(MultiReplacePreview {
                 scene_id: self.editing_scene,
-                content_unit_id: self.editing_content_unit,
+                content_unit_id: self.focused_content_unit_id(),
                 source,
                 proposed,
                 ranges,
@@ -24146,7 +24144,7 @@ impl AppState {
             let updated = story_core::replace_at_grapheme_ranges(&original, &ranges, replacement)?;
             self.multi_replace_preview = Some(MultiReplacePreview {
                 scene_id: self.editing_scene,
-                content_unit_id: self.editing_content_unit,
+                content_unit_id: self.focused_content_unit_id(),
                 source: original,
                 proposed: updated,
                 ranges: ranges.clone(),
@@ -30218,7 +30216,7 @@ impl AppState {
                 .ok()
                 .map(|record| record.scene.effective_language_code(&project).to_owned());
         }
-        if let Some(unit) = self.editing_content_unit {
+        if let Some(unit) = self.focused_content_unit_id() {
             return self
                 .app
                 .get_content_unit(unit)
@@ -30305,7 +30303,7 @@ impl AppState {
                 source_editor: self.editor.join("\n"),
                 cursor: self.cursor,
                 scene_id: self.editing_scene,
-                content_unit_id: self.editing_content_unit,
+                content_unit_id: self.focused_content_unit_id(),
             });
             self.message = format!(
                 "Text contains unusual spacing or invisible characters ({summary}) · review before inserting"
@@ -30348,7 +30346,7 @@ impl AppState {
                 if self.editor.join("\n") != review.source_editor
                     || self.cursor != review.cursor
                     || self.editing_scene != review.scene_id
-                    || self.editing_content_unit != review.content_unit_id
+                    || self.focused_content_unit_id() != review.content_unit_id
                 {
                     self.message = "Insertion review expired because the manuscript location changed; review the text again".into();
                     return;
@@ -30395,7 +30393,7 @@ impl AppState {
     }
 
     fn insert_formatted_date_time(&mut self, kind: DateTimeInsertion) {
-        if self.editing_scene.is_none() && self.editing_content_unit.is_none() {
+        if self.editing_scene.is_none() && self.focused_content_unit_id().is_none() {
             self.message =
                 "Date and time can only be inserted into an open manuscript document".into();
             return;
@@ -30921,7 +30919,7 @@ impl AppState {
     fn renders_manuscript_markdown(&self) -> bool {
         self.editor_preferences.rendered_markdown
             && (self.editing_scene.is_some()
-                || self.editing_content_unit.is_some()
+                || self.focused_content_unit_id().is_some()
                 || self.assembly_draft.is_some())
     }
 
@@ -31464,8 +31462,16 @@ fn open_default_manuscript_if_unrestored(
 }
 
 fn handle_interactive_key(state: &mut AppState, key: KeyEvent) -> bool {
+    let prefix_was_active = state.window_prefix_active;
     let result = handle(state, key);
-    if !matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
+    // Prefix chords are workspace commands, not editor movement. In
+    // particular, Ctrl+Backslash and its following key must not scroll the
+    // focused document back to the caret merely because the global wrapper
+    // normally keeps the caret visible after input.
+    if !prefix_was_active
+        && !state.window_prefix_active
+        && !matches!(key.code, KeyCode::PageUp | KeyCode::PageDown)
+    {
         state.ensure_editor_cursor_visible();
     }
     handle_interactive_result(state, result)
@@ -31932,7 +31938,7 @@ fn run(
                 }
                 Event::Paste(text) if s.workspace == Workspace::Editor => {
                     if s.editing_scene.is_none()
-                        && s.editing_content_unit.is_none()
+                        && s.focused_content_unit_id().is_none()
                         && s.assembly_draft.is_none()
                         && s.active_challenge.is_none()
                         && !s.focused_pane_is_scratch_buffer()
@@ -33536,7 +33542,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             && !s.secondary_panes_hidden
             && !s.pane_states.additional().is_empty();
         let has_open_document = s.editing_scene.is_some()
-            || s.editing_content_unit.is_some()
+            || s.focused_content_unit_id().is_some()
             || s.assembly_draft.is_some()
             || s.active_challenge.is_some();
         let active_editor_view = s.pane_states.get(s.pane_states.focused_id).filter(|pane| {
@@ -33752,7 +33758,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .filter(|review| {
                     review.jumped_to_source
                         && review.scene_id == s.editing_scene
-                        && review.content_unit_id == s.editing_content_unit
+                        && review.content_unit_id == s.focused_content_unit_id()
                         && review.source_text == full_text
                 })
                 .and_then(|review| review.occurrences.get(review.selected))
@@ -36630,7 +36636,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
         || state.pane_states.focused_id != 1
         || state.pending_replace.is_some()
         || (state.editing_scene.is_none()
-            && state.editing_content_unit.is_none()
+            && state.focused_content_unit_id().is_none()
             && state.assembly_draft.is_none())
     {
         return None;
@@ -43789,7 +43795,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     || editor_position_byte(&s.editor, s.cursor.0, s.cursor.1)
                         != preview.cursor_byte
                     || s.editing_scene != preview.scene_id
-                    || s.editing_content_unit != preview.content_unit_id
+                    || s.focused_content_unit_id() != preview.content_unit_id
                 {
                     s.message =
                         "Snippet preview expired because the active buffer or cursor changed"
@@ -43821,7 +43827,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let current = s.editor.join("\n");
                 if current != preview.source
                     || s.editing_scene != preview.scene_id
-                    || s.editing_content_unit != preview.content_unit_id
+                    || s.focused_content_unit_id() != preview.content_unit_id
                 {
                     s.message =
                         "Multi-selection preview expired because the active document changed"
@@ -44244,7 +44250,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Char('v' | 'V') => {
                     let loaded = if let Some(scene) = s.editing_scene {
                         s.app.read_external_scene_text(scene)
-                    } else if let Some(unit) = s.editing_content_unit {
+                    } else if let Some(unit) = s.focused_content_unit_id() {
                         s.app.read_external_content_unit_text(unit)
                     } else {
                         s.message =
@@ -44262,7 +44268,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 "save-conflict:{}",
                                 s.editing_scene
                                     .map(|id| id.to_string())
-                                    .or_else(|| s.editing_content_unit.map(|id| id.to_string()))
+                                    .or_else(|| s
+                                        .focused_content_unit_id()
+                                        .map(|id| id.to_string()))
                                     .unwrap_or_default()
                             );
                             s.open_temporary_activity_buffer(
@@ -44284,7 +44292,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Char('u' | 'U') => {
                     let observed = if let Some(scene) = s.editing_scene {
                         s.app.read_external_scene_text(scene)
-                    } else if let Some(unit) = s.editing_content_unit {
+                    } else if let Some(unit) = s.focused_content_unit_id() {
                         s.app.read_external_content_unit_text(unit)
                     } else {
                         s.message =
@@ -44300,7 +44308,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 &expected_project_hash,
                                 &observed_hash,
                             )
-                        } else if let Some(unit) = s.editing_content_unit {
+                        } else if let Some(unit) = s.focused_content_unit_id() {
                             let expected_project_hash = s.app.get_content_unit(unit)?.content_hash;
                             s.app.accept_external_content_unit_text(
                                 unit,
@@ -44319,7 +44327,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                     .scene
                                     .effective_language_code(&project)
                                     .to_owned()
-                            } else if let Some(unit) = s.editing_content_unit {
+                            } else if let Some(unit) = s.focused_content_unit_id() {
                                 s.app
                                     .get_content_unit(unit)?
                                     .effective_language_code(&project)
@@ -45225,7 +45233,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 && matches!(k.code, KeyCode::Char('x' | 'v')))));
     if s.workspace == Workspace::Editor
         && s.editing_scene.is_none()
-        && s.editing_content_unit.is_none()
+        && s.focused_content_unit_id().is_none()
         && s.assembly_draft.is_none()
         && s.active_challenge.is_none()
         && s.pane_states.focused_id == 1
@@ -47439,7 +47447,7 @@ mod tests {
         let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
         let mut reopened_state = AppState::new(reopened, default_bindings());
         reopened_state.restore_session().unwrap();
-        assert_eq!(reopened_state.editing_content_unit, Some(unit));
+        assert_eq!(reopened_state.focused_content_unit_id(), Some(unit));
         assert_eq!(
             reopened_state.app.load_content_unit_text(unit).unwrap().0,
             "Argument with evidence."
@@ -47596,7 +47604,7 @@ mod tests {
             .unwrap();
         state.open_selected().unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        assert_eq!(state.editing_content_unit, Some(section_body));
+        assert_eq!(state.focused_content_unit_id(), Some(section_body));
 
         state.workspace = Workspace::Outline;
         state.selected = outline_rows(&state)
@@ -47605,7 +47613,7 @@ mod tests {
             .unwrap();
         state.open_selected().unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        assert_eq!(state.editing_content_unit, Some(body));
+        assert_eq!(state.focused_content_unit_id(), Some(body));
         state.switch(Workspace::Outline);
         assert!(
             matches!(outline_rows(&state).get(state.selected), Some(OutlineRow::Chapter { id, .. }) if *id == chapter)
@@ -47894,7 +47902,7 @@ mod tests {
         assert_eq!(state.workspace, Workspace::Editor);
         assert_eq!(state.editing_scene, None);
         let prose = state
-            .editing_content_unit
+            .focused_content_unit_id()
             .expect("empty chapter has an editable prose document");
         assert_eq!(state.editor, [""]);
         let body = state.app.get_content_unit(prose).unwrap();
@@ -47998,7 +48006,7 @@ mod tests {
             .dispatch_registered_command_id("document.write-selected-chapter")
             .unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        let unit = state.editing_content_unit.unwrap();
+        let unit = state.focused_content_unit_id().unwrap();
         for ch in "Evidence belongs in the chapter.".chars() {
             state.insert(ch);
         }
@@ -53549,10 +53557,10 @@ mod tests {
         state.save().unwrap();
 
         assert!(state.focus_manual_pane(1));
-        assert_eq!(state.editing_content_unit, Some(first));
+        assert_eq!(state.focused_content_unit_id(), Some(first));
         assert_eq!(state.editor.join("\n"), "First chapter text.");
         assert!(state.focus_manual_pane(second_pane));
-        assert_eq!(state.editing_content_unit, Some(second));
+        assert_eq!(state.focused_content_unit_id(), Some(second));
         assert_eq!(state.editor.join("\n"), "Second chapter edit.");
         assert_eq!(state.cursor, (0, 7));
 
@@ -53673,10 +53681,10 @@ mod tests {
             format!("content-unit:{second}")
         );
         assert!(restored.focus_manual_pane(1));
-        assert_eq!(restored.editing_content_unit, Some(first));
+        assert_eq!(restored.focused_content_unit_id(), Some(first));
         assert_eq!(restored.editor.join("\n"), "First chapter text.");
         assert!(restored.focus_manual_pane(second_pane));
-        assert_eq!(restored.editing_content_unit, Some(second));
+        assert_eq!(restored.focused_content_unit_id(), Some(second));
         assert_eq!(restored.editor.join("\n"), "Second chapter edit.");
     }
 
@@ -54191,7 +54199,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec!["text".into()]),
             editing_scene: Some(scene),
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59304,7 +59311,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec!["alpha".into(), "beta".into()]),
             editing_scene: Some(scene),
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59485,7 +59491,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec!["hello".into()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59776,7 +59781,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new(), "next".into()]),
             editing_scene: Some(scene),
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59961,7 +59965,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -60301,7 +60304,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -60486,7 +60488,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -61202,7 +61203,7 @@ mod tests {
             "unattached text that must remain visible"
         );
         assert!(state.editing_scene.is_none());
-        assert!(state.editing_content_unit.is_none());
+        assert!(state.focused_content_unit_id().is_none());
         assert_eq!(state.app.list_scenes(false).unwrap().len(), 0);
     }
 
@@ -62361,7 +62362,7 @@ mod tests {
         )
         .unwrap();
         assert!(state.editing_scene.is_some());
-        assert!(state.editing_content_unit.is_none());
+        assert!(state.focused_content_unit_id().is_none());
         assert_eq!(state.workspace, Workspace::Editor);
         assert_eq!(state.editor, [""]);
 
@@ -62378,7 +62379,7 @@ mod tests {
         )
         .unwrap();
         assert!(nonfiction.editing_scene.is_none());
-        assert!(nonfiction.editing_content_unit.is_some());
+        assert!(nonfiction.focused_content_unit_id().is_some());
         assert!(nonfiction.app.list_scenes(false).unwrap().is_empty());
         assert_eq!(nonfiction.workspace, Workspace::Editor);
 
@@ -62451,7 +62452,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -62853,7 +62853,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -63920,10 +63919,10 @@ mod tests {
         state.pane_states.get_mut(second_pane).unwrap().cursor = (0, 7);
 
         assert!(state.focus_manual_pane(1));
-        assert_eq!(state.editing_content_unit, Some(first));
+        assert_eq!(state.focused_content_unit_id(), Some(first));
         assert_eq!(state.editor.join("\n"), "First section text.");
         assert!(state.focus_manual_pane(second_pane));
-        assert_eq!(state.editing_content_unit, Some(second));
+        assert_eq!(state.focused_content_unit_id(), Some(second));
         assert_eq!(state.editor.join("\n"), "Second section text.");
         assert_eq!(state.cursor, (0, 7));
         assert_eq!(
@@ -64582,7 +64581,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -64778,7 +64776,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -65026,7 +65023,6 @@ mod tests {
             prose_move_target: None,
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
-            editing_content_unit: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -69049,7 +69045,7 @@ mod tests {
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        assert_eq!(state.editing_content_unit, Some(prose));
+        assert_eq!(state.focused_content_unit_id(), Some(prose));
         assert!(
             matches!(outline_rows(&state)[state.selected], OutlineRow::Chapter { id, .. } if id == chapter),
             "idle Escape must not navigate away from the active buffer"
