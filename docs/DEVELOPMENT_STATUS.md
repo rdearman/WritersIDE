@@ -5029,3 +5029,9 @@ test and terminal Clippy/format checks passed. The production three-pane PTY
 passed on repeat; one preceding run failed to reopen the Edit menu after the
 Select All action. Treat that as an unresolved PTY/menu timing reliability
 observation, not as data-loss evidence or a code regression conclusion.
+
+Scene buffer restoration now likewise reads the focused registry pane's scene
+identity and view state, removing the Pane-1-versus-secondary peer comparison
+from this path. The three-pane shared-scene editing/undo/copy PTY, independent
+external-reference PTY, project-open/outline PTY, numbered Outline PTY,
+non-fiction direct-prose focus test, formatting and terminal Clippy passed.

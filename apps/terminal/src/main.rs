@@ -16435,88 +16435,42 @@ impl AppState {
                 self.ensure_editor_cursor_visible();
                 return true;
             }
-            // A second view of the same document keeps its own cursor,
-            // selection and scroll state in its pane record. The document
-            // buffer is shared; focus only selects the active view state.
-            let same_scene_peer = if pane_id == 1 {
-                self.pane_states.pane_one().scene_id.filter(|scene| {
-                    self.focused_secondary_pane()
-                        .is_some_and(|pane| pane.scene_id == Some(*scene))
+            // Scene identity and view state come from the focused registry
+            // entry, regardless of whether its layout leaf was created first.
+            let scene_view = focused_view
+                .filter(|pane| pane.shared_scene || pane.source_key.starts_with("scene:"));
+            let scene = scene_view.and_then(|pane| {
+                pane.scene_id.or_else(|| {
+                    pane.source_key
+                        .strip_prefix("scene:")
+                        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                        .map(SceneId)
                 })
-            } else {
-                self.focused_secondary_pane()
-                    .and_then(|pane| pane.scene_id)
-                    .filter(|scene| self.pane_states.pane_one_mut().scene_id == Some(*scene))
-            };
-            if let Some(scene) = same_scene_peer
-                && self.editing_scene == Some(scene)
-            {
-                let (cursor, scroll, editor_selection) = if pane_id == 1 {
-                    let pane = self.pane_states.pane_one();
-                    (pane.cursor, pane.scroll, pane.editor_selection)
-                } else {
-                    self.focused_secondary_pane()
-                        .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
-                        .unwrap_or((self.cursor, self.scroll, self.editor_selection))
-                };
+            });
+            let view_state =
+                scene_view.map(|pane| (pane.cursor, pane.scroll, pane.editor_selection));
+            if let (Some(scene), Some((cursor, scroll, selection))) = (scene, view_state) {
+                if self.editing_scene != Some(scene)
+                    && let Err(error) = self.open_scene(scene)
+                {
+                    self.message = format!("Could not restore this pane's manuscript: {error}");
+                    return false;
+                }
                 self.cursor = cursor;
                 self.scroll = scroll;
-                self.editor_selection = editor_selection;
-                self.ensure_editor_cursor_visible();
-                if pane_id == 1 {
-                    self.pane_states.pane_one_mut().cursor = self.cursor;
-                }
-                return true;
-            }
-            let (scene, cursor, scroll) = if pane_id == 1 {
-                (
-                    self.pane_states.pane_one().scene_id,
-                    self.pane_states.pane_one().cursor,
-                    self.pane_states.pane_one().scroll,
-                )
-            } else {
-                self.focused_secondary_pane()
-                    .filter(|pane| pane.shared_scene || pane.source_key.starts_with("scene:"))
-                    .map(|pane| (pane.scene_id, pane.cursor, pane.scroll))
-                    .unwrap_or((None, self.cursor, self.scroll))
-            };
-            let target_editor_selection = if pane_id == 1 {
-                self.pane_states.pane_one().editor_selection
-            } else {
-                self.focused_secondary_pane()
-                    .and_then(|pane| pane.editor_selection)
-            };
-            if let Some(scene) = scene
-                && self.editing_scene != Some(scene)
-            {
-                match self.open_scene(scene) {
-                    Ok(()) => {
-                        self.cursor = cursor;
-                        self.scroll = scroll;
-                        self.editor_selection = target_editor_selection;
-                        self.ensure_editor_cursor_visible();
-                    }
-                    Err(error) => {
-                        self.message = format!("Could not restore this pane's manuscript: {error}");
-                    }
-                }
-            } else if self.editing_scene.is_some()
-                && (pane_id == 1
-                    || self.focused_secondary_pane().is_some_and(|pane| {
-                        pane.source_key.starts_with("scene:")
-                            || pane.source_key.starts_with("content-unit:")
-                            || pane.source_key.starts_with("scratch-buffer:")
-                            || pane.source_key == "manuscript-editor"
-                    }))
-            {
-                self.cursor = cursor;
-                self.scroll = scroll;
-                self.editor_selection = target_editor_selection;
+                self.editor_selection = selection;
                 self.ensure_editor_cursor_visible();
             }
         }
-        if pane_id == 1 && self.workspace == Workspace::Editor {
-            let pane = self.pane_states.pane_one_mut();
+        let active_cursor = self.cursor;
+        let active_scroll = self.scroll;
+        let active_selection = self.editor_selection;
+        if self.workspace == Workspace::Editor
+            && let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id)
+            && (pane.source_key == "manuscript-editor"
+                || pane.source_key.starts_with("scene:")
+                || pane.source_key.starts_with("content-unit:"))
+        {
             pane.scene_id = self.editing_scene;
             pane.source_key = self.editing_content_unit.map_or_else(
                 || {
@@ -16527,9 +16481,9 @@ impl AppState {
                 },
                 |unit| format!("content-unit:{unit}"),
             );
-            self.pane_states.pane_one_mut().cursor = self.cursor;
-            self.pane_states.pane_one_mut().scroll = self.scroll;
-            self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
+            pane.cursor = active_cursor;
+            pane.scroll = active_scroll;
+            pane.editor_selection = active_selection;
         }
         true
     }
