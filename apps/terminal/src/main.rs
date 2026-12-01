@@ -10037,25 +10037,6 @@ impl AppState {
                 if manuscript_buffer {
                     pane.scene_id = self.editing_scene.or(pane.scene_id);
                 }
-                if pane.source_key.starts_with("scratch-buffer:") {
-                    pane.content = self.editor.join("\n");
-                }
-            }
-        }
-        let scratch_contents = self
-            .pane_states
-            .panes
-            .iter()
-            .filter(|pane| pane.source_key.starts_with("scratch-buffer:"))
-            .filter_map(|pane| {
-                self.editor
-                    .get_buffer(&pane.source_key)
-                    .map(|buffer| (pane.pane_id, buffer.join("\n")))
-            })
-            .collect::<Vec<_>>();
-        for (pane_id, content) in scratch_contents {
-            if let Some(pane) = self.pane_states.get_mut(pane_id) {
-                pane.content = content;
             }
         }
         let path = self.session_path();
@@ -10159,7 +10140,16 @@ impl AppState {
                 .pane_states
                 .additional()
                 .iter()
-                .map(|pane| pane.content.clone())
+                .map(|pane| {
+                    if pane.source_key.starts_with("scratch-buffer:") {
+                        self.editor
+                            .get_buffer(&pane.source_key)
+                            .map(|buffer| buffer.join("\n"))
+                            .unwrap_or_else(|| pane.content.clone())
+                    } else {
+                        pane.content.clone()
+                    }
+                })
                 .collect(),
             reference_scrolls: self
                 .pane_states
@@ -10551,15 +10541,18 @@ impl AppState {
                         let (content, _) = self.app.load_content_unit_text(id).ok()?;
                         Some((None, row.title, content))
                     }),
-                "scratch-buffer" => Some((
-                    None,
-                    "Scratch buffer".into(),
-                    snapshot
+                "scratch-buffer" => {
+                    let content = snapshot
                         .reference_buffer_contents
                         .get(index)
                         .cloned()
-                        .unwrap_or_default(),
-                )),
+                        .unwrap_or_default();
+                    self.editor.seed_loaded_buffer(
+                        value.clone(),
+                        content.split('\n').map(str::to_owned).collect(),
+                    );
+                    Some((None, "Scratch buffer".into(), String::new()))
+                }
                 "outline" if source_id == "project" => outline_reference_text(&self.app)
                     .ok()
                     .map(|content| (None, "Outline".into(), content)),
@@ -16352,17 +16345,6 @@ impl AppState {
                     pane.content.clear();
                     pane.shared_scene = pane.scene_id.is_some();
                 }
-            } else if let Some(pane) = {
-                previous_secondary_index
-                    .and_then(|index| self.pane_states.additional_mut().get_mut(index))
-            } {
-                // Only manuscript buffers are backed by the shared live
-                // editor cache. Read-only references and tool buffers own
-                // their cursor and scroll directly in PaneState; copying the
-                // manuscript cache over them loses their independent state.
-                if pane.source_key.starts_with("scratch-buffer:") {
-                    pane.content = self.editor.join("\n");
-                }
             }
         }
         if previous_pane != pane_id {
@@ -16412,22 +16394,15 @@ impl AppState {
         self.restore_outliner_selection_key(target_selection_key.as_deref());
         if self.workspace == Workspace::Editor && previous_pane != pane_id {
             if pane_id != 1 && self.focused_pane_is_scratch_buffer() {
-                let (content, cursor, scroll) = self
+                let (cursor, scroll) = self
                     .focused_secondary_pane()
-                    .map(|pane| (pane.content.clone(), pane.cursor, pane.scroll))
+                    .map(|pane| (pane.cursor, pane.scroll))
                     .expect("focused scratch pane exists");
                 self.editing_scene = None;
                 self.editing_content_unit = None;
                 self.assembly_draft = None;
-                self.editor
-                    .replace_active(content.split('\n').map(str::to_owned).collect());
-                if self.editor.is_empty() {
-                    self.editor.push(String::new());
-                }
                 self.cursor = cursor;
                 self.scroll = scroll;
-                self.editor.saved_hash.clear();
-                self.editor.dirty = false;
                 self.editor_selection = self
                     .focused_secondary_pane()
                     .and_then(|pane| pane.editor_selection);
@@ -16743,10 +16718,15 @@ impl AppState {
                         && matches!(pane.ownership, PaneOwnership::Author)
                         // Scratch buffers have no backing document to recover
                         // after their pane changes views. Reuse a scratch pane
-                        // only while it is genuinely empty; otherwise create a
-                        // new pane so the author's text remains available.
+                        // only while its document-owned buffer is genuinely
+                        // empty; otherwise create a pane so the author's text
+                        // remains available independently of pane presentation.
                         && (!pane.source_key.starts_with("scratch-buffer:")
-                            || (!self.editor.dirty && pane.content.is_empty())))
+                            || (!self.editor.dirty
+                                && self
+                                    .editor
+                                    .get_buffer(&pane.source_key)
+                                    .is_none_or(|buffer| buffer.join("\n").is_empty()))))
             })
         {
             let focused = layout.focused();
@@ -18618,17 +18598,17 @@ impl AppState {
                 return Ok(());
             }
         }
-        if self.pane_states.focused_id != 1 {
-            if let Some(pane) = self.focused_secondary_pane_mut() {
-                pane.source_key = format!("scene:{scene}");
-                pane.scene_id = Some(scene);
-                pane.title = title;
-                pane.content.clear();
-                pane.cursor = (0, 0);
-                pane.scroll = 0;
-                pane.shared_scene = false;
-                pane.follow_context = false;
-            }
+        if self.pane_states.focused_id != 1
+            && let Some(pane) = self.focused_secondary_pane_mut()
+        {
+            pane.source_key = format!("scene:{scene}");
+            pane.scene_id = Some(scene);
+            pane.title = title;
+            pane.content.clear();
+            pane.cursor = (0, 0);
+            pane.scroll = 0;
+            pane.shared_scene = false;
+            pane.follow_context = false;
         }
         self.scene_open_picker = None;
         self.open_scene(scene)?;
@@ -19009,14 +18989,6 @@ impl AppState {
             return Ok(());
         }
         if self.focused_pane_is_scratch_buffer() {
-            let text = self.editor.join("\n");
-            let cursor = self.cursor;
-            let scroll = self.scroll;
-            if let Some(pane) = self.focused_secondary_pane_mut() {
-                pane.content = text;
-                pane.cursor = cursor;
-                pane.scroll = scroll;
-            }
             self.editor.dirty = false;
             self.message = "Scratch buffer retained in this pane for the current session".into();
             return Ok(());
@@ -53378,8 +53350,13 @@ mod tests {
         assert_eq!(state.editing_scene, Some(scene));
         assert_eq!(state.editor.join("\n"), "Primary manuscript text.");
         assert_eq!(state.cursor, (0, 1));
+        assert!(state.pane_states.additional()[0].content.is_empty());
         assert_eq!(
-            state.pane_states.additional()[0].content,
+            state
+                .editor
+                .get_buffer(&state.pane_states.additional()[0].source_key)
+                .unwrap()
+                .join("\n"),
             "Scratch notes stay in pane two."
         );
 
@@ -56251,9 +56228,9 @@ mod tests {
             .find(|pane| pane.layout_id == Some(4))
             .unwrap()
             .pane_id;
-        // Type through the active editor cache, as the author does. The focus
-        // transition must checkpoint this text into Pane 3 before activating
-        // Pane 4; mutating the stored record directly would bypass that path.
+        // Type through the active editor buffer, as the author does. The
+        // document remains keyed by pane 3's stable buffer identity while
+        // focus moves to pane 4.
         state
             .editor
             .replace_active(vec!["Author scratch text survives reopening.".into()]);
@@ -56291,14 +56268,19 @@ mod tests {
         reopened.restore_session().unwrap();
         assert_eq!(reopened.pane_layout, state.pane_layout);
         assert_eq!(reopened.pane_states.additional().len(), 3);
+        let scratch = reopened
+            .pane_states
+            .additional()
+            .iter()
+            .find(|pane| pane.layout_id == Some(3))
+            .unwrap();
+        assert!(scratch.content.is_empty());
         assert_eq!(
             reopened
-                .pane_states
-                .additional()
-                .iter()
-                .find(|pane| pane.layout_id == Some(3))
+                .editor
+                .get_buffer(&scratch.source_key)
                 .unwrap()
-                .content,
+                .join("\n"),
             "Author scratch text survives reopening."
         );
         for (width, height) in [(80, 24), (177, 60), (201, 60)] {
@@ -67435,8 +67417,27 @@ mod tests {
         populated_state.open_external_text_file(&source).unwrap();
         assert_eq!(populated_state.pane_states.additional().len(), 2);
         assert_eq!(
-            populated_state.pane_states.get(scratch_id).unwrap().content,
-            "Keep this scratch text"
+            populated_state
+                .editor
+                .get_buffer(
+                    &populated_state
+                        .pane_states
+                        .get(scratch_id)
+                        .unwrap()
+                        .source_key
+                )
+                .unwrap()
+                .join("\n"),
+            "Keep this scratch text",
+            "changing the pane view retains scratch text in the document buffer"
+        );
+        assert!(
+            populated_state
+                .pane_states
+                .get(scratch_id)
+                .unwrap()
+                .content
+                .is_empty()
         );
         assert!(
             populated_state

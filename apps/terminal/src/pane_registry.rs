@@ -86,6 +86,13 @@ impl DocumentBuffers {
         }
     }
 
+    pub(super) fn seed_loaded_buffer(&mut self, id: impl Into<String>, lines: Vec<String>) {
+        let id = id.into();
+        let buffer = self.documents.entry(id).or_default();
+        buffer.lines = lines;
+        buffer.loaded = true;
+    }
+
     pub(super) fn replace_active(&mut self, lines: Vec<String>) {
         let buffer = self
             .documents
@@ -395,5 +402,23 @@ mod tests {
         let mut buffers = DocumentBuffers::default();
         buffers.activate("scratch-buffer:author-pane");
         assert!(buffers.get_buffer("scratch-buffer:author-pane").is_some());
+    }
+
+    #[test]
+    fn restored_scratch_text_is_seeded_into_its_document_buffer() {
+        let mut buffers = DocumentBuffers::default();
+        buffers.seed_loaded_buffer(
+            "scratch-buffer:restored-pane",
+            vec!["Recovered notes".into()],
+        );
+        buffers.activate("scratch-buffer:restored-pane");
+        assert_eq!(buffers.join("\n"), "Recovered notes");
+        assert_eq!(
+            buffers
+                .get_buffer("scratch-buffer:restored-pane")
+                .unwrap()
+                .join("\n"),
+            "Recovered notes"
+        );
     }
 }

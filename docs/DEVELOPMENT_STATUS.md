@@ -15,6 +15,15 @@ acceptance. The PTY outline selector now locates rows in a single full-width
 pane as well as split panes, fixing a test-harness assumption that had hidden
 this workflow.
 
+After commit `fd7d2b0`, the current scratch-buffer slice stores scratch text in
+the keyed document buffer through focus changes, session save/restore and
+external-file viewing; editor pane records no longer act as a second scratch
+text store. Focused tests pass for shared scene buffers, viewport state,
+recursive split/restore, scratch restoration, populated-scratch preservation,
+and cross-document clipboard in the production PTY. This remains an
+incremental migration: pane-one/additional routing and focused-buffer
+compatibility access remain outstanding.
+
 Latest local implementation: equal-pane/document-buffer migration in progress;
 the current uncommitted slice is not a UAT build. `DocumentBuffers` now stores
 manuscript text, dirty state, saved hashes and undo/redo by stable document key.
