@@ -429,7 +429,6 @@ struct AppState {
     temporary_project: bool,
     scratch_guard: Option<tempfile::TempDir>,
     scenes: Vec<(SceneId, String, SceneStatus, u32)>,
-    selected: usize,
     selected_card_chapter: Option<(story_core::NodeId, bool)>,
     scene_move_target: Option<SceneId>,
     structural_move_target: Option<NodeId>,
@@ -9100,7 +9099,6 @@ impl AppState {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -10008,11 +10006,12 @@ impl AppState {
         // Persist only document identity and pane-level workspace metadata.
         let focused_id = self.pane_states.focused_id;
         let focused_scene = self.focused_scene_id();
+        let selected = self.selected;
         if self.workspace == Workspace::Editor {
             if focused_id == 1 {
                 let pane = self.pane_states.pane_one_mut();
                 pane.scene_id = focused_scene;
-                pane.selected = self.selected;
+                pane.selected = selected;
             } else if let Some(pane) = self.pane_states.get_mut(focused_id) {
                 // Only manuscript buffers are backed by the shared live
                 // editor cache. Read-only external text and application tool
@@ -13409,10 +13408,11 @@ impl AppState {
             Kind::Research,
             Kind::Skip,
         ];
+        let selected = self.selected;
         let Some(wizard) = self.scrivener_import.as_mut() else {
             return Ok(());
         };
-        let Some(item) = wizard.inventory.items.get(self.selected) else {
+        let Some(item) = wizard.inventory.items.get(selected) else {
             return Ok(());
         };
         let decision = wizard
@@ -13435,10 +13435,11 @@ impl AppState {
         Ok(())
     }
     fn toggle_scrivener_inclusion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let selected = self.selected;
         let Some(wizard) = self.scrivener_import.as_mut() else {
             return Ok(());
         };
-        let Some(item) = wizard.inventory.items.get(self.selected) else {
+        let Some(item) = wizard.inventory.items.get(selected) else {
             return Ok(());
         };
         let decision = wizard
@@ -16864,12 +16865,13 @@ impl AppState {
                 }
             }
             let cursor = if shared_scene { self.cursor } else { (0, 0) };
+            let selected = self.selected;
             if let Some(pane) = self.pane_states.get_mut(focused) {
                 *pane = PaneState {
                     pane_id: focused,
                     layout_id: Some(focused),
                     workspace: Workspace::Editor,
-                    selected: self.selected,
+                    selected,
                     selection_key: None,
                     source_key: source_key.clone(),
                     scene_id,
@@ -54231,7 +54233,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -54371,6 +54372,7 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.selected = 1;
         state.set_focused_scene_identity(scene);
         state.editor.saved_hash = saved_hash;
         state.editor.dirty = true;
@@ -59351,7 +59353,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -59530,7 +59531,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -59818,7 +59818,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -60001,7 +60000,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes,
-            selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -60141,6 +60139,7 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.selected = 1;
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
         state.editor.undo_stack = Vec::new();
@@ -60338,7 +60337,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -60520,7 +60518,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes,
-            selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -60660,6 +60657,7 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.selected = 1;
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
         state.editor.undo_stack = Vec::new();
@@ -62482,7 +62480,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes,
-            selected: 1,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -62622,6 +62619,7 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.selected = 1;
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
         state.editor.undo_stack = Vec::new();
@@ -62881,7 +62879,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -64607,7 +64604,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: scenes.into_iter().take(1).collect(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -64800,7 +64796,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
@@ -65045,7 +65040,6 @@ mod tests {
             temporary_project: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected: 0,
             selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,

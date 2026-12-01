@@ -5351,3 +5351,13 @@ open/edit/search/save unit tests pass (4/4), as does the full terminal unit
 suite (431/431), formatting and warnings-denied terminal Clippy. This does not
 remove the active editor buffer facade or primary/secondary registry/session
 paths; #79 remains in progress.
+
+The next state-ownership step removes duplicate `AppState.selected`; existing
+selection operations now resolve directly to the focused `PaneState`. Focus
+transitions already checkpoint the outgoing selection and use the destination
+pane's stored selection, so no global selection copy is needed. The exact
+legacy Scenes-pane production PTY passed, as did the three-pane outline/editor/
+clipboard/save/reopen PTY. The complete terminal unit suite passed (431/431),
+and formatting plus warnings-denied terminal Clippy passed. This is not a
+UAT candidate: the primary/secondary registry/session representation and
+implicit active document buffer facade remain to be removed.
