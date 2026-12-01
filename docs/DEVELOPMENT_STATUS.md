@@ -2,6 +2,19 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
+UAT reported an empty outline and zero Included/Excluded scenes while the
+temporary workspace was still awaiting project-open confirmation. No user
+project path was supplied, so its contents cannot be independently verified.
+Read-only checks found the packaged synthetic project databases intact. A new
+production PTY journey confirms that accepting Open Project from a temporary
+workspace activates the populated project outline and opens its persisted scene
+text. It also guards against showing the superseded Included/Excluded layout
+after the project is open. This is a migration acceptance criterion; it does
+not establish the state of the author's unidentified project or human UAT
+acceptance. The PTY outline selector now locates rows in a single full-width
+pane as well as split panes, fixing a test-harness assumption that had hidden
+this workflow.
+
 Latest local implementation: equal-pane/document-buffer migration in progress;
 the current uncommitted slice is not a UAT build. `DocumentBuffers` now stores
 manuscript text, dirty state, saved hashes and undo/redo by stable document key.

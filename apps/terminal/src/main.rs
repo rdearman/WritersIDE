@@ -16349,7 +16349,7 @@ impl AppState {
                     if let Some(title) = title {
                         pane.title = title;
                     }
-                    pane.content = self.editor.join("\n");
+                    pane.content.clear();
                     pane.shared_scene = pane.scene_id.is_some();
                 }
             } else if let Some(pane) = {
@@ -18526,6 +18526,7 @@ impl AppState {
         if focused_pane.is_none_or(|pane_id| pane_id == 1) {
             self.pane_states.pane_one_mut().scene_id = Some(id);
             self.pane_states.pane_one_mut().source_key = format!("scene:{id}");
+            self.pane_states.pane_one_mut().content.clear();
         } else if let Some(pane_id) = focused_pane {
             // Opening a scene from a split Outline replaces that pane's
             // reference projection with an independent manuscript buffer.
@@ -18548,7 +18549,9 @@ impl AppState {
                 pane.source_key = format!("scene:{id}");
                 pane.scene_id = Some(id);
                 pane.title = title;
-                pane.content = text.clone();
+                // Manuscript text has one owner in `DocumentBuffers`; the
+                // pane stores only its stable source identity and view state.
+                pane.content.clear();
                 pane.scroll = 0;
                 pane.shared_scene = true;
                 pane.selection_anchor = None;
@@ -18563,8 +18566,8 @@ impl AppState {
         for pane in self.pane_states.additional_mut() {
             let is_scene_document = pane.source_key.starts_with("scene:");
             pane.shared_scene = is_scene_document && pane.scene_id == Some(id);
-            if pane.shared_scene {
-                pane.content = text.clone();
+            if is_scene_document {
+                pane.content.clear();
             }
         }
         self.refresh_following_scene_cards()?;
@@ -18616,12 +18619,11 @@ impl AppState {
             }
         }
         if self.pane_states.focused_id != 1 {
-            let content = self.app.load_scene_text(scene)?.0;
             if let Some(pane) = self.focused_secondary_pane_mut() {
                 pane.source_key = format!("scene:{scene}");
                 pane.scene_id = Some(scene);
                 pane.title = title;
-                pane.content = content;
+                pane.content.clear();
                 pane.cursor = (0, 0);
                 pane.scroll = 0;
                 pane.shared_scene = false;
@@ -18923,7 +18925,7 @@ impl AppState {
             pane.source_key = format!("content-unit:{id}");
             pane.scene_id = None;
             pane.title = title.clone();
-            pane.content = text.clone();
+            pane.content.clear();
             pane.shared_scene = false;
             pane.editor_selection = None;
         } else if let Some(layout_id) = focused_layout_pane
@@ -18938,10 +18940,13 @@ impl AppState {
             pane.source_key = format!("content-unit:{id}");
             pane.scene_id = None;
             pane.title = title.clone();
-            pane.content = text;
+            pane.content.clear();
             pane.shared_scene = false;
             pane.editor_selection = None;
             let _ = self.pane_states.select_additional_index(index);
+        }
+        if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
+            self.pane_states.pane_one_mut().content.clear();
         }
         self.switch(Workspace::Editor);
         self.message = format!("{title} · direct prose");

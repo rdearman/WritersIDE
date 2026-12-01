@@ -195,6 +195,7 @@ def main():
     split_workspace_switch = modes == ["split-workspace-switch"]
     pane_buffer_workflow = modes == ["pane-buffer-workflow"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
+    temporary_project_open_confirmation = modes == ["temporary-project-open-confirmation"]
     startup_chooser_restored = modes == ["startup-chooser-restored"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
@@ -308,6 +309,7 @@ def main():
         or seed_session
         or pane_buffer_workflow
         or editor_scenes_pane_focus
+        or temporary_project_open_confirmation
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -510,8 +512,17 @@ def main():
         for _ in range(attempts):
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             def outline_cell(row):
-                columns = row.split("││")
-                return columns[1] if len(columns) > 2 else ""
+                # Outline rows can occupy a full-screen pane or any registered
+                # split pane. Select the cell by its rendered row markers
+                # instead of assuming a legacy left/right double-border layout.
+                return next(
+                    (
+                        cell
+                        for cell in row.split("│")
+                        if cell.strip().startswith(("▸", "▾", "[ ]", "[x]"))
+                    ),
+                    "",
+                )
 
             selected_index = next(
                 (index for index, row in enumerate(rows) if outline_cell(row).strip().startswith("▸")),
@@ -2255,6 +2266,83 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after opening a recent project")
             print("PTY Recent Projects workflow passed: File menu → select recent book → open its outline.")
+            return
+
+        if temporary_project_open_confirmation:
+            target = os.environ.get("WIDE_PTY_OPEN_TARGET")
+            if not target:
+                raise AssertionError("temporary project-open PTY requires a populated target project")
+            # The starting no-argument application is a temporary project.
+            # The target is not active until the explicit Discard and Open
+            # confirmation is accepted.
+            if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=5.0):
+                raise AssertionError("the temporary project did not reach the startup chooser")
+            # Use the ordinary author-facing startup action to reach Open
+            # Project; the chooser is modal, so global menu input is correctly
+            # unavailable until it has been dismissed.
+            os.write(master, b"\x1b[B\x1b[B")  # New Project → Open Project
+            read_for(0.25)
+            if not wait_for_screen_fragments(("› Open Project".encode(),), timeout=2.0):
+                raise AssertionError(
+                    "startup chooser did not select Open Project; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Choose a Writer's IDE project",), timeout=5.0):
+                raise AssertionError("File > Open Project did not open the project browser")
+            os.write(master, b"\x1b[13~")  # F3: enter the target directory path
+            if not wait_for_screen_fragments((b"Enter an absolute path",), timeout=3.0):
+                raise AssertionError("the project browser did not expose its path entry")
+            os.write(master, b"\x15")  # Ctrl+U selects the path field
+            os.write(master, target.encode("utf-8"))
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save Project and Open Selected",), timeout=5.0):
+                raise AssertionError(
+                    "the temporary workspace did not request an explicit transition; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if wait_for_screen_fragments((b"The Opening Chapter",), timeout=0.2):
+                raise AssertionError("the target manuscript appeared active before confirmation")
+
+            os.write(master, b"d")  # discard the empty temporary workspace and open the target
+            if not wait_for_screen_fragments(
+                (b"Outline", b"The Opening Chapter", b"The First Scene", b"Selected outline item"),
+                timeout=8.0,
+            ):
+                raise AssertionError(
+                    "confirming Open Project did not render the populated target outline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if wait_for_screen_fragments((b"No outline item selected",), timeout=0.2):
+                raise AssertionError("the opened project outline has no selected item")
+            if wait_for_screen_fragments((b"Included", b"Excluded"), timeout=0.2):
+                raise AssertionError("the superseded Included/Excluded Scene Cards layout is visible")
+
+            # Open the visible scene and confirm that the active document is
+            # the selected project's persisted text, not the prior temp work.
+            if not move_outline_selection_to_title("The First Scene"):
+                raise AssertionError(
+                    "the opened outline could not select its populated scene; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=5.0) or not wait_for_screen_fragments(
+                (b"Persisted opening prose remains available.",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the opened outline did not navigate to the persisted scene text; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after opening the target manuscript")
+            print("PTY temporary-project open passed: explicit confirmation activated the populated outline and its persisted scene.")
             return
 
         if save_as_populated:

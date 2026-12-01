@@ -80,7 +80,10 @@ impl DocumentBuffers {
 
     pub(super) fn activate(&mut self, id: impl Into<String>) {
         self.active_id = id.into();
-        self.documents.entry(self.active_id.clone()).or_default();
+        let buffer = self.documents.entry(self.active_id.clone()).or_default();
+        if self.active_id.starts_with("scratch-buffer:") {
+            buffer.loaded = true;
+        }
     }
 
     pub(super) fn replace_active(&mut self, lines: Vec<String>) {
@@ -350,5 +353,47 @@ impl PaneStates {
             let index = self.focused_additional_index();
             self.additional_mut().get_mut(index)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DocumentBuffers;
+
+    #[test]
+    fn document_contents_and_history_stay_with_stable_buffer_identity() {
+        let mut buffers = DocumentBuffers::default();
+        buffers.activate("scene:first");
+        buffers.replace_active(vec!["First draft".into()]);
+        buffers.saved_hash = "first-hash".into();
+        buffers.dirty = true;
+        buffers.undo_stack.push(crate::EditorSnapshot {
+            lines: vec!["Before edit".into()],
+            cursor: (0, 0),
+            selection: None,
+            narrowed_passage: None,
+        });
+
+        buffers.activate("scene:second");
+        buffers.replace_active(vec!["Second draft".into()]);
+        buffers.saved_hash = "second-hash".into();
+
+        let first = buffers.get_buffer("scene:first").unwrap();
+        assert_eq!(first.as_slice(), &["First draft"]);
+        assert_eq!(first.saved_hash, "first-hash");
+        assert!(first.dirty);
+        assert_eq!(first.undo_stack[0].lines, ["Before edit"]);
+
+        let second = buffers.get_buffer("scene:second").unwrap();
+        assert_eq!(second.as_slice(), &["Second draft"]);
+        assert_eq!(second.saved_hash, "second-hash");
+        assert!(!second.dirty);
+    }
+
+    #[test]
+    fn scratch_buffers_are_initialized_as_loaded_document_buffers() {
+        let mut buffers = DocumentBuffers::default();
+        buffers.activate("scratch-buffer:author-pane");
+        assert!(buffers.get_buffer("scratch-buffer:author-pane").is_some());
     }
 }

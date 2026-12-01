@@ -1028,6 +1028,65 @@ fn first_run_startup_chooser_can_be_persistently_disabled_and_auto_resume_last_p
 
 #[cfg(target_os = "linux")]
 #[test]
+fn temporary_project_open_confirmation_activates_the_selected_manuscript_outline() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let project = home.join("Target Manuscript");
+    let mut target = WriterApp::create_project(&project, "Target Manuscript").unwrap();
+    let chapter = target
+        .create_chapter(None, "The Opening Chapter", 0)
+        .unwrap();
+    let scene = target.create_scene(chapter, "The First Scene", 0).unwrap();
+    let (_, hash) = target.load_scene_text(scene).unwrap();
+    target
+        .save_scene_text(
+            scene,
+            Some(&hash),
+            "Persisted opening prose remains available.",
+        )
+        .unwrap();
+    let scene_id = target.get_scene(scene).unwrap().scene.id;
+    drop(target);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg("-")
+        .arg(&home)
+        .arg("temporary-project-open-confirmation")
+        .env("WIDE_PTY_OPEN_TARGET", &project)
+        .output()
+        .expect("open a populated project from a temporary workspace through the production PTY");
+    assert!(
+        result.status.success(),
+        "temporary project open PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.list_scenes(false).unwrap().len(), 1);
+    assert_eq!(
+        reopened.load_scene_text(scene_id).unwrap().0,
+        "Persisted opening prose remains available."
+    );
+    assert!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .any(|node| node.id == chapter && node.title == "The Opening Chapter")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow() {
     let _guard = lock_pty_test();
     use std::process::Command;
