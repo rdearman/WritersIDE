@@ -34,21 +34,21 @@ checks the stable visible `[SAVE FAILED]` marker and passes. Formatting and
 Clippy pass. This is not yet a complete equal-pane migration or a UAT
 candidate.
 
-The current uncommitted renderer migration removes the privileged pane-1
-rendering branch. The focused pane receives the active workspace renderer by
-identity; every other displayed pane is resolved through the pane registry,
-and editor viewport geometry follows the focused layout leaf. The temporary
-project-open outline PTY, former Scenes-sidebar focus PTY, independent
-direct-prose panes, shared-scene peer view, external-file clipboard workflow,
-and split Outline/Editor production PTYs pass after this change. The migration
-still has primary/secondary routing and duplicate workspace identity; this is
-not a complete #79 implementation or a UAT candidate.
+Commits `06d019c` and `4a0b2c3` remove the privileged pane-1 rendering path and
+the pane promotion/truncation path from Switch View. The focused pane receives
+the active workspace renderer by identity; other displayed panes resolve
+through the registry, and editor viewport geometry follows the focused layout
+leaf. The Pane 2 Scene Cards → Outline workflow changes the view in place and
+retains Pane 2's registered identity. Temporary-project opening, populated
+outline, former Scenes-sidebar focus, independent direct-prose panes,
+shared-scene peer view, external-file clipboard, split Outline/Editor, and
+last-pane Scene Cards→Outline production PTYs pass. These commits are not a
+complete #79 migration or a UAT candidate; primary/secondary compatibility
+routing and duplicate focus/workspace identity remain.
 
-Next migration slice in progress: `Switch View` now changes the currently
-focused pane's view without truncating the pane registry or promoting a lone
-non-1 pane to the old full-screen primary. The Pane 2 Scene Cards → Outline
-unit journey and production PTY both pass; the PTY also asserts that Pane 2
-remains the surviving focused registered pane. This is not yet committed.
+Next: remove remaining primary/additional lifecycle and dispatch assumptions
+as part of the unified registry migration. Preserve the above end-to-end PTYs
+as regression gates.
 
 The migration history: `DocumentBuffers` now stores
 manuscript text, dirty state, saved hashes and undo/redo by stable document key.
