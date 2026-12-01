@@ -10,6 +10,17 @@ project databases, startup/open/exit smoke and immutable-file checksums passed.
 Alpha 68 predates the current #79 Escape/association correction and is not the
 current acceptance candidate. Frozen bundles remain untouched.
 
+Alpha 69 freezes the pushed source at `2e32476f23b10cf8b57df7cbb2b14dffc3b16b59`
+in `test-builds/alpha-uat-69-2e32476/`. It was built from a clean Git archive
+offline and atomically promoted after package smoke checks. The launcher
+argument-forwarding diagnostic (`--diagnose-input`, Escape, clean exit),
+synthetic sample chooser/open, normal sample open and Ctrl+Q clean exit all
+passed. Bundle checksums were independently rechecked after promotion. Launch
+with `./test-builds/alpha-uat-69-2e32476/run.sh`. Human acceptance is pending;
+use the checklist in that bundle and specifically retest idle/repeated Escape,
+the external-text-to-Outline pane reassignment/focus round-trip, and pane
+number/focus behavior. Alpha 69 does not establish completion of #79.
+
 For UAT, test opening a populated project, switching among Outline and two
 independent manuscript panes, mouse and approved prefix focus, editing two
 documents, cross-pane copy/paste, shared-document undo/redo without changing
