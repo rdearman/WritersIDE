@@ -18602,51 +18602,31 @@ impl AppState {
         let view_selection = self.editor_selection;
         let view_narrowing = self.narrowed_passage;
         let view_extra_cursors = self.extra_cursors.clone();
-        if focused_pane.is_none_or(|pane_id| pane_id == 1) {
-            let pane = self.pane_states.pane_one_mut();
+        let focused_identity = focused_pane
+            .and_then(|layout_id| self.pane_states.for_layout(layout_id))
+            .map_or(self.pane_states.focused_id, |pane| pane.pane_id);
+        if let Some(pane) = self.pane_states.get_mut(focused_identity) {
+            // Every pane adopts the opened document through the same state
+            // update. Pane ID 1 has no separate editor ownership path.
+            pane.workspace = Workspace::Editor;
             pane.scene_id = Some(id);
             pane.source_key = format!("scene:{id}");
-            pane.title = scene_title.clone();
+            pane.title = scene_title;
             pane.content.clear();
+            pane.shared_scene = true;
+            pane.selection_anchor = None;
+            pane.text_selection_anchor = None;
             pane.cursor = view_cursor;
             pane.scroll = view_scroll;
             pane.editor_selection = view_selection;
             pane.narrowed_passage = view_narrowing;
             pane.extra_cursors = view_extra_cursors;
-        } else if let Some(pane_id) = focused_pane {
-            // Opening a scene from a split Outline replaces that pane's
-            // reference projection with an independent manuscript buffer.
-            // Keep the pane's stable target in sync so focus changes restore
-            // the scene the author actually opened instead of the split-time
-            // scene.
-            if let Some(pane) = self.pane_states.for_layout_mut(pane_id) {
-                pane.workspace = Workspace::Editor;
-                pane.source_key = format!("scene:{id}");
-                pane.scene_id = Some(id);
-                pane.title = scene_title;
-                // Manuscript text has one owner in `DocumentBuffers`; the
-                // pane stores only its stable source identity and view state.
-                pane.content.clear();
-                pane.scroll = 0;
-                pane.shared_scene = true;
-                pane.selection_anchor = None;
-                pane.text_selection_anchor = None;
-                pane.narrowed_passage = view_narrowing;
-                pane.extra_cursors = view_extra_cursors;
-                pane.editor_selection = view_selection;
-                pane.cursor = view_cursor;
-                pane.scroll = view_scroll;
-                let focused_identity = pane.pane_id;
-                self.pane_states.focused_id = focused_identity;
-                if focused_identity != 1 {
-                    self.pane_states.selected_additional_id = Some(focused_identity);
-                }
-            }
+            self.pane_states.focused_id = focused_identity;
         }
         self.assembly_draft = None;
         self.switch(Workspace::Editor);
         self.record_tutorial_action("scene");
-        for pane in self.pane_states.additional_mut() {
+        for pane in &mut self.pane_states.panes {
             let is_scene_document = pane.source_key.starts_with("scene:");
             pane.shared_scene = is_scene_document && pane.scene_id == Some(id);
             if is_scene_document {
@@ -57299,9 +57279,18 @@ mod tests {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
-        assert!(state.focus_manual_pane(second_pane));
+        // Opening content resolves the pane from layout identity without
+        // relying on the legacy "selected additional pane" slot.
+        state.pane_states.selected_additional_id = None;
+        state
+            .pane_layout
+            .as_mut()
+            .unwrap()
+            .focus(second_pane)
+            .unwrap();
         state.open_scene(second).unwrap();
 
+        assert_eq!(state.pane_states.selected_additional_id, None);
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.editing_scene, Some(first));
         assert!(state.focus_manual_pane(second_pane));

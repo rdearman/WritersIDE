@@ -21,6 +21,17 @@ unchanged; these later test results apply to the current source tree.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
+The current migration slice removes the remaining `open_scene` primary-pane
+branch: scene opening now resolves the focused registered pane from its layout
+identity and updates the homogeneous pane collection. It no longer writes the
+legacy selected-additional slot, and peer-scene flags are updated over the full
+registry. Focused identity tests and warnings-denied terminal Clippy pass. The
+three-pane production clipboard journey failed once while the menu remained on
+File, then passed on immediate rerun (66.93s); keep investigating this timing-
+sensitive workflow before treating it as a stable acceptance result. This
+change does not complete the primary/secondary migration or justify a new UAT
+candidate.
+
 Remaining #79 exit criteria added by the latest review are:
 
 - shared-document undo/redo cannot change another pane's cursor, selection,
