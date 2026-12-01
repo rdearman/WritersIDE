@@ -5571,3 +5571,16 @@ exited cleanly. Private manuscript fixtures are not included. This candidate
 contains the generic focused-pane routing increment described above; human
 acceptance remains pending. A GitHub REST API attempt to update #79 failed with
 `error connecting to api.github.com`; retry when GitHub API connectivity returns.
+
+## 1 December 2026 — pane buffer reuse by registered identity
+
+Reference and temporary view reuse now searches every registered pane by stable
+`PaneId`, rather than scanning only the legacy additional-pane slice. A matching
+buffer already hosted in the first registered pane is focused/reused instead of
+silently creating a duplicate. Added a regression proving this preserves the
+single pane and its document identity. Focused reuse and multi-reference tests,
+external-text/copy production PTY, three-pane restructure/edit/clipboard/save/
+reopen production PTY, formatting, terminal Clippy with warnings denied, and
+`git diff --check` pass. The production PTYs completed 1/1 each (30.61s and
+76.51s). Alpha UAT 70 remains frozen at its documented source commit; this
+follow-up is not included in that bundle. Human acceptance is still pending.

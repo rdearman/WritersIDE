@@ -17123,19 +17123,20 @@ impl AppState {
         let shared_scene = scene_id.is_some()
             && scene_id == self.focused_scene_id()
             && !source_key.starts_with("scene-card:");
-        let existing_index =
-            self.pane_states
-                .additional()
-                .iter()
-                .position(|pane| match &ownership {
-                    PaneOwnership::Author => pane.source_key == source_key,
-                    PaneOwnership::ApplicationTemporary { activity_id } => matches!(
-                        &pane.ownership,
-                        PaneOwnership::ApplicationTemporary { activity_id: existing }
-                            if existing == activity_id
-                    ),
-                });
-        if existing_index.is_none()
+        let existing_pane_id = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| match &ownership {
+                PaneOwnership::Author => pane.source_key == source_key,
+                PaneOwnership::ApplicationTemporary { activity_id } => matches!(
+                    &pane.ownership,
+                    PaneOwnership::ApplicationTemporary { activity_id: existing }
+                        if existing == activity_id
+                ),
+            })
+            .map(|pane| pane.pane_id);
+        if existing_pane_id.is_none()
             && let Some(focused) = self.pane_layout.as_ref().map(|layout| layout.focused())
             && self.pane_states.get(focused).is_some_and(|pane| {
                 matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
@@ -17201,8 +17202,12 @@ impl AppState {
                 return;
             }
         }
-        let mut layout_id =
-            existing_index.and_then(|index| self.pane_states.additional()[index].layout_id);
+        let mut layout_id = existing_pane_id.and_then(|pane_id| {
+            self.pane_states
+                .get(pane_id)
+                .and_then(|pane| pane.layout_id)
+        });
+        let selected = self.selected;
         if self.pane_layout.is_some() && layout_id.is_none() {
             layout_id = self.add_reference_window_to_layout();
             if layout_id.is_none() {
@@ -17212,59 +17217,63 @@ impl AppState {
                 return;
             }
         }
-        if let Some(index) = existing_index {
-            if matches!(
-                self.pane_states.additional()[index].ownership,
-                PaneOwnership::Author
-            ) {
-                let pane_id = self.pane_states.additional()[index].layout_id.unwrap_or(2);
-                let _ = self.pane_states.select_additional_index(index);
-                self.sync_focused_window(pane_id);
+        if let Some(pane_id) = existing_pane_id {
+            let Some(existing) = self.pane_states.get(pane_id) else {
+                return;
+            };
+            if matches!(existing.ownership, PaneOwnership::Author) {
+                let focus_id = existing.layout_id.unwrap_or(pane_id);
+                self.sync_focused_window(focus_id);
                 return;
             }
-            let scroll = self.pane_states.additional()[index].scroll;
+            let scroll = existing.scroll;
             let cursor = if shared_scene {
                 self.cursor
             } else {
-                self.pane_states.additional()[index].cursor
+                existing.cursor
             };
-            self.pane_states.additional_mut()[index] = PaneState {
-                pane_id: self.pane_states.additional()[index].pane_id,
-                layout_id,
-                workspace: Workspace::Editor,
-                selected: self.selected,
-                selection_key: None,
-                source_key: source_key.clone(),
-                scene_id,
-                title,
-                content,
-                scroll,
-                follow_context: false,
-                shared_scene,
-                cursor,
-                selection_anchor: None,
-                text_selection_anchor: None,
-                proofreading: None,
-                spelling: None,
-                unicode: None,
-                thesaurus: None,
-                editor_selection: None,
-                narrowed_passage: None,
-                extra_cursors: Vec::new(),
-                ownership: ownership.clone(),
-            };
-            let _ = self.pane_states.select_additional_index(index);
+            if let Some(existing) = self.pane_states.get_mut(pane_id) {
+                *existing = PaneState {
+                    pane_id,
+                    layout_id,
+                    workspace: Workspace::Editor,
+                    selected,
+                    selection_key: None,
+                    source_key: source_key.clone(),
+                    scene_id,
+                    title,
+                    content,
+                    scroll,
+                    follow_context: false,
+                    shared_scene,
+                    cursor,
+                    selection_anchor: None,
+                    text_selection_anchor: None,
+                    proofreading: None,
+                    spelling: None,
+                    unicode: None,
+                    thesaurus: None,
+                    editor_selection: None,
+                    narrowed_passage: None,
+                    extra_cursors: Vec::new(),
+                    ownership: ownership.clone(),
+                };
+            }
+            if pane_id != 1 {
+                self.pane_states.selected_additional_id = Some(pane_id);
+            }
         } else {
+            let pane_id = layout_id.unwrap_or_else(|| {
+                self.pane_states
+                    .panes
+                    .iter()
+                    .map(|pane| pane.pane_id)
+                    .max()
+                    .unwrap_or(1)
+                    + 1
+            });
             self.pane_states.push(PaneState {
-                pane_id: layout_id.unwrap_or_else(|| {
-                    self.pane_states
-                        .panes
-                        .iter()
-                        .map(|pane| pane.pane_id)
-                        .max()
-                        .unwrap_or(1)
-                        + 1
-                }),
+                pane_id,
                 layout_id,
                 workspace: Workspace::Editor,
                 selected: self.selected,
@@ -17288,9 +17297,7 @@ impl AppState {
                 extra_cursors: Vec::new(),
                 ownership: ownership.clone(),
             });
-            let _ = self
-                .pane_states
-                .select_additional_index(self.pane_states.additional().len() - 1);
+            self.pane_states.selected_additional_id = Some(pane_id);
         }
         if let Some(layout_id) = layout_id {
             self.focus_manual_pane(layout_id);
@@ -56564,6 +56571,32 @@ mod tests {
             .collect::<String>();
         assert!(maximized.contains("REFERENCEHIDDEN"));
         assert!(!maximized.contains("PROSEVISIBLE"));
+    }
+
+    #[test]
+    fn opening_an_already_registered_first_pane_buffer_does_not_create_a_duplicate() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Draft", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let original_source = state.pane_states.get(1).unwrap().source_key.clone();
+        assert_eq!(original_source, format!("scene:{scene}"));
+
+        state.open_reference_buffer(
+            original_source.clone(),
+            Some(scene),
+            "Draft".into(),
+            "same manuscript buffer".into(),
+        );
+
+        assert_eq!(state.pane_states.panes.len(), 1);
+        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(
+            state.pane_states.get(1).unwrap().source_key,
+            original_source
+        );
     }
 
     #[test]
