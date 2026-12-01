@@ -3541,10 +3541,7 @@ def main():
             os.write(master, b"\x1b[F")
             read_for(0.15)
             os.write(master, b" EDITED-IN-PANE-TWO")
-            read_for(0.2)
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"EDITED-IN-PANE-TWO", b"Saved at"), timeout=4.0):
-                raise AssertionError("editing and saving in pane two did not report success")
+            read_for(0.1)
 
             # Contextual editor commands must remain enabled in a real
             # manuscript editor hosted by pane 2. A static reference pane may
@@ -3578,6 +3575,9 @@ def main():
             os.write(master, b"\x16")
             if not wait_for_screen_fragments((b"SECOND-PROSE-ANCHOR",), timeout=3.0):
                 raise AssertionError("clipboard copied in pane 2 could not be pasted into pane 1")
+            # Both scene buffers have now been edited in separate panes. Ctrl+S
+            # must Save All against document identities, not only the focused
+            # pane's buffer.
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("cross-pane paste did not save from pane 1")

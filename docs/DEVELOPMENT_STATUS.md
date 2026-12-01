@@ -5441,3 +5441,9 @@ production independent-scenes PTY workflow (open, edit, save and reopen)
 passed. Terminal Clippy, formatting and diff checks pass. The overall #79
 migration remains in progress; legacy readers remain for old sessions, and
 registry plus buffer ownership compatibility paths still need migration.
+
+The production independent-scenes PTY now leaves both scene documents edited
+in separate panes and invokes the ordinary Ctrl+S action once. The existing
+post-exit checks reopen the project and verify both resulting documents, so
+this journey covers multi-buffer Save All through the author interface rather
+than only the storage helper. The updated PTY passes (1/1).
