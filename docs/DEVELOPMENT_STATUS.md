@@ -50,6 +50,11 @@ content-unit buffer key. A regression deliberately leaves the legacy
 only the focused pane's document is saved. The legacy identity fields remain
 used by other paths and are not yet removed.
 
+The production three-pane PTY now explicitly saves from Pane 2 after editing a
+different scene, waits through the autosave window, closes and reopens the
+project, and verifies both document texts. It passes. The test checks persisted
+content rather than relying on a short-lived status-bar message.
+
 A production three-pane PTY exposed a concrete identity defect: after focusing
 Scene One in Pane 2, editing/copying, and returning from Pane 3, Pane 2 could be
 relabelled as Scene Two. Focus restoration was applying the focused pane's

@@ -1222,8 +1222,16 @@ def main():
             if not wait_for_screen_fragments((b"Pane 2", b"Scene One"), timeout=3.0):
                 raise AssertionError("pane 2 did not restore the Scene One editor")
             os.write(master, b" PANE-TWO-EDIT")
-            if not wait_for_screen_fragments((b"Autosaved",), timeout=4.0):
-                raise AssertionError("autosave did not persist both dirty pane documents")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError(
+                    "explicit Save did not acknowledge the document in the focused pane"
+                )
+            # The other pane may have autosaved before the focused document's
+            # explicit Save, so the transient footer is not a reliable oracle.
+            # Wait through the bounded autosave window and verify both texts
+            # after a production close/reopen below.
+            read_for(2.5)
 
             # Copy prose from the separately edited Scene One buffer and
             # paste it into Scene Two, verifying the shared local clipboard
