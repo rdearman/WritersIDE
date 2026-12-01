@@ -59,6 +59,15 @@ external revision is retained as a recovery file, and verifies that the
 focused document receives the in-memory edits. Focused conflict/recovery tests
 and terminal Clippy pass.
 
+External text viewing no longer assumes it lives in a secondary pane. The
+focused external buffer, its selection/copy handling and its mouse geometry
+resolve through the same focused pane registry. Opening a reference in an
+existing split reuses the selected pane without removing another view; with a
+single manuscript pane, opening the first reference creates a separate pane
+instead of replacing the manuscript. Unit and production PTY journeys verify
+both placements, read-only text, clipboard use and preservation of the other
+pane.
+
 The production three-pane PTY now explicitly saves from Pane 2 after editing a
 different scene, waits through the autosave window, closes and reopens the
 project, and verifies both document texts. It passes. The test checks persisted

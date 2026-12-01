@@ -6486,7 +6486,7 @@ fn move_external_reference_cursor(
 }
 
 fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
-    let pane = state.focused_secondary_pane()?;
+    let pane = state.pane_states.get(state.focused_pane_id())?;
     if !pane.source_key.starts_with("external-text:") {
         return None;
     }
@@ -6497,33 +6497,7 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
             .find(|(pane_id, _)| *pane_id == id)
             .map(|(_, rect)| Rect::new(rect.x, rect.y, rect.width, rect.height));
     }
-    let splits = Layout::default()
-        .direction(state.reference_layout.direction(state.width))
-        .constraints([
-            Constraint::Percentage(state.horizontal_split_ratio),
-            Constraint::Percentage(100 - state.horizontal_split_ratio),
-        ])
-        .split(Rect::new(
-            state.pane_bounds.x,
-            state.pane_bounds.y,
-            state.pane_bounds.width,
-            state.pane_bounds.height,
-        ));
-    let reference_area = splits[usize::from(!state.reference_swapped)];
-    let visible = visible_reference_indices(
-        state.pane_states.additional().len(),
-        state.pane_states.focused_additional_index(),
-        reference_area.height,
-    );
-    visible
-        .iter()
-        .zip(reference_pane_layout(
-            reference_area,
-            visible.len(),
-            state.width,
-        ))
-        .find(|(index, _)| **index == state.pane_states.focused_additional_index())
-        .map(|(_, area)| area)
+    Some(state.editor_screen_area)
 }
 
 fn editor_sentence_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
@@ -14662,8 +14636,8 @@ impl AppState {
                 })
     }
     fn focused_external_text_pane(&self) -> Option<&PaneState> {
-        (self.workspace == Workspace::Editor && self.pane_states.focused_id != 1)
-            .then(|| self.focused_secondary_pane())
+        (self.workspace == Workspace::Editor)
+            .then(|| self.pane_states.get(self.focused_pane_id()))
             .flatten()
             .filter(|pane| pane.source_key.starts_with("external-text:"))
     }
@@ -16817,12 +16791,16 @@ impl AppState {
                     ),
                 });
         if existing_index.is_none()
-            && let Some(layout) = self.pane_layout.as_ref()
-            && layout.focused() != 1
-            && self.pane_states.get(layout.focused()).is_some_and(|pane| {
+            && let Some(focused) = self.pane_layout.as_ref().map(|layout| layout.focused())
+            && self.pane_states.get(focused).is_some_and(|pane| {
                 matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
                     || (reuse_focused_author_pane
                         && matches!(pane.ownership, PaneOwnership::Author)
+                        && (self
+                            .pane_layout
+                            .as_ref()
+                            .is_some_and(|layout| layout.pane_count() > 1)
+                            || pane.source_key.starts_with("scratch-buffer:"))
                         // Scratch buffers have no backing document to recover
                         // after their pane changes views. Reuse a scratch pane
                         // only while its document-owned buffer is genuinely
@@ -16836,7 +16814,6 @@ impl AppState {
                                     .is_none_or(|buffer| buffer.join("\n").is_empty()))))
             })
         {
-            let focused = layout.focused();
             if self.editor.dirty {
                 let _ = self.save();
                 if self.editor.dirty {
@@ -16846,13 +16823,9 @@ impl AppState {
                     return;
                 }
             }
-            if let Some(index) = self
-                .pane_states
-                .additional()
-                .iter()
-                .position(|pane| pane.layout_id == Some(focused))
-            {
-                self.pane_states.additional_mut()[index] = PaneState {
+            let cursor = if shared_scene { self.cursor } else { (0, 0) };
+            if let Some(pane) = self.pane_states.get_mut(focused) {
+                *pane = PaneState {
                     pane_id: focused,
                     layout_id: Some(focused),
                     workspace: Workspace::Editor,
@@ -16865,7 +16838,7 @@ impl AppState {
                     scroll: 0,
                     follow_context: false,
                     shared_scene,
-                    cursor: if shared_scene { self.cursor } else { (0, 0) },
+                    cursor,
                     selection_anchor: None,
                     text_selection_anchor: None,
                     proofreading: None,
@@ -16877,7 +16850,6 @@ impl AppState {
                     extra_cursors: Vec::new(),
                     ownership: ownership.clone(),
                 };
-                let _ = self.pane_states.select_additional_index(index);
                 self.focus_manual_pane(focused);
                 let _ = self.save_session();
                 return;
@@ -17010,7 +16982,6 @@ impl AppState {
             PaneOwnership::Author,
             true,
         );
-        self.focus_secondary_pane();
         self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then Tab changes pane".into();
         Ok(())
     }
@@ -30541,7 +30512,7 @@ impl AppState {
                 .and_then(|pane| self.editor.get_buffer(&pane.source_key))
                 .map(|buffer| buffer.join("\n"))
                 .unwrap_or_default();
-            if let Some(pane) = self.focused_secondary_pane_mut() {
+            if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
                 let lines = text.split('\n').collect::<Vec<_>>();
                 pane.text_selection_anchor = Some((0, 0));
                 pane.cursor = (
@@ -67956,6 +67927,48 @@ mod tests {
         );
         state.save().unwrap();
         assert_eq!(fs::read(&external).unwrap(), original);
+
+        // External text is a pane buffer, not a secondary-pane feature. Open
+        // the same source in Pane 1 and keep its focus, selection and read-only
+        // behavior through the common focused-pane path.
+        assert!(state.focus_manual_pane(1));
+        let pane_count = state.pane_states.panes.len();
+        let primary_reference = directory.path().join("primary-reference.org");
+        fs::write(&primary_reference, external_text).unwrap();
+        state.open_external_text_file(&primary_reference).unwrap();
+        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(state.pane_states.panes.len(), pane_count);
+        let external_pane = state.focused_external_text_pane().unwrap();
+        let external_key = external_pane.source_key.clone();
+        assert_eq!(
+            state.editor.get_buffer(&external_key).unwrap().join("\n"),
+            external_text
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.clipboard, external_text);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&external_key).unwrap().join("\n"),
+            external_text,
+            "external reference text stays read-only in every pane"
+        );
+        assert_eq!(
+            fs::read_to_string(primary_reference).unwrap(),
+            external_text
+        );
     }
 
     #[test]

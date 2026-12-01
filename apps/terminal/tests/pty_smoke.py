@@ -1109,6 +1109,41 @@ def main():
                     f"duplicate Outline panes did not preserve independent selections: {first_selection!r}, {second_selection!r}; "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+
+            # The read-only external viewer must be a normal buffer in Pane 1
+            # too. Opening it here must reuse the selected pane, keep Pane 2's
+            # Outline intact, and route selection/copy through Pane 1.
+            file_menu = open_global_menu_category("File")
+            select_visible_menu_item("Open Text File…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Text File", b"Folder contents"), file_menu, timeout=3.0):
+                raise AssertionError("Pane 1 could not open the external-text browser")
+            os.write(master, b"\t")
+            read_for(0.25)
+            for _ in range(4):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            if not any(
+                "reference.org" in row and "▸" in row
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                raise AssertionError("the external source was not selectable from Pane 1")
+            os.write(master, b"\r\r")
+            if not wait_for_screen_fragments(
+                (b"Pane 1", b"External", b"Copied from the external reference"), timeout=4.0
+            ):
+                raise AssertionError(
+                    "external text did not open read-only in focused Pane 1; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if any("Pane 3" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("opening external text in Pane 1 created an unnecessary pane")
+            os.write(master, b"\x01\x03")
+            if not wait_for_screen_fragments((b"Copied",), timeout=2.0):
+                raise AssertionError("Pane 1 could not select and copy external text")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Pane 2", b"Outline"), timeout=3.0):
+                raise AssertionError("opening external text in Pane 1 displaced Pane 2's Outline")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
