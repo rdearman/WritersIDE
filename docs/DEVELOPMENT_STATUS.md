@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## #79 secondary focus resolved through the pane registry
+
+The legacy secondary-focus route no longer selects a view by indexing the
+positional `additional()` slice. It resolves the currently focused or
+selected pane from the homogeneous registry, then focuses its layout leaf
+while retaining stable pane identity. A regression changes the secondary
+pane's stable ID to 23 and confirms focus still resolves it.
+
+All 38 pane-focused unit tests pass; formatting, warnings-denied terminal
+Clippy and diff checks pass. The full terminal and production PTY suites were
+not rerun for this narrow change. Other primary/secondary routing and
+positional compatibility accessors remain; #79 and human acceptance are open.
+
 ## #79 stable identity in the single-pane editor renderer
 
 The no-layout editor renderer now labels the focused view using its registered

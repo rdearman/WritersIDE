@@ -15127,12 +15127,18 @@ impl AppState {
         }
     }
     fn focus_secondary_pane(&mut self) {
-        if let Some(pane) = self
-            .pane_states
-            .additional()
-            .get(self.pane_states.focused_additional_index())
+        let focused_id = self.pane_states.focused_id;
+        let target = if focused_id != 1 {
+            self.pane_states.get(focused_id)
+        } else {
+            self.pane_states
+                .selected_additional_id
+                .and_then(|pane_id| self.pane_states.get(pane_id))
+                .or_else(|| self.pane_states.panes.iter().find(|pane| pane.pane_id != 1))
+        };
+        if let Some((identity, pane_id)) =
+            target.map(|pane| (pane.pane_id, pane.layout_id.unwrap_or(pane.pane_id)))
         {
-            let pane_id = pane.layout_id.unwrap_or(2);
             if self
                 .pane_layout
                 .as_ref()
@@ -15141,7 +15147,7 @@ impl AppState {
                 let _ = self.focus_manual_pane(pane_id);
                 return;
             }
-            self.pane_states.focused_id = pane_id;
+            self.pane_states.focused_id = identity;
             if let Some(layout) = self.pane_layout.as_mut()
                 && layout.panes().contains(&pane_id)
             {
@@ -57188,6 +57194,33 @@ mod tests {
         assert_eq!(
             reopened.pane_states.get(17).unwrap().source_key,
             format!("scene:{scene}")
+        );
+    }
+
+    #[test]
+    fn secondary_focus_resolves_the_registered_pane_by_stable_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let secondary_id = state.pane_layout.as_ref().unwrap().panes()[1];
+        let secondary = state.pane_states.get_mut(secondary_id).unwrap();
+        secondary.pane_id = 23;
+        state.focus_secondary_pane();
+
+        assert_eq!(state.pane_states.focused_id, 23);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), secondary_id);
+        assert_eq!(
+            state.pane_states.for_layout(secondary_id).unwrap().pane_id,
+            23
         );
     }
 
