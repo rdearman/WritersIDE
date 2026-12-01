@@ -51,6 +51,11 @@ restructure/reopen PTY journey still passes after this change (56.96s).
 This reduces focus-time persistence for shared documents but does not remove
 the global editor cache or complete #79.
 
+The PTY journey now edits the same scene in Pane 4, changes focus to Pane 2
+before saving, observes the unsaved character in the second view, then undoes
+from Pane 2 and verifies the persisted result after close/reopen. Latest run:
+passed in 56.55s.
+
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,
 then remove primary/secondary routing and test the full production author

@@ -1263,14 +1263,13 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1b[F \xc2\xa4")
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at", b"\xc2\xa4"), timeout=3.0):
-                raise AssertionError("editing the peer pane did not save its shared document buffer")
+            if not wait_for_screen_fragments((b"\xc2\xa4",), timeout=3.0):
+                raise AssertionError("editing the peer pane did not update its shared document buffer")
             os.write(master, b"\x1c2")
             if not wait_for_pane_title(2, "Scene One", timeout=3.0) or not wait_for_screen_fragments(
                 (b"\xc2\xa4",), timeout=3.0
             ):
-                raise AssertionError("Pane 2 did not show Pane 4's edit to the same document")
+                raise AssertionError("Pane 2 did not show Pane 4's unsaved edit to the same document")
             os.write(master, b"\x1a")  # Shared document undo history.
             if not wait_for_screen_absence(b"\xc2\xa4", timeout=3.0):
                 raise AssertionError("undo from Pane 2 did not revert Pane 4's shared-buffer edit")
