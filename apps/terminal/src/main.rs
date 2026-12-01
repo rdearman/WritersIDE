@@ -15455,9 +15455,6 @@ impl AppState {
         };
         let focused = layout.focused();
         layout.only_focused();
-        self.pane_states
-            .panes
-            .retain(|pane| pane.pane_id == 1 || pane.layout_id == Some(focused));
         self.sync_focused_window(focused);
         self.message = "Single view · other documents remain open".into();
         self.save_session()?;
@@ -57032,6 +57029,7 @@ mod tests {
             .execute_legacy_palette_command("window-maximize")
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [2]);
+        assert_eq!(state.pane_states.panes.len(), 3);
         assert_eq!(
             displayed_command_label(&state, command_by_id("window.maximize").unwrap()),
             "Restore Windows"
@@ -57040,6 +57038,7 @@ mod tests {
             .execute_legacy_palette_command("window-maximize")
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap(), &before);
+        assert_eq!(state.pane_states.panes.len(), 3);
         assert_eq!(state.editor, ["Unsaved pane text"]);
         assert!(state.editor.dirty);
     }

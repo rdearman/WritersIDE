@@ -5476,3 +5476,11 @@ checks both registered views remain unchanged. The full terminal unit suite
 passes (435/435), with the focused regression, production PTY close/return
 workflow, terminal Clippy, formatting and diff checks passing. The existing
 approved Ctrl+Backslash prefix and Tab/number continuations are unchanged.
+
+Maximize/restore now hides non-focused panes in the layout without removing
+their registered views. The recursive-layout unit test asserts all three
+view records survive maximize and exact restore; it passes alongside the
+production pane-prefix PTY workflow. This protects panes beyond the historical
+pane 1 during maximize. The full 435-test terminal run immediately before this
+small change passed; focused maximize, PTY, Clippy, formatting and diff checks
+pass after it.
