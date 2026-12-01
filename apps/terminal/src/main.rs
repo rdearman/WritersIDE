@@ -15390,7 +15390,12 @@ impl AppState {
         let Some(mut layout) = self.pane_layout.clone() else {
             let closing = self.pane_states.focused_id;
             if self.pane_states.panes.len() <= 1 {
-                return Err("there is only one window open".into());
+                self.restore_pane_layout = None;
+                self.editor_focus_mode = false;
+                self.switch(Workspace::Outline);
+                self.message = "Outline restored as the default view".into();
+                self.save_session()?;
+                return Ok(());
             }
             if self.editor.dirty {
                 self.save()?;
@@ -15419,7 +15424,12 @@ impl AppState {
             return Ok(());
         };
         if layout.pane_count() == 1 {
-            return Err("there is only one window open".into());
+            self.restore_pane_layout = None;
+            self.editor_focus_mode = false;
+            self.switch(Workspace::Outline);
+            self.message = "Outline restored as the default view".into();
+            self.save_session()?;
+            return Ok(());
         }
         let closing = layout.focused();
         let closing_pane_id = self
@@ -57085,6 +57095,31 @@ mod tests {
         assert!(reopened.pane_states.get(1).is_none());
         assert_eq!(reopened.pane_states.focused_id, 2);
         assert_eq!(reopened.focused_scene_id(), Some(scene));
+    }
+
+    #[test]
+    fn closing_the_last_pane_restores_outline_without_closing_the_project() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Draft", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        state.close_focused_window().unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(state.pane_states.panes.len(), 1);
+        assert_eq!(state.focused_scene_id(), Some(scene));
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+
+        state.ensure_manual_pane_layout().unwrap();
+        state.switch(Workspace::Editor);
+        state.close_focused_window().unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
+        assert!(state.restore_pane_layout.is_none());
+        assert!(state.app.get_project().is_ok());
     }
 
     #[test]

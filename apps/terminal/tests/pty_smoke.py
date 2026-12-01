@@ -3478,6 +3478,17 @@ def main():
                     "Switch View replaced or demoted the surviving Pane 2 instead of keeping it; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            last_close_start = len(output)
+            os.write(master, b"\x1c")
+            if not wait_for_screen_fragments((b"Pane prefix",), last_close_start, timeout=2.0):
+                raise AssertionError("pane prefix did not activate before closing the last pane")
+            os.write(master, b"x")
+            if not wait_for_screen_fragments(
+                (b"Outline restored as the default view",), last_close_start, timeout=3.0
+            ):
+                raise AssertionError("closing the last pane did not restore the default Outline view")
+            if not wait_for_pane_title(2, "Outline", timeout=2.0):
+                raise AssertionError("closing the last pane closed the project or lost its Outline")
             outline_menu = open_outline_menu()
             if not wait_for_screen_fragments((b"New Chapter",), outline_menu, timeout=2.0):
                 raise AssertionError("recovered Outline was not an interactive manuscript outliner")

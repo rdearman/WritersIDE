@@ -5484,3 +5484,12 @@ production pane-prefix PTY workflow. This protects panes beyond the historical
 pane 1 during maximize. The full 435-test terminal run immediately before this
 small change passed; focused maximize, PTY, Clippy, formatting and diff checks
 pass after it.
+
+Closing the final window now restores Outline as the default view rather than
+rejecting the action or closing the project. The same behavior applies when a
+single-pane recursive layout is active, and any pending maximize restore state
+is cleared. Focused tests verify the project and source manuscript remain
+available. The full terminal suite passes (436/436). The production PTY
+workflow now closes the final Scene Cards pane and confirms Outline remains
+available in the same project; it passes along with the existing
+last-reference-pane test, warnings-denied Clippy, formatting and diff checks.
