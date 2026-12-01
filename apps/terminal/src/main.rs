@@ -19225,6 +19225,7 @@ impl AppState {
         }
         let buffers = self.editor.dirty_manuscript_buffers();
         let mut saved_any = false;
+        let mut failures = Vec::new();
         for (buffer_id, lines, expected_hash) in buffers {
             let canonical_text = lines.join("\n");
             let text = if self.editor_preferences.line_ending == "crlf" {
@@ -19232,31 +19233,60 @@ impl AppState {
             } else {
                 canonical_text
             };
-            let new_hash = if let Some(identity) = buffer_id.strip_prefix("scene:") {
-                let scene = SceneId(identity.parse()?);
-                let hash = self
-                    .app
-                    .save_scene_text(scene, Some(&expected_hash), &text)?;
-                self.queue_background_grammar_check(scene)?;
-                hash
+            let save_result = if let Some(identity) = buffer_id.strip_prefix("scene:") {
+                match uuid::Uuid::parse_str(identity) {
+                    Ok(identity) => {
+                        let scene = SceneId(identity);
+                        match self.app.save_scene_text(scene, Some(&expected_hash), &text) {
+                            Ok(hash) => {
+                                let _ = self.queue_background_grammar_check(scene);
+                                Ok(hash)
+                            }
+                            Err(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
+                        }
+                    }
+                    Err(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
+                }
             } else if let Some(identity) = buffer_id.strip_prefix("content-unit:") {
-                let unit = story_core::ContentUnitId(identity.parse()?);
-                self.app
-                    .save_content_unit_text(unit, Some(&expected_hash), &text)?
+                match uuid::Uuid::parse_str(identity) {
+                    Ok(identity) => self
+                        .app
+                        .save_content_unit_text(
+                            story_core::ContentUnitId(identity),
+                            Some(&expected_hash),
+                            &text,
+                        )
+                        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>),
+                    Err(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
+                }
             } else {
                 continue;
             };
-            self.editor.mark_saved(&buffer_id, new_hash);
-            saved_any = true;
-            if self.writing_stats_enabled {
-                self.successful_saves = self.successful_saves.saturating_add(1);
+            match save_result {
+                Ok(new_hash) => {
+                    self.editor.mark_saved(&buffer_id, new_hash);
+                    saved_any = true;
+                    if self.writing_stats_enabled {
+                        self.successful_saves = self.successful_saves.saturating_add(1);
+                    }
+                }
+                Err(error) => failures.push(format!("{buffer_id}: {error}")),
             }
         }
         if saved_any {
             self.record_tutorial_action("save");
         }
-        self.message = manual_save_confirmation();
-        Ok(())
+        if failures.is_empty() {
+            self.message = manual_save_confirmation();
+            Ok(())
+        } else {
+            let details = failures.join("; ");
+            self.message = format!(
+                "Save All saved available documents; {} document(s) still need conflict resolution: {details}",
+                failures.len()
+            );
+            Err(io::Error::other(self.message.clone()).into())
+        }
     }
 
     fn persist_challenge_draft(&self) -> Result<(), Box<dyn std::error::Error>> {
@@ -57325,6 +57355,84 @@ mod tests {
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "A");
         assert_eq!(state.app.load_scene_text(second).unwrap().0, "B");
         assert!(!state.editor.has_dirty_manuscript_buffers());
+    }
+
+    #[test]
+    fn save_all_continues_other_documents_after_a_conflict_and_keeps_conflicted_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for (scene, text) in [(first, "first"), (second, "second")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        // Conflict the last buffer in Save All's deterministic key order so
+        // this proves an earlier independent document is still persisted.
+        let dirty = state.editor.dirty_manuscript_buffers();
+        assert_eq!(dirty.len(), 2);
+        let conflicted_id = dirty.last().unwrap().0.clone();
+        let conflicted_scene =
+            SceneId(uuid::Uuid::parse_str(conflicted_id.strip_prefix("scene:").unwrap()).unwrap());
+        let (_, external_hash) = state.app.load_scene_text(conflicted_scene).unwrap();
+        state
+            .app
+            .save_scene_text(conflicted_scene, Some(&external_hash), "external revision")
+            .unwrap();
+
+        let error = state.save_all_dirty_buffers().unwrap_err().to_string();
+        assert!(error.contains("conflict resolution"), "{error}");
+        let (conflicted_scene, unaffected_scene, conflicted_text, unaffected_text) =
+            if conflicted_scene == first {
+                (first, second, "!first", "?second")
+            } else {
+                (second, first, "?second", "!first")
+            };
+        assert_eq!(
+            state.app.load_scene_text(unaffected_scene).unwrap().0,
+            unaffected_text
+        );
+        assert_eq!(
+            state.app.load_scene_text(conflicted_scene).unwrap().0,
+            "external revision"
+        );
+        let conflicted = state.editor.get_buffer(&conflicted_id).unwrap();
+        assert!(
+            conflicted.dirty,
+            "conflicted in-memory text remains recoverable"
+        );
+        assert_eq!(conflicted.join("\n"), conflicted_text);
+        assert_eq!(
+            state
+                .editor
+                .dirty_manuscript_buffers()
+                .iter()
+                .map(|(id, _, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            [conflicted_id.as_str()],
+            "only the document requiring conflict resolution remains dirty"
+        );
     }
 
     #[test]

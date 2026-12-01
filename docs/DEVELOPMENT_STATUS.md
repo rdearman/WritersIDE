@@ -2,6 +2,14 @@
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
+The latest persistence regression extends Save All coverage: if one dirty
+document conflicts with an external edit, Save All continues saving unrelated
+dirty documents, reports the conflict, and keeps the conflicted in-memory
+buffer dirty and recoverable. This avoids making an unrelated document's
+successful save contingent on resolving another document first. Focused test
+passes. Cross-process/session recovery with multiple dirty buffers remains an
+open verification item.
+
 The latest #79 acceptance additions are now tracked in implementation and
 tests: undo/redo history contains document text and pane-tagged cursor/selection
 hints; those hints restore only in the pane that initiated the edit. Scrolling,
