@@ -5509,3 +5509,15 @@ After this lifecycle group, the production Alpha 65 three-pane journey
 exit and session restoration) passes again (1/1, 77.13s). The production
 external-text pane/copy/paste workflow also passes (1/1, 30.81s). These are
 automated Linux PTY results; author-side terminal acceptance remains open.
+
+Undo snapshots keep the initiating pane identity with their cursor/selection
+restoration checkpoint, explicitly separating that pane-local restoration from
+the shared text history. A shared-document regression now verifies the recorded
+owner and checks that undo/redo in one view leaves the other view's cursor,
+selection, scroll, narrowing and extra cursors intact. Removing all pane
+checkpoints was tried and rejected after the full suite caught a real regression
+in semantic-format selection restoration; the owner-checked behavior is retained.
+The semantic-formatting regression and both shared-document undo/redo tests pass,
+as do formatting, warnings-denied Clippy and diff checks. The full terminal suite
+passes (438/438). This remains an automated checkpoint, not a claim that #79 or
+human acceptance is complete.
