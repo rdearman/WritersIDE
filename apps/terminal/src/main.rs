@@ -1485,7 +1485,9 @@ fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PaneViewSnapshot {
     pane_id: u64,
+    layout_id: Option<u64>,
     source_key: String,
+    scene_id: Option<String>,
     workspace: Workspace,
     selected: usize,
     selection_key: Option<String>,
@@ -1497,6 +1499,8 @@ struct PaneViewSnapshot {
     follow_context: bool,
     shared_scene: bool,
     ownership: PaneOwnership,
+    #[serde(default)]
+    transient_buffer_contents: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1506,27 +1510,29 @@ struct SessionSnapshot {
     editing_scene: Option<String>,
     #[serde(default)]
     editing_content_unit: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_scene: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_content_unit: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_cursor: (usize, usize),
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_scroll: usize,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_workspace: Workspace,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_selected: usize,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_pane_selection_key: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_editor_selection: Option<(usize, usize)>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_narrowed_passage: Option<(usize, usize)>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     primary_extra_cursors: Vec<(usize, usize)>,
+    #[serde(default, skip_serializing)]
     cursor: (usize, usize),
+    #[serde(default, skip_serializing)]
     selected: usize,
     #[serde(default)]
     narrowed_chapter: Option<String>,
@@ -1556,29 +1562,29 @@ struct SessionSnapshot {
     pasted_characters: u64,
     #[serde(default)]
     successful_saves: u64,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_scene: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_scroll: usize,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_scenes: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_sources: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_buffer_contents: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     focused_secondary_index: usize,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     selected_additional_pane_id: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_scrolls: Vec<usize>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     focused_pane_is_secondary: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_follow_modes: Vec<bool>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_shared_scenes: Vec<bool>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_cursors: Vec<(usize, usize)>,
     #[serde(default)]
     reference_layout: ReferenceLayout,
@@ -1594,21 +1600,23 @@ struct SessionSnapshot {
     /// arrays below remain readable while older session files are migrated.
     #[serde(default)]
     pane_view_states: Vec<PaneViewSnapshot>,
-    #[serde(default)]
+    #[serde(default = "default_focused_pane_id")]
+    focused_pane_id: u64,
+    #[serde(default, skip_serializing)]
     reference_layout_ids: Vec<Option<u64>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_ownership: Vec<PaneOwnership>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_workspaces: Vec<Workspace>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_selections: Vec<usize>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_selection_keys: Vec<Option<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_editor_selections: Vec<Option<(usize, usize)>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_narrowed_passages: Vec<Option<(usize, usize)>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     reference_extra_cursors: Vec<Vec<(usize, usize)>>,
 }
 
@@ -10183,7 +10191,9 @@ impl AppState {
                     let focused = pane.pane_id == self.pane_states.focused_id;
                     PaneViewSnapshot {
                         pane_id: pane.pane_id,
+                        layout_id: pane.layout_id,
                         source_key: pane.source_key.clone(),
+                        scene_id: pane.scene_id.map(|id| id.to_string()),
                         workspace: pane.workspace,
                         selected: if focused {
                             self.selected
@@ -10215,9 +10225,18 @@ impl AppState {
                         follow_context: pane.follow_context,
                         shared_scene: pane.shared_scene,
                         ownership: pane.ownership.clone(),
+                        transient_buffer_contents: (pane.source_key.starts_with("scratch-buffer:")
+                            || pane.source_key.starts_with("external-text:"))
+                        .then(|| {
+                            self.editor
+                                .get_buffer(&pane.source_key)
+                                .map(|buffer| buffer.join("\n"))
+                                .unwrap_or_else(|| pane.content.clone())
+                        }),
                     }
                 })
                 .collect(),
+            focused_pane_id: self.pane_states.focused_id,
             reference_layout_ids: self
                 .pane_states
                 .additional()
@@ -10458,42 +10477,113 @@ impl AppState {
                 self.clear_focused_manuscript_identity();
             }
         }
-        self.pane_states.pane_one_mut().scene_id = snapshot
-            .primary_pane_scene
-            .as_deref()
+        let primary_view = snapshot
+            .pane_view_states
+            .iter()
+            .find(|pane| pane.pane_id == 1);
+        let primary_scene = primary_view
+            .and_then(|pane| pane.scene_id.as_deref())
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
             .map(SceneId)
+            .or_else(|| {
+                snapshot
+                    .primary_pane_scene
+                    .as_deref()
+                    .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                    .map(SceneId)
+            })
             .or_else(|| {
                 self.focused_scene_id()
                     .filter(|_| snapshot.pane_layout.is_some())
             });
-        self.pane_states.pane_one_mut().source_key = snapshot
-            .primary_pane_content_unit
-            .as_ref()
-            .filter(|value| {
-                value.parse::<uuid::Uuid>().is_ok_and(|id| {
-                    self.app
-                        .get_content_unit(story_core::ContentUnitId(id))
-                        .is_ok()
-                })
-            })
-            .map_or_else(
-                || {
-                    self.pane_states
-                        .pane_one()
-                        .scene_id
-                        .map_or_else(|| "manuscript-editor".into(), |id| format!("scene:{id}"))
-                },
-                |id| format!("content-unit:{id}"),
+        let primary_source = primary_view
+            .map(|pane| pane.source_key.clone())
+            .unwrap_or_else(|| {
+                snapshot
+                    .primary_pane_content_unit
+                    .as_ref()
+                    .filter(|value| {
+                        value.parse::<uuid::Uuid>().is_ok_and(|id| {
+                            self.app
+                                .get_content_unit(story_core::ContentUnitId(id))
+                                .is_ok()
+                        })
+                    })
+                    .map_or_else(
+                        || {
+                            primary_scene.map_or_else(
+                                || "manuscript-editor".into(),
+                                |id| format!("scene:{id}"),
+                            )
+                        },
+                        |id| format!("content-unit:{id}"),
+                    )
+            });
+        if let Some(scene_id) = primary_source
+            .strip_prefix("scene:")
+            .and_then(|value| value.parse::<uuid::Uuid>().ok())
+            .map(SceneId)
+            && self.editor.get_buffer(&primary_source).is_none()
+        {
+            if self.app.get_scene(scene_id).is_ok() {
+                let (text, _) = self.app.load_scene_text(scene_id)?;
+                self.editor.seed_loaded_buffer(
+                    primary_source.clone(),
+                    text.lines().map(str::to_owned).collect(),
+                );
+            } else {
+                stale_reference = true;
+            }
+        }
+        if let Some(content_id) = primary_source
+            .strip_prefix("content-unit:")
+            .and_then(|value| value.parse::<uuid::Uuid>().ok())
+            .map(story_core::ContentUnitId)
+            && self.editor.get_buffer(&primary_source).is_none()
+        {
+            if self.app.get_content_unit(content_id).is_ok() {
+                let (text, _) = self.app.load_content_unit_text(content_id)?;
+                self.editor.seed_loaded_buffer(
+                    primary_source.clone(),
+                    text.lines().map(str::to_owned).collect(),
+                );
+            } else {
+                stale_reference = true;
+            }
+        }
+        if let Some(contents) =
+            primary_view.and_then(|pane| pane.transient_buffer_contents.as_ref())
+        {
+            self.editor.seed_loaded_buffer(
+                primary_source.clone(),
+                contents.lines().map(str::to_owned).collect(),
             );
-        self.pane_states.pane_one_mut().cursor = snapshot.primary_pane_cursor;
-        self.pane_states.pane_one_mut().scroll = snapshot.primary_pane_scroll;
-        self.pane_states.pane_one_mut().workspace = snapshot.primary_pane_workspace;
-        self.pane_states.pane_one_mut().selected = snapshot.primary_pane_selected;
-        self.pane_states.pane_one_mut().selection_key = snapshot.primary_pane_selection_key.clone();
-        self.pane_states.pane_one_mut().editor_selection = snapshot.primary_editor_selection;
-        self.pane_states.pane_one_mut().narrowed_passage = snapshot.primary_narrowed_passage;
-        self.pane_states.pane_one_mut().extra_cursors = snapshot.primary_extra_cursors.clone();
+        }
+        let primary_state = self.pane_states.pane_one_mut();
+        primary_state.scene_id = primary_scene;
+        primary_state.source_key = primary_source;
+        if let Some(saved) = primary_view {
+            primary_state.cursor = saved.cursor;
+            primary_state.scroll = saved.scroll;
+            primary_state.workspace = saved.workspace;
+            primary_state.selected = saved.selected;
+            primary_state.selection_key = saved.selection_key.clone();
+            primary_state.editor_selection = saved.editor_selection;
+            primary_state.narrowed_passage = saved.narrowed_passage;
+            primary_state.extra_cursors = saved.extra_cursors.clone();
+            primary_state.follow_context = saved.follow_context;
+            primary_state.shared_scene = saved.shared_scene;
+            primary_state.ownership = saved.ownership.clone();
+        } else {
+            primary_state.cursor = snapshot.primary_pane_cursor;
+            primary_state.scroll = snapshot.primary_pane_scroll;
+            primary_state.workspace = snapshot.primary_pane_workspace;
+            primary_state.selected = snapshot.primary_pane_selected;
+            primary_state.selection_key = snapshot.primary_pane_selection_key.clone();
+            primary_state.editor_selection = snapshot.primary_editor_selection;
+            primary_state.narrowed_passage = snapshot.primary_narrowed_passage;
+            primary_state.extra_cursors = snapshot.primary_extra_cursors.clone();
+        }
         // Active-pane scroll and narrowing have no owning pane identity. The
         // primary and per-view records above are authoritative.
         self.editor_focus_mode = snapshot.editor_focus_mode;
@@ -10559,24 +10649,71 @@ impl AppState {
         self.typed_characters = snapshot.typed_characters;
         self.pasted_characters = snapshot.pasted_characters;
         self.successful_saves = snapshot.successful_saves;
-        let legacy_reference_snapshot = snapshot.reference_sources.is_empty();
+        let legacy_reference_snapshot = snapshot.pane_view_states.is_empty();
         let mut saved_references = if legacy_reference_snapshot {
-            snapshot
-                .reference_scenes
-                .iter()
-                .map(|id| format!("scene:{id}"))
-                .collect::<Vec<_>>()
+            if snapshot.reference_sources.is_empty() {
+                snapshot
+                    .reference_scenes
+                    .iter()
+                    .enumerate()
+                    .map(|(index, id)| {
+                        (
+                            snapshot
+                                .reference_layout_ids
+                                .get(index)
+                                .copied()
+                                .flatten()
+                                .unwrap_or(index as u64 + 2),
+                            format!("scene:{id}"),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                snapshot
+                    .reference_sources
+                    .iter()
+                    .enumerate()
+                    .map(|(index, source)| {
+                        (
+                            snapshot
+                                .reference_layout_ids
+                                .get(index)
+                                .copied()
+                                .flatten()
+                                .unwrap_or(index as u64 + 2),
+                            source.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            }
         } else {
-            snapshot.reference_sources.clone()
+            snapshot
+                .pane_view_states
+                .iter()
+                .filter(|pane| pane.pane_id != 1)
+                .map(|pane| (pane.pane_id, pane.source_key.clone()))
+                .collect::<Vec<_>>()
         };
         if legacy_reference_snapshot
+            && snapshot.reference_sources.is_empty()
             && let Some(legacy) = snapshot.reference_scene.as_ref()
-            && !saved_references.contains(&format!("scene:{legacy}"))
-            && !saved_references.contains(&format!("scene-card:{legacy}"))
+            && !saved_references.iter().any(|(_, source)| {
+                source == &format!("scene:{legacy}") || source == &format!("scene-card:{legacy}")
+            })
         {
-            saved_references.push(format!("scene:{legacy}"));
+            let pane_id = snapshot
+                .reference_layout_ids
+                .first()
+                .copied()
+                .flatten()
+                .unwrap_or(2);
+            saved_references.push((pane_id, format!("scene:{legacy}")));
         }
-        for (index, value) in saved_references.iter().enumerate() {
+        for (index, (saved_pane_id, value)) in saved_references.iter().enumerate() {
+            let saved_view = snapshot
+                .pane_view_states
+                .iter()
+                .find(|pane| pane.pane_id == *saved_pane_id);
             let (source_kind, source_id) = value.split_once(':').unwrap_or(("scene", value));
             let loaded = match source_kind {
                 "scene" => source_id
@@ -10610,10 +10747,9 @@ impl AppState {
                         Some((None, row.title, content))
                     }),
                 "scratch-buffer" => {
-                    let content = snapshot
-                        .reference_buffer_contents
-                        .get(index)
-                        .cloned()
+                    let content = saved_view
+                        .and_then(|pane| pane.transient_buffer_contents.clone())
+                        .or_else(|| snapshot.reference_buffer_contents.get(index).cloned())
                         .unwrap_or_default();
                     self.editor.seed_loaded_buffer(
                         value.clone(),
@@ -10622,10 +10758,9 @@ impl AppState {
                     Some((None, "Scratch buffer".into(), String::new()))
                 }
                 "external-text" => {
-                    let content = snapshot
-                        .reference_buffer_contents
-                        .get(index)
-                        .cloned()
+                    let content = saved_view
+                        .and_then(|pane| pane.transient_buffer_contents.clone())
+                        .or_else(|| snapshot.reference_buffer_contents.get(index).cloned())
                         .unwrap_or_default();
                     self.editor.seed_loaded_buffer(
                         value.clone(),
@@ -10793,9 +10928,9 @@ impl AppState {
                 // context, independently from the view used to reconstruct
                 // their contents after reopening.
                 let scene_id = loaded_scene_id.or_else(|| {
-                    snapshot
-                        .reference_scenes
-                        .get(index)
+                    saved_view
+                        .and_then(|pane| pane.scene_id.as_ref())
+                        .or_else(|| snapshot.reference_scenes.get(index))
                         .and_then(|value| value.parse::<uuid::Uuid>().ok())
                         .map(SceneId)
                 });
@@ -10804,115 +10939,181 @@ impl AppState {
                 } else {
                     0
                 };
-                let requested = snapshot
-                    .reference_scrolls
-                    .get(index)
-                    .copied()
-                    .unwrap_or(fallback_scroll);
+                let requested = saved_view.map_or_else(
+                    || {
+                        snapshot
+                            .reference_scrolls
+                            .get(index)
+                            .copied()
+                            .unwrap_or(fallback_scroll)
+                    },
+                    |pane| pane.scroll,
+                );
                 let scroll = requested.min(content.lines().count().saturating_sub(1));
                 self.pane_states.push(PaneState {
-                    pane_id: snapshot
-                        .reference_layout_ids
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .unwrap_or(index as u64 + 2),
-                    layout_id: snapshot.reference_layout_ids.get(index).copied().flatten(),
-                    workspace: snapshot
-                        .reference_workspaces
-                        .get(index)
-                        .copied()
-                        .unwrap_or_default(),
-                    selected: snapshot
-                        .reference_selections
-                        .get(index)
-                        .copied()
-                        .unwrap_or(0),
-                    selection_key: snapshot
-                        .reference_selection_keys
-                        .get(index)
-                        .cloned()
-                        .flatten(),
+                    pane_id: *saved_pane_id,
+                    layout_id: saved_view.map_or_else(
+                        || snapshot.reference_layout_ids.get(index).copied().flatten(),
+                        |pane| pane.layout_id,
+                    ),
+                    workspace: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_workspaces
+                                .get(index)
+                                .copied()
+                                .unwrap_or_default()
+                        },
+                        |pane| pane.workspace,
+                    ),
+                    selected: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_selections
+                                .get(index)
+                                .copied()
+                                .unwrap_or(0)
+                        },
+                        |pane| pane.selected,
+                    ),
+                    selection_key: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_selection_keys
+                                .get(index)
+                                .cloned()
+                                .flatten()
+                        },
+                        |pane| pane.selection_key.clone(),
+                    ),
                     source_key: value.clone(),
                     scene_id,
                     title,
                     content,
                     scroll,
-                    follow_context: snapshot
-                        .reference_follow_modes
-                        .get(index)
-                        .copied()
-                        .unwrap_or(false),
-                    shared_scene: snapshot
-                        .reference_shared_scenes
-                        .get(index)
-                        .copied()
-                        .unwrap_or_else(|| {
-                            source_kind == "scene"
-                                && scene_id.is_some()
-                                && scene_id == self.focused_scene_id()
-                        }),
-                    cursor: snapshot
-                        .reference_cursors
-                        .get(index)
-                        .copied()
-                        .unwrap_or((0, 0)),
+                    follow_context: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_follow_modes
+                                .get(index)
+                                .copied()
+                                .unwrap_or(false)
+                        },
+                        |pane| pane.follow_context,
+                    ),
+                    shared_scene: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_shared_scenes
+                                .get(index)
+                                .copied()
+                                .unwrap_or_else(|| {
+                                    source_kind == "scene"
+                                        && scene_id.is_some()
+                                        && scene_id == self.focused_scene_id()
+                                })
+                        },
+                        |pane| pane.shared_scene,
+                    ),
+                    cursor: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_cursors
+                                .get(index)
+                                .copied()
+                                .unwrap_or((0, 0))
+                        },
+                        |pane| pane.cursor,
+                    ),
                     selection_anchor: None,
                     text_selection_anchor: None,
                     proofreading: None,
                     spelling: None,
                     unicode: None,
                     thesaurus: None,
-                    editor_selection: snapshot
-                        .reference_editor_selections
-                        .get(index)
-                        .copied()
-                        .flatten(),
-                    narrowed_passage: snapshot
-                        .reference_narrowed_passages
-                        .get(index)
-                        .copied()
-                        .flatten(),
-                    extra_cursors: snapshot
-                        .reference_extra_cursors
-                        .get(index)
-                        .cloned()
-                        .unwrap_or_default(),
+                    editor_selection: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_editor_selections
+                                .get(index)
+                                .copied()
+                                .flatten()
+                        },
+                        |pane| pane.editor_selection,
+                    ),
+                    narrowed_passage: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_narrowed_passages
+                                .get(index)
+                                .copied()
+                                .flatten()
+                        },
+                        |pane| pane.narrowed_passage,
+                    ),
+                    extra_cursors: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_extra_cursors
+                                .get(index)
+                                .cloned()
+                                .unwrap_or_default()
+                        },
+                        |pane| pane.extra_cursors.clone(),
+                    ),
                     // Older session snapshots predate ownership metadata. Treat
                     // their panes as author-owned so migration can never cause
                     // an explicit user pane to be reclaimed automatically.
-                    ownership: snapshot
-                        .reference_ownership
-                        .get(index)
-                        .cloned()
-                        .unwrap_or(PaneOwnership::Author),
+                    ownership: saved_view.map_or_else(
+                        || {
+                            snapshot
+                                .reference_ownership
+                                .get(index)
+                                .cloned()
+                                .unwrap_or(PaneOwnership::Author)
+                        },
+                        |pane| pane.ownership.clone(),
+                    ),
                 });
             } else {
                 stale_reference = true;
             }
         }
         if snapshot.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
-            let restored_selection = snapshot.selected_additional_pane_id.and_then(|pane_id| {
-                self.pane_states
-                    .additional()
-                    .iter()
-                    .position(|pane| pane.pane_id == pane_id)
-            });
-            let _ = self
-                .pane_states
-                .select_additional_index(restored_selection.unwrap_or_else(|| {
-                    snapshot
-                        .focused_secondary_index
-                        .min(self.pane_states.additional().len() - 1)
-                }));
-            self.pane_states.focused_id = if snapshot.focused_pane_is_secondary {
-                self.pane_states.additional()[self.pane_states.focused_additional_index()]
-                    .layout_id
-                    .unwrap_or(2)
+            if snapshot.pane_view_states.is_empty() {
+                let restored_selection = snapshot.selected_additional_pane_id.and_then(|pane_id| {
+                    self.pane_states
+                        .additional()
+                        .iter()
+                        .position(|pane| pane.pane_id == pane_id)
+                });
+                let _ =
+                    self.pane_states
+                        .select_additional_index(restored_selection.unwrap_or_else(|| {
+                            snapshot
+                                .focused_secondary_index
+                                .min(self.pane_states.additional().len() - 1)
+                        }));
+                self.pane_states.focused_id = if snapshot.focused_pane_is_secondary {
+                    self.pane_states.additional()[self.pane_states.focused_additional_index()]
+                        .layout_id
+                        .unwrap_or(2)
+                } else {
+                    1
+                };
             } else {
-                1
-            };
-            if self.pane_states.focused_id != 1 && self.focused_secondary_shares_open_scene() {
+                self.pane_states.focused_id =
+                    if self.pane_states.get(snapshot.focused_pane_id).is_some() {
+                        snapshot.focused_pane_id
+                    } else {
+                        stale_reference = true;
+                        1
+                    };
+            }
+            if snapshot.pane_view_states.is_empty()
+                && self.pane_states.focused_id != 1
+                && self.focused_secondary_shares_open_scene()
+            {
                 let side_cursor = self.pane_states.additional()
                     [self.pane_states.focused_additional_index()]
                 .cursor;
@@ -11058,12 +11259,19 @@ impl AppState {
         // snapshots; applying these keyed records last prevents array order or
         // active-pane aliases from becoming authoritative for a matching view.
         if !snapshot.pane_view_states.is_empty() {
+            let restored_focused_id = self.pane_states.focused_id;
+            let restored_focused_selection = self.selected;
             for saved in &snapshot.pane_view_states {
                 if let Some(pane) = self.pane_states.get_mut(saved.pane_id)
                     && pane.source_key == saved.source_key
                 {
+                    let selected = if saved.pane_id == restored_focused_id {
+                        restored_focused_selection
+                    } else {
+                        saved.selected
+                    };
                     pane.workspace = saved.workspace;
-                    pane.selected = saved.selected;
+                    pane.selected = selected;
                     pane.selection_key = saved.selection_key.clone();
                     pane.cursor = saved.cursor;
                     pane.scroll = saved.scroll;
@@ -11085,7 +11293,6 @@ impl AppState {
                     .is_some_and(|pane| pane.source_key == saved.source_key)
             {
                 self.workspace = saved.workspace;
-                self.selected = saved.selected;
                 self.cursor = saved.cursor;
                 self.scroll = saved.scroll;
                 self.editor_selection = saved.editor_selection;
@@ -39740,6 +39947,10 @@ fn default_split_ratio() -> u16 {
     40
 }
 
+fn default_focused_pane_id() -> u64 {
+    1
+}
+
 #[cfg(test)]
 mod assembly_buffer_tests {
     use super::*;
@@ -55673,16 +55884,27 @@ mod tests {
         execute(&mut state, "reference-close".into());
         execute(&mut state, format!("reference-research {research}"));
         assert_eq!(state.pane_states.additional().len(), 3);
+        let focused_before_reopen = state.pane_states.focused_id;
         state.save_session().unwrap();
-        let saved: SessionSnapshot =
-            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
-        assert_eq!(saved.reference_sources.len(), 3);
+        let session_bytes = fs::read(state.session_path()).unwrap();
+        let saved: SessionSnapshot = serde_json::from_slice(&session_bytes).unwrap();
+        assert_eq!(
+            saved
+                .pane_view_states
+                .iter()
+                .filter(|pane| pane.pane_id != 1)
+                .count(),
+            3
+        );
+        let serialized: serde_json::Value = serde_json::from_slice(&session_bytes).unwrap();
+        assert_eq!(serialized["focused_pane_id"], focused_before_reopen);
         let mut restored = AppState::new(
             WriterApp::open_project(&project).unwrap(),
             default_bindings(),
         );
         restored.restore_session().unwrap();
         assert_eq!(restored.pane_states.additional().len(), 3);
+        assert_eq!(restored.pane_states.focused_id, focused_before_reopen);
         assert!(restored.pane_states.additional().iter().any(|pane| {
             pane.source_key == format!("research:{research}")
                 && pane.content == "The city follows a lunar calendar."
@@ -56914,7 +57136,15 @@ mod tests {
         state.save_session().unwrap();
         let saved: SessionSnapshot =
             serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
-        assert_eq!(saved.reference_sources.len(), 1, "{saved:?}");
+        assert_eq!(
+            saved
+                .pane_view_states
+                .iter()
+                .filter(|pane| pane.pane_id != 1)
+                .count(),
+            1,
+            "{saved:?}"
+        );
 
         let mut reopened = AppState::new(
             WriterApp::open_project(&project).unwrap(),
@@ -57324,8 +57554,18 @@ mod tests {
         state.save_session().unwrap();
         let mut saved_session: serde_json::Value =
             serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert!(saved_session.get("cursor").is_none());
+        assert!(saved_session.get("selected").is_none());
         assert!(saved_session.get("scroll").is_none());
         assert!(saved_session.get("narrowed_passage").is_none());
+        assert!(saved_session.get("primary_pane_cursor").is_none());
+        assert!(saved_session.get("primary_pane_scene").is_none());
+        assert!(saved_session.get("reference_cursors").is_none());
+        assert!(saved_session.get("reference_scrolls").is_none());
+        assert!(saved_session.get("reference_sources").is_none());
+        assert!(saved_session.get("focused_secondary_index").is_none());
+        assert!(saved_session.get("focused_pane_is_secondary").is_none());
+        assert_eq!(saved_session["focused_pane_id"], second);
         let pane_views = saved_session["pane_view_states"].as_array_mut().unwrap();
         assert_eq!(pane_views.len(), 2);
         pane_views.reverse();

@@ -5416,12 +5416,28 @@ view-state unit test and production PTY workflow pass individually. #79 remains
 incomplete, with registry compatibility accessors, the active-buffer facade
 and legacy primary/reference session representation still present.
 
-Session snapshots now also write pane-view records keyed by stable pane ID,
+Session snapshots now write pane-view records keyed by stable pane ID,
 covering buffer association, workspace selection, cursor, scroll, text
-selection, narrowing, extra cursors and lifecycle metadata. Restore overlays
-these records by identity rather than array position. A regression reverses
-the serialized records before reopening two panes sharing one scene and
-verifies their distinct cursors/narrowing and focused identity; that test and
-split-layout reopen pass. Legacy primary/reference session fields still
-participate in buffer reconstruction and old-session compatibility, so their
-removal remains outstanding in #79.
+selection, narrowing, extra cursors, transient scratch/external text and
+lifecycle metadata. Restore rebuilds views from these identities and overlays
+them by ID rather than array position. New snapshots no longer serialize the
+legacy primary/reference cursor and parallel view arrays; those fields remain
+deserialization fallbacks for older session files. A regression reverses the
+serialized records before reopening two panes sharing one scene and verifies
+their distinct cursors/narrowing and focused identity. Reference-buffer
+restore and split-layout reopen tests also pass. Remaining session layout
+compatibility and registry paths are still tracked under #79.
+
+Restore now reconstructs reference views from the stable-ID pane records,
+including transient scratch/external buffer contents, instead of positional
+reference arrays. New writes omit the legacy per-pane arrays while the
+deserializer retains them for existing user sessions. The broad terminal
+suite exposed focused Search selection being reset to its stale result-list
+index. Restore now retains the selected manuscript identity and persists a
+stable focused PaneId even without a recursive split layout. Reordered-view,
+search selection, shared-view narrowing, reference-buffer and split-layout
+reopen tests pass. The complete terminal unit suite now passes (433/433). A
+production independent-scenes PTY workflow (open, edit, save and reopen)
+passed. Terminal Clippy, formatting and diff checks pass. The overall #79
+migration remains in progress; legacy readers remain for old sessions, and
+registry plus buffer ownership compatibility paths still need migration.
