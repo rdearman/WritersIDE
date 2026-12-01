@@ -11,6 +11,13 @@ focus still checkpoints/restores state, `PaneState` still duplicates text,
 and pane-one/additional compatibility methods remain. Equal document-owned
 buffers are not implemented or accepted.
 
+Alpha UAT 60 is available at
+`test-builds/alpha-uat-60-14ba0da/` (frozen source commit
+`14ba0da24266063d2ff4236ea06695b72c5ba7f2`). Launch with
+`./test-builds/alpha-uat-60-14ba0da/run.sh`. Its isolated release build,
+synthetic projects, chooser/sample-open/clean-exit PTY smoke and immutable
+checksums passed. This is a human-UAT candidate, not acceptance of #79.
+
 Verified since that commit: terminal `cargo check`, format check, warnings-
 denied Clippy, stable-pane-identity unit test, exact former-Scenes-pane PTY,
 and the complete three-pane outline/editor/clipboard/save/reopen PTY journey
