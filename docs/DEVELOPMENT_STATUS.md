@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## Alpha 73 isolated UAT package
+
+`test-builds/alpha-uat-73-a899e29/` was built by `tools/package_uat.sh` from
+the clean committed archive at `a899e29a2322768ba0754fb2945e2e1105bb5e87`.
+The isolated offline workspace release build passed; two synthetic sample
+projects were generated with the bundled production CLI and their SQLite
+integrity checks passed. The packaged launcher diagnostic, chooser/resume
+workflow and clean exit passed, and the immutable bundle checksums were
+reverified after atomic promotion. Alpha 73 does not include subsequent source
+commits or establish #79 acceptance; human UAT remains pending. Earlier
+bundles and the existing untracked `UAT/` directory were left untouched.
+
 ## #79 cumulative regression checkpoint at `971d41e`
 
 After the named-layout restoration, Return to Writing, sole-pane focus/render,
