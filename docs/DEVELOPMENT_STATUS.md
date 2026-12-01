@@ -15,6 +15,24 @@ complete the equal-pane migration; human acceptance remains pending.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
+Remaining #79 exit criteria added by the latest review are:
+
+- shared-document undo/redo cannot change another pane's cursor, selection,
+  scroll, narrowing or extra cursors;
+- each item of editor view state has explicit pane ownership, while text,
+  revision, undo/redo, dirty and persistence state have document-buffer
+  ownership;
+- focused-buffer lookup and duplicate active-document identity are removed as
+  migration proceeds;
+- multiple dirty documents are verified through Save All, bounded autosave,
+  external conflict and recovery.
+
+The first and fourth criteria have focused regression coverage, including the
+production multi-pane save/reopen journey. The ownership model is still
+transitional: `AppState` mirrors active cursor/selection/scroll/narrowing data,
+and focused-buffer access still uses a shared facade. Those exit criteria
+remain open.
+
 The shared-document undo/redo regression now exercises independent pane
 selections and scrolling on different manuscript rows as well as cursor,
 narrowing and extra-cursor state. It exposed and removed an editor visibility
