@@ -1,23 +1,28 @@
 # Writer's IDE Development Status
 
-## Latest isolated candidate — Alpha UAT 66
+## Latest isolated candidate — Alpha UAT 67
 
-Alpha 66 freezes commit `85b3dcaf15475e4ca87435c338b9869b3b5a3f73` at
-`test-builds/alpha-uat-66-85b3dca/`. Launch with
-`./test-builds/alpha-uat-66-85b3dca/run.sh`. Clean offline release packaging
-generated two pristine synthetic projects, checked both SQLite databases,
-passed the production chooser/open/clean-exit PTY smoke, and verified bundle
-checksums before and after the smoke test. Terminal unit tests pass 429/429;
-the production Unicode-review and three-pane outline/editor/clipboard/save/
-reopen PTYs pass; terminal Clippy, formatting and diff checks pass. This
-candidate still does not complete #79. Human acceptance remains pending.
+Alpha 67 freezes commit `46e3dee` at
+`test-builds/alpha-uat-67-46e3dee/`. Launch with
+`./test-builds/alpha-uat-67-46e3dee/run.sh`. Clean offline release packaging
+rebuilt the application, generated two pristine synthetic projects, checked
+both SQLite databases, passed the production chooser/open/clean-exit PTY
+smoke, and verified checksums before and after the smoke test. Since Alpha 66,
+document undo/redo snapshots were reduced to manuscript text only, keeping
+cursor, selection, scroll, narrowing and extra cursors exclusively pane-local.
+The new shared-buffer undo/redo unit regression and the existing pane-state
+regression pass; the production three-pane outline/editor/clipboard/save/
+autosave/reopen PTY passes; terminal Clippy, formatting and diff checks pass.
+The complete terminal unit suite was not rerun after this focused change.
+Alpha 67 does not complete #79. Human acceptance remains pending.
 
 For UAT, test opening a populated project, switching among Outline and two
 independent manuscript panes, mouse and approved prefix focus, editing two
-documents, cross-pane copy/paste, shared-document undo/redo without moving the
-other pane's cursor or scroll, Save All, close/reopen and restored workspace.
-Also verify a Unicode review can apply a correction without leaving its review
-pane, and check that no ordinary pane switch saves or reloads document text.
+documents, cross-pane copy/paste, shared-document undo/redo without changing
+either pane's cursor, selection, scroll, narrowing or extra cursors, Save All,
+close/reopen and restored workspace. Also verify a Unicode review can apply a
+correction without leaving its review pane, and check that no ordinary pane
+switch saves or reloads document text.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
