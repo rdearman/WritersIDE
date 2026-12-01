@@ -3743,7 +3743,7 @@ fn shared_buffer_peer_can_reposition_caret_and_delete_through_the_production_pty
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "SHARED-ORIGINAL passage. PEER-EDI"
+        "PEER-HEADER-SHARED-ORIGINAL passage. PEER-EDI"
     );
 }
 

@@ -3645,6 +3645,24 @@ def main():
                 2, ("PEER-EDI",), timeout=3.0
             ):
                 raise AssertionError("pane 1 could not position its caret and delete from shared text")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+                raise AssertionError("pane 2 did not receive focus for shared-document undo/redo")
+            os.write(master, b"\x1b[H\x1a")  # Home, then undo pane 1's deletion.
+            if not wait_for_pane_fragments(1, ("PEER-EDIT",), timeout=3.0) or not wait_for_pane_fragments(
+                2, ("PEER-EDIT",), timeout=3.0
+            ):
+                raise AssertionError("pane 2 could not undo a shared-document edit made in pane 1")
+            os.write(master, b"\x19")  # Redo the edit while pane 2 remains focused.
+            if not wait_for_pane_fragments(1, ("PEER-EDI",), timeout=3.0) or not wait_for_pane_fragments(
+                2, ("PEER-EDI",), timeout=3.0
+            ):
+                raise AssertionError("pane 2 could not redo a shared-document edit made in pane 1")
+            os.write(master, b"PEER-HEADER-")
+            if not wait_for_pane_fragments(1, ("PEER-HEADER-", "PEER-EDI"), timeout=3.0) or not wait_for_pane_fragments(
+                2, ("PEER-HEADER-", "PEER-EDI"), timeout=3.0
+            ):
+                raise AssertionError("shared undo/redo moved pane 2's independent caret from the document start")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("Save did not persist the peer-pane edit")
@@ -3657,7 +3675,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after shared-buffer peer editing")
-            print("PTY shared-buffer workflow passed: peer edit synchronises, second pane repositions caret and deletes, and Save persists.")
+            print("PTY shared-buffer workflow passed: peer edit, cross-pane undo/redo, independent caret, synchronization, and Save/reopen.")
             return
 
         if outline_view:

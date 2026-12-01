@@ -5363,9 +5363,11 @@ UAT candidate: the primary/secondary registry/session representation and
 implicit active document buffer facade remain to be removed.
 
 Alpha 65's reported peer-view editing defect is now a production PTY acceptance
-case: two panes open the same scene, pane 2 edits it, pane 1 then repositions
-its own caret and deletes text, both rendered views synchronise, and Save plus
-project reopen confirms persisted content. The focused Linux production PTY
-passed. This verifies the specific author workflow; cross-pane redo and full
-view-state isolation remain open. This test-only checkpoint does not complete
-the architecture migration or constitute human acceptance.
+case: two panes open the same scene, pane 2 edits it, pane 1 repositions its
+caret and deletes text, then pane 2 undoes and redoes that edit after moving its
+own caret to the document start. Both rendered views synchronise, pane 2's
+caret remains independent through shared undo/redo, and Save plus reopen
+confirms persisted text. The focused Linux production PTY passed. Broader
+selection/narrowing/extra-cursor isolation and multi-dirty conflict/recovery
+remain open. This test-only checkpoint does not complete the architecture
+migration or constitute human acceptance.
