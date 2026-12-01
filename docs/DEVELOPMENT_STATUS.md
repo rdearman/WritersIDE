@@ -5600,3 +5600,15 @@ The offline release build, two synthetic sample database integrity checks,
 package checksum verification, diagnostic launcher smoke and production PTY
 startup/open/clean-exit smoke all passed. It does not include private fixtures.
 Human acceptance remains pending; Alpha UAT 70 is retained unchanged.
+
+## 1 December 2026 — reference copy dispatch is pane-type based
+
+Ctrl+C's dispatch guard no longer assumes that read-only reference panes are
+always non-first panes. It now lets a read-only buffer reach its reference
+selection handler regardless of registered pane number, while editable
+manuscript buffers retain the shared selection-copy command. Added a regression
+for read-only and manuscript buffer types in the first registered pane. The
+focused dispatch test, existing read-only reference copy test, production
+external-reference/copy/save PTY (1/1, 30.82s), terminal Clippy with warnings
+denied, formatting and diff check pass. This small post-Alpha-71 correction is
+not in the frozen bundle; it is not a claim of full #79 completion.

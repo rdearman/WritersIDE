@@ -5661,7 +5661,7 @@ fn command_for_effective_shortcut(state: &AppState, key: KeyEvent) -> Option<Com
         // passage. Let the reference-view handler keep that established meaning
         // instead of routing it to the manuscript selection command.
         !(state.workspace == Workspace::Editor
-            && state.pane_states.focused_id != 1
+            && !state.focused_pane_is_editable_manuscript_buffer()
             && !state.focused_pane_shares_open_scene()
             && command.id == "edit.copy-selection"
             && key.code == KeyCode::Char('c')
@@ -56596,6 +56596,35 @@ mod tests {
         assert_eq!(
             state.pane_states.get(1).unwrap().source_key,
             original_source
+        );
+    }
+
+    #[test]
+    fn copy_shortcut_routes_by_buffer_capability_not_pane_number() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Editor;
+        state.pane_states.get_mut(1).unwrap().source_key =
+            "external-text:/tmp/reference.txt".into();
+        state.editor.seed_loaded_buffer(
+            "external-text:/tmp/reference.txt",
+            vec!["Selected reference text".into()],
+        );
+
+        let copy = parse_shortcut("Ctrl+C").unwrap();
+        assert_ne!(
+            command_for_effective_shortcut(&state, copy).map(|command| command.id),
+            Some("edit.copy-selection"),
+            "a read-only reference in registered pane 1 must reach the reference copy handler"
+        );
+
+        state.pane_states.get_mut(1).unwrap().source_key =
+            "scene:00000000-0000-0000-0000-000000000001".into();
+        assert_eq!(
+            command_for_effective_shortcut(&state, copy).map(|command| command.id),
+            Some("edit.copy-selection"),
+            "editable manuscript text keeps its normal copy command in every pane"
         );
     }
 
