@@ -14516,6 +14516,17 @@ impl AppState {
                 .pane_buffer_identity(self.focused_pane_id())
                 .is_some_and(|identity| identity.starts_with("scratch-buffer:"))
     }
+    fn focused_pane_is_editable_manuscript_buffer(&self) -> bool {
+        self.workspace == Workspace::Editor
+            && self
+                .pane_buffer_identity(self.focused_pane_id())
+                .is_some_and(|identity| {
+                    identity == "manuscript-editor"
+                        || identity.starts_with("scene:")
+                        || identity.starts_with("content-unit:")
+                        || identity.starts_with("scratch-buffer:")
+                })
+    }
     fn focused_external_text_pane(&self) -> Option<&PaneState> {
         (self.workspace == Workspace::Editor && self.pane_states.focused_id != 1)
             .then(|| self.focused_secondary_pane())
@@ -33019,6 +33030,10 @@ fn draw_manual_pane_layout(
             continue;
         };
         let shared_scene = pane.shared_scene && pane.scene_id == state.editing_scene;
+        let shared_content_unit = state
+            .editing_content_unit
+            .is_some_and(|unit| pane.source_key == format!("content-unit:{unit}"));
+        let shared_document = shared_scene || shared_content_unit;
         let focused = pane_id == layout.focused();
         let pane_workspace = pane.workspace;
         let scratch_buffer = pane.source_key.starts_with("scratch-buffer:");
@@ -33029,7 +33044,7 @@ fn draw_manual_pane_layout(
         };
         let lines = if pane_workspace != Workspace::Editor {
             pane_content.lines().map(str::to_owned).collect::<Vec<_>>()
-        } else if (focused && scratch_buffer) || shared_scene {
+        } else if (focused && scratch_buffer) || shared_document {
             state.editor.clone()
         } else {
             pane_content.lines().map(str::to_owned).collect()
@@ -33052,12 +33067,13 @@ fn draw_manual_pane_layout(
                     } else {
                         pane.cursor.0
                     };
-                    let prefix =
-                        if (shared_scene || (focused && scratch_buffer)) && row == focused_cursor {
-                            "> "
-                        } else {
-                            "  "
-                        };
+                    let prefix = if (shared_document || (focused && scratch_buffer))
+                        && row == focused_cursor
+                    {
+                        "> "
+                    } else {
+                        "  "
+                    };
                     Line::from(format!("{prefix}{line}"))
                 })
                 .collect::<Vec<_>>()
@@ -45084,7 +45100,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if s.pane_states.focused_id != 1
             && !s.focused_secondary_shares_open_scene()
-            && !s.focused_pane_is_scratch_buffer()
+            && !s.focused_pane_is_editable_manuscript_buffer()
         {
             if k.code == KeyCode::Enter && s.navigate_compile_result_source_at_scroll()? {
                 return Ok(false);
@@ -53402,6 +53418,38 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "Second chapter edit.");
         assert_eq!(state.cursor, (0, 7));
 
+        // Open the same non-fiction document in a third pane. Edits and undo
+        // belong to that document, while the two panes keep independent view
+        // state. Focusing Pane 2 must not save/reload the shared live buffer.
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        let third_pane = *state.pane_layout.as_ref().unwrap().panes().last().unwrap();
+        assert!(state.focus_manual_pane(third_pane));
+        state.open_content_unit(second).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state.dirty,
+            "typing in the shared direct-prose buffer must mark the document dirty (editor={:?}, workspace={:?}, focused={})",
+            state.editor, state.workspace, state.pane_states.focused_id
+        );
+        assert!(state.focus_manual_pane(second_pane));
+        assert!(
+            state.dirty,
+            "focus of the same document must preserve unsaved text"
+        );
+        assert_eq!(state.editor.join("\n"), "Second chapter edit.X");
+        assert_eq!(
+            state.app.load_content_unit_text(second).unwrap().0,
+            "Second chapter edit.",
+            "focus must not persist the document as a side effect"
+        );
+
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -53418,13 +53466,27 @@ mod tests {
             .expect("pane 1 must render its own chapter prose while unfocused");
         let second_column = rendered_rows
             .iter()
-            .find_map(|row| row.find("Second chapter edit."))
+            .find_map(|row| row.find("Second chapter edit.X"))
             .expect("the focused pane must render its own chapter prose");
         assert!(first_column < 80, "pane 1 content must stay on its side");
         assert!(second_column >= 80, "pane 2 content must stay on its side");
         let output = rendered_rows.join("\n");
         assert!(output.contains("Pane 1 · Editor — Chapter One prose"));
         assert!(output.contains("Pane 2 · focused · Chapter Two prose"));
+        assert!(output.contains("Pane 3 · Chapter Two prose"));
+        assert_eq!(
+            output.matches("Second chapter edit.X").count(),
+            2,
+            "both views must render the same unsaved document content"
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "Second chapter edit.");
+        state.save().unwrap();
 
         state.save_session().unwrap();
 

@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `80df8b8`. Safe reproducible packaging, repository CI,
+Latest pushed revision: `4d6e1d0`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
@@ -55,6 +55,13 @@ The PTY journey now edits the same scene in Pane 4, changes focus to Pane 2
 before saving, observes the unsaved character in the second view, then undoes
 from Pane 2 and verifies the persisted result after close/reopen. Latest run:
 passed in 56.55s.
+
+A separate non-fiction regression exposed that content-unit editor panes were
+mistaken for read-only reference panes by the key dispatcher. Focused content
+unit panes now accept manuscript edits. Two panes showing the same chapter
+prose render the same unsaved live text, preserve independent cursors and
+share undo; the project file remains unchanged until Save. The focused test
+`independent_panes_restore_and_save_distinct_direct_prose_buffers` passes.
 
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,
