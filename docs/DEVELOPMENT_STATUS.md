@@ -5584,3 +5584,19 @@ reopen production PTY, formatting, terminal Clippy with warnings denied, and
 `git diff --check` pass. The production PTYs completed 1/1 each (30.61s and
 76.51s). Alpha UAT 70 remains frozen at its documented source commit; this
 follow-up is not included in that bundle. Human acceptance is still pending.
+
+### Alpha UAT 71 — registered-buffer reuse checkpoint — 1 December 2026
+
+Frozen at `test-builds/alpha-uat-71-8941ba9/` from commit
+`8941ba937ab71d177181c54aab2b2a8a79874aa9`. Launch with:
+
+```sh
+./test-builds/alpha-uat-71-8941ba9/run.sh
+```
+
+This candidate includes the follow-up that resolves an already-open source
+buffer across the complete pane registry, including the first registered pane.
+The offline release build, two synthetic sample database integrity checks,
+package checksum verification, diagnostic launcher smoke and production PTY
+startup/open/clean-exit smoke all passed. It does not include private fixtures.
+Human acceptance remains pending; Alpha UAT 70 is retained unchanged.
