@@ -5650,3 +5650,14 @@ launcher diagnostics, package checksums and PTY sample-open/clean-exit smoke
 passed. This candidate contains the pane-neutral editor/reference input-routing
 correction. Private manuscript fixtures are excluded; human UAT remains open.
 Alpha UAT 71 remains unchanged.
+
+## 1 December 2026 — first-pane external-text PTY coverage
+
+Added a production PTY journey that opens an external Org/text file into focused
+Pane 1 while Pane 2 remains registered. It selects and copies the external
+text, attempts to type into the read-only view, confirms the source file is
+unchanged, and verifies the original manuscript prose remains persisted. The
+new PTY passes (1/1, 6.88s); Python syntax compilation, formatting, terminal
+Clippy with warnings denied, and diff checks pass. This adds coverage for the
+pane-neutral routing already included in Alpha UAT 72; no production behavior
+changed in this checkpoint.

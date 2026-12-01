@@ -1087,6 +1087,47 @@ fn temporary_project_open_confirmation_activates_the_selected_manuscript_outline
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_external_text_in_first_registered_pane_remains_read_only() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("External Text in Pane One");
+    let mut app = WriterApp::create_project(&project, "External Text in Pane One").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original manuscript passage.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("external-in-pane-one")
+        .output()
+        .expect("exercise external text in Pane 1 through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Pane 1 external-text PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Original manuscript passage.",
+        "read-only external text in Pane 1 must not alter the manuscript"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow() {
     let _guard = lock_pty_test();
     use std::process::Command;

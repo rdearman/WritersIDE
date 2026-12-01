@@ -195,6 +195,7 @@ def main():
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pane_buffer_workflow = modes == ["pane-buffer-workflow"]
+    external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     temporary_project_open_confirmation = modes == ["temporary-project-open-confirmation"]
     startup_chooser_restored = modes == ["startup-chooser-restored"]
@@ -271,7 +272,7 @@ def main():
     section_removal_rehome = modes == ["section-removal-rehome"]
     os.makedirs(isolated_home, exist_ok=True)
     os.makedirs(os.path.join(isolated_home, "tmp"), exist_ok=True)
-    if pane_buffer_workflow:
+    if pane_buffer_workflow or external_in_pane_one:
         with open(os.path.join(isolated_home, "reference.org"), "w", encoding="utf-8") as reference:
             reference.write("#+TITLE: Reference notes\n\nCopied from the external reference.\n")
     if (
@@ -309,6 +310,7 @@ def main():
         or external_unicode_adopt
         or seed_session
         or pane_buffer_workflow
+        or external_in_pane_one
         or shared_buffer_peer_edit
         or editor_scenes_pane_focus
         or temporary_project_open_confirmation
@@ -933,6 +935,67 @@ def main():
                 raise AssertionError("application did not exit after the registered Outline focus workflow")
             print("PTY editor-sidebar workflow passed: the old Scenes List is a numbered Outline pane and both approved keyboard and mouse focus work.")
             return
+        if external_in_pane_one:
+            set_size(master, 34, 140)
+            screen_rows, screen_columns = 34, 140
+            read_for(0.25)
+            if not wait_for_screen_fragments((b"Editor", b"Original manuscript passage."), timeout=3.0):
+                raise AssertionError("the manuscript must open before testing an external buffer in Pane 1")
+
+            os.write(master, b"\x1cV")  # Split side-by-side; pane 1 remains focused.
+            if not wait_for_screen_fragments((b"Pane 1", b"Pane 2", b"Scratch buffer"), timeout=3.0):
+                raise AssertionError("the second pane did not open before the external-file test")
+            open_global_menu_category("File")
+            select_visible_menu_item("Open Text File…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Text File", b"Folder contents"), timeout=3.0):
+                raise AssertionError("File > Open Text File did not open the file browser")
+            os.write(master, b"\t")
+            read_for(0.25)
+            for _ in range(4):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            browser_screen = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any("reference.org" in row and "▸" in row for row in browser_screen):
+                raise AssertionError("the synthetic reference file was not available in the browser")
+            os.write(master, b"\r\r")
+            if not wait_for_screen_fragments((b"Pane 1", b"External", b"Copied from the external"), timeout=4.0):
+                raise AssertionError(
+                    "opening a reference in focused Pane 1 did not produce a read-only external view; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            left_region = "\n".join(row[: screen_columns // 2] for row in rows)
+            right_region = "\n".join(row[screen_columns // 2 :] for row in rows)
+            if "Pane 2 · Editor — Scratch buffer" not in right_region:
+                raise AssertionError(
+                    "reusing Pane 1 replaced or lost the independent Pane 2; screen: "
+                    + repr(rows)
+                )
+            if "Copied from the external reference" not in left_region:
+                raise AssertionError("Pane 1 did not render the external reference text")
+
+            os.write(master, b"\x01\x03")  # Ctrl+A then Ctrl+C.
+            if not wait_for_screen_fragments((b"Copied",), timeout=2.0):
+                raise AssertionError("Ctrl+C did not copy selected text from external Pane 1")
+            os.write(master, b"x")
+            if not wait_for_screen_fragments((b"read-only",), timeout=2.0):
+                raise AssertionError("typing into external Pane 1 was not rejected as read-only")
+            if open(os.path.join(isolated_home, "reference.org"), encoding="utf-8").read() != "#+TITLE: Reference notes\n\nCopied from the external reference.\n":
+                raise AssertionError("opening the external reference modified its source file")
+
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("Pane 1 external-reference workflow did not exit cleanly")
+            print("PTY Pane 1 reference workflow passed: external text stays read-only and copies through the shared clipboard.")
+            return
+
         if pane_buffer_workflow:
             set_size(master, 34, 140)
             screen_rows, screen_columns = 34, 140
