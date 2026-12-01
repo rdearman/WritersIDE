@@ -15820,7 +15820,23 @@ impl AppState {
             .unwrap_or(self.cursor);
         self.editor_selection = None;
         self.editor.dirty = true;
-        self.save()?;
+        let buffer_id = if let Some(scene) = scene_id {
+            format!("scene:{scene}")
+        } else if let Some(unit) = content_unit_id {
+            format!("content-unit:{unit}")
+        } else {
+            return Err(
+                io::Error::other("Unicode finding has no manuscript document identity").into(),
+            );
+        };
+        self.persist_manuscript_buffer(&buffer_id)?;
+        if let Some(scene) = scene_id {
+            self.queue_background_grammar_check(scene)?;
+        }
+        self.record_tutorial_action("save");
+        if self.writing_stats_enabled {
+            self.successful_saves = self.successful_saves.saturating_add(1);
+        }
         if let Some(pane) = self.focused_secondary_pane_mut()
             && let Some(review) = pane.unicode.as_mut()
         {
@@ -19124,19 +19140,8 @@ impl AppState {
             .into());
         }
         if let Some(id) = focused_scene {
-            let canonical_text = self.editor.join("\n");
-            let text = if self.editor_preferences.line_ending == "crlf" {
-                canonical_text.replace('\n', "\r\n")
-            } else {
-                canonical_text
-            };
-            match self
-                .app
-                .save_scene_text(id, Some(&self.editor.saved_hash), &text)
-            {
-                Ok(hash) => {
-                    self.editor.saved_hash = hash;
-                    self.editor.dirty = false;
+            match self.persist_manuscript_buffer(&format!("scene:{id}")) {
+                Ok(()) => {
                     self.queue_background_grammar_check(id)?;
                     self.record_tutorial_action("save");
                     if self.writing_stats_enabled {
@@ -19153,19 +19158,8 @@ impl AppState {
             }
         }
         if let Some(id) = focused_content_unit {
-            let canonical_text = self.editor.join("\n");
-            let text = if self.editor_preferences.line_ending == "crlf" {
-                canonical_text.replace('\n', "\r\n")
-            } else {
-                canonical_text
-            };
-            match self
-                .app
-                .save_content_unit_text(id, Some(&self.editor.saved_hash), &text)
-            {
-                Ok(hash) => {
-                    self.editor.saved_hash = hash;
-                    self.editor.dirty = false;
+            match self.persist_manuscript_buffer(&format!("content-unit:{id}")) {
+                Ok(()) => {
                     if self.writing_stats_enabled {
                         self.successful_saves = self.successful_saves.saturating_add(1);
                     }
@@ -19180,6 +19174,40 @@ impl AppState {
         Ok(())
     }
 
+    /// Persist a manuscript buffer by its stable document identity rather than
+    /// assuming that the focused pane is the document being acted upon. Tool
+    /// panes such as Unicode review can retain focus while editing a referenced
+    /// manuscript buffer.
+    fn persist_manuscript_buffer(
+        &mut self,
+        buffer_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let buffer = self
+            .editor
+            .get_buffer(buffer_id)
+            .ok_or_else(|| io::Error::other("manuscript buffer is not loaded"))?;
+        let canonical_text = buffer.join("\n");
+        let expected_hash = buffer.saved_hash.clone();
+        let text = if self.editor_preferences.line_ending == "crlf" {
+            canonical_text.replace('\n', "\r\n")
+        } else {
+            canonical_text
+        };
+        let new_hash = if let Some(identity) = buffer_id.strip_prefix("scene:") {
+            let scene = SceneId(uuid::Uuid::parse_str(identity)?);
+            self.app
+                .save_scene_text(scene, Some(&expected_hash), &text)?
+        } else if let Some(identity) = buffer_id.strip_prefix("content-unit:") {
+            let document = story_core::ContentUnitId(uuid::Uuid::parse_str(identity)?);
+            self.app
+                .save_content_unit_text(document, Some(&expected_hash), &text)?
+        } else {
+            return Err(io::Error::other("buffer identity is not a manuscript document").into());
+        };
+        self.editor.mark_saved(buffer_id, new_hash);
+        Ok(())
+    }
+
     fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some()
             || self.assembly_draft.is_some()
@@ -19190,45 +19218,14 @@ impl AppState {
         let buffers = self.editor.dirty_manuscript_buffers();
         let mut saved_any = false;
         let mut failures = Vec::new();
-        for (buffer_id, lines, expected_hash) in buffers {
-            let canonical_text = lines.join("\n");
-            let text = if self.editor_preferences.line_ending == "crlf" {
-                canonical_text.replace('\n', "\r\n")
-            } else {
-                canonical_text
-            };
-            let save_result = if let Some(identity) = buffer_id.strip_prefix("scene:") {
-                match uuid::Uuid::parse_str(identity) {
-                    Ok(identity) => {
-                        let scene = SceneId(identity);
-                        match self.app.save_scene_text(scene, Some(&expected_hash), &text) {
-                            Ok(hash) => {
-                                let _ = self.queue_background_grammar_check(scene);
-                                Ok(hash)
-                            }
-                            Err(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
-                        }
+        for (buffer_id, _, _) in buffers {
+            match self.persist_manuscript_buffer(&buffer_id) {
+                Ok(()) => {
+                    if let Some(identity) = buffer_id.strip_prefix("scene:")
+                        && let Ok(identity) = uuid::Uuid::parse_str(identity)
+                    {
+                        let _ = self.queue_background_grammar_check(SceneId(identity));
                     }
-                    Err(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
-                }
-            } else if let Some(identity) = buffer_id.strip_prefix("content-unit:") {
-                match uuid::Uuid::parse_str(identity) {
-                    Ok(identity) => self
-                        .app
-                        .save_content_unit_text(
-                            story_core::ContentUnitId(identity),
-                            Some(&expected_hash),
-                            &text,
-                        )
-                        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>),
-                    Err(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
-                }
-            } else {
-                continue;
-            };
-            match save_result {
-                Ok(new_hash) => {
-                    self.editor.mark_saved(&buffer_id, new_hash);
                     saved_any = true;
                     if self.writing_stats_enabled {
                         self.successful_saves = self.successful_saves.saturating_add(1);
@@ -33493,7 +33490,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         s.editor_screen_area = editor_area;
         s.editor_viewport_width = editor_area.width.saturating_sub(2).max(1) as usize;
         s.editor_viewport_height = editor_area.height.saturating_sub(2).max(1) as usize;
-        if previous_editor_viewport != (s.editor_viewport_width, s.editor_viewport_height) {
+        if previous_editor_viewport != (s.editor_viewport_width, s.editor_viewport_height)
+            && s.focused_pane_is_editable_manuscript_buffer()
+        {
             s.ensure_editor_cursor_visible();
         }
     }
@@ -52725,6 +52724,10 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        assert_ne!(
+            state.pane_states.focused_id, 1,
+            "review pane retains focus after applying the source edit"
+        );
         assert_eq!(state.editor.join("\n"), "An odd\u{200B}space and emoji 👩‍💻.");
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
@@ -70051,6 +70054,13 @@ mod tests {
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (empty, hash) = app.load_scene_text(scene).unwrap();
+        assert!(empty.is_empty());
+        let text = (0..12)
+            .map(|row| format!("line {row:02} with readable manuscript text"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        app.save_scene_text(scene, Some(&hash), &text).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         state.cursor = (0, 2);
@@ -70080,7 +70090,7 @@ mod tests {
             scroll: 9,
             follow_context: false,
             shared_scene: true,
-            cursor: (0, 6),
+            cursor: (9, 6),
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
@@ -70095,14 +70105,14 @@ mod tests {
         state.pane_layout = Some(layout);
 
         assert!(state.focus_manual_pane(peer_id));
-        assert_eq!(state.cursor, (0, 6));
+        assert_eq!(state.cursor, (9, 6));
         assert_eq!(state.scroll, 9);
         assert_eq!(state.editor_selection, Some((0, 4)));
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.cursor, (0, 2));
         assert_eq!(state.scroll, 0);
         assert_eq!(state.editor_selection, Some((0, 1)));
-        assert_eq!(state.editor.join("\n"), "");
-        assert_eq!(state.pane_states.get(peer_id).unwrap().cursor, (0, 6));
+        assert_eq!(state.editor.join("\n"), text);
+        assert_eq!(state.pane_states.get(peer_id).unwrap().cursor, (9, 6));
     }
 }

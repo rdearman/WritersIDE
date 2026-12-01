@@ -1,23 +1,16 @@
 # Writer's IDE Development Status
 
-## Latest isolated candidate — Alpha UAT 64
+## Latest isolated candidate — Alpha UAT 65
 
-Alpha 64 freezes commit `7d742ab` at
-`test-builds/alpha-uat-64-7d742ab/`. Launch with
-`./test-builds/alpha-uat-64-7d742ab/run.sh`. The packaging script performed a
-clean offline release build, generated two pristine synthetic projects,
-verified both SQLite databases, ran the production chooser/open/clean-exit PTY
-smoke, and verified bundle checksums. It includes the latest pane-neutral
-cursor visibility, focused-pane Save and conflict recovery, multi-buffer
-conflict-safe Save All, and read-only external text in any selected pane. The
-production pane-buffer PTY verifies opening external text in Pane 1 without
-replacing Pane 2 or adding a third pane. The three-pane Save/clipboard/reopen
-journey passed on the preceding code commit `9056ae6`. Alpha 64 does not
-complete the equal-pane migration; human acceptance remains pending.
-After Alpha 64 was frozen, the focused-pane Save/recovery changes passed 42
-terminal tests matching `save`, including sustained typing/autosave/reopen,
-conflict recovery, Save All and the stale-identity regression. The package is
-unchanged; these later test results apply to the current source tree.
+Alpha 65 freezes commit `96da35f6f520` at
+`test-builds/alpha-uat-65-96da35f/`. Launch with
+`./test-builds/alpha-uat-65-96da35f/run.sh`. Clean offline release packaging
+generated two pristine synthetic projects, checked both SQLite databases,
+passed the production chooser/open/clean-exit PTY smoke and verified the bundle
+checksums. This frozen candidate does not contain the current post-package
+pane and save-path fixes; Alpha 66 will be packaged after those changes are
+committed and verified. Alpha 65 does not complete #79, and human acceptance
+remains pending.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
@@ -26,11 +19,11 @@ branch: scene opening now resolves the focused registered pane from its layout
 identity and updates the homogeneous pane collection. It no longer writes the
 legacy selected-additional slot, and peer-scene flags are updated over the full
 registry. Focused identity tests and warnings-denied terminal Clippy pass. The
-three-pane production clipboard journey failed once while the menu remained on
-File, then passed on immediate rerun (66.93s); keep investigating this timing-
-sensitive workflow before treating it as a stable acceptance result. This
-change does not complete the primary/secondary migration or justify a new UAT
-candidate.
+three-pane production clipboard journey initially failed once while the menu
+remained on File, then passed on immediate rerun and again after the latest
+changes (66.84s). Treat the first failure as an intermittent menu navigation
+issue to monitor, not a proven resolution. This change does not complete the
+primary/secondary migration.
 
 This ownership slice removes the duplicate `AppState.extra_cursors` field.
 Because normal field lookup previously preferred that global field over the
@@ -46,6 +39,20 @@ focused pane's stable source key, not the duplicated `editing_scene` and
 `editing_content_unit` fields. The stale-identity unit regressions and the
 production three-pane journey pass after this change. Other handlers still use
 the compatibility active-document identity and active-buffer facade.
+
+Post-Alpha-65 regressions found in the full terminal suite were checked against
+the Alpha 64 source and were already present there. Two tests encoded invalid
+viewports: resizing applied manuscript cursor visibility to a focused
+reference pane, and the viewport fixture requested row 9 in an empty document.
+Rendering now updates cursor visibility only for an editable manuscript pane,
+and the test uses a populated document with an in-range cursor. The third
+failure was a real source-save error when applying a Unicode review finding
+while the review pane retained focus. Manuscript buffers now share an explicit
+stable-ID persistence path used by Save, Save All and Unicode review; the
+review remains focused and conflicts still preserve dirty data. The complete
+terminal unit suite passes 429/429. Unicode-review PTY, three-pane
+outline/edit/clipboard/save/reopen PTY, terminal Clippy with warnings denied,
+format and diff checks pass.
 
 Remaining #79 exit criteria added by the latest review are:
 
