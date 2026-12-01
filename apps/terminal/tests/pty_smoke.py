@@ -188,6 +188,7 @@ def main():
         ["split-navigation-screen"],
     )
     split_independent_scenes = modes == ["split-independent-scenes"]
+    shared_buffer_peer_edit = modes == ["shared-buffer-peer-edit"]
     three_pane_author_journey = modes == ["three-pane-author-journey"]
     three_pane_reopen = modes == ["three-pane-reopen"]
     research_context_menu = modes == ["research-context-menu"]
@@ -308,6 +309,7 @@ def main():
         or external_unicode_adopt
         or seed_session
         or pane_buffer_workflow
+        or shared_buffer_peer_edit
         or editor_scenes_pane_focus
         or temporary_project_open_confirmation
     ):
@@ -3599,6 +3601,63 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after independent pane editing")
             print("PTY independent-pane workflow passed: choose, edit, save, switch and reopen two different scenes.")
+            return
+
+        if shared_buffer_peer_edit:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("View menu could not open the manuscript Outline")
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable in the unified Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"SHARED-ORIGINAL",), timeout=4.0):
+                raise AssertionError("the original scene did not open in the manuscript pane")
+
+            start = open_global_menu_category("View")
+            select_visible_menu_item("Split side-by-side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
+                raise AssertionError("View menu did not split the shared-buffer workflow")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+                raise AssertionError("pane 2 did not receive focus")
+            start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene One"), start, timeout=3.0):
+                raise AssertionError("the focused-pane scene chooser omitted the already open scene")
+            os.write(master, b"\r")
+            if not wait_for_pane_fragments(2, ("SHARED-ORIGINAL",), timeout=3.0):
+                raise AssertionError("pane 2 did not open the same manuscript buffer")
+
+            os.write(master, b"\x1b[F PEER-EDIT")
+            if not wait_for_pane_fragments(1, ("PEER-EDIT",), timeout=3.0) or not wait_for_pane_fragments(
+                2, ("PEER-EDIT",), timeout=3.0
+            ):
+                raise AssertionError("editing through pane 2 did not synchronise the shared buffer")
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments((b"Pane 1", b"focused"), timeout=3.0):
+                raise AssertionError("pane 1 did not receive focus for peer cursor editing")
+            os.write(master, b"\x1b[F\x7f")
+            if not wait_for_pane_fragments(1, ("PEER-EDI",), timeout=3.0) or not wait_for_pane_fragments(
+                2, ("PEER-EDI",), timeout=3.0
+            ):
+                raise AssertionError("pane 1 could not position its caret and delete from shared text")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("Save did not persist the peer-pane edit")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after shared-buffer peer editing")
+            print("PTY shared-buffer workflow passed: peer edit synchronises, second pane repositions caret and deletes, and Save persists.")
             return
 
         if outline_view:

@@ -5361,3 +5361,11 @@ clipboard/save/reopen PTY. The complete terminal unit suite passed (431/431),
 and formatting plus warnings-denied terminal Clippy passed. This is not a
 UAT candidate: the primary/secondary registry/session representation and
 implicit active document buffer facade remain to be removed.
+
+Alpha 65's reported peer-view editing defect is now a production PTY acceptance
+case: two panes open the same scene, pane 2 edits it, pane 1 then repositions
+its own caret and deletes text, both rendered views synchronise, and Save plus
+project reopen confirms persisted content. The focused Linux production PTY
+passed. This verifies the specific author workflow; cross-pane redo and full
+view-state isolation remain open. This test-only checkpoint does not complete
+the architecture migration or constitute human acceptance.
