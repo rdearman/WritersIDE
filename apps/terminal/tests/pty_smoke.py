@@ -1249,24 +1249,24 @@ def main():
                 raise AssertionError("Scene Two did not open in pane 3")
             if "Original Scene One passage." in (current_pane_text(3) or ""):
                 raise AssertionError("newly opened Scene Two pane already shows Scene One content")
-            os.write(master, b" PANE-THREE-EDIT")
-
-            # Keep both documents dirty at once and let production autosave
-            # persist them through Save All before exercising the clipboard.
-            os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Pane 2", b"Scene One"), timeout=3.0):
-                raise AssertionError("pane 2 did not restore the Scene One editor")
-            os.write(master, b" PANE-TWO-EDIT")
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                raise AssertionError(
-                    "explicit Save did not acknowledge the document in the focused pane"
-                )
-            # The other pane may have autosaved before the focused document's
-            # explicit Save, so the transient footer is not a reliable oracle.
-            # Wait through the bounded autosave window and verify both texts
-            # after a production close/reopen below.
+            # Queue edits to both already-open documents in one terminal write
+            # so the production debounce cannot save the first before the
+            # second becomes dirty. This proves autosave handles multiple
+            # dirty buffers, rather than one explicit Save plus one later save.
+            os.write(master, b"\x1b[F PANE-THREE-EDIT\x1c2\x1b[F PANE-TWO-EDIT")
+            if not wait_for_screen_fragments((b"Pane 2", b"Scene One", b"PANE-TWO-EDIT"), timeout=3.0):
+                raise AssertionError("queued pane input did not edit both independent scene buffers")
+            scene_one_path = os.environ["WIDE_PTY_SCENE_ONE_FILE"]
+            scene_two_path = os.environ["WIDE_PTY_SCENE_TWO_FILE"]
+            if open(scene_one_path, encoding="utf-8").read() != "Original Scene One passage." or open(
+                scene_two_path, encoding="utf-8"
+            ).read() != "Original Scene Two passage.":
+                raise AssertionError("both documents were not simultaneously dirty before autosave")
             read_for(2.5)
+            if open(scene_one_path, encoding="utf-8").read() != "Original Scene One passage. PANE-TWO-EDIT":
+                raise AssertionError("production autosave did not persist Pane 2's dirty scene")
+            if open(scene_two_path, encoding="utf-8").read() != "Original Scene Two passage. PANE-THREE-EDIT":
+                raise AssertionError("production autosave did not persist Pane 3's dirty scene")
 
             # Copy prose from the separately edited Scene One buffer and
             # paste it into Scene Two, verifying the shared local clipboard

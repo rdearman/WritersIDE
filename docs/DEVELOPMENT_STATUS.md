@@ -120,11 +120,13 @@ the editor still uses a shared active-buffer facade and other duplicate
 document identities remain.
 
 Multi-document persistence evidence is now grouped by path: a production PTY
-edits two document buffers, lets autosave run, then closes/reopens and verifies
-both texts; focused Save All tests persist multiple dirty buffers and ensure a
-conflict in one does not block the others; conflict recovery preserves both the
-on-disk competing version and the dirty in-memory manuscript. These checks do
-not yet cover abrupt termination with multiple simultaneously dirty buffers.
+edits two document buffers before the autosave debounce expires, verifies both
+source files are still unchanged (both buffers are dirty), waits for production
+autosave, verifies both files, then closes/reopens and verifies both texts.
+Focused Save All tests persist multiple dirty buffers and ensure a conflict in
+one does not block the others; conflict recovery preserves both the on-disk
+competing version and the dirty in-memory manuscript. These checks do not yet
+cover abrupt termination with multiple simultaneously dirty buffers.
 
 Explicit Save now resolves its target from the focused pane's stable scene or
 content-unit buffer key. A regression deliberately leaves the legacy

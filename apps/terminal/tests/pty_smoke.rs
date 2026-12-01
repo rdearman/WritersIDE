@@ -2937,6 +2937,14 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
         .arg(&project)
         .arg(root.path().join("isolated-home"))
         .arg("three-pane-author-journey")
+        .env(
+            "WIDE_PTY_SCENE_ONE_FILE",
+            project.join("manuscript").join(format!("{first}.md")),
+        )
+        .env(
+            "WIDE_PTY_SCENE_TWO_FILE",
+            project.join("manuscript").join(format!("{second}.md")),
+        )
         .output()
         .expect("run the three-pane author journey through the production Linux PTY");
     assert!(
