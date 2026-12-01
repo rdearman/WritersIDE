@@ -396,6 +396,11 @@ mod tests {
         buffers.dirty = true;
         buffers.undo_stack.push(crate::EditorSnapshot {
             lines: vec!["Before edit".into()],
+            view: crate::EditViewCheckpoint {
+                owner_pane_id: 1,
+                cursor: (0, 0),
+                selection: None,
+            },
         });
 
         buffers.activate("scene:second");

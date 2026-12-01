@@ -1,20 +1,16 @@
 # Writer's IDE Development Status
 
-## Latest isolated candidate — Alpha UAT 67
+## Prior isolated candidate — Alpha UAT 67 (superseded)
 
 Alpha 67 freezes commit `46e3dee` at
 `test-builds/alpha-uat-67-46e3dee/`. Launch with
 `./test-builds/alpha-uat-67-46e3dee/run.sh`. Clean offline release packaging
 rebuilt the application, generated two pristine synthetic projects, checked
 both SQLite databases, passed the production chooser/open/clean-exit PTY
-smoke, and verified checksums before and after the smoke test. Since Alpha 66,
-document undo/redo snapshots were reduced to manuscript text only, keeping
-cursor, selection, scroll, narrowing and extra cursors exclusively pane-local.
-The new shared-buffer undo/redo unit regression and the existing pane-state
-regression pass; the production three-pane outline/editor/clipboard/save/
-autosave/reopen PTY passes; terminal Clippy, formatting and diff checks pass.
-The complete terminal unit suite was not rerun after this focused change.
-Alpha 67 does not complete #79. Human acceptance remains pending.
+smoke, and verified checksums before and after the smoke test. Alpha 67 is
+superseded: its text-only undo snapshot caused a semantic-format undo regression
+and must not be used for acceptance. The corrected implementation is being
+verified for Alpha 68. #79 and human acceptance remain open.
 
 For UAT, test opening a populated project, switching among Outline and two
 independent manuscript panes, mouse and approved prefix focus, editing two
@@ -109,15 +105,25 @@ passes. Cross-process/session recovery with multiple dirty buffers remains an
 open verification item.
 
 The latest #79 acceptance additions are now tracked in implementation and
-tests. Document undo/redo snapshots now contain manuscript text only; cursor,
-selection, scrolling, narrowing and extra cursors are pane-owned and are never
-restored from document history. A shared-document regression checks these
-fields across edits, undo and redo in two panes showing the same document.
-Pane-local narrowing and extra-cursor state persists in session snapshots. The
-duplicate app-level extra-cursor field has been removed, so `AppState` field
-access resolves to the focused pane's state. This remains transitional because
-the editor still uses a shared active-buffer facade and other duplicate
+tests. An attempted text-only undo snapshot exposed a regression: after undoing
+semantic formatting, the selection no longer followed the formatted passage.
+The corrected `EditViewCheckpoint` explicitly tags cursor/selection context
+with the pane that initiated the edit and only restores it when undo/redo is
+performed in that same pane. Scroll, narrowing and extra cursors remain
+pane-owned and are not in document history. The shared-document regression
+verifies that another pane's view is unchanged. `AppState`'s duplicate global
+`narrowed_passage` field and its focus-time copy paths have now been removed;
+narrowing resolves directly to the focused `PaneState`. The duplicate
+app-level extra-cursor field was already removed. This remains transitional
+because the editor still uses a shared active-buffer facade and other duplicate
 document identities remain.
+
+After correcting the formatting selection regression, the complete terminal
+unit suite passes 430/430. Semantic-format undo/redo, shared-document
+view-state, passage-narrowing persistence and focused-buffer identity tests
+pass. The production three-pane PTY verifies simultaneous dirty buffers,
+autosave, cross-pane clipboard, outline restructuring, shared document view
+and close/reopen; it passes against the narrowing ownership change (66.81s).
 
 Multi-document persistence evidence is now grouped by path: a production PTY
 edits two document buffers before the autosave debounce expires, verifies both

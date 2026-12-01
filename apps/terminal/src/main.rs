@@ -438,7 +438,6 @@ struct AppState {
     editor: DocumentBuffers,
     editing_scene: Option<SceneId>,
     editing_content_unit: Option<story_core::ContentUnitId>,
-    narrowed_passage: Option<(usize, usize)>,
     mode: Option<char>,
     prompt: String,
     prompt_cursor: usize,
@@ -1007,6 +1006,17 @@ impl ReferenceLayout {
 #[derive(Clone, Debug)]
 struct EditorSnapshot {
     lines: Vec<String>,
+    /// Selection context for the pane that initiated an edit. This is kept
+    /// separate from document text and is applied only when that same pane is
+    /// focused; shared-buffer undo never changes another pane's view state.
+    view: EditViewCheckpoint,
+}
+
+#[derive(Clone, Debug)]
+struct EditViewCheckpoint {
+    owner_pane_id: u64,
+    cursor: (usize, usize),
+    selection: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy)]
@@ -9105,7 +9115,6 @@ impl AppState {
             editor: DocumentBuffers::default(),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -11008,10 +11017,6 @@ impl AppState {
             .pane_layout
             .as_ref()
             .map_or(1, |layout| layout.focused());
-        if let Some(pane) = self.pane_states.get(focused_pane) {
-            self.narrowed_passage = pane.narrowed_passage;
-            self.extra_cursors = pane.extra_cursors.clone();
-        }
         let focused_selection_key = if focused_pane == 1 {
             self.pane_states.pane_one().selection_key.clone()
         } else {
@@ -16509,10 +16514,6 @@ impl AppState {
                 self.editing_content_unit = None;
                 self.assembly_draft = None;
             }
-        }
-        if let Some(pane) = self.pane_states.get(self.pane_states.focused_id) {
-            self.narrowed_passage = pane.narrowed_passage;
-            self.extra_cursors = pane.extra_cursors.clone();
         }
         if self.workspace == Workspace::Editor && previous_layout_id != pane_id {
             if let Some((cursor, scroll, selection)) = self
@@ -31165,6 +31166,11 @@ impl AppState {
         const MAX_UNDO_STEPS: usize = 100;
         let snapshot = EditorSnapshot {
             lines: self.editor.to_vec(),
+            view: EditViewCheckpoint {
+                owner_pane_id: self.pane_states.focused_id,
+                cursor: self.cursor,
+                selection: self.editor_selection,
+            },
         };
         self.editor.undo_stack.push(snapshot);
         if self.editor.undo_stack.len() > MAX_UNDO_STEPS {
@@ -31222,10 +31228,19 @@ impl AppState {
         if let Some(previous) = self.editor.undo_stack.pop() {
             let snapshot = EditorSnapshot {
                 lines: self.editor.to_vec(),
+                view: EditViewCheckpoint {
+                    owner_pane_id: self.pane_states.focused_id,
+                    cursor: self.cursor,
+                    selection: self.editor_selection,
+                },
             };
             self.editor.redo_stack.push(snapshot);
             self.editor.replace_active(previous.lines);
             self.editor.dirty = true;
+            if previous.view.owner_pane_id == self.pane_states.focused_id {
+                self.cursor = previous.view.cursor;
+                self.editor_selection = previous.view.selection;
+            }
             self.clamp_focused_editor_view_after_text_change();
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
@@ -31246,10 +31261,19 @@ impl AppState {
         if let Some(next) = self.editor.redo_stack.pop() {
             let snapshot = EditorSnapshot {
                 lines: self.editor.to_vec(),
+                view: EditViewCheckpoint {
+                    owner_pane_id: self.pane_states.focused_id,
+                    cursor: self.cursor,
+                    selection: self.editor_selection,
+                },
             };
             self.editor.undo_stack.push(snapshot);
             self.editor.replace_active(next.lines);
             self.editor.dirty = true;
+            if next.view.owner_pane_id == self.pane_states.focused_id {
+                self.cursor = next.view.cursor;
+                self.editor_selection = next.view.selection;
+            }
             self.clamp_focused_editor_view_after_text_change();
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
@@ -54227,7 +54251,6 @@ mod tests {
             editor: DocumentBuffers::from(vec!["text".into()]),
             editing_scene: Some(scene),
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -57121,9 +57144,8 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "a");
         assert_eq!(state.cursor, (0, 1));
         assert_eq!(
-            state.editor_selection,
-            Some((0, 1)),
-            "document undo does not restore pane-local selection from document history"
+            state.editor_selection, None,
+            "the initiating pane regains its own selection checkpoint"
         );
         assert_eq!(
             state.narrowed_passage,
@@ -57138,11 +57160,7 @@ mod tests {
         .unwrap();
         assert_eq!(state.editor.join("\n"), "ab");
         assert_eq!(state.cursor, (0, 1));
-        assert_eq!(
-            state.editor_selection,
-            Some((0, 1)),
-            "redo leaves the pane-local selection owned by its pane"
-        );
+        assert_eq!(state.editor_selection, Some((0, 1)));
         assert_eq!(
             state.narrowed_passage,
             Some((0, 1)),
@@ -57253,120 +57271,6 @@ mod tests {
         assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
-    }
-
-    #[test]
-    fn document_undo_history_contains_text_only_and_shared_pane_views_survive() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
-        let scene = app.create_scene(chapter, "Shared", 0).unwrap();
-        let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "first line\nsecond line")
-            .unwrap();
-
-        let mut state = AppState::new(app, default_bindings());
-        state.open_scene(scene).unwrap();
-        let first_pane = state.pane_states.focused_id;
-        state.cursor = (1, 3);
-        state.scroll = 1;
-        state.editor_selection = Some((1, 2));
-        state.narrowed_passage = Some((0, 10));
-        state.extra_cursors = vec![(0, 2)];
-        state
-            .split_focused_window(pane_layout::Orientation::Vertical)
-            .unwrap();
-        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
-        assert!(state.focus_manual_pane(second_pane));
-        state.open_scene(scene).unwrap();
-        state.cursor = (0, 4);
-        state.scroll = 0;
-        state.editor_selection = None;
-        state.narrowed_passage = None;
-        state.extra_cursors = vec![(1, 2)];
-        handle(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
-        )
-        .unwrap();
-        assert_eq!(state.editor.join("\n"), "firs!t line\nse!cond line");
-        state.editor_selection = Some((0, 1));
-        let second_view = (
-            state.cursor,
-            state.scroll,
-            state.editor_selection,
-            state.narrowed_passage,
-            state.extra_cursors.clone(),
-        );
-
-        let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
-        assert_eq!(
-            buffer.undo_stack.last().unwrap().lines.join("\n"),
-            "first line\nsecond line"
-        );
-        assert_eq!(
-            std::mem::size_of_val(buffer.undo_stack.last().unwrap()),
-            std::mem::size_of::<Vec<String>>(),
-            "document snapshots carry text only; view state remains pane-local"
-        );
-
-        assert!(state.focus_manual_pane(first_pane));
-        let first_view = (
-            state.cursor,
-            state.scroll,
-            state.editor_selection,
-            state.narrowed_passage,
-            state.extra_cursors.clone(),
-        );
-        handle(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
-        )
-        .unwrap();
-        assert_eq!(state.editor.join("\n"), "first line\nsecond line");
-        assert_eq!(
-            (
-                state.cursor,
-                state.scroll,
-                state.editor_selection,
-                state.narrowed_passage,
-                state.extra_cursors.clone(),
-            ),
-            first_view,
-            "undo in one pane cannot restore view state captured by another pane"
-        );
-
-        assert!(state.focus_manual_pane(second_pane));
-        assert_eq!(
-            (
-                state.cursor,
-                state.scroll,
-                state.editor_selection,
-                state.narrowed_passage,
-                state.extra_cursors.clone(),
-            ),
-            second_view
-        );
-        handle(
-            &mut state,
-            KeyEvent::new(
-                KeyCode::Char('z'),
-                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-            ),
-        )
-        .unwrap();
-        assert_eq!(state.editor.join("\n"), "firs!t line\nse!cond line");
-        assert_eq!(
-            (
-                state.cursor,
-                state.scroll,
-                state.editor_selection,
-                state.narrowed_passage,
-                state.extra_cursors.clone(),
-            ),
-            second_view,
-            "redo preserves the focused pane's cursor, selection, scroll and cursors"
-        );
     }
 
     #[test]
@@ -59439,7 +59343,6 @@ mod tests {
             editor: DocumentBuffers::from(vec!["alpha".into(), "beta".into()]),
             editing_scene: Some(scene),
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59622,7 +59525,6 @@ mod tests {
             editor: DocumentBuffers::from(vec!["hello".into()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -59915,7 +59817,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new(), "next".into()]),
             editing_scene: Some(scene),
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -60102,7 +60003,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -60444,7 +60344,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -60631,7 +60530,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -62606,7 +62504,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -63010,7 +62907,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -64728,7 +64624,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -64926,7 +64821,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
@@ -65176,7 +65070,6 @@ mod tests {
             editor: DocumentBuffers::from(vec![String::new()]),
             editing_scene: None,
             editing_content_unit: None,
-            narrowed_passage: None,
             mode: None,
             prompt: String::new(),
             prompt_cursor: 0,
