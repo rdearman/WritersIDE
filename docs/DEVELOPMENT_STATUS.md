@@ -5384,3 +5384,10 @@ and scroll-restoration tests pass. The complete terminal unit suite now passes
 (432/432); the production peer-edit/undo/redo PTY and three-pane author workflow
 also pass. Formatting and warnings-denied terminal Clippy pass. The active-buffer
 facade and primary/secondary session fields still remain, so #79 is incomplete.
+
+Follow-up regression coverage now saves and reopens two views sharing one scene
+with different narrowed passages while pane 2 is focused. Restore keeps each
+pane's own narrowing and stable focus. The test passed alongside the existing
+independent-scroll, split-session, named-layout and shared-document undo/redo
+tests. This removes another active-view scalar from session restoration; the
+remaining parallel primary/reference session fields still require migration.

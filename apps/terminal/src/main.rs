@@ -10435,24 +10435,9 @@ impl AppState {
         self.pane_states.pane_one_mut().editor_selection = snapshot.primary_editor_selection;
         self.pane_states.pane_one_mut().narrowed_passage = snapshot.primary_narrowed_passage;
         self.pane_states.pane_one_mut().extra_cursors = snapshot.primary_extra_cursors.clone();
-        if self.focused_scene_id().is_some()
-            && let Some((start, end)) = snapshot.narrowed_passage
-        {
-            let text = self.editor.join("\n");
-            if start <= end
-                && end <= text.len()
-                && text.is_char_boundary(start)
-                && text.is_char_boundary(end)
-            {
-                self.narrowed_passage = Some((start, end));
-                let absolute = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
-                if absolute < start || absolute > end {
-                    self.cursor = editor_position_from_byte(&text, start).unwrap_or((0, 0));
-                }
-            } else {
-                stale_reference = true;
-            }
-        }
+        // The active-pane narrowed range is another legacy scalar. The
+        // primary and per-view records above are authoritative; applying the
+        // scalar here would leak pane 2's display state into pane 1.
         // `snapshot.scroll` is the legacy active-editor position. It cannot
         // identify which pane owns that view state; each restored pane above
         // already received its own scroll offset. Reapplying this value while
@@ -57219,6 +57204,45 @@ mod tests {
         assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
+    }
+
+    #[test]
+    fn session_restore_keeps_narrowing_local_when_shared_document_views_differ() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Shared", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "0123456789abcdefghij klmnopqrst uvwxyz")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.narrowed_passage = Some((0, 10));
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second));
+        state.open_scene(scene).unwrap();
+        state.narrowed_passage = Some((11, 21));
+        state.save_session().unwrap();
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(
+            reopened.pane_states.get(1).unwrap().narrowed_passage,
+            Some((0, 10))
+        );
+        assert_eq!(
+            reopened.pane_states.get(second).unwrap().narrowed_passage,
+            Some((11, 21))
+        );
+        assert_eq!(reopened.pane_states.focused_id, second);
     }
 
     #[test]
