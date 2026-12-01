@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `4d6e1d0`. Safe reproducible packaging, repository CI,
+Latest pushed revision: `e47c982`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
