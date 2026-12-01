@@ -2928,6 +2928,10 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
             .0
             .contains("PANE-TWO-EDIT")
     );
+    assert!(
+        !reopened.load_scene_text(first).unwrap().0.contains('¤'),
+        "undo issued in the other view must persist to the same manuscript document"
+    );
     let second_text = reopened.load_scene_text(second).unwrap().0;
     assert!(second_text.contains("PANE-THREE-EDIT"));
     assert!(second_text.contains("PANE-TWO-EDIT"));

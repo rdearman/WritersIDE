@@ -896,7 +896,9 @@ def main():
             # Split via the actual window prefix. The empty scratch pane must
             # appear to the right while pane 1 retains keyboard focus.
             split_start = len(output)
-            os.write(master, b"\x1cV")
+            os.write(master, b"\x1c")
+            read_for(0.15)
+            os.write(master, b"V")
             if not wait_for_screen_fragments(
                 (b"Split side-by-side", b"Pane 1", b"focused", b"Pane 2", b"Scratch buffer"),
                 split_start,
@@ -1230,6 +1232,51 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("the restructured manuscript was not saved")
+
+            # Open a second view of Scene One in a fourth pane. Editing and
+            # undoing through that view must update the same document buffer
+            # visible in Pane 2 without moving either pane's identity.
+            set_size(master, 60, 240)
+            screen_rows, screen_columns = 60, 240
+            read_for(0.35)
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+                raise AssertionError("Pane 2 did not restore Scene One before opening a peer view")
+            os.write(master, b"\x1c")
+            read_for(0.15)
+            os.write(master, b"V")
+            if not wait_for_pane_title(4, "Scratch", timeout=3.0):
+                raise AssertionError(
+                    "the fourth pane did not open as an independent scratch buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1c4")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene One"), timeout=3.0):
+                raise AssertionError("the peer pane did not offer Scene One for opening")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(4, "Scene", timeout=3.0):
+                raise AssertionError(
+                    "Pane 4 did not open the same Scene One document; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[F \xc2\xa4")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at", b"\xc2\xa4"), timeout=3.0):
+                raise AssertionError("editing the peer pane did not save its shared document buffer")
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0) or not wait_for_screen_fragments(
+                (b"\xc2\xa4",), timeout=3.0
+            ):
+                raise AssertionError("Pane 2 did not show Pane 4's edit to the same document")
+            os.write(master, b"\x1a")  # Shared document undo history.
+            if not wait_for_screen_absence(b"\xc2\xa4", timeout=3.0):
+                raise AssertionError("undo from Pane 2 did not revert Pane 4's shared-buffer edit")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("shared-buffer undo did not persist from Pane 2")
 
             for pane_number, scene_title, marker in (
                 (2, "Scene One", "PANE-TWO-EDIT"),

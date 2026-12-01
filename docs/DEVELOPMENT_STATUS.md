@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `2a6aa6b`. Safe reproducible packaging, repository CI,
+Latest pushed revision before this uncommitted test update: `129f1cb`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
@@ -31,6 +31,16 @@ The input-diagnostic argument check initially consumed the first normal project
 argument. The production three-pane PTY caught this; argument peeking fixed it,
 and the same journey then passed, verifying normal explicit-project startup is
 unchanged. Formatting and terminal Clippy passed for this checkpoint.
+
+Current uncommitted acceptance update: the three-pane production PTY now also
+opens a second view of Scene One in Pane 4, edits the shared scene, switches to
+Pane 2, verifies the new character appears, undoes it from Pane 2, saves, closes
+and reopens, then verifies the character is absent in persisted text. This
+passes together with the cross-document clipboard/restructure path (57.91s);
+the external-reference copy workflow also passes (16.72s). These establish
+workflow behavior for same-document sharing, not the required architecture:
+the implementation still uses one active editor cache and focus-time
+synchronization, so genuine document-owned buffers remain outstanding.
 
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,
