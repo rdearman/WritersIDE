@@ -51,10 +51,15 @@ external file to Outline, shifts focus to Pane 1, then verifies Pane 2 remains
 Outline rather than restoring stale external text; the entire clipboard and
 save/reopen journey passed (31.01 s). Earlier test attempts exposed invalid
 menu expectations and a wrong test marker; the corrected workflow uses the
-actual `View > Switch View… > Outline` action. `cargo fmt --all --check` and
-warnings-denied terminal Clippy passed before the final Removed Scenes handler
-change; formatting/Clippy need a final rerun. Full workspace tests and the
-complete PTY suite were not rerun at this checkpoint. Human acceptance remains
+actual `View > Switch View… > Outline` action. A render-context slice now keys
+redraw invalidation on the focused stable pane ID and registered pane count,
+instead of the focused-secondary flag/index. Its regression test confirms the
+same two-pane layout yields different render contexts when focus changes.
+`cargo fmt --all --check` and warnings-denied terminal Clippy pass after these
+changes. The full 430-test terminal unit run passed before the final Removed
+Scenes and render-context refinements; the added render-context unit test and
+Removed Scenes unit plus production PTY pass after them. The complete PTY suite
+and workspace tests were not rerun at this checkpoint. Human acceptance remains
 open; this corrects part of the UAT findings and does not complete #79.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026

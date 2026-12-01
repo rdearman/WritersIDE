@@ -664,12 +664,11 @@ struct RenderContextKey {
     bulk_node_insert: bool,
     unicode_paste_review: bool,
     unicode_policy_dialog: bool,
-    focused_pane_is_secondary: bool,
+    focused_pane_id: u64,
     editor_focus_mode: bool,
     references_hidden: bool,
     reference_layout: ReferenceLayout,
-    focused_secondary_index: usize,
-    reference_count: usize,
+    pane_count: usize,
 }
 
 fn render_context_key(state: &AppState) -> RenderContextKey {
@@ -690,12 +689,11 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         bulk_node_insert: state.bulk_node_insert.is_some(),
         unicode_paste_review: state.unicode_paste_review.is_some(),
         unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
-        focused_pane_is_secondary: state.pane_states.focused_id != 1,
+        focused_pane_id: state.focused_pane_id(),
         editor_focus_mode: state.editor_focus_mode,
         references_hidden: state.secondary_panes_hidden,
         reference_layout: state.reference_layout,
-        focused_secondary_index: state.pane_states.focused_additional_index(),
-        reference_count: state.pane_states.additional().len(),
+        pane_count: state.pane_states.panes.len(),
     }
 }
 
@@ -56651,6 +56649,28 @@ mod tests {
         assert!(state.editor.join("\n").contains("Unsaved edit."));
         assert!(state.save_all_dirty_buffers().is_err());
         assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn render_context_tracks_focused_pane_identity_not_secondary_position() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+
+        let first_pane = state.focused_pane_id();
+        let first_context = render_context_key(&state);
+        assert_eq!(first_context.focused_pane_id, first_pane);
+        assert_eq!(first_context.pane_count, 2);
+
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        let second_context = render_context_key(&state);
+        assert_eq!(second_context.focused_pane_id, second_pane);
+        assert_eq!(second_context.pane_count, 2);
+        assert_ne!(first_context, second_context);
     }
 
     #[test]
