@@ -1,16 +1,23 @@
 # Writer's IDE Development Status
 
-## Latest isolated candidate — Alpha UAT 65
+## Latest isolated candidate — Alpha UAT 66
 
-Alpha 65 freezes commit `96da35f6f520` at
-`test-builds/alpha-uat-65-96da35f/`. Launch with
-`./test-builds/alpha-uat-65-96da35f/run.sh`. Clean offline release packaging
+Alpha 66 freezes commit `85b3dcaf15475e4ca87435c338b9869b3b5a3f73` at
+`test-builds/alpha-uat-66-85b3dca/`. Launch with
+`./test-builds/alpha-uat-66-85b3dca/run.sh`. Clean offline release packaging
 generated two pristine synthetic projects, checked both SQLite databases,
-passed the production chooser/open/clean-exit PTY smoke and verified the bundle
-checksums. This frozen candidate does not contain the current post-package
-pane and save-path fixes; Alpha 66 will be packaged after those changes are
-committed and verified. Alpha 65 does not complete #79, and human acceptance
-remains pending.
+passed the production chooser/open/clean-exit PTY smoke, and verified bundle
+checksums before and after the smoke test. Terminal unit tests pass 429/429;
+the production Unicode-review and three-pane outline/editor/clipboard/save/
+reopen PTYs pass; terminal Clippy, formatting and diff checks pass. This
+candidate still does not complete #79. Human acceptance remains pending.
+
+For UAT, test opening a populated project, switching among Outline and two
+independent manuscript panes, mouse and approved prefix focus, editing two
+documents, cross-pane copy/paste, shared-document undo/redo without moving the
+other pane's cursor or scroll, Save All, close/reopen and restored workspace.
+Also verify a Unicode review can apply a correction without leaving its review
+pane, and check that no ordinary pane switch saves or reloads document text.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
 
