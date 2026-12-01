@@ -1,14 +1,16 @@
 # Writer's IDE Development Status
 
-## Latest isolated candidate — Alpha UAT 62
+## Latest isolated candidate — Alpha UAT 63
 
-Alpha 62 freezes commit `63cc0c7` at
-`test-builds/alpha-uat-62-63cc0c7/`. Launch with
-`./test-builds/alpha-uat-62-63cc0c7/run.sh`. The packaging script performed a
+Alpha 63 freezes commit `9056ae6` at
+`test-builds/alpha-uat-63-9056ae6/`. Launch with
+`./test-builds/alpha-uat-63-9056ae6/run.sh`. The packaging script performed a
 clean offline release build, generated two pristine synthetic projects,
 verified both SQLite databases, ran the production chooser/open/clean-exit PTY
 smoke, and verified bundle checksums. It includes the latest pane-neutral
-cursor visibility and multi-buffer conflict-safe Save All changes. It does not
+cursor visibility, focused-pane Save and multi-buffer conflict-safe Save All
+changes. A production three-pane author journey with explicit focused-pane
+Save and close/reopen content checks passed against this commit. It does not
 complete the equal-pane migration; human acceptance remains pending.
 
 ## #79 migration checkpoint — buffer identity and view-state ownership — 1 December 2026
@@ -49,6 +51,13 @@ content-unit buffer key. A regression deliberately leaves the legacy
 `editing_scene` identity pointing at a different document and verifies that
 only the focused pane's document is saved. The legacy identity fields remain
 used by other paths and are not yet removed.
+
+Conflict diagnostics and “Keep My Changes” now resolve the document from that
+same focused-pane key. The multi-buffer conflict regression changes the legacy
+active identity to a different document before recovery, verifies that the
+external revision is retained as a recovery file, and verifies that the
+focused document receives the in-memory edits. Focused conflict/recovery tests
+and terminal Clippy pass.
 
 The production three-pane PTY now explicitly saves from Pane 2 after editing a
 different scene, waits through the autosave window, closes and reopens the

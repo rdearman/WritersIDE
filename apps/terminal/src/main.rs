@@ -14625,6 +14625,22 @@ impl AppState {
             .get(pane_id)
             .map(|pane| pane.source_key.as_str())
     }
+    fn focused_manuscript_document_ids(
+        &self,
+    ) -> (Option<SceneId>, Option<story_core::ContentUnitId>) {
+        let source = self
+            .pane_buffer_identity(self.focused_pane_id())
+            .unwrap_or_default();
+        let scene = source
+            .strip_prefix("scene:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(SceneId);
+        let content_unit = source
+            .strip_prefix("content-unit:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(story_core::ContentUnitId);
+        (scene, content_unit)
+    }
     fn focused_secondary_pane_mut(&mut self) -> Option<&mut PaneState> {
         self.pane_states.focused_secondary_mut()
     }
@@ -19152,17 +19168,7 @@ impl AppState {
             }
             return Ok(());
         }
-        let focused_source = self
-            .pane_buffer_identity(self.focused_pane_id())
-            .unwrap_or_default();
-        let focused_scene = focused_source
-            .strip_prefix("scene:")
-            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
-            .map(SceneId);
-        let focused_content_unit = focused_source
-            .strip_prefix("content-unit:")
-            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
-            .map(story_core::ContentUnitId);
+        let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
         if self.editor.dirty && focused_scene.is_none() && focused_content_unit.is_none() {
             return Err(io::Error::other(
                 "This edited buffer is not attached to a manuscript document. Its text remains open and unsaved; open or create a document before saving.",
@@ -20199,10 +20205,10 @@ impl AppState {
         ensure_project_managed_directory(&project_root, &metadata)?;
         let recovery = metadata.join("recovery");
         ensure_project_managed_directory(&project_root, &recovery)?;
-        let source_id = self
-            .editing_scene
+        let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
+        let source_id = focused_scene
             .map(|id| format!("scene-{id}"))
-            .or_else(|| self.editing_content_unit.map(|id| format!("document-{id}")))
+            .or_else(|| focused_content_unit.map(|id| format!("document-{id}")))
             .unwrap_or_else(|| "buffer".into());
         let destination =
             recovery.join(format!("{source_id}-recovery-{}.md", uuid::Uuid::new_v4()));
@@ -20215,23 +20221,23 @@ impl AppState {
         Ok(destination)
     }
     fn keep_conflicted_memory_version(&mut self) -> Result<PathBuf, Box<dyn std::error::Error>> {
-        let (disk_text, observed_hash, project_hash, scene) =
-            if let Some(scene) = self.editing_scene {
-                let (text, hash) = self.app.read_external_scene_text(scene)?;
-                let project_hash = self.app.get_scene(scene)?.content_hash;
-                (text, hash, project_hash, Some(scene))
-            } else if let Some(unit) = self.editing_content_unit {
-                let (text, hash) = self.app.read_external_content_unit_text(unit)?;
-                let project_hash = self.app.get_content_unit(unit)?.content_hash;
-                (text, hash, project_hash, None)
-            } else {
-                return Err("Keep My Changes requires one scene or chapter document".into());
-            };
+        let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
+        let (disk_text, observed_hash, project_hash, scene) = if let Some(scene) = focused_scene {
+            let (text, hash) = self.app.read_external_scene_text(scene)?;
+            let project_hash = self.app.get_scene(scene)?.content_hash;
+            (text, hash, project_hash, Some(scene))
+        } else if let Some(unit) = focused_content_unit {
+            let (text, hash) = self.app.read_external_content_unit_text(unit)?;
+            let project_hash = self.app.get_content_unit(unit)?.content_hash;
+            (text, hash, project_hash, None)
+        } else {
+            return Err("Keep My Changes requires one scene or chapter document".into());
+        };
         let recovery = self.write_recovery_text(&disk_text)?;
         let (_, disk_hash) = if let Some(scene) = scene {
             self.app
                 .accept_external_scene_text(scene, &project_hash, &observed_hash)?
-        } else if let Some(unit) = self.editing_content_unit {
+        } else if let Some(unit) = focused_content_unit {
             self.app
                 .accept_external_content_unit_text(unit, &project_hash, &observed_hash)?
         } else {
@@ -20240,7 +20246,7 @@ impl AppState {
         let new_hash = if let Some(scene) = scene {
             self.app
                 .save_scene_text(scene, Some(&disk_hash), &self.editor.join("\n"))?
-        } else if let Some(unit) = self.editing_content_unit {
+        } else if let Some(unit) = focused_content_unit {
             self.app
                 .save_content_unit_text(unit, Some(&disk_hash), &self.editor.join("\n"))?
         } else {
@@ -20259,7 +20265,8 @@ impl AppState {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("current project");
-        let (document, path) = if let Some(scene) = self.editing_scene {
+        let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
+        let (document, path) = if let Some(scene) = focused_scene {
             (
                 self.app
                     .get_scene(scene)
@@ -20272,7 +20279,7 @@ impl AppState {
                         .join(format!("{scene}.md")),
                 ),
             )
-        } else if let Some(unit) = self.editing_content_unit {
+        } else if let Some(unit) = focused_content_unit {
             (
                 self.app
                     .get_content_unit(unit)
@@ -22706,15 +22713,18 @@ impl AppState {
                     {
                         self.message = format!("Choose a project location to save: {error}");
                     }
-                } else if self.editing_scene.is_some()
-                    || self.editing_content_unit.is_some()
-                    || self.assembly_draft.is_some()
-                    || self.active_challenge.is_some()
-                {
-                    self.save_all_dirty_buffers()?;
                 } else {
-                    self.save_session()?;
-                    self.message = "Project changes are saved".into();
+                    let (scene, content_unit) = self.focused_manuscript_document_ids();
+                    if scene.is_some()
+                        || content_unit.is_some()
+                        || self.assembly_draft.is_some()
+                        || self.active_challenge.is_some()
+                    {
+                        self.save_all_dirty_buffers()?;
+                    } else {
+                        self.save_session()?;
+                        self.message = "Project changes are saved".into();
+                    }
                 }
             }
             CommandAction::SaveProjectAs => {
@@ -57501,6 +57511,30 @@ mod tests {
             [conflicted_id.as_str()],
             "only the document requiring conflict resolution remains dirty"
         );
+
+        let conflicted_pane = if conflicted_scene == first {
+            1
+        } else {
+            second_pane
+        };
+        assert!(state.focus_manual_pane(conflicted_pane));
+        state.editing_scene = Some(if conflicted_scene == first {
+            second
+        } else {
+            first
+        });
+        let recovery_path = state.keep_conflicted_memory_version().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(recovery_path).unwrap(),
+            "external revision",
+            "conflict recovery preserves the competing on-disk version"
+        );
+        assert_eq!(
+            state.app.load_scene_text(conflicted_scene).unwrap().0,
+            conflicted_text,
+            "Keep My Changes restores the focused pane's document content"
+        );
+        assert!(!state.editor.has_dirty_manuscript_buffers());
     }
 
     #[test]
