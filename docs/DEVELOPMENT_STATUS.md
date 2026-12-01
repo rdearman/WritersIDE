@@ -5611,15 +5611,6 @@ for read-only and manuscript buffer types in the first registered pane. The
 focused dispatch test, existing read-only reference copy test, production
 external-reference/copy/save PTY (1/1, 30.82s), terminal Clippy with warnings
 denied, formatting and diff check pass. This small post-Alpha-71 correction is
-not in the frozen bundle; it is not a claim of full #79 completion.
-
-## 1 December 2026 — copy shortcut follows buffer capability
-
-Removed a remaining pane-number check from Ctrl+C dispatch. A first-pane
-read-only reference now follows the same reference-copy route as the same
-buffer in any other pane; editable manuscript buffers retain their normal
-selection-copy action. The capability-routing regression and existing reference
-copy test pass. The production external-reference/cross-pane clipboard PTY passes
-(1/1, 30.82s); formatting, warnings-denied terminal Clippy and diff checks pass.
-Alpha UAT 71 predates this correction and remains frozen. GitHub issue-comment
-updates are currently blocked by `gh api` failing to connect to api.github.com.
+not in the frozen bundle; it is not a claim of full #79 completion. GitHub
+issue-comment updates are currently blocked by `gh api` failing to connect to
+api.github.com.
