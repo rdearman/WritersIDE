@@ -1215,17 +1215,19 @@ def main():
             if "Original Scene One passage." in (current_pane_text(3) or ""):
                 raise AssertionError("newly opened Scene Two pane already shows Scene One content")
             os.write(master, b" PANE-THREE-EDIT")
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                raise AssertionError("Scene Two edits were not saved from pane 3")
 
-            # Copy prose from the separately edited Scene One buffer and
-            # paste it into Scene Two, verifying the shared local clipboard
-            # through normal Edit menu commands.
+            # Keep both documents dirty at once and let production autosave
+            # persist them through Save All before exercising the clipboard.
             os.write(master, b"\x1c2")
             if not wait_for_screen_fragments((b"Pane 2", b"Scene One"), timeout=3.0):
                 raise AssertionError("pane 2 did not restore the Scene One editor")
             os.write(master, b" PANE-TWO-EDIT")
+            if not wait_for_screen_fragments((b"Autosaved",), timeout=4.0):
+                raise AssertionError("autosave did not persist both dirty pane documents")
+
+            # Copy prose from the separately edited Scene One buffer and
+            # paste it into Scene Two, verifying the shared local clipboard
+            # through normal Edit menu commands.
             open_global_menu_category("Edit")
             select_visible_menu_item("Select All")
             os.write(master, b"\r")

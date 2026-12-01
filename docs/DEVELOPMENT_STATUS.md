@@ -26,11 +26,13 @@ undo/redo with independent cursor/narrowing/extra cursors, Save All across two
 dirty scene buffers, dirty-buffer conflict preservation, dirty-buffer switching,
 terminal unit checks for undo/redo, formatting and multiline paste, `cargo
 check`, formatting, Clippy, and the production three-pane PTY. The PTY journey
-passed after previously failing on Pane 2 identity drift. Multi-buffer autosave
-and crash-recovery still need end-to-end verification. Equal pane
-lifecycle, removal of primary/additional compatibility routes, and full
-document-owned per-pane interaction state remain incomplete; no UAT candidate
-or human acceptance is claimed for this checkpoint.
+passed after previously failing on Pane 2 identity drift. It now leaves both
+scene buffers dirty simultaneously, waits for production autosave, reopens the
+project, and verifies both edits persisted. Multi-buffer crash recovery still
+needs end-to-end verification. Equal pane lifecycle, removal of
+primary/additional compatibility routes, and full document-owned per-pane
+interaction state remain incomplete; no UAT candidate or human acceptance is
+claimed for this checkpoint.
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
