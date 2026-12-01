@@ -10,6 +10,11 @@ passes with both panes editing the same buffer; this removes one concrete
 privileged-pane behaviour, but does not complete equal pane lifecycle or remove
 all compatibility routing.
 
+Alpha 61 has been packaged from commit `c4c79fc`; its launcher and distribution
+checksums verify, but it predates the Save All conflict and pane-neutral scroll
+corrections. Do not use it to accept those latest changes; a new candidate is
+pending after the current verified commit.
+
 The latest persistence regression extends Save All coverage: if one dirty
 document conflicts with an external edit, Save All continues saving unrelated
 dirty documents, reports the conflict, and keeps the conflicted in-memory
