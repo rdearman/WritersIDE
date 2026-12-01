@@ -41,6 +41,12 @@ outline/editor/clipboard/save/reopen PTY pass. The active-buffer facade and
 duplicated `editing_scene` identity remain; this is still an incremental
 migration.
 
+Scene opening now determines whether a buffer is already displayed from the
+focused pane's stable source key, not the duplicated `editing_scene` and
+`editing_content_unit` fields. The stale-identity unit regressions and the
+production three-pane journey pass after this change. Other handlers still use
+the compatibility active-document identity and active-buffer facade.
+
 Remaining #79 exit criteria added by the latest review are:
 
 - shared-document undo/redo cannot change another pane's cursor, selection,

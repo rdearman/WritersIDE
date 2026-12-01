@@ -18551,11 +18551,8 @@ impl AppState {
             self.extra_cursors.clear();
         }
         let cached = self.editor.get_buffer(&buffer_key).cloned();
-        let same_live_document = self.editing_scene == Some(id)
-            && self.editing_content_unit.is_none()
-            && self.assembly_draft.is_none()
-            && self.editor.active_id() == buffer_key
-            && cached.is_some();
+        let same_live_document =
+            pane_keeps_view_state && self.editor.active_id() == buffer_key && cached.is_some();
         let already_shown_in_pane = self
             .pane_states
             .get(self.pane_states.focused_id)
@@ -18569,7 +18566,7 @@ impl AppState {
         } else {
             self.app.load_scene_text(id)?
         };
-        if !same_live_document && self.editing_scene != Some(id) {
+        if !same_live_document && !pane_keeps_view_state {
             self.narrowed_passage = None;
         }
         if !same_live_document && cached.is_none() {
