@@ -5401,13 +5401,17 @@ legacy primary/additional cursor-transfer block. Non-layout historical session
 snapshots still use that fallback. Shared-scroll, split-project-reopen and
 different-narrowing restore tests pass after the change.
 
-Following the Alpha 65 #79 clarification, document undo/redo snapshots now
-contain document text only. They no longer retain the editing pane's cursor or
-selection, so undo/redo cannot restore an old pane view checkpoint. The focused
-view is safely clamped after text shape changes; other shared-document views
-remain untouched. Same-pane selection/narrowing and cross-pane independent
-cursor/narrowing unit regressions passed (2/2), and the production peer-view
-edit plus cross-pane undo/redo/save/reopen PTY passed. Formatting and diff
-checks passed. This is a narrow verified migration step, not completion of #79;
-pane registry compatibility accessors, active-buffer facade and legacy
-primary/reference session representation remain.
+Following the Alpha 65 #79 clarification, undo/redo view checkpoints are
+explicitly scoped to their initiating pane identity. Same-pane undo/redo may
+restore that pane's own cursor and selection, preserving semantic formatting
+workflows; cross-pane undo/redo cannot overwrite another pane's cursor or
+selection. Scroll, narrowing and extra cursors remain per-pane and are clamped
+only as needed after text shape changes. The full terminal run found one
+semantic-formatting regression when the checkpoint was initially removed;
+the identity guard preserves the approved behavior. The subsequent full run
+reached 432/433, with its only failure being an incorrect assertion in the new
+same-pane test; it now correctly expects restoration of the initiating pane's
+own checkpoint. That test, the semantic-formatting regression, cross-pane
+view-state unit test and production PTY workflow pass individually. #79 remains
+incomplete, with registry compatibility accessors, the active-buffer facade
+and legacy primary/reference session representation still present.
