@@ -32,6 +32,15 @@ sensitive workflow before treating it as a stable acceptance result. This
 change does not complete the primary/secondary migration or justify a new UAT
 candidate.
 
+This ownership slice removes the duplicate `AppState.extra_cursors` field.
+Because normal field lookup previously preferred that global field over the
+`Deref`-provided pane field, additional cursors could appear global despite
+having a pane-state representation. They now resolve only to the focused
+`PaneState`; shared-document undo/redo tests and the production three-pane
+outline/editor/clipboard/save/reopen PTY pass. The active-buffer facade and
+duplicated `editing_scene` identity remain; this is still an incremental
+migration.
+
 Remaining #79 exit criteria added by the latest review are:
 
 - shared-document undo/redo cannot change another pane's cursor, selection,
@@ -46,9 +55,12 @@ Remaining #79 exit criteria added by the latest review are:
 
 The first and fourth criteria have focused regression coverage, including the
 production multi-pane save/reopen journey. The ownership model is still
-transitional: `AppState` mirrors active cursor/selection/scroll/narrowing data,
-and focused-buffer access still uses a shared facade. Those exit criteria
-remain open.
+transitional: `AppState` accesses the focused pane's cursor/selection/scroll/
+narrowing through a `Deref` compatibility facade, and document editing still
+uses a shared active-buffer facade. The separate `AppState.extra_cursors` copy
+has now been removed; additional cursors resolve directly to the focused
+`PaneState`. Duplicate active-document identities and implicit focused-buffer
+access remain open exit criteria.
 
 The shared-document undo/redo regression now exercises independent pane
 selections and scrolling on different manuscript rows as well as cursor,
@@ -77,9 +89,10 @@ hints; those hints restore only in the pane that initiated the edit. Scrolling,
 narrowing and extra cursors remain pane presentation state and are not stored in
 document history. Pane-local narrowing and extra-cursor state persists in
 session snapshots. Shared-document undo/redo tests verify that another pane's
-view is not overwritten. This is still transitional because the editor uses a
-shared active-buffer facade for input and mirrors some view state through
-`AppState`.
+view is not overwritten. The duplicate app-level extra-cursor field has been
+removed, so `AppState` field access resolves to the focused pane's state. This
+is still transitional because the editor uses a shared active-buffer facade
+for input and other duplicate document identities remain.
 
 Explicit Save now resolves its target from the focused pane's stable scene or
 content-unit buffer key. A regression deliberately leaves the legacy

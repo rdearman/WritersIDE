@@ -545,7 +545,6 @@ struct AppState {
     replace_preview_target: usize,
     replace_preview_match: usize,
     find_panel: Option<FindPanel>,
-    extra_cursors: Vec<(usize, usize)>,
     active_challenge: Option<ActiveWritingChallenge>,
     menu: Option<MenuState>,
     pane_states: PaneStates,
@@ -9237,7 +9236,6 @@ impl AppState {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -16423,6 +16421,8 @@ impl AppState {
             let active_cursor = self.cursor;
             let active_scroll = self.scroll;
             let active_editor_selection = self.editor_selection;
+            let active_narrowing = self.narrowed_passage;
+            let active_extra_cursors = self.extra_cursors.clone();
             let active_scene_title = self
                 .editing_scene
                 .and_then(|scene| self.app.get_scene(scene).ok())
@@ -16445,8 +16445,8 @@ impl AppState {
                     pane.cursor = active_cursor;
                     pane.scroll = active_scroll;
                     pane.editor_selection = active_editor_selection;
-                    pane.narrowed_passage = self.narrowed_passage;
-                    pane.extra_cursors = self.extra_cursors.clone();
+                    pane.narrowed_passage = active_narrowing;
+                    pane.extra_cursors = active_extra_cursors;
                 }
             }
         }
@@ -54358,7 +54358,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -59417,7 +59416,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -59601,7 +59599,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -59895,7 +59892,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -60083,7 +60079,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -60426,7 +60421,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -60614,7 +60608,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -62590,7 +62583,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -62995,7 +62987,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -64714,7 +64705,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -64913,7 +64903,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
@@ -65164,7 +65153,6 @@ mod tests {
             replace_preview_target: 0,
             replace_preview_match: 0,
             find_panel: None,
-            extra_cursors: Vec::new(),
             active_challenge: None,
             menu: None,
             window_prefix_active: false,
