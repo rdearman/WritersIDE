@@ -5447,3 +5447,9 @@ in separate panes and invokes the ordinary Ctrl+S action once. The existing
 post-exit checks reopen the project and verify both resulting documents, so
 this journey covers multi-buffer Save All through the author interface rather
 than only the storage helper. The updated PTY passes (1/1).
+
+The complete production three-pane author journey was rerun after the
+stable-ID session serialization migration. It reorders outline scenes, edits
+two distinct manuscript buffers, creates a second view of a shared scene,
+undoes from the peer view, exits, relaunches WIDE, and verifies the restored
+three-pane outline/editor/clipboard workflow. It passes (1/1, 77 seconds).
