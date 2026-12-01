@@ -5635,3 +5635,18 @@ clipboard workflow: 1/1 passed (30.63s). Three-pane author restructure/edit /
 clipboard/save/reopen PTY: 1/1 passed (76.45s). Terminal Clippy with warnings
 denied, formatting and diff checks pass. Human UAT remains pending; Alpha UAT 71
 is frozen before this checkpoint.
+
+### Alpha UAT 72 — pane-neutral input routing — 1 December 2026
+
+Frozen at `test-builds/alpha-uat-72-85051bf/` from commit
+`85051bf8a9811de2bd32abf93fa7c001e82e6136`. Launch with:
+
+```sh
+./test-builds/alpha-uat-72-85051bf/run.sh
+```
+
+The clean offline release build, synthetic sample database integrity checks,
+launcher diagnostics, package checksums and PTY sample-open/clean-exit smoke
+passed. This candidate contains the pane-neutral editor/reference input-routing
+correction. Private manuscript fixtures are excluded; human UAT remains open.
+Alpha UAT 71 remains unchanged.
