@@ -10486,6 +10486,12 @@ impl AppState {
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
             .map(SceneId)
             .or_else(|| {
+                primary_view
+                    .and_then(|pane| pane.source_key.strip_prefix("scene:"))
+                    .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                    .map(SceneId)
+            })
+            .or_else(|| {
                 snapshot
                     .primary_pane_scene
                     .as_deref()
