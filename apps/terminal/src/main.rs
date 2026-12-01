@@ -19152,14 +19152,24 @@ impl AppState {
             }
             return Ok(());
         }
-        if self.editor.dirty && self.editing_scene.is_none() && self.editing_content_unit.is_none()
-        {
+        let focused_source = self
+            .pane_buffer_identity(self.focused_pane_id())
+            .unwrap_or_default();
+        let focused_scene = focused_source
+            .strip_prefix("scene:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(SceneId);
+        let focused_content_unit = focused_source
+            .strip_prefix("content-unit:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(story_core::ContentUnitId);
+        if self.editor.dirty && focused_scene.is_none() && focused_content_unit.is_none() {
             return Err(io::Error::other(
                 "This edited buffer is not attached to a manuscript document. Its text remains open and unsaved; open or create a document before saving.",
             )
             .into());
         }
-        if let Some(id) = self.editing_scene {
+        if let Some(id) = focused_scene {
             let canonical_text = self.editor.join("\n");
             let text = if self.editor_preferences.line_ending == "crlf" {
                 canonical_text.replace('\n', "\r\n")
@@ -19188,7 +19198,7 @@ impl AppState {
                 Err(e) => self.message = format!("Save conflict/error: {e}"),
             }
         }
-        if let Some(id) = self.editing_content_unit {
+        if let Some(id) = focused_content_unit {
             let canonical_text = self.editor.join("\n");
             let text = if self.editor_preferences.line_ending == "crlf" {
                 canonical_text.replace('\n', "\r\n")
@@ -57371,6 +57381,48 @@ mod tests {
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "A");
         assert_eq!(state.app.load_scene_text(second).unwrap().0, "B");
         assert!(!state.editor.has_dirty_manuscript_buffers());
+    }
+
+    #[test]
+    fn save_targets_focused_pane_document_identity_not_legacy_active_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for (scene, text) in [(first, "first text"), (second, "second text")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(pane));
+        state.open_scene(second).unwrap();
+        state.editor.replace_active(vec!["second revised".into()]);
+        state.editor.dirty = true;
+
+        // Simulate the stale duplicate identity that previously caused a
+        // focused pane's save to target another document.
+        state.editing_scene = Some(first);
+        state.save().unwrap();
+
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "first text");
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "second revised"
+        );
+        assert!(
+            !state
+                .editor
+                .get_buffer(&format!("scene:{second}"))
+                .unwrap()
+                .dirty
+        );
     }
 
     #[test]

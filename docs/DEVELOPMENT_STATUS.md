@@ -44,6 +44,12 @@ view is not overwritten. This is still transitional because the editor uses a
 shared active-buffer facade for input and mirrors some view state through
 `AppState`.
 
+Explicit Save now resolves its target from the focused pane's stable scene or
+content-unit buffer key. A regression deliberately leaves the legacy
+`editing_scene` identity pointing at a different document and verifies that
+only the focused pane's document is saved. The legacy identity fields remain
+used by other paths and are not yet removed.
+
 A production three-pane PTY exposed a concrete identity defect: after focusing
 Scene One in Pane 2, editing/copying, and returning from Pane 3, Pane 2 could be
 relabelled as Scene Two. Focus restoration was applying the focused pane's
