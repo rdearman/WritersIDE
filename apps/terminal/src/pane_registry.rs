@@ -266,8 +266,9 @@ impl PaneState {
     }
 }
 
-/// Panes are stored homogeneously and addressed by stable identity. The
-/// compatibility accessors remain temporarily while call sites migrate.
+/// Panes are stored homogeneously and addressed by stable identity. Collection
+/// order remains only for deterministic presentation and legacy call sites;
+/// no pane has a privileged lifecycle position.
 #[derive(Clone, Debug)]
 pub(super) struct PaneStates {
     pub(super) panes: Vec<PaneState>,
@@ -353,19 +354,12 @@ impl PaneStates {
         let index = self.panes.iter().position(|pane| pane.pane_id == pane_id)?;
         if self.selected_additional_id == Some(pane_id) {
             self.selected_additional_id = self
-                .additional()
+                .panes
                 .iter()
-                .find(|pane| pane.pane_id != pane_id)
+                .find(|pane| pane.pane_id != pane_id && pane.pane_id != self.focused_id)
                 .map(|pane| pane.pane_id);
         }
-        if index == 0 {
-            self.panes
-                .get_mut(index)
-                .map(|pane| pane.layout_id = None)?;
-            None
-        } else {
-            Some(self.panes.remove(index))
-        }
+        Some(self.panes.remove(index))
     }
 
     pub(super) fn focused_secondary(&self) -> Option<&PaneState> {
@@ -466,5 +460,21 @@ mod tests {
             Some("Outline")
         );
         assert!(panes.for_layout(17).is_none());
+    }
+
+    #[test]
+    fn removing_first_registered_pane_uses_same_lifecycle_as_every_other_pane() {
+        let mut panes = PaneStates::default();
+        let mut second = PaneState::primary();
+        second.pane_id = 2;
+        second.layout_id = Some(2);
+        second.title = "Outline".into();
+        panes.push(second);
+
+        let removed = panes.remove_id(1).expect("first pane must be removed");
+        assert_eq!(removed.pane_id, 1);
+        assert!(panes.get(1).is_none());
+        assert_eq!(panes.panes.len(), 1);
+        assert_eq!(panes.get(2).unwrap().title, "Outline");
     }
 }

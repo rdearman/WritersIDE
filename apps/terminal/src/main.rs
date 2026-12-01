@@ -10033,6 +10033,15 @@ impl AppState {
         let focused_id = self.pane_states.focused_id;
         let focused_scene = self.focused_scene_id();
         let selected = self.selected;
+        // These positional fields are read only when migrating old session
+        // files and are omitted from new JSON. A closed former first pane is
+        // therefore not required to remain registered merely to serialize a
+        // compatibility record.
+        let legacy_primary = self
+            .pane_states
+            .get(1)
+            .cloned()
+            .unwrap_or_else(PaneState::primary);
         if self.workspace == Workspace::Editor {
             if focused_id == 1 {
                 let pane = self.pane_states.pane_one_mut();
@@ -10077,42 +10086,36 @@ impl AppState {
             selected_scene: self.active_scene().map(|id| id.to_string()),
             editing_scene: self.focused_scene_id().map(|id| id.to_string()),
             editing_content_unit: self.focused_content_unit_id().map(|id| id.to_string()),
-            primary_pane_scene: self
-                .pane_states
-                .pane_one()
-                .scene_id
-                .map(|id| id.to_string()),
-            primary_pane_content_unit: self
-                .pane_states
-                .pane_one()
+            primary_pane_scene: legacy_primary.scene_id.map(|id| id.to_string()),
+            primary_pane_content_unit: legacy_primary
                 .source_key
                 .strip_prefix("content-unit:")
                 .map(str::to_owned),
-            primary_pane_cursor: self.pane_states.pane_one().cursor,
-            primary_pane_scroll: self.pane_states.pane_one().scroll,
-            primary_pane_workspace: self.pane_states.pane_one().workspace,
-            primary_pane_selected: self.pane_states.pane_one().selected,
+            primary_pane_cursor: legacy_primary.cursor,
+            primary_pane_scroll: legacy_primary.scroll,
+            primary_pane_workspace: legacy_primary.workspace,
+            primary_pane_selected: legacy_primary.selected,
             primary_pane_selection_key: if self.pane_states.focused_id == 1
                 && is_manuscript_outliner(self.workspace)
             {
                 outliner_selection_key(self)
             } else {
-                self.pane_states.pane_one().selection_key.clone()
+                legacy_primary.selection_key.clone()
             },
             primary_editor_selection: if self.pane_states.focused_id == 1 {
                 self.editor_selection
             } else {
-                self.pane_states.pane_one().editor_selection
+                legacy_primary.editor_selection
             },
             primary_narrowed_passage: if self.pane_states.focused_id == 1 {
                 self.narrowed_passage
             } else {
-                self.pane_states.pane_one().narrowed_passage
+                legacy_primary.narrowed_passage
             },
             primary_extra_cursors: if self.pane_states.focused_id == 1 {
                 self.extra_cursors.clone()
             } else {
-                self.pane_states.pane_one().extra_cursors.clone()
+                legacy_primary.extra_cursors.clone()
             },
             cursor: if self.pane_states.focused_id != 1 {
                 self.focused_secondary_pane()
@@ -10589,6 +10592,12 @@ impl AppState {
             primary_state.editor_selection = snapshot.primary_editor_selection;
             primary_state.narrowed_passage = snapshot.primary_narrowed_passage;
             primary_state.extra_cursors = snapshot.primary_extra_cursors.clone();
+        }
+        // New session records are authoritative by pane identity. If the
+        // former first-created view was closed, do not synthesize a phantom
+        // pane 1 while restoring its surviving panes.
+        if !snapshot.pane_view_states.is_empty() && primary_view.is_none() {
+            self.pane_states.remove_id(1);
         }
         // Active-pane scroll and narrowing have no owning pane identity. The
         // primary and per-view records above are authoritative.
@@ -11085,8 +11094,8 @@ impl AppState {
                 stale_reference = true;
             }
         }
-        if snapshot.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
-            if snapshot.pane_view_states.is_empty() {
+        if snapshot.pane_layout.is_none() {
+            if snapshot.pane_view_states.is_empty() && !self.pane_states.additional().is_empty() {
                 let restored_selection = snapshot.selected_additional_pane_id.and_then(|pane_id| {
                     self.pane_states
                         .additional()
@@ -11107,13 +11116,16 @@ impl AppState {
                 } else {
                     1
                 };
-            } else {
+            } else if !snapshot.pane_view_states.is_empty() {
                 self.pane_states.focused_id =
                     if self.pane_states.get(snapshot.focused_pane_id).is_some() {
                         snapshot.focused_pane_id
                     } else {
                         stale_reference = true;
-                        1
+                        self.pane_states
+                            .panes
+                            .first()
+                            .map_or(1, |pane| pane.pane_id)
                     };
             }
             if snapshot.pane_view_states.is_empty()
@@ -11136,15 +11148,18 @@ impl AppState {
             }
         }
         if let Some(layout) = snapshot.pane_layout.clone() {
-            self.pane_states.focused_id = layout.focused();
-            let mut available = vec![1];
-            available.extend(
-                self.pane_states
-                    .additional()
-                    .iter()
-                    .filter_map(|pane| pane.layout_id),
-            );
+            let available = self
+                .pane_states
+                .panes
+                .iter()
+                .filter_map(|pane| pane.layout_id)
+                .collect::<Vec<_>>();
             if layout.is_valid_subset_of_panes(&available) {
+                if let Some(focused) = self.pane_states.for_layout(layout.focused()) {
+                    self.pane_states.focused_id = focused.pane_id;
+                } else {
+                    stale_reference = true;
+                }
                 self.pane_layout = Some(layout);
                 if let Some(layout) = &self.pane_layout {
                     self.sync_focused_window(layout.focused());
@@ -11154,13 +11169,12 @@ impl AppState {
             }
         }
         self.restore_pane_layout = snapshot.restore_pane_layout.clone().filter(|layout| {
-            let mut available = vec![1];
-            available.extend(
-                self.pane_states
-                    .additional()
-                    .iter()
-                    .filter_map(|pane| pane.layout_id),
-            );
+            let available = self
+                .pane_states
+                .panes
+                .iter()
+                .filter_map(|pane| pane.layout_id)
+                .collect::<Vec<_>>();
             layout.is_valid_with_panes(&available)
         });
         if let Some(id) = snapshot
@@ -15374,34 +15388,46 @@ impl AppState {
     }
     fn close_focused_window(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(mut layout) = self.pane_layout.clone() else {
-            if self.pane_states.additional().is_empty() {
+            let closing = self.pane_states.focused_id;
+            if self.pane_states.panes.len() <= 1 {
                 return Err("there is only one window open".into());
             }
-            if self.pane_states.focused_id != 1 {
-                self.pane_states.remove_id(self.pane_states.focused_id);
-                let _ = self.pane_states.select_additional_index(
-                    self.pane_states
-                        .focused_additional_index()
-                        .min(self.pane_states.additional().len().saturating_sub(1)),
-                );
-                self.focus_primary_pane();
-            } else {
-                if let Some(id) = self
-                    .pane_states
-                    .additional()
-                    .last()
-                    .and_then(|pane| pane.layout_id)
-                {
-                    self.pane_states.remove_id(id);
+            if self.editor.dirty {
+                self.save()?;
+                if self.editor.dirty {
+                    return Err("the focused pane could not retain its unsaved buffer".into());
                 }
             }
-            self.message = "Reference window closed · document remains in the project".into();
+            let survivor = self
+                .pane_states
+                .selected_additional_id
+                .filter(|pane_id| *pane_id != closing)
+                .or_else(|| {
+                    self.pane_states
+                        .panes
+                        .iter()
+                        .find(|pane| pane.pane_id != closing)
+                        .map(|pane| pane.pane_id)
+                })
+                .ok_or("there is no remaining window to focus")?;
+            self.pane_states.remove_id(closing);
+            if !self.focus_manual_pane(survivor) {
+                return Err("the remaining pane could not be restored safely".into());
+            }
+            self.message = "Pane closed · remaining panes and their buffers are unchanged".into();
+            self.save_session()?;
             return Ok(());
         };
         if layout.pane_count() == 1 {
             return Err("there is only one window open".into());
         }
         let closing = layout.focused();
+        let closing_pane_id = self
+            .pane_states
+            .for_layout(closing)
+            .map(|pane| pane.pane_id)
+            .or_else(|| self.pane_states.get(closing).map(|pane| pane.pane_id))
+            .ok_or("the focused window is not registered")?;
         layout.close(closing)?;
         let surviving_focus = layout.focused();
         if self.editor.dirty {
@@ -15416,13 +15442,7 @@ impl AppState {
             return Err("the remaining pane could not be restored safely".into());
         }
         self.pane_layout = Some(layout);
-        if closing == 1 {
-            if let Some(pane) = self.pane_states.get_mut(1) {
-                pane.layout_id = None;
-            }
-        } else {
-            self.pane_states.remove_id(closing);
-        }
+        self.pane_states.remove_id(closing_pane_id);
         self.sync_focused_window(surviving_focus);
         self.message = "Pane closed · remaining panes and their buffers are unchanged".into();
         self.save_session()?;
@@ -56996,9 +57016,10 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_editor_pane_keeps_writing_reachable() {
+    fn closing_the_first_pane_removes_only_its_view_and_other_pane_can_reopen_document() {
         let directory = tempfile::tempdir().unwrap();
-        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Draft", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -57016,14 +57037,26 @@ mod tests {
         state.sync_focused_window(1);
         state.close_focused_window().unwrap();
         assert!(!state.pane_layout.as_ref().unwrap().panes().contains(&1));
-        assert_eq!(state.pane_states.additional().len(), 1);
-
-        state
-            .execute_legacy_palette_command("reference-return")
-            .unwrap();
-        assert!(state.pane_layout.as_ref().unwrap().panes().contains(&1));
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 1);
+        assert!(state.pane_states.get(1).is_none());
+        assert_eq!(state.pane_states.panes.len(), 1);
+        assert_eq!(state.pane_states.focused_id, 2);
+        assert!(state.pane_states.get(2).is_some());
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+        state.switch(Workspace::Outline);
+        state.open_scene(scene).unwrap();
         assert_eq!(state.focused_scene_id(), Some(scene));
+        assert_eq!(state.pane_states.focused_id, 2);
+        state.save_session().unwrap();
+
+        drop(state);
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert!(reopened.pane_states.get(1).is_none());
+        assert_eq!(reopened.pane_states.focused_id, 2);
+        assert_eq!(reopened.focused_scene_id(), Some(scene));
     }
 
     #[test]

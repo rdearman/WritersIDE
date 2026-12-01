@@ -5453,3 +5453,18 @@ stable-ID session serialization migration. It reorders outline scenes, edits
 two distinct manuscript buffers, creates a second view of a shared scene,
 undoes from the peer view, exits, relaunches WIDE, and verifies the restored
 three-pane outline/editor/clipboard workflow. It passes (1/1, 77 seconds).
+
+Pane lifecycle checkpoint: closing a displayed pane now removes its registry
+entry regardless of whether it was the first-created pane; the prior special
+case that detached pane 1 from layout but retained it in the registry is gone.
+The surviving pane can switch to Outline and reopen the former pane's document,
+while the underlying project text remains intact. The regression saves and
+reopens the project and confirms no phantom pane 1 is reconstructed. The
+production PTY workflow for closing the first pane and returning from a lone
+Scene Cards pane passes. The terminal unit suite passes (434/434);
+warnings-denied terminal Clippy, formatting and diff checks pass. The pane
+migration remains incomplete: editor access still uses the
+focused-buffer compatibility facade, and primary/additional call sites remain
+for subsequent migration. Alpha 65's accepted shared-buffer, cross-pane undo,
+clipboard and four-pane restoration behaviours remain protected by the
+existing regression suite; no new human acceptance is claimed.
