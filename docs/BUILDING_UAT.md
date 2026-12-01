@@ -51,6 +51,18 @@ Use the exact path printed by the successful build:
 ./test-builds/alpha-uat-N-COMMIT/run.sh
 ```
 
+To diagnose terminal-emulator or SSH shortcut interception without opening a
+project or dispatching editing commands, run the input diagnostic from a local
+development build:
+
+```sh
+cargo run --offline -p writers-ide-terminal -- --diagnose-input
+```
+
+Press Ctrl+Backslash, then Tab and `1`; the display reports the Crossterm key
+events WIDE receives. Esc exits. The diagnostic does not expose raw transport
+bytes; compare it with a terminal/SSH byte capture when one is available.
+
 The first-run chooser is preselected with a disposable generated sample.
 Choose **Resume Last Project** to open it. Project edits and preferences remain
 inside that UAT bundle; do not treat its sample projects as a backup location.

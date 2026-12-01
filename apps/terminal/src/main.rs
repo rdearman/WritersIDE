@@ -31295,11 +31295,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // configured VQUIT byte in cooked mode; cfmakeraw clears ISIG so it is
     // buffered as input rather than terminating WIDE while a project opens.
     let _raw_mode = RawModeGuard::enable()?;
+    let mut arguments = env::args().skip(1).peekable();
+    if arguments
+        .peek()
+        .is_some_and(|argument| argument == "--diagnose-input")
+    {
+        arguments.next();
+        run_terminal_input_diagnostic()?;
+        return Ok(());
+    }
     let incomplete_cleanup_failures = cleanup_incomplete_staged_projects();
     let discard_cleanup_failures = cleanup_staged_project_discards();
     let (completed_promotions, promotion_conflicts) = reconcile_staged_promotions();
     let recoverable_stages = recoverable_staged_projects();
-    let explicit_project = env::args().nth(1).map(Into::into);
+    let explicit_project = arguments.next().map(Into::into);
     let onboarding_path = user_tutorial_preferences_path();
     let startup_preferences = onboarding::load(&onboarding_path).unwrap_or_default();
     let recent_projects_path = user_recent_projects_path();
@@ -31458,6 +31467,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("Could not remove discarded temporary project: {failure}");
     }
     result
+}
+
+/// Non-destructively report the key events delivered by Crossterm. This is
+/// intended for diagnosing host-terminal/SSH key interception; it does not
+/// open a project or dispatch any authoring command.
+fn run_terminal_input_diagnostic() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+
+    println!("WIDE terminal input diagnostic — press Ctrl+Backslash, then Tab and 1; Esc exits.");
+    println!("No project will be opened or changed. Events below are Crossterm-decoded input.");
+    let mut waiting_for_prefix = false;
+    loop {
+        if !event::poll(Duration::from_secs(60))? {
+            continue;
+        }
+        match event::read()? {
+            Event::Key(key) => {
+                if key.code == KeyCode::Esc && key.modifiers.is_empty() {
+                    println!("\r\nDiagnostic ended.");
+                    break;
+                }
+                let scalar = match key.code {
+                    KeyCode::Char(character) => {
+                        format!(" · character U+{:04X} ({:?})", character as u32, character)
+                    }
+                    _ => String::new(),
+                };
+                println!("\r\nreceived {key:?}{scalar}");
+                if waiting_for_prefix {
+                    let interpretation = match key.code {
+                        KeyCode::Tab if key.modifiers.is_empty() => {
+                            "approved sequence Ctrl+Backslash then Tab received"
+                        }
+                        KeyCode::BackTab | KeyCode::Tab if key.modifiers == KeyModifiers::SHIFT => {
+                            "approved sequence Ctrl+Backslash then Shift+Tab received"
+                        }
+                        KeyCode::Char(number @ '1'..='4') if key.modifiers.is_empty() => {
+                            let _ = number;
+                            "approved sequence Ctrl+Backslash then pane number received"
+                        }
+                        _ => "following event received, but it is not an approved pane sequence",
+                    };
+                    println!("{interpretation}");
+                    waiting_for_prefix = false;
+                } else if matches!(
+                    key.code,
+                    KeyCode::Char('\u{1c}') | KeyCode::Char('\\') | KeyCode::Char('4')
+                ) && (key.modifiers == KeyModifiers::CONTROL
+                    || key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty())
+                {
+                    waiting_for_prefix = true;
+                    println!("window prefix candidate received; now press Tab or 1–4");
+                }
+                io::stdout().flush()?;
+            }
+            other => {
+                println!("\r\nreceived non-key event: {other:?}");
+                io::stdout().flush()?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn prepare_startup_project(

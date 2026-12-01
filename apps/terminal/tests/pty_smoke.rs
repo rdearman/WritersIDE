@@ -2,6 +2,30 @@ static PTY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_input_diagnostic_reports_approved_pane_prefix_sequences() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+
+    let root = tempfile::tempdir().unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg("-")
+        .arg(root.path().join("isolated-home"))
+        .arg("input-diagnostic")
+        .output()
+        .expect("run the non-destructive keyboard diagnostic through a production PTY");
+    assert!(
+        result.status.success(),
+        "terminal input diagnostic PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn delete_sentence_removes_only_the_current_unpunctuated_line_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

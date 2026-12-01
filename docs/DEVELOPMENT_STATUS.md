@@ -1,5 +1,37 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — pane architecture work — 1 December 2026
+
+Latest pushed revision: `8135997`. Safe reproducible packaging, repository CI,
+bounded autosave, Unix single-writer locking, pre-migration backup work and the
+typing hot-path correction are recorded below. The active priority is #79.
+Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
+this is only a module boundary: `AppState` still owns the live editor buffer,
+focus still checkpoints/restores state, `PaneState` still duplicates text,
+and pane-one/additional compatibility methods remain. Equal document-owned
+buffers are not implemented or accepted.
+
+Verified since that commit: terminal `cargo check`, format check, warnings-
+denied Clippy, stable-pane-identity unit test, exact former-Scenes-pane PTY,
+and the complete three-pane outline/editor/clipboard/save/reopen PTY journey
+(passed twice; latest 48.92 seconds). A new no-project `--diagnose-input` mode and PTY test
+send exact `0x1C`, Tab, `0x1C`+`1`, and Esc; Linux PTY passes and Crossterm
+reports the prefix byte as `Char('4')` with Control. This does not resolve the
+author's separate Windows Terminal over SSH report. GitHub CLI credentials are
+currently invalid, so issue comments cannot be updated; Git push remains
+available. Human UAT remains open.
+
+The input-diagnostic argument check initially consumed the first normal project
+argument. The production three-pane PTY caught this; argument peeking fixed it,
+and the same journey then passed, verifying normal explicit-project startup is
+unchanged.
+
+Next implementation task: replace the focused-editor ownership/synchronisation
+path with a stable-ID shared document-buffer store referenced by every pane,
+then remove primary/secondary routing and test the full production author
+journey before considering another UAT bundle. Preserve all unrelated working
+tree changes; the current ones are listed in `git status` locally.
+
 ## Active handover — packaging safety and v1.0 authoring baseline — 30 November 2026
 
 Current corrective task: replace the unsafe UAT package workflow. The previous

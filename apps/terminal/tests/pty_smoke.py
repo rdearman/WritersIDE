@@ -202,6 +202,7 @@ def main():
         else None
     )
     prefix_startup = modes == ["prefix-startup"]
+    input_diagnostic = modes == ["input-diagnostic"]
     edit_menu = modes == ["edit-menu"]
     format_menu = modes == ["format-menu"]
     date_time_insertion = modes == ["date-time-insertion"]
@@ -349,7 +350,11 @@ def main():
         )
         os.makedirs(environment["SCREENDIR"], exist_ok=True)
         os.chmod(environment["SCREENDIR"], 0o700)
-        application = [binary] if project == "-" else [binary, project]
+        application = (
+            [binary, "--diagnose-input"]
+            if input_diagnostic
+            else [binary] if project == "-" else [binary, project]
+        )
         if pty_wrapper == "tmux":
             arguments = [
                 "tmux", "-L", "wide-prefix-pty", "-f", "/dev/null",
@@ -767,6 +772,28 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after the startup prefix check")
             print("PTY startup-prefix workflow passed: early ASCII 0x1C queued safely, prefix cancelled, and terminal restored.")
+            return
+        if input_diagnostic:
+            if not wait_for_fragments((b"WIDE terminal input diagnostic",), timeout=3.0):
+                raise AssertionError("input diagnostic did not start without opening a project")
+            os.write(master, b"\x1c")
+            if not wait_for_fragments((b"window prefix candidate received",), timeout=3.0):
+                raise AssertionError(
+                    "diagnostic did not report the received Ctrl+Backslash byte; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + " raw: "
+                    + repr(ANSI_CONTROL.sub(b"", output)[-500:])
+                )
+            os.write(master, b"\t")
+            if not wait_for_fragments((b"approved sequence Ctrl+Backslash then Tab received",), timeout=3.0):
+                raise AssertionError("diagnostic did not report the subsequent Tab event")
+            os.write(master, b"\x1c1")
+            if not wait_for_fragments((b"approved sequence Ctrl+Backslash then pane number received",), timeout=3.0):
+                raise AssertionError("diagnostic did not report the subsequent pane-number event")
+            os.write(master, b"\x1b")
+            if not wait_for_fragments((b"Diagnostic ended",), timeout=3.0):
+                raise AssertionError("Esc did not end the input diagnostic")
+            print("PTY input diagnostic passed: exact 0x1C, Tab and digit events decoded without project access.")
             return
         if startup_chooser_restored:
             if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=3.0):
