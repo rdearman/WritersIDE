@@ -5331,3 +5331,15 @@ The code checkpoint is pushed as `e5b94bf`. Normative WS-06 now explicitly
 forbids prefix input from changing pane-local caret, scroll, selection or
 buffer association; issues #79 and #77 record the verification evidence. No
 UAT package was created for this focused checkpoint.
+
+The current identity migration removes the live `AppState.editing_scene`
+duplicate as well. Scene identity is now derived from the focused pane's
+stable `scene:` buffer key; session snapshots keep the historical field only
+for compatibility. Stale scene restoration clears the focused pane identity,
+and assembly drafts retain their own source identity. The complete terminal
+unit suite passed (431/431). Production PTY checks are running for independent
+manuscript/external panes, a three-pane outline/editor/clipboard journey, and
+pane-local scroll retention; all three passed. `cargo fmt --all --check` and
+warnings-denied terminal Clippy also passed. This removes one duplicate
+identity but leaves legacy primary/secondary pane registry accessors and the
+active-buffer facade; #79 remains in progress.
