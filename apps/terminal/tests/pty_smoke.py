@@ -1262,20 +1262,34 @@ def main():
                     "Pane 4 did not open the same Scene One document; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+                raise AssertionError("Pane 2 did not restore Scene One before the peer edit")
             os.write(master, b"\x1b[F \xc2\xa4")
             if not wait_for_screen_fragments((b"\xc2\xa4",), timeout=3.0):
-                raise AssertionError("editing the peer pane did not update its shared document buffer")
-            os.write(master, b"\x1c2")
-            if not wait_for_pane_title(2, "Scene One", timeout=3.0) or not wait_for_screen_fragments(
+                raise AssertionError("the shared Scene One buffer did not accept the unsaved edit")
+            os.write(master, b"\x1c4")
+            if not wait_for_pane_title(4, "Scene", timeout=3.0):
+                raise AssertionError("Pane 4 lost its Scene One document identity")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Scene in Focused Pane", b"Scene One"), timeout=3.0):
+                raise AssertionError("Pane 4 could not select the already-open Scene One again")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(4, "Scene", timeout=3.0) or not wait_for_screen_fragments(
                 (b"\xc2\xa4",), timeout=3.0
             ):
-                raise AssertionError("Pane 2 did not show Pane 4's unsaved edit to the same document")
+                raise AssertionError("opening a peer view discarded the shared unsaved manuscript edit")
             os.write(master, b"\x1a")  # Shared document undo history.
             if not wait_for_screen_absence(b"\xc2\xa4", timeout=3.0):
-                raise AssertionError("undo from Pane 2 did not revert Pane 4's shared-buffer edit")
+                raise AssertionError("undo from Pane 4 did not revert the shared-buffer edit")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("shared-buffer undo did not persist from Pane 2")
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+                raise AssertionError("Pane 2 lost its Scene One view after shared undo")
 
             for pane_number, scene_title, marker in (
                 (2, "Scene One", "PANE-TWO-EDIT"),

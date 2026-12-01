@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `aed66dc`. Safe reproducible packaging, repository CI,
+Latest verified implementation: `aed66dc`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
@@ -32,52 +32,22 @@ argument. The production three-pane PTY caught this; argument peeking fixed it,
 and the same journey then passed, verifying normal explicit-project startup is
 unchanged. Formatting and terminal Clippy passed for this checkpoint.
 
-Current uncommitted acceptance update: the three-pane production PTY now also
-opens a second view of Scene One in Pane 4, edits the shared scene, switches to
-Pane 2, verifies the new character appears, undoes it from Pane 2, saves, closes
-and reopens, then verifies the character is absent in persisted text. This
-passes together with the cross-document clipboard/restructure path (57.91s);
-the external-reference copy workflow also passes (16.72s). These establish
-workflow behavior for same-document sharing, not the required architecture:
-the implementation still uses one active editor cache and focus-time
-synchronization, so genuine document-owned buffers remain outstanding.
+Verified author workflows now cover the three-pane outline/editor journey,
+cross-document clipboard, outline restructuring, same-document peer views,
+unsaved edits across focus changes, shared undo, save/close/reopen and
+external-text copying. The latest production three-pane PTY (62.58s) reopens
+Scene One in Pane 4 while Pane 2 has an unsaved edit, confirms the edit remains,
+then undoes it and checks persistence after reopening. A focused non-fiction
+regression also proves that two chapter-prose panes render the same unsaved
+text and share undo. Format, targeted terminal Clippy and both relevant unit
+regressions pass.
 
-Current incremental correction: focusing another pane that references the
-same manuscript identity no longer forces a save/reload. A focused regression
-verifies that unsaved shared text and document undo remain available while
-each pane retains its own cursor; the underlying file remains unchanged until
-an explicit save. The production three-pane outline/editor/clipboard/
-restructure/reopen PTY journey still passes after this change (56.96s).
-This reduces focus-time persistence for shared documents but does not remove
-the global editor cache or complete #79.
-
-The PTY journey now edits the same scene in Pane 4, changes focus to Pane 2
-before saving, observes the unsaved character in the second view, then undoes
-from Pane 2 and verifies the persisted result after close/reopen. Latest run:
-passed in 56.55s.
-
-A separate non-fiction regression exposed that content-unit editor panes were
-mistaken for read-only reference panes by the key dispatcher. Focused content
-unit panes now accept manuscript edits. Two panes showing the same chapter
-prose render the same unsaved live text, preserve independent cursors and
-share undo; the project file remains unchanged until Save. The focused test
-`independent_panes_restore_and_save_distinct_direct_prose_buffers` passes.
-
-Opening another view of an already-live scene or chapter now reuses the live
-text, dirty state and undo history. Regressions verify both document types,
-shared two-pane rendering, independent view state, undo and the persistence
-boundary. Both focused tests, formatting, terminal Clippy and the production
-three-pane author journey (57.39s) pass. The system still has one `AppState`
-editor cache and primary/additional routing; this does not complete #79 or
-replace author UAT.
-
-Opening a peer view of an already active scene or direct-prose document now
-reuses its live text, dirty state and undo history instead of loading stale
-disk content. Focused regressions cover scene and non-fiction chapter prose,
-two-pane rendering, undo and persistence boundaries; both pass. The production
-three-pane author journey is being rerun against this change. The global live
-editor cache and primary/secondary compatibility routes remain, so #79 is
-still incomplete.
+The live-buffer corrections avoid focus-time disk writes for two panes showing
+the same scene or direct-prose document, and opening a peer view no longer
+reloads stale saved content or clears undo. Secondary direct-prose panes are
+now editable. These are incremental repairs only: `AppState` still owns one
+live editor cache, `PaneState` duplicates document text, and primary/secondary
+compatibility routes remain. #79 is not complete and human UAT is still open.
 
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,
