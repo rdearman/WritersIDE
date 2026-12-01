@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `e47c982`. Safe reproducible packaging, repository CI,
+Latest pushed revision: `aed66dc`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
@@ -62,6 +62,22 @@ unit panes now accept manuscript edits. Two panes showing the same chapter
 prose render the same unsaved live text, preserve independent cursors and
 share undo; the project file remains unchanged until Save. The focused test
 `independent_panes_restore_and_save_distinct_direct_prose_buffers` passes.
+
+Opening another view of an already-live scene or chapter now reuses the live
+text, dirty state and undo history. Regressions verify both document types,
+shared two-pane rendering, independent view state, undo and the persistence
+boundary. Both focused tests, formatting, terminal Clippy and the production
+three-pane author journey (57.39s) pass. The system still has one `AppState`
+editor cache and primary/additional routing; this does not complete #79 or
+replace author UAT.
+
+Opening a peer view of an already active scene or direct-prose document now
+reuses its live text, dirty state and undo history instead of loading stale
+disk content. Focused regressions cover scene and non-fiction chapter prose,
+two-pane rendering, undo and persistence boundaries; both pass. The production
+three-pane author journey is being rerun against this change. The global live
+editor cache and primary/secondary compatibility routes remain, so #79 is
+still incomplete.
 
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,
