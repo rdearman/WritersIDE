@@ -21,6 +21,12 @@ author's separate Windows Terminal over SSH report. GitHub CLI credentials are
 currently invalid, so issue comments cannot be updated; Git push remains
 available. Human UAT remains open.
 
+The pane-layout module also contained unused direct-direction focus APIs and
+geometry tests, despite the approved #79 input model rejecting arrow-based
+pane navigation. Removed that dead, superseded path; the actual prefix+Tab and
+numbered-focus routes remain covered. Eleven pane-layout tests, the production
+global-dispatch test, format check and warnings-denied terminal Clippy pass.
+
 The input-diagnostic argument check initially consumed the first normal project
 argument. The production three-pane PTY caught this; argument peeking fixed it,
 and the same journey then passed, verifying normal explicit-project startup is

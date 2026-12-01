@@ -14,14 +14,6 @@ pub enum Orientation {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Direction {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PaneRect {
     pub x: u16,
     pub y: u16,
@@ -163,66 +155,6 @@ impl PaneLayout {
             (index + 1) % panes.len()
         };
         self.focused = panes[next];
-    }
-
-    /// Focus the nearest visible pane in a screen direction. Distance along
-    /// the requested axis is primary; perpendicular distance breaks ties.
-    pub fn focus_direction(
-        &mut self,
-        direction: Direction,
-        bounds: PaneRect,
-        min_width: u16,
-        min_height: u16,
-    ) -> bool {
-        let rectangles = self.rectangles(bounds, min_width, min_height);
-        let Some((_, current)) = rectangles.iter().find(|(id, _)| *id == self.focused) else {
-            return false;
-        };
-        let center = |rect: PaneRect| {
-            (
-                u32::from(rect.x) * 2 + u32::from(rect.width),
-                u32::from(rect.y) * 2 + u32::from(rect.height),
-            )
-        };
-        let (cx, cy) = center(*current);
-        let candidate = rectangles
-            .iter()
-            .filter(|(id, _)| *id != self.focused)
-            .filter_map(|(id, rect)| {
-                let (x, y) = center(*rect);
-                let (primary, perpendicular, aligned) = match direction {
-                    Direction::Up if y < cy => (
-                        cy - y,
-                        x.abs_diff(cx),
-                        intervals_overlap(current.x, current.width, rect.x, rect.width),
-                    ),
-                    Direction::Down if y > cy => (
-                        y - cy,
-                        x.abs_diff(cx),
-                        intervals_overlap(current.x, current.width, rect.x, rect.width),
-                    ),
-                    Direction::Left if x < cx => (
-                        cx - x,
-                        y.abs_diff(cy),
-                        intervals_overlap(current.y, current.height, rect.y, rect.height),
-                    ),
-                    Direction::Right if x > cx => (
-                        x - cx,
-                        y.abs_diff(cy),
-                        intervals_overlap(current.y, current.height, rect.y, rect.height),
-                    ),
-                    _ => return None,
-                };
-                Some(((u8::from(!aligned), primary, perpendicular), *id))
-            })
-            .min_by_key(|(distance, _)| *distance)
-            .map(|(_, id)| id);
-        if let Some(id) = candidate {
-            self.focused = id;
-            true
-        } else {
-            false
-        }
     }
 
     /// Split the focused leaf, retaining its identity as the first child.
@@ -461,11 +393,6 @@ fn swap_split_children(node: &mut PaneNode, first_id: u64, second_id: u64) -> bo
             }
         }
     }
-}
-
-fn intervals_overlap(start_a: u16, length_a: u16, start_b: u16, length_b: u16) -> bool {
-    u32::from(start_a) < u32::from(start_b) + u32::from(length_b)
-        && u32::from(start_b) < u32::from(start_a) + u32::from(length_a)
 }
 
 fn valid_node(node: &PaneNode) -> bool {
@@ -777,53 +704,6 @@ mod tests {
         layout.focus_next(true);
         assert_eq!(layout.focused(), a);
         assert_eq!(layout.focus(999), Err(LayoutError::UnknownPane));
-    }
-
-    #[test]
-    fn directional_focus_uses_visible_pane_geometry_and_stays_when_no_target_exists() {
-        let mut layout = PaneLayout::default();
-        let left = layout.focused();
-        let right = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert_eq!(
-            layout.focused(),
-            left,
-            "splitting keeps the original pane focused"
-        );
-        layout.focus(right).unwrap();
-        assert!(layout.focus_direction(Direction::Left, WIDE, 20, 8));
-        assert_eq!(layout.focused(), left);
-        assert!(!layout.focus_direction(Direction::Left, WIDE, 20, 8));
-        assert_eq!(layout.focused(), left);
-        assert!(layout.focus_direction(Direction::Right, WIDE, 20, 8));
-        assert_eq!(layout.focused(), right);
-    }
-
-    #[test]
-    fn directional_focus_selects_geometrically_nearest_pane_in_recursive_layout() {
-        let mut layout = PaneLayout::default();
-        let left = layout.focused();
-        let right = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(right).unwrap();
-        let right_bottom = layout
-            .split(
-                Orientation::Horizontal,
-                5_000,
-                layout.rectangles(WIDE, 20, 8)[1].1,
-                20,
-                8,
-            )
-            .unwrap();
-        layout.focus(right_bottom).unwrap();
-        assert!(layout.focus_direction(Direction::Up, WIDE, 20, 8));
-        assert_eq!(layout.focused(), right);
-        assert!(layout.focus_direction(Direction::Left, WIDE, 20, 8));
-        assert_eq!(layout.focused(), left);
-        assert!(layout.focus_direction(Direction::Down, WIDE, 20, 8));
-        assert_eq!(layout.focused(), right_bottom);
     }
 
     #[test]
