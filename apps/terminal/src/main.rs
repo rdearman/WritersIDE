@@ -999,17 +999,6 @@ impl ReferenceLayout {
 #[derive(Clone, Debug)]
 struct EditorSnapshot {
     lines: Vec<String>,
-    /// Selection context for the pane that initiated an edit. This is kept
-    /// separate from document text and is applied only when that same pane is
-    /// focused; shared-buffer undo never changes another pane's view state.
-    view: EditViewCheckpoint,
-}
-
-#[derive(Clone, Debug)]
-struct EditViewCheckpoint {
-    owner_pane_id: u64,
-    cursor: (usize, usize),
-    selection: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy)]
@@ -31078,11 +31067,6 @@ impl AppState {
         const MAX_UNDO_STEPS: usize = 100;
         let snapshot = EditorSnapshot {
             lines: self.editor.to_vec(),
-            view: EditViewCheckpoint {
-                owner_pane_id: self.pane_states.focused_id,
-                cursor: self.cursor,
-                selection: self.editor_selection,
-            },
         };
         self.editor.undo_stack.push(snapshot);
         if self.editor.undo_stack.len() > MAX_UNDO_STEPS {
@@ -31140,19 +31124,10 @@ impl AppState {
         if let Some(previous) = self.editor.undo_stack.pop() {
             let snapshot = EditorSnapshot {
                 lines: self.editor.to_vec(),
-                view: EditViewCheckpoint {
-                    owner_pane_id: self.pane_states.focused_id,
-                    cursor: self.cursor,
-                    selection: self.editor_selection,
-                },
             };
             self.editor.redo_stack.push(snapshot);
             self.editor.replace_active(previous.lines);
             self.editor.dirty = true;
-            if previous.view.owner_pane_id == self.pane_states.focused_id {
-                self.cursor = previous.view.cursor;
-                self.editor_selection = previous.view.selection;
-            }
             self.clamp_focused_editor_view_after_text_change();
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
@@ -31173,19 +31148,10 @@ impl AppState {
         if let Some(next) = self.editor.redo_stack.pop() {
             let snapshot = EditorSnapshot {
                 lines: self.editor.to_vec(),
-                view: EditViewCheckpoint {
-                    owner_pane_id: self.pane_states.focused_id,
-                    cursor: self.cursor,
-                    selection: self.editor_selection,
-                },
             };
             self.editor.undo_stack.push(snapshot);
             self.editor.replace_active(next.lines);
             self.editor.dirty = true;
-            if next.view.owner_pane_id == self.pane_states.focused_id {
-                self.cursor = next.view.cursor;
-                self.editor_selection = next.view.selection;
-            }
             self.clamp_focused_editor_view_after_text_change();
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
@@ -57061,8 +57027,9 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "a");
         assert_eq!(state.cursor, (0, 1));
         assert_eq!(
-            state.editor_selection, None,
-            "the initiating pane regains its own selection checkpoint"
+            state.editor_selection,
+            Some((0, 1)),
+            "undo changes document text but leaves the current pane selection intact"
         );
         assert_eq!(
             state.narrowed_passage,
@@ -57077,7 +57044,11 @@ mod tests {
         .unwrap();
         assert_eq!(state.editor.join("\n"), "ab");
         assert_eq!(state.cursor, (0, 1));
-        assert_eq!(state.editor_selection, Some((0, 1)));
+        assert_eq!(
+            state.editor_selection,
+            Some((0, 1)),
+            "redo leaves pane-local selection unchanged"
+        );
         assert_eq!(
             state.narrowed_passage,
             Some((0, 1)),

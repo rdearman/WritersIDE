@@ -5400,3 +5400,14 @@ pane's outline bookmark from the registry's focused identity and skips the
 legacy primary/additional cursor-transfer block. Non-layout historical session
 snapshots still use that fallback. Shared-scroll, split-project-reopen and
 different-narrowing restore tests pass after the change.
+
+Following the Alpha 65 #79 clarification, document undo/redo snapshots now
+contain document text only. They no longer retain the editing pane's cursor or
+selection, so undo/redo cannot restore an old pane view checkpoint. The focused
+view is safely clamped after text shape changes; other shared-document views
+remain untouched. Same-pane selection/narrowing and cross-pane independent
+cursor/narrowing unit regressions passed (2/2), and the production peer-view
+edit plus cross-pane undo/redo/save/reopen PTY passed. Formatting and diff
+checks passed. This is a narrow verified migration step, not completion of #79;
+pane registry compatibility accessors, active-buffer facade and legacy
+primary/reference session representation remain.
