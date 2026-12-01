@@ -396,9 +396,6 @@ mod tests {
         buffers.dirty = true;
         buffers.undo_stack.push(crate::EditorSnapshot {
             lines: vec!["Before edit".into()],
-            view_owner: 1,
-            cursor: (0, 0),
-            selection: None,
         });
 
         buffers.activate("scene:second");

@@ -104,15 +104,22 @@ passes. Cross-process/session recovery with multiple dirty buffers remains an
 open verification item.
 
 The latest #79 acceptance additions are now tracked in implementation and
-tests: undo/redo history contains document text and pane-tagged cursor/selection
-hints; those hints restore only in the pane that initiated the edit. Scrolling,
-narrowing and extra cursors remain pane presentation state and are not stored in
-document history. Pane-local narrowing and extra-cursor state persists in
-session snapshots. Shared-document undo/redo tests verify that another pane's
-view is not overwritten. The duplicate app-level extra-cursor field has been
-removed, so `AppState` field access resolves to the focused pane's state. This
-is still transitional because the editor uses a shared active-buffer facade
-for input and other duplicate document identities remain.
+tests. Document undo/redo snapshots now contain manuscript text only; cursor,
+selection, scrolling, narrowing and extra cursors are pane-owned and are never
+restored from document history. A shared-document regression checks these
+fields across edits, undo and redo in two panes showing the same document.
+Pane-local narrowing and extra-cursor state persists in session snapshots. The
+duplicate app-level extra-cursor field has been removed, so `AppState` field
+access resolves to the focused pane's state. This remains transitional because
+the editor still uses a shared active-buffer facade and other duplicate
+document identities remain.
+
+Multi-document persistence evidence is now grouped by path: a production PTY
+edits two document buffers, lets autosave run, then closes/reopens and verifies
+both texts; focused Save All tests persist multiple dirty buffers and ensure a
+conflict in one does not block the others; conflict recovery preserves both the
+on-disk competing version and the dirty in-memory manuscript. These checks do
+not yet cover abrupt termination with multiple simultaneously dirty buffers.
 
 Explicit Save now resolves its target from the focused pane's stable scene or
 content-unit buffer key. A regression deliberately leaves the legacy
