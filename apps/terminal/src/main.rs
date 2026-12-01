@@ -9287,22 +9287,24 @@ impl AppState {
             .unwrap_or_default();
         let mut panes = Vec::new();
         for pane_id in layout.panes() {
-            let (source_key, source_occurrence) = if pane_id == 1 {
-                ("manuscript-editor".to_owned(), 0)
-            } else {
-                let pane_index = self
-                    .pane_states
-                    .additional()
-                    .iter()
-                    .position(|pane| pane.layout_id == Some(pane_id))
-                    .ok_or_else(|| format!("Window {pane_id} has no open view to save"))?;
-                let pane = &self.pane_states.additional()[pane_index];
-                let occurrence = self.pane_states.additional()[..pane_index]
-                    .iter()
-                    .filter(|candidate| candidate.source_key == pane.source_key)
-                    .count();
-                (pane.source_key.clone(), occurrence)
-            };
+            let pane = self
+                .pane_states
+                .for_layout(pane_id)
+                .ok_or_else(|| format!("Window {pane_id} has no open view to save"))?;
+            let pane_index = self
+                .pane_states
+                .panes
+                .iter()
+                .position(|candidate| candidate.pane_id == pane.pane_id)
+                .ok_or_else(|| format!("Window {pane_id} has no registered view to save"))?;
+            let source_key = pane.source_key.clone();
+            let source_occurrence = self
+                .pane_states
+                .panes
+                .iter()
+                .take(pane_index)
+                .filter(|candidate| candidate.source_key == source_key)
+                .count();
             panes.push(NamedWindowPane {
                 pane_id,
                 source_key,
@@ -9388,44 +9390,61 @@ impl AppState {
         let mut assignments = Vec::new();
         let mut reserved = self
             .pane_states
-            .additional()
+            .panes
             .iter()
             .filter_map(|pane| pane.layout_id)
-            .chain(std::iter::once(1))
             .collect::<BTreeSet<_>>();
         let mut next_id = reserved
             .iter()
             .next_back()
             .copied()
-            .unwrap_or(1)
+            .unwrap_or(0)
             .checked_add(1)
             .ok_or("window identifiers are exhausted")?;
         for source in &saved.panes {
-            if source.source_key == "manuscript-editor" {
-                if self.focused_scene_id().is_none()
-                    && self.focused_content_unit_id().is_none()
-                    && self.focused_assembly_draft_id().is_none()
-                {
-                    return Err("Open a manuscript before loading this window layout".into());
-                }
-                mapping.push((source.pane_id, 1));
-                continue;
-            }
-            let pane_index = self
+            let pane_id = self
                 .pane_states
-                .additional()
+                .panes
                 .iter()
-                .enumerate()
-                .filter(|(_, pane)| pane.source_key == source.source_key)
+                .filter(|pane| pane.source_key == source.source_key)
                 .nth(source.source_occurrence)
-                .map(|(index, _)| index)
+                .map(|pane| pane.pane_id)
+                .or_else(|| {
+                    if source.source_key != "manuscript-editor" {
+                        return None;
+                    }
+                    self.pane_states
+                        .panes
+                        .iter()
+                        .find(|pane| {
+                            pane.workspace == Workspace::Editor
+                                && (pane.source_key.starts_with("scene:")
+                                    || pane.source_key.starts_with("content-unit:")
+                                    || pane.source_key.starts_with("assembly-draft:")
+                                    || pane.source_key.starts_with("scratch-buffer:"))
+                        })
+                        .or_else(|| {
+                            self.focused_registered_pane().filter(|pane| {
+                                pane.workspace == Workspace::Editor
+                                    && (pane.source_key.starts_with("scene:")
+                                        || pane.source_key.starts_with("content-unit:")
+                                        || pane.source_key.starts_with("assembly-draft:")
+                                        || pane.source_key.starts_with("scratch-buffer:"))
+                            })
+                        })
+                        .map(|pane| pane.pane_id)
+                })
                 .ok_or_else(|| {
                     format!(
                         "Open the “{}” view before loading this layout",
                         source.source_key
                     )
                 })?;
-            let current_id = if let Some(id) = self.pane_states.additional()[pane_index].layout_id {
+            let current_id = if let Some(id) = self
+                .pane_states
+                .get(pane_id)
+                .and_then(|pane| pane.layout_id)
+            {
                 id
             } else {
                 while reserved.contains(&next_id) {
@@ -9441,23 +9460,25 @@ impl AppState {
                 id
             };
             mapping.push((source.pane_id, current_id));
-            assignments.push((pane_index, current_id));
+            assignments.push((pane_id, current_id));
         }
         saved.layout.remap_panes(&mapping)?;
         if !saved.layout.is_valid_subset_of_panes(
             &self
                 .pane_states
-                .additional()
+                .panes
                 .iter()
                 .filter_map(|pane| pane.layout_id)
                 .chain(assignments.iter().map(|(_, id)| *id))
-                .chain(std::iter::once(1))
                 .collect::<Vec<_>>(),
         ) {
             return Err("The saved window layout contains invalid or unavailable panes".into());
         }
-        for (index, id) in assignments {
-            self.pane_states.additional_mut()[index].layout_id = Some(id);
+        for (pane_id, layout_id) in assignments {
+            self.pane_states
+                .get_mut(pane_id)
+                .ok_or_else(|| format!("Pane {pane_id} disappeared while restoring a layout"))?
+                .layout_id = Some(layout_id);
         }
         self.pane_layout = Some(saved.layout);
         self.restore_pane_layout = None;
@@ -9468,11 +9489,7 @@ impl AppState {
             .as_ref()
             .ok_or("saved window layout could not be applied")?
             .focused();
-        if focused == 1 {
-            if !self.focus_manual_pane(1) {
-                return Err("the saved layout could not focus the manuscript pane".into());
-            }
-        } else if !self.focus_manual_pane(focused) {
+        if !self.focus_manual_pane(focused) {
             return Err(format!("the saved layout could not focus pane {focused}").into());
         }
         self.save_session()?;
@@ -10569,6 +10586,7 @@ impl AppState {
         primary_state.scene_id = primary_scene;
         primary_state.source_key = primary_source;
         if let Some(saved) = primary_view {
+            primary_state.layout_id = saved.layout_id;
             primary_state.cursor = saved.cursor;
             primary_state.scroll = saved.scroll;
             primary_state.workspace = saved.workspace;
@@ -70734,6 +70752,8 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        state.pane_states.get_mut(1).unwrap().pane_id = 17;
+        state.pane_states.focused_id = 17;
 
         let mut layout = pane_layout::PaneLayout::default();
         let reference_id = layout
@@ -70771,8 +70791,7 @@ mod tests {
             ownership: PaneOwnership::Author,
         });
         layout.focus(reference_id).unwrap();
-        state.focus_secondary_pane();
-        let _ = state.pane_states.select_additional_index(0);
+        assert!(state.focus_manual_pane(reference_id));
         state.pane_layout = Some(layout.clone());
 
         state
@@ -70782,35 +70801,51 @@ mod tests {
             state.named_window_layout_names().unwrap(),
             ["Writing + Research"]
         );
+        let saved_layouts =
+            read_named_window_layouts(&project.join(".writers-ide/window-layouts.json")).unwrap();
+        assert_eq!(
+            saved_layouts.layouts[0].panes[0].source_key,
+            format!("scene:{scene}")
+        );
 
         // Runtime pane IDs can change as views are reopened. Restore by source
         // identity while retaining the saved split tree and its focused view.
         let mut current = pane_layout::PaneLayout::default();
-        current.focus(1).unwrap();
+        current.remap_panes(&[(1, 7)]).unwrap();
+        current.focus(7).unwrap();
         state.pane_layout = Some(current);
-        state.pane_states.additional_mut()[0].layout_id = Some(9);
-        state.focus_primary_pane();
+        state.pane_states.get_mut(17).unwrap().layout_id = Some(7);
+        state.pane_states.get_mut(reference_id).unwrap().layout_id = Some(9);
+        assert!(state.focus_manual_pane(7));
         state
             .load_named_window_layout("writing + research")
             .unwrap();
         let restored = state.pane_layout.as_ref().unwrap();
-        assert_eq!(restored.panes(), [1, 9]);
+        assert_eq!(restored.panes(), [7, 9]);
         assert_eq!(restored.focused(), 9);
-        assert_eq!(state.pane_states.additional()[0].layout_id, Some(9));
-        assert!(state.pane_states.focused_id != 1);
         assert_eq!(
-            state.pane_states.additional()[0].source_key,
+            state.pane_states.get(reference_id).unwrap().layout_id,
+            Some(9)
+        );
+        assert_eq!(state.pane_states.focused_id, reference_id);
+        assert_eq!(
+            state.pane_states.get(reference_id).unwrap().source_key,
             "outline:project"
         );
-        assert_eq!(state.pane_states.additional()[0].scroll, 3);
+        assert_eq!(state.pane_states.get(reference_id).unwrap().scroll, 3);
 
         let reopened_app = WriterApp::open_project(&project).unwrap();
         let mut reopened = AppState::new(reopened_app, default_bindings());
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.pane_layout.as_ref().unwrap().panes(), [1, 9]);
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().panes(), [7, 9]);
         assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 9);
+        assert_eq!(reopened.pane_states.for_layout(7).unwrap().pane_id, 17);
         assert_eq!(
-            reopened.pane_states.additional()[0].source_key,
+            reopened.pane_states.for_layout(7).unwrap().source_key,
+            format!("scene:{scene}")
+        );
+        assert_eq!(
+            reopened.pane_states.for_layout(9).unwrap().source_key,
             "outline:project"
         );
     }

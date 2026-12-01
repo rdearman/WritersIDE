@@ -1,5 +1,26 @@
 # Writer's IDE Development Status
 
+## #79 named pane-layout restore — stable identity checkpoint
+
+Named window layout save/load now resolves every pane through the registered
+pane collection and its layout identity, rather than treating layout ID 1 as
+the manuscript or assigning views through positional `additional()` entries.
+Loading focuses the saved layout pane uniformly. Session restoration now also
+restores the saved layout ID on the former primary view; without it, a
+remapped split tree could be rejected as unavailable on reopen. The regression
+now reassigns that view the stable pane ID 17 and verifies both it and the
+Outline pane reconnect to their saved layout leaves after reopening.
+
+Validation: terminal unit suite 444/444 passed (250.03s); the enhanced
+non-primary-identity layout/session regression passed separately (0.51s);
+the production three-pane authoring PTY passed (79.72s); formatting,
+warnings-denied terminal Clippy and diff checks pass. This does not complete
+#79: `restore_session` still has a legacy primary-pane decoder for old session
+records, and other primary/additional accessors and the active-buffer
+compatibility facade remain. No human UAT was performed; acceptance remains
+open. Pre-existing unrelated working-tree changes and UAT data remain
+untouched.
+
 ## #79 focused-pane lifecycle migration — 1 December 2026
 
 Removed the pane-ID-1 branch from split creation. Splitting any focused
