@@ -5391,3 +5391,7 @@ pane's own narrowing and stable focus. The test passed alongside the existing
 independent-scroll, split-session, named-layout and shared-document undo/redo
 tests. This removes another active-view scalar from session restoration; the
 remaining parallel primary/reference session fields still require migration.
+New session snapshots no longer serialize ambiguous top-level `scroll` or
+`narrowed_passage` values. The regression test checks their absence so those
+legacy active-view values cannot regain authority; older session JSON remains
+readable because unknown legacy fields are ignored.

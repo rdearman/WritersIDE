@@ -1510,14 +1510,11 @@ struct SessionSnapshot {
     #[serde(default)]
     primary_extra_cursors: Vec<(usize, usize)>,
     cursor: (usize, usize),
-    scroll: usize,
     selected: usize,
     #[serde(default)]
     narrowed_chapter: Option<String>,
     #[serde(default)]
     narrowed_node: Option<String>,
-    #[serde(default)]
-    narrowed_passage: Option<(usize, usize)>,
     reading_document: Option<String>,
     reading_offset: u64,
     #[serde(default)]
@@ -10095,11 +10092,9 @@ impl AppState {
             } else {
                 self.cursor
             },
-            scroll: self.scroll,
             selected: self.selected,
             narrowed_chapter,
             narrowed_node,
-            narrowed_passage: self.narrowed_passage,
             reading_document: self.reading_document.map(|id| id.to_string()),
             reading_offset: self.reading_offset,
             editor_focus_mode: self.editor_focus_mode,
@@ -10435,13 +10430,8 @@ impl AppState {
         self.pane_states.pane_one_mut().editor_selection = snapshot.primary_editor_selection;
         self.pane_states.pane_one_mut().narrowed_passage = snapshot.primary_narrowed_passage;
         self.pane_states.pane_one_mut().extra_cursors = snapshot.primary_extra_cursors.clone();
-        // The active-pane narrowed range is another legacy scalar. The
-        // primary and per-view records above are authoritative; applying the
-        // scalar here would leak pane 2's display state into pane 1.
-        // `snapshot.scroll` is the legacy active-editor position. It cannot
-        // identify which pane owns that view state; each restored pane above
-        // already received its own scroll offset. Reapplying this value while
-        // pane 1 is temporarily focused corrupts its independent viewport.
+        // Active-pane scroll and narrowing have no owning pane identity. The
+        // primary and per-view records above are authoritative.
         self.editor_focus_mode = snapshot.editor_focus_mode;
         self.planning_board_id = match snapshot.planning_board_id.as_deref() {
             Some(value) => match value.parse::<uuid::Uuid>() {
@@ -57228,6 +57218,10 @@ mod tests {
         state.open_scene(scene).unwrap();
         state.narrowed_passage = Some((11, 21));
         state.save_session().unwrap();
+        let saved_session: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert!(saved_session.get("scroll").is_none());
+        assert!(saved_session.get("narrowed_passage").is_none());
 
         let mut reopened = AppState::new(
             WriterApp::open_project(&project).unwrap(),
