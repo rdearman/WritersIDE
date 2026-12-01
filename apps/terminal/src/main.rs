@@ -18604,6 +18604,10 @@ impl AppState {
             self.scroll = 0;
             self.editor_selection = None;
         }
+        // Apply the workspace transition while the old pane view is still
+        // authoritative so its selection/history can be captured. The pane
+        // record is updated below after the transition.
+        self.switch(Workspace::Editor);
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
         let scene_title = self.app.get_scene(id)?.scene.title;
@@ -18635,7 +18639,6 @@ impl AppState {
             self.pane_states.focused_id = focused_identity;
         }
         self.assembly_draft = None;
-        self.switch(Workspace::Editor);
         self.record_tutorial_action("scene");
         for pane in &mut self.pane_states.panes {
             let is_scene_document = pane.source_key.starts_with("scene:");
@@ -18988,6 +18991,7 @@ impl AppState {
             self.scroll = 0;
             self.editor_selection = None;
         }
+        self.switch(Workspace::Editor);
         self.editing_scene = None;
         self.editing_content_unit = Some(id);
         let view_cursor = self.cursor;
@@ -19032,7 +19036,6 @@ impl AppState {
         if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
             self.pane_states.pane_one_mut().content.clear();
         }
-        self.switch(Workspace::Editor);
         self.message = format!("{title} · direct prose");
         Ok(())
     }
@@ -22326,6 +22329,8 @@ impl AppState {
             .and_then(|pane| pane.scene_id)
             .or_else(|| selected_scene_for_workspace(self));
         if workspace == Workspace::Editor {
+            self.switch(Workspace::Editor);
+            let focused_id = self.pane_states.focused_id;
             let Some(scene) = scene else {
                 let scratch_key = format!("scratch-buffer:{focused_id}");
                 let already_scratch = self
@@ -22371,7 +22376,6 @@ impl AppState {
                     .pane_states
                     .get(focused_id)
                     .map_or_else(Vec::new, |pane| pane.extra_cursors.clone());
-                self.switch(Workspace::Editor);
                 self.message =
                     "Scratch editor opened · choose a manuscript item to begin editing".into();
                 self.save_session()?;
@@ -22379,18 +22383,13 @@ impl AppState {
             };
             let row = self.app.get_scene(scene)?;
             let title = row.scene.title.clone();
-            if let Some(pane) = self.pane_states.get_mut(focused_id) {
-                pane.workspace = Workspace::Editor;
-                pane.source_key = format!("scene:{scene}");
-                pane.scene_id = Some(scene);
-                pane.title = title.clone();
-            }
-            self.switch(workspace);
             self.open_scene(scene)?;
             self.message = format!("{title} opened for editing in the focused pane");
             self.save_session()?;
             return Ok(());
         }
+        self.switch(workspace);
+        let focused_id = self.pane_states.focused_id;
         let title = workspace.title().to_owned();
         let content = workspace_reference_text(self, workspace);
         {
@@ -22409,7 +22408,6 @@ impl AppState {
             pane.shared_scene = false;
             pane.scroll = 0;
         }
-        self.switch(workspace);
         let selected = self.selected;
         if let Some(pane) = self.pane_states.get_mut(focused_id) {
             pane.selected = selected;

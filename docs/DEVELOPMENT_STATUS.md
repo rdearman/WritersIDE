@@ -5306,5 +5306,10 @@ focused-view and split-workspace save/reopen unit tests passed, as did the
 production independent-pane/reference/clipboard/save-reopen PTY (30.89s).
 The broad `primary()`/`additional()` registry accessors, primary-pane session
 fields, and `DocumentBuffers.active_id` compatibility facade still remain;
-this is an incremental ownership step, not completion of #79. Formatting,
-Clippy and full-suite verification for this slice are pending.
+this is an incremental ownership step, not completion of #79. The initial full
+terminal suite caught three ordering regressions because view-switch code
+changed a pane's workspace before the transition logic could capture the old
+view. Transitions now run before replacing the focused pane view. The complete
+terminal unit suite then passed (431/431), including the three repaired cases;
+the external-reference PTY passed (30.78s), as did the three-pane authoring
+journey (77.01s), formatting, and terminal Clippy with warnings denied.
