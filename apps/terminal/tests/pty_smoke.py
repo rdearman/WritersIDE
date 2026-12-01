@@ -6694,28 +6694,26 @@ def main():
         read_for(0.4)
         assert_visible_sentence(output, 24, 80, "Reference only stays clear.", "Reference at 80x24")
 
-        close_reference_start = len(output)
-        os.write(master, b"\x1b")  # close the selected reference, return to its library
-        if not wait_for_screen_fragments(
-            (b"Reference Library",), close_reference_start, timeout=3.0
-        ):
-            raise AssertionError("Esc did not close the current reference to its library")
-        read_for(0.3)
-        screen = terminal_snapshot(output, 24, 80)
-        if any("Reference only stays clear." in row for row in screen):
-            raise AssertionError("closed reference text remained visible in the library; screen: " + repr(screen))
-        os.write(master, b"\x1b")  # return to the manuscript workspace which opened the library
+        # Idle/repeated Escape must leave the displayed view and reference
+        # buffer unchanged. Returning to the manuscript is an explicit View
+        # command, never an implicit history or buffer-close side effect.
+        for _ in range(2):
+            os.write(master, b"\x1b")
+            read_for(0.25)
+            assert_visible_sentence(
+                output, 24, 80, "Reference only stays clear.", "reference after idle Escape"
+            )
+            if not wait_for_workspace_title("Reference Library", timeout=1.0):
+                raise AssertionError("idle Escape changed the active Reference Library view")
+
+        open_global_menu_category("View")
+        select_visible_menu_item("Switch View…")
+        os.write(master, b"\r")
+        if not wait_for_screen_fragments((b"Switch View",), timeout=3.0):
+            raise AssertionError("View > Switch View did not open from the Reference Library")
+        os.write(master, b"Manuscript\r")
         if not wait_for_workspace_title("Editor", timeout=3.0):
-            if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError(
-                    "Esc from the Reference Library did not restore its originating workspace; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                )
-            if not move_outline_selection_until(lambda row: "Arrival" in row, "down"):
-                raise AssertionError("the originating outline did not retain a selectable manuscript scene")
-            os.write(master, b"\r")
-            if not wait_for_workspace_title("Editor", timeout=3.0):
-                raise AssertionError("Enter did not open the selected scene after returning to Outline")
+            raise AssertionError("the explicit View switch did not return to the manuscript editor")
         if not wait_for_screen_fragments((b"The opening paragraph remains readable.",), timeout=3.0):
             raise AssertionError("manuscript prose was not rendered after returning from Reference Library")
         assert_sample_prose_visible(output, 24, 80, "screen after returning from Reference Library")

@@ -5279,3 +5279,18 @@ identity and view state, removing the Pane-1-versus-secondary peer comparison
 from this path. The three-pane shared-scene editing/undo/copy PTY, independent
 external-reference PTY, project-open/outline PTY, numbered Outline PTY,
 non-fiction direct-prose focus test, formatting and terminal Clippy passed.
+
+### Explicit Reference Library exit and Alpha 65 criteria — 1 December 2026
+
+Refreshed the latest #79, #77 and #53 issue comments. Alpha 65's passing
+shared-buffer synchronization, independent cursor/scroll, shared undo, external
+copy/paste and four-pane restoration remain protected acceptance criteria.
+The Scrivener temporary-project import failure remains recorded for later #53
+work and does not interrupt #79. The Reference Library still had a legacy idle
+Escape handler that closed the selected reference or navigated workspace
+history. It now leaves the view and reference buffer intact; returning to
+Manuscript uses View > Switch View. The production reference/manuscript PTY
+passed this two-Escape and explicit-switch workflow (30.69s). The broad
+primary/secondary accessors and global editor facade remain and the pane
+migration is still incomplete; no UAT candidate was generated for this narrow
+correction.

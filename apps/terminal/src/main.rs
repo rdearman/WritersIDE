@@ -44677,22 +44677,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.workspace == Workspace::Reading {
         match k.code {
-            KeyCode::Esc if s.reading_document.is_some() => {
-                s.reading_document = None;
-                s.reading_text.clear();
-                s.reading_offset = 0;
-                s.reading_selection_start = None;
-                s.scroll = 0;
-                s.reading_focus = false;
-                s.message = "Reference closed · Reference Library".into();
-            }
-            KeyCode::Esc if s.history_index > 0 => {
-                s.history_index -= 1;
-                s.workspace = s.history[s.history_index];
-                s.message = format!("Returned to {}", s.workspace.title());
-            }
             KeyCode::Esc => {
-                s.message = "Reference Library · no previous workspace".into();
+                // Escape cancels an active interaction. It is not an implicit
+                // buffer close or workspace-history command: the selected
+                // reference and its reading position remain available until
+                // the author explicitly switches this pane's view.
+                s.message = "Use View > Switch View… to leave the Reference Library".into();
             }
             KeyCode::Char('h') => s.reading_focus = false,
             KeyCode::Char('l') => s.reading_focus = true,
