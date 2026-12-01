@@ -438,7 +438,6 @@ struct AppState {
     editor: Vec<String>,
     editing_scene: Option<SceneId>,
     editing_content_unit: Option<story_core::ContentUnitId>,
-    cursor: (usize, usize),
     narrowed_passage: Option<(usize, usize)>,
     saved_hash: String,
     dirty: bool,
@@ -475,7 +474,6 @@ struct AppState {
     pasted_characters: u64,
     successful_saves: u64,
     writing_session: Option<ActiveWritingSession>,
-    scroll: usize,
     reading_document: Option<story_core::ReadingId>,
     reading_text: String,
     reading_offset: u64,
@@ -522,7 +520,6 @@ struct AppState {
     proposal_review_active: bool,
     proposal_review_rows: Vec<String>,
     proposal_review_index: usize,
-    editor_selection: Option<(usize, usize)>,
     undo_stack: Vec<EditorSnapshot>,
     redo_stack: Vec<EditorSnapshot>,
     clipboard: String,
@@ -576,6 +573,30 @@ struct AppState {
     recent_projects_path: Option<PathBuf>,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
+}
+
+// Cursor, scroll and text-selection state belong to the focused pane. The
+// legacy editor handlers can keep using `state.cursor` syntax while field
+// access resolves through the currently focused pane record. This removes
+// the second mutable copy from AppState; switching focus changes the owner
+// instead of checkpointing those view fields back and forth.
+impl std::ops::Deref for AppState {
+    type Target = PaneState;
+
+    fn deref(&self) -> &Self::Target {
+        self.pane_states
+            .get(self.pane_states.focused_id)
+            .expect("focused pane identity must be registered")
+    }
+}
+
+impl std::ops::DerefMut for AppState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        let focused_id = self.pane_states.focused_id;
+        self.pane_states
+            .get_mut(focused_id)
+            .expect("focused pane identity must be registered")
+    }
 }
 
 struct GrammarBackgroundWorker {
@@ -9090,7 +9111,6 @@ impl AppState {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -9136,7 +9156,6 @@ impl AppState {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -9186,7 +9205,6 @@ impl AppState {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -9997,18 +10015,13 @@ impl AppState {
         Ok(())
     }
     fn save_session(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        // The editor fields are the live editing buffer for whichever pane is
-        // focused. Checkpoint that state back to its pane-owned record before
-        // serialising the session; pane focus must never make one view inherit
-        // another view's cursor or scroll offset.
+        // Cursor, scroll and selection are owned directly by the focused pane.
+        // Persist only document identity and pane-level workspace metadata.
         let focused_id = self.pane_states.focused_id;
         if self.workspace == Workspace::Editor {
             if focused_id == 1 {
                 let pane = self.pane_states.pane_one_mut();
                 pane.scene_id = self.editing_scene;
-                pane.cursor = self.cursor;
-                pane.scroll = self.scroll;
-                pane.editor_selection = self.editor_selection;
                 pane.workspace = self.workspace;
                 pane.selected = self.selected;
             } else if let Some(pane) = self.pane_states.get_mut(focused_id) {
@@ -10023,9 +10036,6 @@ impl AppState {
                     || pane.source_key == "manuscript-editor";
                 if manuscript_buffer {
                     pane.scene_id = self.editing_scene.or(pane.scene_id);
-                    pane.cursor = self.cursor;
-                    pane.scroll = self.scroll;
-                    pane.editor_selection = self.editor_selection;
                 }
                 if pane.source_key.starts_with("scratch-buffer:") {
                     pane.content = self.editor.join("\n");
@@ -15869,7 +15879,6 @@ impl AppState {
         // author continues operating Spell Check.
         if let Some(manuscript_pane) = self.pane_states.get_mut(1) {
             manuscript_pane.cursor = start;
-            manuscript_pane.scroll = self.scroll;
             manuscript_pane.editor_selection = Some(end);
         }
         let selection_matches = self.selected_text().as_deref() == Some(occurrence.word.as_str());
@@ -16187,15 +16196,6 @@ impl AppState {
             self.focus_primary_pane();
             return;
         }
-        if self.pane_states.focused_id != 1 && self.focused_secondary_shares_open_scene() {
-            let index = self.pane_states.focused_additional_index();
-            if index < self.pane_states.additional().len() {
-                std::mem::swap(
-                    &mut self.cursor,
-                    &mut self.pane_states.additional_mut()[index].cursor,
-                );
-            }
-        }
         self.focus_primary_pane();
     }
     fn toggle_reference_focus(&mut self) {
@@ -16214,15 +16214,6 @@ impl AppState {
         if self.pane_states.focused_id != 1 {
             self.focus_main_editor();
             return;
-        }
-        if self.focused_secondary_shares_open_scene() {
-            let index = self.pane_states.focused_additional_index();
-            if index < self.pane_states.additional().len() {
-                std::mem::swap(
-                    &mut self.cursor,
-                    &mut self.pane_states.additional_mut()[index].cursor,
-                );
-            }
         }
         self.focus_secondary_pane();
         self.record_tutorial_action("reference-focus");
@@ -16360,11 +16351,8 @@ impl AppState {
             }
             if previous_pane == 1 {
                 self.pane_states.pane_one_mut().scene_id = self.editing_scene;
-                self.pane_states.pane_one_mut().cursor = self.cursor;
-                self.pane_states.pane_one_mut().scroll = self.scroll;
                 self.pane_states.pane_one_mut().workspace = previous_workspace;
                 self.pane_states.pane_one_mut().selected = self.selected;
-                self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
             } else if self.focused_secondary_shares_open_scene() {
                 let title = self
                     .editing_scene
@@ -16379,9 +16367,6 @@ impl AppState {
                     }
                     pane.content = self.editor.join("\n");
                     pane.shared_scene = pane.scene_id.is_some();
-                    pane.cursor = self.cursor;
-                    pane.scroll = self.scroll;
-                    pane.editor_selection = self.editor_selection;
                 }
             } else if let Some(pane) = {
                 previous_secondary_index
@@ -16393,16 +16378,6 @@ impl AppState {
                 // manuscript cache over them loses their independent state.
                 if pane.source_key.starts_with("scratch-buffer:") {
                     pane.content = self.editor.join("\n");
-                }
-                if pane.shared_scene
-                    || pane.source_key.starts_with("scene:")
-                    || pane.source_key.starts_with("content-unit:")
-                    || pane.source_key.starts_with("scratch-buffer:")
-                    || pane.source_key == "manuscript-editor"
-                {
-                    pane.cursor = self.cursor;
-                    pane.scroll = self.scroll;
-                    pane.editor_selection = self.editor_selection;
                 }
             }
         }
@@ -18522,16 +18497,6 @@ impl AppState {
             return Ok(());
         }
         let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
-        let same_target_view = if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
-            self.pane_states.pane_one().source_key == format!("scene:{id}")
-        } else {
-            let pane_id = focused_layout_pane.unwrap_or(1);
-            self.pane_states
-                .additional()
-                .iter()
-                .find(|pane| pane.layout_id == Some(pane_id))
-                .is_some_and(|pane| pane.source_key == format!("scene:{id}"))
-        };
         let (text, hash) = if same_live_document {
             (self.editor.join("\n"), self.saved_hash.clone())
         } else {
@@ -18555,18 +18520,6 @@ impl AppState {
             self.editor_selection = None;
             self.last_yank = None;
             self.dirty = false;
-        } else if !same_target_view {
-            let target_view = focused_layout_pane.and_then(|pane_id| {
-                self.pane_states
-                    .additional()
-                    .iter()
-                    .find(|pane| pane.layout_id == Some(pane_id))
-            });
-            if let Some(view) = target_view {
-                self.cursor = view.cursor;
-                self.scroll = view.scroll;
-                self.editor_selection = view.editor_selection;
-            }
         }
         self.editing_scene = Some(id);
         self.editing_content_unit = None;
@@ -18574,9 +18527,6 @@ impl AppState {
         if focused_pane.is_none_or(|pane_id| pane_id == 1) {
             self.pane_states.pane_one_mut().scene_id = Some(id);
             self.pane_states.pane_one_mut().source_key = format!("scene:{id}");
-            self.pane_states.pane_one_mut().cursor = self.cursor;
-            self.pane_states.pane_one_mut().scroll = self.scroll;
-            self.pane_states.pane_one_mut().editor_selection = self.editor_selection;
         } else if let Some(pane_id) = focused_pane {
             // Opening a scene from a split Outline replaces that pane's
             // reference projection with an independent manuscript buffer.
@@ -18602,8 +18552,6 @@ impl AppState {
                 pane.content = text.clone();
                 pane.scroll = 0;
                 pane.shared_scene = true;
-                pane.cursor = self.cursor;
-                pane.editor_selection = self.editor_selection;
                 pane.selection_anchor = None;
                 pane.text_selection_anchor = None;
                 let _ = self.pane_states.select_additional_index(index);
@@ -18615,13 +18563,9 @@ impl AppState {
         self.record_tutorial_action("scene");
         for pane in self.pane_states.additional_mut() {
             let is_scene_document = pane.source_key.starts_with("scene:");
-            let was_shared = pane.shared_scene;
             pane.shared_scene = is_scene_document && pane.scene_id == Some(id);
             if pane.shared_scene {
                 pane.content = text.clone();
-                if !was_shared {
-                    pane.cursor = self.cursor;
-                }
             }
         }
         self.refresh_following_scene_cards()?;
@@ -18941,17 +18885,6 @@ impl AppState {
             return Ok(());
         }
         let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
-        let document_key = format!("content-unit:{id}");
-        let same_target_view = if focused_layout_pane.is_none_or(|pane_id| pane_id == 1) {
-            self.pane_states.pane_one().source_key == document_key
-        } else {
-            let pane_id = focused_layout_pane.unwrap_or(1);
-            self.pane_states
-                .additional()
-                .iter()
-                .find(|pane| pane.layout_id == Some(pane_id))
-                .is_some_and(|pane| pane.source_key == document_key)
-        };
         let (text, hash) = if same_live_document {
             (self.editor.join("\n"), self.saved_hash.clone())
         } else {
@@ -18972,18 +18905,6 @@ impl AppState {
             self.editor_selection = None;
             self.dirty = false;
             self.scroll = 0;
-        } else if !same_target_view {
-            let target_view = focused_layout_pane.and_then(|pane_id| {
-                self.pane_states
-                    .additional()
-                    .iter()
-                    .find(|pane| pane.layout_id == Some(pane_id))
-            });
-            if let Some(view) = target_view {
-                self.cursor = view.cursor;
-                self.scroll = view.scroll;
-                self.editor_selection = view.editor_selection;
-            }
         }
         self.editing_scene = None;
         self.editing_content_unit = Some(id);
@@ -18995,8 +18916,6 @@ impl AppState {
             pane.title = title.clone();
             pane.content = text.clone();
             pane.shared_scene = false;
-            pane.cursor = self.cursor;
-            pane.scroll = self.scroll;
             pane.editor_selection = None;
         } else if let Some(layout_id) = focused_layout_pane
             && let Some(index) = self
@@ -19012,8 +18931,6 @@ impl AppState {
             pane.title = title.clone();
             pane.content = text;
             pane.shared_scene = false;
-            pane.cursor = self.cursor;
-            pane.scroll = self.scroll;
             pane.editor_selection = None;
             let _ = self.pane_states.select_additional_index(index);
         }
@@ -29901,7 +29818,8 @@ impl AppState {
             let tail = self.editor.remove(row);
             self.cursor.0 -= 1;
             self.cursor.1 = grapheme_count(&self.editor[self.cursor.0]);
-            self.editor[self.cursor.0].push_str(&tail);
+            let destination_row = self.cursor.0;
+            self.editor[destination_row].push_str(&tail);
             self.dirty = true;
             self.update_narrowed_passage(&original);
         }
@@ -30762,7 +30680,8 @@ impl AppState {
     }
     fn move_cursor(&mut self, row: usize, col: usize, selecting: bool) {
         if selecting {
-            self.editor_selection.get_or_insert(self.cursor);
+            let cursor = self.cursor;
+            self.editor_selection.get_or_insert(cursor);
         } else {
             self.editor_selection = None;
         }
@@ -30801,8 +30720,8 @@ impl AppState {
             .collect();
         self.move_cursor(new_primary.0, new_primary.1, selecting);
         self.extra_cursors = new_extras;
-        self.extra_cursors
-            .retain(|position| *position != self.cursor);
+        let primary = self.cursor;
+        self.extra_cursors.retain(|position| *position != primary);
         self.extra_cursors.sort_unstable();
         self.extra_cursors.dedup();
     }
@@ -54105,7 +54024,6 @@ mod tests {
             editor: vec!["text".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
-            cursor: (0, 4),
             narrowed_passage: None,
             saved_hash,
             dirty: true,
@@ -54139,7 +54057,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -54189,7 +54106,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -54249,6 +54165,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 4);
+        state.scroll = 0;
+        state.editor_selection = None;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE),
@@ -58772,7 +58691,6 @@ mod tests {
             editor: vec!["alpha".into(), "beta".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
-            cursor: (1, 2),
             narrowed_passage: None,
             saved_hash,
             dirty: false,
@@ -58806,7 +58724,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -58856,7 +58773,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: Some((0, 2)),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -58916,6 +58832,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (1, 2);
+        state.scroll = 0;
+        state.editor_selection = Some((0, 2));
         assert_eq!(state.selected_text().as_deref(), Some("pha\nbe"));
         handle(
             &mut state,
@@ -58956,7 +58875,6 @@ mod tests {
             editor: vec!["hello".into()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 1),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -58990,7 +58908,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -59040,7 +58957,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -59100,6 +59016,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 1);
+        state.scroll = 0;
+        state.editor_selection = None;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
@@ -59248,7 +59167,6 @@ mod tests {
             editor: vec![String::new(), "next".into()],
             editing_scene: Some(scene),
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash,
             dirty: false,
@@ -59282,7 +59200,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -59332,7 +59249,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -59392,6 +59308,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT),
@@ -59436,7 +59355,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -59470,7 +59388,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -59520,7 +59437,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -59580,6 +59496,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         state.open_selected().unwrap();
         state.insert('A');
         state.selected = 1;
@@ -59774,7 +59693,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -59808,7 +59726,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -59858,7 +59775,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -59918,6 +59834,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         assert!(
             !handle(
                 &mut state,
@@ -59962,7 +59881,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -59996,7 +59914,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -60046,7 +59963,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -60106,6 +60022,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         state.open_selected().unwrap();
         state.insert('A');
         let (_, external_hash) = state.app.load_scene_text(scene).unwrap();
@@ -61923,7 +61842,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -61957,7 +61875,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -62007,7 +61924,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -62067,6 +61983,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE),
@@ -62328,7 +62247,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -62362,7 +62280,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: Some(reading),
             reading_text: imported.extracted_text.clone(),
             reading_offset: 0,
@@ -62412,7 +62329,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -62472,6 +62388,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         state.mode = Some(':');
         state.prompt = "reading-links".into();
         state.command().unwrap();
@@ -63976,7 +63895,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -64010,7 +63928,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -64060,7 +63977,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -64120,6 +64036,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         state.mode = Some(':');
         state.prompt = format!("query {}", query.id);
         state.command().unwrap();
@@ -64175,7 +64094,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -64209,7 +64127,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -64259,7 +64176,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -64319,6 +64235,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         let hit = |kind: &str, id: String, title: &str| story_storage::ProjectSearchHit {
             entity_kind: kind.into(),
             entity_id: id,
@@ -64426,7 +64345,6 @@ mod tests {
             editor: vec![String::new()],
             editing_scene: None,
             editing_content_unit: None,
-            cursor: (0, 0),
             narrowed_passage: None,
             saved_hash: String::new(),
             dirty: false,
@@ -64460,7 +64378,6 @@ mod tests {
             pasted_characters: 0,
             successful_saves: 0,
             writing_session: None,
-            scroll: 0,
             reading_document: None,
             reading_text: String::new(),
             reading_offset: 0,
@@ -64510,7 +64427,6 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
-            editor_selection: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             clipboard: String::new(),
@@ -64570,6 +64486,9 @@ mod tests {
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
         };
+        state.cursor = (0, 0);
+        state.scroll = 0;
+        state.editor_selection = None;
         let execute = |state: &mut AppState, command: String| {
             state.mode = Some(':');
             state.prompt = command;
@@ -69288,5 +69207,65 @@ mod tests {
                 Some(occurrence.word.as_str())
             );
         }
+    }
+
+    #[test]
+    fn editor_viewport_state_is_owned_by_the_focused_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 2);
+        state.scroll = 0;
+        state.editor_selection = Some((0, 1));
+
+        let mut layout = pane_layout::PaneLayout::default();
+        let peer_id = layout
+            .split(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                state.pane_bounds,
+                18,
+                6,
+            )
+            .unwrap();
+        state.pane_states.push(PaneState {
+            pane_id: peer_id,
+            layout_id: Some(peer_id),
+            workspace: Workspace::Editor,
+            selected: 0,
+            selection_key: None,
+            source_key: format!("scene:{scene}"),
+            scene_id: Some(scene),
+            title: "Scene".into(),
+            content: String::new(),
+            scroll: 9,
+            follow_context: false,
+            shared_scene: true,
+            cursor: (0, 6),
+            selection_anchor: None,
+            text_selection_anchor: None,
+            proofreading: None,
+            spelling: None,
+            unicode: None,
+            thesaurus: None,
+            editor_selection: Some((0, 4)),
+            ownership: PaneOwnership::Author,
+        });
+        state.pane_layout = Some(layout);
+
+        assert!(state.focus_manual_pane(peer_id));
+        assert_eq!(state.cursor, (0, 6));
+        assert_eq!(state.scroll, 9);
+        assert_eq!(state.editor_selection, Some((0, 4)));
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.cursor, (0, 2));
+        assert_eq!(state.scroll, 0);
+        assert_eq!(state.editor_selection, Some((0, 1)));
+        assert_eq!(state.editor.join("\n"), "");
+        assert_eq!(state.pane_states.get(peer_id).unwrap().cursor, (0, 6));
     }
 }

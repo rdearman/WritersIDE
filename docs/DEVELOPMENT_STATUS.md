@@ -2,14 +2,23 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest verified implementation: `aed66dc`. Safe reproducible packaging, repository CI,
+Latest verified implementation: current local pane-view-state migration (not yet committed). Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
 this is only a module boundary: `AppState` still owns the live editor buffer,
-focus still checkpoints/restores state, `PaneState` still duplicates text,
-and pane-one/additional compatibility methods remain. Equal document-owned
-buffers are not implemented or accepted.
+`PaneState` still duplicates text, and pane-one/additional compatibility
+methods remain. Equal document-owned buffers are not implemented or accepted.
+
+Current migration slice: removed the duplicate `AppState` cursor, scroll and
+editor-selection fields. These now resolve to the currently focused pane's
+`PaneState`; focus no longer swaps or checkpoints these view fields. Added a
+focused-pane view-state regression test. Terminal `cargo check`, formatting,
+warnings-denied Clippy, the shared-document peer-view test, distinct direct-
+prose buffers test, and three-pane production PTY author workflow pass. This
+does not yet remove primary/additional pane routing or create document-owned
+text/undo buffers; those remain the next architecture work, and #79 remains
+unresolved pending complete production workflows and human UAT.
 
 Alpha UAT 60 is available at
 `test-builds/alpha-uat-60-14ba0da/` (frozen source commit
