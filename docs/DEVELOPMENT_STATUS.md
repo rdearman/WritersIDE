@@ -2,7 +2,7 @@
 
 ## Current checkpoint — pane architecture work — 1 December 2026
 
-Latest pushed revision: `8135997`. Safe reproducible packaging, repository CI,
+Latest pushed revision: `2a6aa6b`. Safe reproducible packaging, repository CI,
 bounded autosave, Unix single-writer locking, pre-migration backup work and the
 typing hot-path correction are recorded below. The active priority is #79.
 Pane identity and state now live in `apps/terminal/src/pane_registry.rs`, but
@@ -24,7 +24,7 @@ available. Human UAT remains open.
 The input-diagnostic argument check initially consumed the first normal project
 argument. The production three-pane PTY caught this; argument peeking fixed it,
 and the same journey then passed, verifying normal explicit-project startup is
-unchanged.
+unchanged. Formatting and terminal Clippy passed for this checkpoint.
 
 Next implementation task: replace the focused-editor ownership/synchronisation
 path with a stable-ID shared document-buffer store referenced by every pane,

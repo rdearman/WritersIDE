@@ -59,6 +59,12 @@ development build:
 cargo run --offline -p writers-ide-terminal -- --diagnose-input
 ```
 
+For a packaged candidate, run the bundled terminal executable directly:
+
+```sh
+./test-builds/alpha-uat-N-COMMIT/bin/writers-ide-terminal --diagnose-input
+```
+
 Press Ctrl+Backslash, then Tab and `1`; the display reports the Crossterm key
 events WIDE receives. Esc exits. The diagnostic does not expose raw transport
 bytes; compare it with a terminal/SSH byte capture when one is available.
