@@ -15308,9 +15308,7 @@ impl AppState {
         let new_id = layout.split(orientation, 5_000, bounds, 18, 6)?;
         let focused_pane_id = self.pane_states.focused_id;
         let focused_scene = self.focused_scene_id();
-        let selected_scene = is_manuscript_outliner(self.workspace)
-            .then(|| selected_scene_for_workspace(self))
-            .flatten();
+        let selected_scene = selected_scene_for_workspace(self);
         let focused_selection_key = is_manuscript_outliner(self.workspace)
             .then(|| outliner_selection_key(self))
             .flatten();
