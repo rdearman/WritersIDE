@@ -456,7 +456,6 @@ struct AppState {
     editor_focus_mode: bool,
     horizontal_split_ratio: u16,
     vertical_split_ratio: u16,
-    assembly_draft: Option<story_core::AssemblyDraftId>,
     planning_board_id: Option<story_core::PlanningBoardId>,
     planning_board_area: Option<Rect>,
     planning_drag: Option<PlanningBoardDrag>,
@@ -9137,7 +9136,6 @@ impl AppState {
             editor_focus_mode: true,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -9385,7 +9383,7 @@ impl AppState {
             if source.source_key == "manuscript-editor" {
                 if self.focused_scene_id().is_none()
                     && self.focused_content_unit_id().is_none()
-                    && self.assembly_draft.is_none()
+                    && self.focused_assembly_draft_id().is_none()
                 {
                     return Err("Open a manuscript before loading this window layout".into());
                 }
@@ -10108,7 +10106,7 @@ impl AppState {
             editor_focus_mode: self.editor_focus_mode,
             horizontal_split_ratio: self.horizontal_split_ratio,
             vertical_split_ratio: self.vertical_split_ratio,
-            assembly_draft: self.assembly_draft.map(|id| id.to_string()),
+            assembly_draft: self.focused_assembly_draft_id().map(|id| id.to_string()),
             planning_board_id: self.planning_board_id.map(|id| id.to_string()),
             planning_board_view: self.planning_board_view.clone(),
             collapsed_outline_nodes: self
@@ -10934,7 +10932,7 @@ impl AppState {
                     if self.editor.is_empty() {
                         self.editor.push(String::new());
                     }
-                    self.assembly_draft = Some(id);
+                    self.set_focused_assembly_draft_identity(Some(id));
                     self.set_focused_pane_source_key(format!("assembly-draft:{id}"));
                     let title = self.assembly_title(draft.assembly_id);
                     if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
@@ -10943,7 +10941,7 @@ impl AppState {
                 }
                 Err(_) => {
                     stale_reference = true;
-                    self.assembly_draft = None;
+                    self.set_focused_assembly_draft_identity(None);
                 }
             }
         }
@@ -13768,7 +13766,7 @@ impl AppState {
                     .iter()
                     .filter_map(|pane| pane.scene_id),
             );
-            if let Some(draft_id) = self.assembly_draft {
+            if let Some(draft_id) = self.focused_assembly_draft_id() {
                 open_ids.extend(
                     self.app
                         .load_assembly_draft(draft_id)?
@@ -14509,7 +14507,7 @@ impl AppState {
             return Ok((self.editor.join("\n"), self.editor.saved_hash.clone()));
         }
         if scope == "open"
-            && let Some(draft_id) = self.assembly_draft
+            && let Some(draft_id) = self.focused_assembly_draft_id()
         {
             let draft = self.app.load_assembly_draft(draft_id)?;
             let item = draft
@@ -14612,6 +14610,13 @@ impl AppState {
             .map(SceneId)
     }
 
+    fn focused_assembly_draft_id(&self) -> Option<story_core::AssemblyDraftId> {
+        self.pane_buffer_identity(self.focused_pane_id())
+            .and_then(|identity| identity.strip_prefix("assembly-draft:"))
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(story_core::AssemblyDraftId)
+    }
+
     fn set_focused_pane_source_key(&mut self, source_key: impl Into<String>) {
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.source_key = source_key.into();
@@ -14632,6 +14637,19 @@ impl AppState {
             pane.source_key = "empty-editor".into();
             pane.scene_id = None;
             pane.shared_scene = false;
+        }
+    }
+
+    fn set_focused_assembly_draft_identity(
+        &mut self,
+        draft_id: Option<story_core::AssemblyDraftId>,
+    ) {
+        if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
+            if let Some(id) = draft_id {
+                pane.source_key = format!("assembly-draft:{id}");
+            } else if pane.source_key.starts_with("assembly-draft:") {
+                pane.source_key = "empty-editor".into();
+            }
         }
     }
     fn focused_manuscript_document_ids(
@@ -16519,28 +16537,8 @@ impl AppState {
         self.workspace = target_workspace;
         self.selected = target_selection;
         self.restore_outliner_selection_key(target_selection_key.as_deref());
-        // The pane's stable buffer identity is authoritative. The shared
-        // editor facade can still hold an identity from the pane just left,
-        // so never infer the destination document from `editing_scene`.
-        if self.workspace == Workspace::Editor
-            && let Some(source_key) = self
-                .pane_states
-                .get(self.pane_states.focused_id)
-                .map(|pane| pane.source_key.as_str())
-        {
-            if source_key.starts_with("scene:")
-                || source_key.starts_with("content-unit:")
-                || source_key.starts_with("scratch-buffer:")
-            {
-                self.assembly_draft = None;
-            } else if let Some(assembly) = source_key
-                .strip_prefix("assembly-draft:")
-                .and_then(|id| id.parse::<uuid::Uuid>().ok())
-                .map(story_core::AssemblyDraftId)
-            {
-                self.assembly_draft = Some(assembly);
-            }
-        }
+        // The focused pane's source key is the authoritative document identity;
+        // focus changes require no active-draft state synchronisation.
         if self.workspace == Workspace::Editor && previous_layout_id != pane_id {
             if let Some((cursor, scroll, selection)) = self
                 .pane_states
@@ -16548,7 +16546,6 @@ impl AppState {
                 .filter(|pane| pane.source_key.starts_with("scratch-buffer:"))
                 .map(|pane| (pane.cursor, pane.scroll, pane.editor_selection))
             {
-                self.assembly_draft = None;
                 self.cursor = cursor;
                 self.scroll = scroll;
                 self.editor_selection = selection;
@@ -18665,7 +18662,7 @@ impl AppState {
             pane.extra_cursors = view_extra_cursors;
             self.pane_states.focused_id = focused_identity;
         }
-        self.assembly_draft = None;
+        self.set_focused_assembly_draft_identity(None);
         self.record_tutorial_action("scene");
         for pane in &mut self.pane_states.panes {
             let is_scene_document = pane.source_key.starts_with("scene:");
@@ -18981,7 +18978,7 @@ impl AppState {
         let cached = self.editor.get_buffer(&buffer_key).cloned();
         let same_live_document = self.focused_content_unit_id() == Some(id)
             && self.focused_scene_id().is_none()
-            && self.assembly_draft.is_none()
+            && self.focused_assembly_draft_id().is_none()
             && self.editor.active_id() == buffer_key
             && cached.is_some();
         let already_shown_in_pane = self
@@ -19006,7 +19003,7 @@ impl AppState {
             }
             self.cursor = (0, 0);
             self.editor.saved_hash = hash;
-            self.assembly_draft = None;
+            self.set_focused_assembly_draft_identity(None);
             self.narrowed_passage = None;
             self.editor.undo_stack.clear();
             self.editor.redo_stack.clear();
@@ -19100,7 +19097,7 @@ impl AppState {
         }
         self.cursor = (0, 0);
         self.scroll = 0;
-        self.assembly_draft = Some(id);
+        self.set_focused_assembly_draft_identity(Some(id));
         self.set_focused_pane_source_key(format!("assembly-draft:{id}"));
         let title = self.assembly_title(draft.assembly_id);
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
@@ -19125,13 +19122,13 @@ impl AppState {
             self.message = "Scratch buffer retained in this pane for the current session".into();
             return Ok(());
         }
-        if let Some(draft_id) = self.assembly_draft {
+        if let Some(draft_id) = self.focused_assembly_draft_id() {
             let draft = self.app.load_assembly_draft(draft_id)?;
             match parse_assembly_draft(&draft, &self.editor.join("\n")) {
                 Ok(items) => match self.app.replace_assembly_draft_items(draft_id, &items) {
                     Ok(()) => match self.app.commit_assembly_draft(draft_id) {
                         Ok(()) => {
-                            self.assembly_draft = None;
+                            self.set_focused_assembly_draft_identity(None);
                             self.editor.dirty = false;
                             if self.writing_stats_enabled {
                                 self.successful_saves = self.successful_saves.saturating_add(1);
@@ -19236,7 +19233,7 @@ impl AppState {
 
     fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some()
-            || self.assembly_draft.is_some()
+            || self.focused_assembly_draft_id().is_some()
             || (self.focused_pane_is_scratch_buffer() && self.editor.dirty)
         {
             self.save()?;
@@ -22379,7 +22376,6 @@ impl AppState {
                     }
                 }
                 self.editor.activate(scratch_key);
-                self.assembly_draft = None;
                 self.cursor = self
                     .pane_states
                     .get(focused_id)
@@ -22683,7 +22679,7 @@ impl AppState {
                     let (scene, content_unit) = self.focused_manuscript_document_ids();
                     if scene.is_some()
                         || content_unit.is_some()
-                        || self.assembly_draft.is_some()
+                        || self.focused_assembly_draft_id().is_some()
                         || self.active_challenge.is_some()
                     {
                         self.save_all_dirty_buffers()?;
@@ -28938,12 +28934,12 @@ impl AppState {
                         .into(),
                 );
             }
-            if self.editor.dirty && self.assembly_draft.is_some() {
+            if self.editor.dirty && self.focused_assembly_draft_id().is_some() {
                 return Err(
                     "save the dirty assembly buffer before applying a replacement preview".into(),
                 );
             }
-            if let Some(draft_id) = self.assembly_draft {
+            if let Some(draft_id) = self.focused_assembly_draft_id() {
                 let open_scenes = self
                     .app
                     .load_assembly_draft(draft_id)?
@@ -30952,7 +30948,7 @@ impl AppState {
         self.editor_preferences.rendered_markdown
             && (self.focused_scene_id().is_some()
                 || self.focused_content_unit_id().is_some()
-                || self.assembly_draft.is_some())
+                || self.focused_assembly_draft_id().is_some())
     }
 
     fn rendered_source_offset_for_cursor(
@@ -31971,7 +31967,7 @@ fn run(
                 Event::Paste(text) if s.workspace == Workspace::Editor => {
                     if s.focused_scene_id().is_none()
                         && s.focused_content_unit_id().is_none()
-                        && s.assembly_draft.is_none()
+                        && s.focused_assembly_draft_id().is_none()
                         && s.active_challenge.is_none()
                         && !s.focused_pane_is_scratch_buffer()
                     {
@@ -33575,7 +33571,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             && !s.pane_states.additional().is_empty();
         let has_open_document = s.focused_scene_id().is_some()
             || s.focused_content_unit_id().is_some()
-            || s.assembly_draft.is_some()
+            || s.focused_assembly_draft_id().is_some()
             || s.active_challenge.is_some();
         let active_editor_view = s.pane_states.get(s.pane_states.focused_id).filter(|pane| {
             pane.workspace == Workspace::Editor
@@ -33938,7 +33934,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let title = if s.focused_pane_is_scratch_buffer() {
                 "Editor — Scratch buffer".to_owned()
             } else {
-                s.assembly_draft.map_or_else(
+                s.focused_assembly_draft_id().map_or_else(
                     || {
                         let presentation = if s.renders_manuscript_markdown() {
                             if projection.is_some() {
@@ -34039,7 +34035,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let reference = &s.pane_states.additional()[index];
             let is_shared_scene = reference.shared_scene
                 && reference.scene_id == s.focused_scene_id()
-                && s.assembly_draft.is_none();
+                && s.focused_assembly_draft_id().is_none();
             let lines = if is_shared_scene {
                 s.editor.to_vec()
             } else {
@@ -34132,7 +34128,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 let reference = &s.pane_states.additional()[index];
                 let is_shared_scene = reference.shared_scene
                     && reference.scene_id == s.focused_scene_id()
-                    && s.assembly_draft.is_none();
+                    && s.focused_assembly_draft_id().is_none();
                 let reference_cursor = if s.pane_states.focused_id != 1
                     && index == s.pane_states.focused_additional_index()
                     && is_shared_scene
@@ -36671,7 +36667,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
         || state.pending_replace.is_some()
         || (state.focused_scene_id().is_none()
             && state.focused_content_unit_id().is_none()
-            && state.assembly_draft.is_none())
+            && state.focused_assembly_draft_id().is_none())
     {
         return None;
     }
@@ -45268,7 +45264,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.workspace == Workspace::Editor
         && s.focused_scene_id().is_none()
         && s.focused_content_unit_id().is_none()
-        && s.assembly_draft.is_none()
+        && s.focused_assembly_draft_id().is_none()
         && s.active_challenge.is_none()
         && s.pane_states.focused_id == 1
         && unattached_edit
@@ -54259,7 +54255,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -55432,7 +55427,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        assert!(state.assembly_draft.is_some());
+        assert!(state.focused_assembly_draft_id().is_some());
         assert!(
             !state.message.contains("scene markers"),
             "{}",
@@ -55450,7 +55445,7 @@ mod tests {
             title_row.contains("Editor — Alternate edition"),
             "unexpected title row: {title_row:?}"
         );
-        assert!(!title_row.contains(&state.assembly_draft.unwrap().to_string()));
+        assert!(!title_row.contains(&state.focused_assembly_draft_id().unwrap().to_string()));
     }
 
     #[test]
@@ -59380,7 +59375,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -59560,7 +59554,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -59849,7 +59842,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -60033,7 +60025,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -60371,7 +60362,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -60554,7 +60544,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -62517,7 +62506,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -62917,7 +62905,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -64644,7 +64631,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -64838,7 +64824,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,
@@ -65084,7 +65069,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            assembly_draft: None,
             planning_board_id: None,
             planning_board_area: None,
             planning_drag: None,

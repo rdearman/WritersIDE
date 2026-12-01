@@ -5343,3 +5343,11 @@ pane-local scroll retention; all three passed. `cargo fmt --all --check` and
 warnings-denied terminal Clippy also passed. This removes one duplicate
 identity but leaves legacy primary/secondary pane registry accessors and the
 active-buffer facade; #79 remains in progress.
+
+The next identity slice removes `AppState.assembly_draft`. Open assembly-draft
+identity is derived from the focused pane's `assembly-draft:` source key, so
+changing focus no longer synchronises a separate draft pointer. The assembly
+open/edit/search/save unit tests pass (4/4), as does the full terminal unit
+suite (431/431), formatting and warnings-denied terminal Clippy. This does not
+remove the active editor buffer facade or primary/secondary registry/session
+paths; #79 remains in progress.
