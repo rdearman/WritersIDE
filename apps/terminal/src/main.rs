@@ -16389,24 +16389,10 @@ impl AppState {
             let _ = layout.focus(pane_id);
         }
         self.sync_focused_window(pane_id);
-        let target_workspace = if pane_id == 1 {
-            self.pane_states.pane_one().workspace
-        } else {
-            self.focused_secondary_pane()
-                .map_or(Workspace::Editor, |pane| pane.workspace)
-        };
-        let target_selection = if pane_id == 1 {
-            self.pane_states.pane_one().selected
-        } else {
-            self.focused_secondary_pane()
-                .map_or(self.selected, |pane| pane.selected)
-        };
-        let target_selection_key = if pane_id == 1 {
-            self.pane_states.pane_one().selection_key.clone()
-        } else {
-            self.focused_secondary_pane()
-                .and_then(|pane| pane.selection_key.clone())
-        };
+        let focused_pane = self.pane_states.get(self.pane_states.focused_id);
+        let target_workspace = focused_pane.map_or(Workspace::Editor, |pane| pane.workspace);
+        let target_selection = focused_pane.map_or(self.selected, |pane| pane.selected);
+        let target_selection_key = focused_pane.and_then(|pane| pane.selection_key.clone());
         self.workspace = target_workspace;
         self.selected = target_selection;
         self.restore_outliner_selection_key(target_selection_key.as_deref());

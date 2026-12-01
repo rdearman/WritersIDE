@@ -5015,3 +5015,8 @@ been removed from this part of focus handling. The independent editor/reference
 PTY, three-pane edit/copy/shared-undo/save journey, populated project-open
 outline PTY, formatting, and terminal Clippy passed. Remaining target-pane
 restoration still contains primary/secondary branches; #79 is not complete.
+
+The target workspace, selected row and stable outline key are also now restored
+from the registry entry resolved by the focused pane identity, with no separate
+Pane 1 branch. The same production three-pane and populated project-open PTYs,
+formatting, and terminal Clippy passed after this follow-up.
