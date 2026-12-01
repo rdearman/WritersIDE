@@ -17123,11 +17123,12 @@ impl AppState {
         let shared_scene = scene_id.is_some()
             && scene_id == self.focused_scene_id()
             && !source_key.starts_with("scene-card:");
-        let existing_pane_id = self
+        let focused_pane_id = self.pane_states.focused_id;
+        let matching_pane_ids = self
             .pane_states
             .panes
             .iter()
-            .find(|pane| match &ownership {
+            .filter(|pane| match &ownership {
                 PaneOwnership::Author => pane.source_key == source_key,
                 PaneOwnership::ApplicationTemporary { activity_id } => matches!(
                     &pane.ownership,
@@ -17135,7 +17136,20 @@ impl AppState {
                         if existing == activity_id
                 ),
             })
-            .map(|pane| pane.pane_id);
+            .map(|pane| pane.pane_id)
+            .collect::<Vec<_>>();
+        let existing_pane_id = match &ownership {
+            PaneOwnership::Author
+                if matching_pane_ids.len() > 1 && matching_pane_ids.contains(&focused_pane_id) =>
+            {
+                Some(focused_pane_id)
+            }
+            PaneOwnership::Author => matching_pane_ids
+                .iter()
+                .copied()
+                .find(|pane_id| *pane_id != focused_pane_id),
+            PaneOwnership::ApplicationTemporary { .. } => matching_pane_ids.first().copied(),
+        };
         if existing_pane_id.is_none()
             && let Some(focused) = self.pane_layout.as_ref().map(|layout| layout.focused())
             && self.pane_states.get(focused).is_some_and(|pane| {
@@ -36975,11 +36989,11 @@ fn zoom_planning_bounds(bounds: [f64; 2], focus: f64, scale: f64) -> [f64; 2] {
 
 fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usize, usize)> {
     if state.workspace != Workspace::Editor
-        || state.pane_states.focused_id != 1
         || state.pending_replace.is_some()
         || (state.focused_scene_id().is_none()
             && state.focused_content_unit_id().is_none()
-            && state.focused_assembly_draft_id().is_none())
+            && state.focused_assembly_draft_id().is_none()
+            && !state.focused_pane_is_editable_manuscript_buffer())
     {
         return None;
     }
@@ -37315,11 +37329,10 @@ fn handle_author_mouse(
         }
     }
 
-    if state.workspace == Workspace::Editor
-        && state.pane_states.focused_id != 1
-        && let Some(pane) = state.focused_registered_pane()
-        && pane.source_key.starts_with("external-text:")
-    {
+    if state.workspace == Workspace::Editor && state.focused_external_text_pane().is_some() {
+        let Some(pane) = state.focused_external_text_pane() else {
+            return Ok(());
+        };
         let Some(area) = focused_external_reference_area(state) else {
             return Ok(());
         };
@@ -45569,6 +45582,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(true);
     }
+    if s.workspace == Workspace::Editor && s.focused_external_text_pane().is_some() {
+        handle_external_reference_key(s, k)?;
+        return Ok(false);
+    }
     let unattached_edit = matches!(
         k.code,
         KeyCode::Enter | KeyCode::Backspace | KeyCode::Delete | KeyCode::Tab
@@ -45582,7 +45599,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.focused_content_unit_id().is_none()
         && s.focused_assembly_draft_id().is_none()
         && s.active_challenge.is_none()
-        && s.pane_states.focused_id == 1
+        && !s.focused_pane_is_scratch_buffer()
+        && s.pane_buffer_identity(s.focused_pane_id())
+            .is_some_and(|identity| matches!(identity, "manuscript-editor" | "empty-editor"))
         && unattached_edit
     {
         if matches!(
@@ -45594,17 +45613,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor {
-        if s.pane_states.focused_id != 1
-            && s.focused_registered_pane()
-                .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
-        {
-            handle_external_reference_key(s, k)?;
-            return Ok(false);
-        }
-        if s.pane_states.focused_id != 1
-            && !s.focused_pane_shares_open_scene()
-            && !s.focused_pane_is_editable_manuscript_buffer()
-        {
+        if !s.focused_pane_shares_open_scene() && !s.focused_pane_is_editable_manuscript_buffer() {
             if k.code == KeyCode::Enter && s.navigate_compile_result_source_at_scroll()? {
                 return Ok(false);
             }
@@ -45654,7 +45663,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if s.pane_states.focused_id == 1 && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
+        if matches!(k.code, KeyCode::PageUp | KeyCode::PageDown) {
             s.scroll = if k.code == KeyCode::PageUp {
                 s.scroll.saturating_sub(10)
             } else {
@@ -56574,7 +56583,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_an_already_registered_first_pane_buffer_does_not_create_a_duplicate() {
+    fn same_buffer_reference_uses_an_independent_pane_without_repeated_duplicates() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -56591,10 +56600,24 @@ mod tests {
             "same manuscript buffer".into(),
         );
 
-        assert_eq!(state.pane_states.panes.len(), 1);
-        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(state.pane_states.panes.len(), 2);
+        let reference_pane = state.pane_states.focused_id;
+        assert_ne!(reference_pane, 1);
         assert_eq!(
-            state.pane_states.get(1).unwrap().source_key,
+            state.pane_states.get(reference_pane).unwrap().source_key,
+            original_source
+        );
+
+        state.open_reference_buffer(
+            format!("scene:{scene}"),
+            Some(scene),
+            "Draft".into(),
+            "same manuscript buffer".into(),
+        );
+        assert_eq!(state.pane_states.panes.len(), 2);
+        assert_eq!(state.pane_states.focused_id, reference_pane);
+        assert_eq!(
+            state.pane_states.get(reference_pane).unwrap().source_key,
             original_source
         );
     }
@@ -56625,6 +56648,98 @@ mod tests {
             command_for_effective_shortcut(&state, copy).map(|command| command.id),
             Some("edit.copy-selection"),
             "editable manuscript text keeps its normal copy command in every pane"
+        );
+    }
+
+    #[test]
+    fn first_registered_external_buffer_stays_read_only_and_supports_internal_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Editor;
+        state.pane_states.get_mut(1).unwrap().source_key =
+            "external-text:/tmp/reference.txt".into();
+        state.editor.seed_loaded_buffer(
+            "external-text:/tmp/reference.txt",
+            vec!["Reference words".into()],
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("external-text:/tmp/reference.txt")
+                .unwrap()
+                .join("\n"),
+            "Reference words"
+        );
+        assert!(state.message.contains("read-only"));
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.clipboard, "Reference words");
+    }
+
+    #[test]
+    fn manuscript_mouse_position_is_resolved_for_any_focused_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.open_reference_buffer(
+            format!("scene:{second}"),
+            Some(second),
+            "Second".into(),
+            "Second scene prose".into(),
+        );
+        let focused = state.focused_pane_id();
+        assert_ne!(focused, 1);
+        let source = format!("scene:{second}");
+        state
+            .editor
+            .seed_loaded_buffer(&source, vec!["Second scene prose".into()]);
+        state.editor.activate(source);
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 120,
+            height: 40,
+        };
+        let rect = state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .rectangles(state.pane_bounds, 18, 6)
+            .into_iter()
+            .find(|(pane_id, _)| *pane_id == focused)
+            .unwrap()
+            .1;
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: rect.x.saturating_add(7),
+            row: rect.y.saturating_add(1),
+            modifiers: KeyModifiers::NONE,
+        };
+        handle_author_mouse(&mut state, mouse).unwrap();
+        assert_eq!(
+            state.pane_states.get(focused).unwrap().cursor,
+            (0, 4),
+            "mouse clicks must place the cursor in a manuscript buffer hosted outside pane 1"
         );
     }
 

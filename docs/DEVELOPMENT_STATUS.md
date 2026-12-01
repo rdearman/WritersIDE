@@ -5614,3 +5614,24 @@ denied, formatting and diff check pass. This small post-Alpha-71 correction is
 not in the frozen bundle; it is not a claim of full #79 completion. GitHub
 issue-comment updates are currently blocked by `gh api` failing to connect to
 api.github.com.
+
+## 1 December 2026 — pane-neutral editor/reference input routing
+
+Removed pane-1 gates from editor mouse-position mapping, external-reference
+keyboard/mouse routing, and editor PageUp/PageDown handling. A read-only external
+buffer is now routed before the unattached-editor guard, so placing it in any
+pane does not accidentally enable manuscript editing. The unattached-editor
+safeguard now applies only to the unattached `manuscript-editor`/`empty-editor`
+buffers; scratch and registered view buffers keep their intended interaction.
+
+The first full run exposed four regressions: matching a reference against every
+pane collapsed the intentional second view of the same manuscript buffer, and
+a too-broad unattached guard swallowed Enter on Compile Results. The corrected
+reuse rule creates one shared-buffer view from the current document, reuses an
+existing non-current view, and keeps repeated opens from adding duplicates; the
+unattached guard is scoped by source identity. All four failures now pass. Full
+terminal suite: 443 passed, 0 failed (244.30s). Production external-reference /
+clipboard workflow: 1/1 passed (30.63s). Three-pane author restructure/edit /
+clipboard/save/reopen PTY: 1/1 passed (76.45s). Terminal Clippy with warnings
+denied, formatting and diff checks pass. Human UAT remains pending; Alpha UAT 71
+is frozen before this checkpoint.
