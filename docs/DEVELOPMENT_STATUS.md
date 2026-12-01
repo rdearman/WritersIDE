@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 cumulative regression checkpoint at `971d41e`
+
+After the named-layout restoration, Return to Writing, sole-pane focus/render,
+and registry-based secondary-focus increments, the complete terminal unit
+suite passes: 447 passed, 0 failed, 0 ignored (264.83s). Production PTY
+authoring journeys pass for the three-pane outline/editor/clipboard/save/reopen
+workflow (79.11s) and independent pane buffers with external-reference focus
+(30.96s). Formatting and warnings-denied terminal Clippy also pass. No
+production PTY suite beyond these targeted workflows was run; human UAT
+remains required and #79 is not complete.
+
 ## #79 secondary focus resolved through the pane registry
 
 The legacy secondary-focus route no longer selects a view by indexing the
