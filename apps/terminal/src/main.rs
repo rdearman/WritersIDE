@@ -16852,26 +16852,44 @@ impl AppState {
         };
         self.focus_manual_pane(ids[next]);
     }
-    fn move_focused_secondary_index(&mut self, later: bool) -> bool {
-        let len = self.pane_states.additional().len();
-        if len < 2 {
+    fn move_focused_peer_order(&mut self, later: bool) -> bool {
+        let focused_id = self.pane_states.focused_id;
+        let peers = self.pane_states.additional();
+        let Some(current_peer_index) = peers.iter().position(|pane| pane.pane_id == focused_id)
+        else {
+            return false;
+        };
+        if (later && current_peer_index + 1 >= peers.len()) || (!later && current_peer_index == 0) {
             return false;
         }
         let target = if later {
-            self.pane_states
-                .focused_additional_index()
-                .saturating_add(1)
+            current_peer_index.saturating_add(1)
         } else {
-            self.pane_states
-                .focused_additional_index()
-                .saturating_sub(1)
+            current_peer_index.saturating_sub(1)
         };
-        if target >= len || target == self.pane_states.focused_additional_index() {
+        let Some(target_id) = peers.get(target).map(|pane| pane.pane_id) else {
             return false;
-        }
-        let current = self.pane_states.focused_additional_index();
-        self.pane_states.additional_mut().swap(current, target);
-        let _ = self.pane_states.select_additional_index(target);
+        };
+        let Some(current_position) = self
+            .pane_states
+            .panes
+            .iter()
+            .position(|pane| pane.pane_id == focused_id)
+        else {
+            return false;
+        };
+        let Some(target_position) = self
+            .pane_states
+            .panes
+            .iter()
+            .position(|pane| pane.pane_id == target_id)
+        else {
+            return false;
+        };
+        self.pane_states
+            .panes
+            .swap(current_position, target_position);
+        self.pane_states.preferred_other_pane_id = Some(target_id);
         true
     }
     fn follow_active_scene_card(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -27685,14 +27703,14 @@ impl AppState {
             self.cycle_reference(false);
             self.message = "Previous reference buffer".into();
         } else if cmd == "reference-move-earlier" {
-            self.message = if self.move_focused_secondary_index(false) {
+            self.message = if self.move_focused_peer_order(false) {
                 "Reference pane moved earlier in the split order".into()
             } else {
                 "Reference pane is already first".into()
             };
             self.save_session()?;
         } else if cmd == "reference-move-later" {
-            self.message = if self.move_focused_secondary_index(true) {
+            self.message = if self.move_focused_peer_order(true) {
                 "Reference pane moved later in the split order".into()
             } else {
                 "Reference pane is already last".into()
@@ -56011,12 +56029,18 @@ mod tests {
             .unwrap();
         state.pane_states.additional_mut()[1].scroll = 2;
         state.pane_states.additional_mut()[1].cursor = (2, 4);
+        state.pane_states.get_mut(1).unwrap().pane_id = 17;
+        state.pane_states.get_mut(2).unwrap().pane_id = 23;
+        state.pane_states.get_mut(3).unwrap().pane_id = 31;
+        state.pane_states.focused_id = 31;
+        state.pane_states.preferred_other_pane_id = Some(31);
         assert_eq!(state.pane_states.focused_additional_index(), 1);
 
         state
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
         assert_eq!(state.pane_states.focused_additional_index(), 0);
+        assert_eq!(state.pane_states.focused_id, 31);
         assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
         assert_eq!(state.pane_states.additional()[1].scene_id, Some(first));
         assert_eq!(state.pane_states.additional()[0].scroll, 2);
@@ -56046,6 +56070,7 @@ mod tests {
             .execute_legacy_palette_command("reference-move-later")
             .unwrap();
         assert_eq!(restored.pane_states.focused_additional_index(), 1);
+        assert_eq!(restored.pane_states.focused_id, 31);
         assert_eq!(restored.pane_states.additional()[1].scene_id, Some(second));
     }
 

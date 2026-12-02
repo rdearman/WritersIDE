@@ -65,6 +65,18 @@ content all update.
 Verification: new root-reordered regression and existing follow/pin/session
 test pass; warnings-denied Clippy, formatting and diff checks pass.
 
+## #79 peer reordering resolves the focused pane by stable identity
+
+The reference-pane reorder action no longer maps the focused view through
+`focused_additional_index()` and then mutates a positional slice. It resolves
+the focused and adjacent peer IDs, then swaps their registry positions while
+keeping the focused stable identity unchanged. The regression remaps the root
+and both reference identities to 17, 23 and 31, then verifies reordered view
+state and session restoration.
+
+Verification: reorder/restore regression passes; warnings-denied Clippy and
+formatting pass.
+
 ## #79 session restoration now selects the saved root by stable identity
 
 New-format restoration no longer treats pane ID 1 as the root pane. It
