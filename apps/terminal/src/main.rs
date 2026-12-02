@@ -11071,15 +11071,22 @@ impl AppState {
         {
             match self.app.load_assembly_draft(id) {
                 Ok(draft) => {
-                    self.editor.replace_active(
-                        format_assembly_draft(&draft)
+                    let buffer_key = format!("assembly-draft:{id}");
+                    if !self
+                        .editor
+                        .get_buffer(&buffer_key)
+                        .is_some_and(|buffer| buffer.dirty)
+                    {
+                        let mut lines = format_assembly_draft(&draft)
                             .lines()
                             .map(str::to_owned)
-                            .collect(),
-                    );
-                    if self.editor.is_empty() {
-                        self.editor.push(String::new());
+                            .collect::<Vec<_>>();
+                        if lines.is_empty() {
+                            lines.push(String::new());
+                        }
+                        self.editor.seed_loaded_buffer(buffer_key.clone(), lines);
                     }
+                    self.editor.activate(buffer_key);
                     self.set_focused_assembly_draft_identity(Some(id));
                     self.set_focused_pane_source_key(format!("assembly-draft:{id}"));
                     let title = self.assembly_title(draft.assembly_id);
@@ -60222,6 +60229,15 @@ mod tests {
                 .unwrap()
                 .join("\n")
                 .contains("The cat waits.")
+        );
+
+        state.save_session().unwrap();
+        state.open_scene(scene).unwrap();
+        state.restore_session().unwrap();
+        assert_eq!(state.editor.active_id(), assembly_buffer);
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().join("\n"),
+            "The cat waits."
         );
 
         state

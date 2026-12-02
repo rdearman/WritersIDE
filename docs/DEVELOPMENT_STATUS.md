@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 assembly draft session restore reactivates its keyed buffer
+
+Session restoration now reloads an assembly draft into its own stable
+`assembly-draft:<id>` buffer instead of replacing whichever document buffer was
+active during restore. Existing dirty assembly text is preserved if restoring
+within a live session. The assembly isolation regression now saves a session,
+switches back to its scene, restores the session and verifies the manuscript
+buffer remains unchanged.
+
+Verification: assembly open/restore/unsaved-retention and assembly search
+regressions pass; warnings-denied Clippy and formatting pass. The complete
+terminal unit suite passed 453/453 at `57f6c39`, before this follow-up change.
+Human acceptance remains pending.
+
 ## #79 assembly drafts receive independent document buffers
 
 Opening an assembly draft previously replaced whichever buffer happened to be
