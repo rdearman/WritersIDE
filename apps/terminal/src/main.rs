@@ -15174,46 +15174,49 @@ impl AppState {
         if self.pane_layout.is_some() {
             return Ok(());
         }
+        let assignments = self
+            .pane_states
+            .panes
+            .iter()
+            .map(|pane| (pane.pane_id, pane.layout_id.unwrap_or(pane.pane_id)))
+            .collect::<Vec<_>>();
+        let Some((_, root_layout_id)) = assignments.first().copied() else {
+            return Err("cannot build a pane layout without a registered pane".into());
+        };
         let mut layout = pane_layout::PaneLayout::default();
-        let mut assignments = Vec::with_capacity(self.pane_states.additional().len());
-        for pane in self.pane_states.additional() {
+        if root_layout_id != 1 {
+            layout.remap_panes(&[(1, root_layout_id)])?;
+        }
+        for (_, pane_id) in assignments.iter().skip(1).copied() {
             let rect = layout
                 .rectangles(self.pane_bounds, 18, 6)
                 .into_iter()
                 .find(|(id, _)| *id == layout.focused())
                 .map(|(_, rect)| rect)
                 .unwrap_or(self.pane_bounds);
-            let id = pane.pane_id;
             layout.split_with_existing_id(
                 pane_layout::Orientation::Vertical,
                 5_000,
                 rect,
                 18,
                 6,
-                id,
+                pane_id,
             )?;
-            assignments.push((pane.source_key.clone(), id));
         }
-        for (source_key, id) in assignments {
-            if let Some(pane) = self
+        for (pane_id, layout_id) in assignments {
+            let pane = self
                 .pane_states
-                .additional_mut()
-                .iter_mut()
-                .find(|pane| pane.source_key == source_key && pane.layout_id.is_none())
-            {
-                pane.layout_id = Some(id);
-            }
+                .get_mut(pane_id)
+                .ok_or_else(|| format!("Pane {pane_id} disappeared while creating a layout"))?;
+            pane.layout_id = Some(layout_id);
         }
-        if self.pane_states.focused_id != 1
-            && let Some(id) = self
-                .pane_states
-                .additional()
-                .get(self.pane_states.focused_additional_index())
-                .and_then(|pane| pane.layout_id)
-        {
-            layout.focus(id)?;
-        } else {
-            layout.focus(1)?;
+        let focused_layout_id = self
+            .pane_states
+            .get(self.pane_states.focused_id)
+            .and_then(|pane| pane.layout_id)
+            .unwrap_or(root_layout_id);
+        if layout.panes().contains(&focused_layout_id) {
+            layout.focus(focused_layout_id)?;
         }
         self.pane_layout = Some(layout);
         Ok(())
@@ -57213,6 +57216,34 @@ mod tests {
             state.pane_states.for_layout(secondary_id).unwrap().pane_id,
             23
         );
+    }
+
+    #[test]
+    fn legacy_reference_views_promote_to_layout_by_stable_pane_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let root = state.pane_states.get_mut(1).unwrap();
+        root.pane_id = 17;
+        root.layout_id = Some(7);
+
+        let mut outline = PaneState::primary();
+        outline.pane_id = 23;
+        outline.layout_id = Some(9);
+        outline.workspace = Workspace::Outline;
+        outline.source_key = "outline:project".into();
+        outline.title = "Outline".into();
+        state.pane_states.push(outline);
+        state.pane_states.focused_id = 23;
+
+        state.ensure_manual_pane_layout().unwrap();
+
+        let layout = state.pane_layout.as_ref().unwrap();
+        assert_eq!(layout.panes(), [7, 9]);
+        assert_eq!(layout.focused(), 9);
+        assert_eq!(state.pane_states.focused_id, 23);
+        assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(7));
+        assert_eq!(state.pane_states.get(23).unwrap().layout_id, Some(9));
     }
 
     #[test]

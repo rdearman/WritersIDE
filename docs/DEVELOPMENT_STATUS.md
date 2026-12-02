@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## #79 legacy pane promotion uses stable registry identities
+
+`ensure_manual_pane_layout` now seeds layout construction from the first
+registered view's stable/layout identity, adds every other registered view by
+its identity, and restores focus by the focused pane's layout leaf. It no
+longer indexes `additional()` or assumes pane 1 is the root. Layout assignment
+is by stable pane ID rather than source key, so duplicate views of the same
+source cannot receive another view's layout slot. A regression promotes
+registered IDs 17 and 23 with layout IDs 7 and 9 and verifies the tree and
+focused view.
+
+Validation: pane-focused tests 39/39; complete terminal suite 448/448
+(254.28s); production three-pane authoring PTY pass (78.14s); formatting,
+warnings-denied Clippy and diff checks pass. The separate editor-outline
+bootstrap and legacy session decoder still contain primary-pane assumptions;
+#79 and human acceptance remain open.
+
 ## #79 editor focus follows active buffer identity
 
 The `focus_primary_pane`/`focus_main_editor` routing has been replaced by
