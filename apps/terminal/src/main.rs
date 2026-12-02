@@ -26542,8 +26542,12 @@ impl AppState {
                     "Save the scene before previewing indexed story-bible mentions".into();
                 return Ok(());
             }
+            let scene_buffer = self
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .ok_or("the focused scene buffer is not loaded")?;
             let cursor = u64::try_from(editor_position_byte(
-                &self.editor,
+                scene_buffer.lines(),
                 self.cursor.0,
                 self.cursor.1,
             ))?;
@@ -57734,6 +57738,10 @@ mod tests {
         state.open_scene(scene).unwrap();
         let text = state.editor.join("\n");
         state.cursor = editor_position_from_byte(&text, text.find("Silver Key").unwrap()).unwrap();
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec![String::new()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state
             .execute_legacy_palette_command("mention-preview")
             .unwrap();
