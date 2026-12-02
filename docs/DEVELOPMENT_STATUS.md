@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## #79 pane-count and open-document routing use the full registry
+
+Pane existence/count checks for split promotion, window limits, View-menu
+availability, swap actions, editor split geometry and contextual pane hints
+now use the complete registry instead of inferring pane count from
+`additional()`. The open-scenes scope and tutorial Outline-presence check also
+inspect all registered panes directly, so scene/workspace discovery no longer
+depends on a privileged root-plus-secondary slice.
+
+Verification: recursive split/close/restore, single-pane number focus,
+Return-to-Writing identity and Switch View restoration regressions pass;
+warnings-denied Clippy and formatting pass. Human acceptance remains pending.
+
 ## #79 no-layout reference rendering resolves focused panes by identity
 
 The no-layout editor renderer now loads a maximized or compact focused view

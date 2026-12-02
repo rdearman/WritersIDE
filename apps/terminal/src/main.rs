@@ -13952,7 +13952,7 @@ impl AppState {
             }
             open_ids.extend(
                 self.pane_states
-                    .additional()
+                    .panes
                     .iter()
                     .filter_map(|pane| pane.scene_id),
             );
@@ -15297,7 +15297,7 @@ impl AppState {
         // Reference panes are also application panes. Promote the legacy
         // reference-only collection to the shared layout before cycling so
         // next/previous always traverses the manuscript editor as well.
-        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
+        if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
         if let Some(layout) = self.pane_layout.as_mut() {
@@ -15325,7 +15325,7 @@ impl AppState {
             self.message = "Focused pane 1 · manuscript".into();
             return Ok(());
         }
-        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
+        if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
         let Some(layout) = self.pane_layout.as_mut() else {
@@ -20253,7 +20253,7 @@ impl AppState {
                 self.switch(Workspace::Editor);
                 if !self
                     .pane_states
-                    .additional()
+                    .panes
                     .iter()
                     .any(|pane| pane.source_key == "outline:project")
                 {
@@ -20611,8 +20611,8 @@ impl AppState {
         }
         if menu_index == VIEW_MENU_INDEX {
             let editor = self.workspace == Workspace::Editor;
-            let has_references = !self.pane_states.additional().is_empty();
-            let multiple_references = self.pane_states.additional().len() > 1;
+            let has_references = self.pane_states.panes.len() > 1;
+            let multiple_references = self.pane_states.panes.len() > 2;
             let multiple_windows = self
                 .pane_layout
                 .as_ref()
@@ -20818,9 +20818,7 @@ impl AppState {
         let pane_count = self
             .pane_layout
             .as_ref()
-            .map_or(1 + self.pane_states.additional().len(), |layout| {
-                layout.pane_count()
-            });
+            .map_or(self.pane_states.panes.len(), |layout| layout.pane_count());
         match spec.id {
             "window.split-side-by-side" | "window.split-top-bottom" if pane_count >= 4 => {
                 return Some("All four visible panes are already in use");
@@ -22563,7 +22561,7 @@ impl AppState {
         &mut self,
         workspace: Workspace,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pane_layout.is_none() && !self.pane_states.additional().is_empty() {
+        if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
         if workspace == self.workspace && workspace != Workspace::Editor {
@@ -27448,7 +27446,7 @@ impl AppState {
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
                 self.pane_states.focused_additional_index() + 1,
-                self.pane_states.additional().len()
+                self.pane_states.panes.len().saturating_sub(1)
             );
         } else if let Some(id) = cmd.strip_prefix("reference-research ") {
             let id = story_core::ResearchId(id.parse()?);
@@ -27464,7 +27462,7 @@ impl AppState {
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
                 self.pane_states.focused_additional_index() + 1,
-                self.pane_states.additional().len()
+                self.pane_states.panes.len().saturating_sub(1)
             );
         } else if let Some(id) = cmd.strip_prefix("reference-character ") {
             let id = story_core::CharacterId(id.parse()?);
@@ -27479,7 +27477,7 @@ impl AppState {
             self.message = format!(
                 "Character reference opened in buffer {} of {}",
                 self.pane_states.focused_additional_index() + 1,
-                self.pane_states.additional().len()
+                self.pane_states.panes.len().saturating_sub(1)
             );
         } else if let Some(id) = cmd.strip_prefix("reference-location ") {
             let id = story_core::LocationId(id.parse()?);
@@ -27494,7 +27492,7 @@ impl AppState {
             self.message = format!(
                 "Location reference opened in buffer {} of {}",
                 self.pane_states.focused_additional_index() + 1,
-                self.pane_states.additional().len()
+                self.pane_states.panes.len().saturating_sub(1)
             );
         } else if let Some(id) = cmd.strip_prefix("reference-plotline ") {
             let id = story_core::PlotlineId(id.parse()?);
@@ -27745,7 +27743,7 @@ impl AppState {
             };
             self.save_session()?;
         } else if cmd == "window-swap" {
-            if self.pane_states.additional().is_empty() {
+            if self.pane_states.panes.len() <= 1 {
                 return Err("open a reference pane before swapping window sides".into());
             }
             self.reference_swapped = !self.reference_swapped;
@@ -33720,14 +33718,12 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .split(active_workspace_area)
     };
     if s.workspace == Workspace::Editor {
-        let mut editor_area = if s.editor_focus_mode
-            || s.pane_layout.is_some()
-            || s.pane_states.additional().is_empty()
-        {
-            rows[1]
-        } else {
-            body[1]
-        };
+        let mut editor_area =
+            if s.editor_focus_mode || s.pane_layout.is_some() || s.pane_states.panes.len() <= 1 {
+                rows[1]
+            } else {
+                body[1]
+            };
         if let Some(layout) = s.pane_layout.clone() {
             if let Some(rect) = layout
                 .rectangles(
@@ -33746,7 +33742,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 editor_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
             }
         } else if !s.editor_focus_mode
-            && !s.pane_states.additional().is_empty()
+            && s.pane_states.panes.len() > 1
             && !s.secondary_panes_hidden
             && !should_collapse_to_single_pane(editor_area)
         {
@@ -34924,7 +34920,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 workspace_action_hint(s)
             };
-            let pane_hint = if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
+            let pane_hint = if s.pane_states.panes.len() > 1 && !s.secondary_panes_hidden {
                 format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
             } else {
                 pane_hint
@@ -35136,7 +35132,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 workspace_action_hint(s)
             };
-            let pane_hint = if !s.pane_states.additional().is_empty() && !s.secondary_panes_hidden {
+            let pane_hint = if s.pane_states.panes.len() > 1 && !s.secondary_panes_hidden {
                 format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
             } else {
                 pane_hint
@@ -45022,7 +45018,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.workspace == Workspace::Editor
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && k.code == KeyCode::Tab
-        && !s.pane_states.additional().is_empty()
+        && s.pane_states.panes.len() > 1
         && !s.secondary_panes_hidden
     {
         s.toggle_reference_focus();
@@ -45036,7 +45032,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.workspace == Workspace::Editor
         && !s.secondary_panes_hidden
-        && !s.pane_states.additional().is_empty()
+        && s.pane_states.panes.len() > 1
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
