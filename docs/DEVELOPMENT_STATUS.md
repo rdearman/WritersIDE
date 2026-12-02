@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 selection and destructive commands use focused buffer identity
+
+Sentence/word/paragraph selection, Select All, sentence deletion, adjacent
+paragraph joining, duplication, selection-spacing deletion, and undoable text
+insertion now derive text and byte ranges from the focused registered buffer.
+Failed selection deletion and insertion rollback remove undo snapshots from
+that same document rather than the active-buffer facade.
+
+A stale-active-ID regression verifies sentence deletion and Select All against
+the focused scene while leaving an unrelated scratch buffer unchanged. The
+terminal unit suite passed (474/474, 255.94s); the production Edit-menu PTY
+passed (1/1, 11.45s); warnings-denied Clippy, formatting, and `git diff
+--check` passed.
+
 ## #79 text transformation ranges target the focused buffer
 
 Editor operation-range calculation, paragraph indentation, reflow, case

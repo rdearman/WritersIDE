@@ -31089,11 +31089,28 @@ impl AppState {
         self.insert_text_direct_undoably(text, success)
     }
     fn insert_text_direct_undoably(&mut self, text: &str, success: &str) -> bool {
-        let before = self.editor.join("\n");
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return false;
+        };
+        let Some(before) = self
+            .editor
+            .get_buffer(&buffer_id)
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            self.message = "Focused document buffer is unavailable".into();
+            return false;
+        };
         self.push_undo();
         self.paste_text(text);
-        if self.editor.join("\n") == before {
-            self.editor.undo_stack.pop();
+        let after = self
+            .editor
+            .get_buffer(&buffer_id)
+            .map(|buffer| buffer.lines().join("\n"));
+        if after.as_deref() == Some(&before) {
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                buffer.undo_stack.pop();
+            }
             self.message = "Text could not be inserted at the current editing position".into();
             false
         } else {
@@ -31201,11 +31218,17 @@ impl AppState {
             self.message = "Select manuscript text before deleting".into();
             return;
         }
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         self.push_undo();
         if self.delete_selection() {
             self.message = "Selection deleted · Undo restores it".into();
         } else {
-            self.editor.undo_stack.pop();
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                buffer.undo_stack.pop();
+            }
             self.message = "Selection is outside the active editing range".into();
         }
     }
@@ -31213,9 +31236,14 @@ impl AppState {
         let Some((selection_start, selection_end)) = self.selection_bounds() else {
             return;
         };
-        let source = self.editor.join("\n");
-        let mut start = editor_position_byte(&self.editor, selection_start.0, selection_start.1);
-        let mut end = editor_position_byte(&self.editor, selection_end.0, selection_end.1);
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
+        let mut start = editor_position_byte(lines, selection_start.0, selection_start.1);
+        let mut end = editor_position_byte(lines, selection_end.0, selection_end.1);
         if paragraph {
             if source
                 .get(end..)
@@ -31273,7 +31301,13 @@ impl AppState {
             self.message = "Selected all text in the read-only reference".into();
             return;
         }
-        let text = self.editor.join("\n");
+        let Some(text) = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         let (start, end) = self
             .narrowed_passage
             .filter(|(start, end)| {
@@ -31300,8 +31334,13 @@ impl AppState {
         }
     }
     fn delete_sentence_at_cursor(&mut self) {
-        let source = self.editor.join("\n");
-        let cursor = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines().to_vec();
+        let source = lines.join("\n");
+        let cursor = editor_position_byte(&lines, self.cursor.0, self.cursor.1);
         let ranges = editor_sentence_ranges(&source);
         let Some(range) = ranges
             .iter()
@@ -31323,14 +31362,13 @@ impl AppState {
                 .chars()
                 .any(|character| matches!(character, '.' | '!' | '?' | '…'))
         {
-            let row = self.cursor.0.min(self.editor.len().saturating_sub(1));
-            let line_start = self
-                .editor
+            let row = self.cursor.0.min(lines.len().saturating_sub(1));
+            let line_start = lines
                 .iter()
                 .take(row)
                 .map(|line| line.len() + 1)
                 .sum::<usize>();
-            let line_end = line_start + self.editor[row].len();
+            let line_end = line_start + lines[row].len();
             let (start, end) = if line_end < source.len() {
                 (line_start, line_end + 1)
             } else if line_start > 0 {
@@ -31342,14 +31380,13 @@ impl AppState {
             return;
         }
 
-        let row = self.cursor.0.min(self.editor.len().saturating_sub(1));
-        let line_start = self
-            .editor
+        let row = self.cursor.0.min(lines.len().saturating_sub(1));
+        let line_start = lines
             .iter()
             .take(row)
             .map(|line| line.len() + 1)
             .sum::<usize>();
-        let line_end = line_start + self.editor[row].len();
+        let line_end = line_start + lines[row].len();
         let only_line_content = source[line_start..range.start].trim().is_empty()
             && source[range.end..line_end].trim().is_empty();
         if only_line_content {
@@ -31376,7 +31413,13 @@ impl AppState {
         }
     }
     fn join_adjacent_paragraphs(&mut self) {
-        let source = self.editor.join("\n");
+        let Some(source) = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         let (paragraph_start, paragraph_end) = self.current_paragraph_byte_range(&source);
         if paragraph_start == paragraph_end
             || source[paragraph_start..paragraph_end].trim().is_empty()
@@ -31418,12 +31461,17 @@ impl AppState {
     }
 
     fn duplicate_selection_or_paragraph(&mut self) {
-        let source = self.editor.join("\n");
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
         let is_selection = self.selection_bounds().is_some();
         let (start, end) = if let Some((start, end)) = self.selection_bounds() {
             (
-                editor_position_byte(&self.editor, start.0, start.1),
-                editor_position_byte(&self.editor, end.0, end.1),
+                editor_position_byte(lines, start.0, start.1),
+                editor_position_byte(lines, end.0, end.1),
             )
         } else {
             self.current_paragraph_byte_range(&source)
@@ -31455,8 +31503,13 @@ impl AppState {
         self.replace_editor_range(end, end, &insertion, label);
     }
     fn select_word_at_cursor(&mut self) {
-        let text = self.editor.join("\n");
-        let cursor = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines();
+        let text = lines.join("\n");
+        let cursor = editor_position_byte(lines, self.cursor.0, self.cursor.1);
         let graphemes = text.grapheme_indices(true).collect::<Vec<_>>();
         let is_word = graphemes
             .iter()
@@ -31494,8 +31547,13 @@ impl AppState {
         self.select_editor_byte_range(start, end, "Selected word");
     }
     fn select_sentence_at_cursor(&mut self) {
-        let text = self.editor.join("\n");
-        let cursor = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines();
+        let text = lines.join("\n");
+        let cursor = editor_position_byte(lines, self.cursor.0, self.cursor.1);
         let ranges = editor_sentence_ranges(&text);
         let selected = ranges
             .iter()
@@ -31510,31 +31568,42 @@ impl AppState {
         self.select_editor_byte_range(range.start, range.end, "Selected sentence");
     }
     fn select_paragraph_at_cursor(&mut self) {
-        if self.editor.is_empty() {
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines();
+        if lines.is_empty() {
             self.editor_selection = None;
             self.message = "The current manuscript document is empty".into();
             return;
         }
-        let row = self.cursor.0.min(self.editor.len() - 1);
-        if self.editor[row].trim().is_empty() {
+        let row = self.cursor.0.min(lines.len() - 1);
+        if lines[row].trim().is_empty() {
             self.editor_selection = None;
             self.message = "Place the cursor in a non-empty paragraph first".into();
             return;
         }
         let mut first = row;
-        while first > 0 && !self.editor[first - 1].trim().is_empty() {
+        while first > 0 && !lines[first - 1].trim().is_empty() {
             first -= 1;
         }
         let mut last = row;
-        while last + 1 < self.editor.len() && !self.editor[last + 1].trim().is_empty() {
+        while last + 1 < lines.len() && !lines[last + 1].trim().is_empty() {
             last += 1;
         }
-        let start = editor_position_byte(&self.editor, first, 0);
-        let end = editor_position_byte(&self.editor, last, grapheme_count(&self.editor[last]));
+        let start = editor_position_byte(lines, first, 0);
+        let end = editor_position_byte(lines, last, grapheme_count(&lines[last]));
         self.select_editor_byte_range(start, end, "Selected paragraph");
     }
     fn select_editor_byte_range(&mut self, start: usize, end: usize, label: &str) {
-        let text = self.editor.join("\n");
+        let Some(text) = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         if start >= end
             || end > text.len()
             || !text.is_char_boundary(start)
@@ -60001,6 +60070,42 @@ mod tests {
                 .join("\n"),
             format!("{indent}ALPHA beta")
         );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn sentence_and_select_all_commands_use_focused_buffer_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "First sentence. Second sentence.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.cursor = (0, 2);
+        state.delete_sentence_at_cursor();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "Second sentence."
+        );
+        state.cursor = (0, 0);
+        state.select_all_text();
+        assert_eq!(state.selected_text().as_deref(), Some("Second sentence."));
         let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
         assert_eq!(unrelated.lines(), ["Other text"]);
         assert!(!unrelated.dirty);
