@@ -16871,12 +16871,23 @@ impl AppState {
     }
     fn move_focused_peer_order(&mut self, later: bool) -> bool {
         let focused_id = self.pane_states.focused_id;
-        let peers = self.pane_states.additional();
-        let Some(current_peer_index) = peers.iter().position(|pane| pane.pane_id == focused_id)
+        let Some(root_id) = self.pane_states.panes.first().map(|pane| pane.pane_id) else {
+            return false;
+        };
+        let peer_ids = self
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| pane.pane_id != root_id)
+            .map(|pane| pane.pane_id)
+            .collect::<Vec<_>>();
+        let Some(current_peer_index) = peer_ids.iter().position(|pane_id| *pane_id == focused_id)
         else {
             return false;
         };
-        if (later && current_peer_index + 1 >= peers.len()) || (!later && current_peer_index == 0) {
+        if (later && current_peer_index + 1 >= peer_ids.len())
+            || (!later && current_peer_index == 0)
+        {
             return false;
         }
         let target = if later {
@@ -16884,7 +16895,7 @@ impl AppState {
         } else {
             current_peer_index.saturating_sub(1)
         };
-        let Some(target_id) = peers.get(target).map(|pane| pane.pane_id) else {
+        let Some(target_id) = peer_ids.get(target).copied() else {
             return false;
         };
         let Some(current_position) = self

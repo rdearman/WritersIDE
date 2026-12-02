@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 peer ordering derives its IDs from the complete pane registry
+
+The peer-order command now derives candidate peer IDs by filtering the
+registered pane collection against the registered root identity. It no longer
+depends on the `additional()` slice to find the focused peer or its neighbor;
+the actual swap still resolves both identities back into the registry and
+preserves focused identity.
+
+Verification: the remapped-root reorder/state/session regression passes;
+warnings-denied Clippy and formatting pass. Human acceptance remains pending.
+
 ## #79 legacy session restoration resolves peers by registered identity
 
 The no-layout legacy-session restore path now identifies the root from the
