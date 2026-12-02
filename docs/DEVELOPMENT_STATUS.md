@@ -1,5 +1,24 @@
 # Writer's IDE Development Status
 
+## #79 authoring reads, navigation and replacement use document identity
+
+Word counts, Find results, editor-location bookmarks and search-match cursor
+movement now resolve the registered scene buffer instead of assuming the active
+buffer facade belongs to the focused document. Search includes the in-memory
+text of any loaded scene, while an open assembly draft retains precedence for
+its own search scope. Multi-scene replacement refuses to proceed when any
+target scene buffer is dirty, validates the preview against both live buffer
+text and its saved hash, and refreshes each already-loaded affected document by
+identity. Single-scene replacement updates only its keyed scene buffer.
+
+Regressions place unrelated scratch text in the active facade while the focused
+scene remains dirty, verify the word count, search hit, selection and cursor
+remain tied to the scene, and confirm hidden dirty scene text blocks a
+multi-scene replacement without changing either file. The terminal unit suite
+passed 463/463 (251.78s); the production PTY Unicode-search navigation test
+passed, as did the unsaved assembly search test, formatting, and warnings-denied
+Clippy. Human acceptance remains pending; #79 remains open.
+
 ## #79 assembly and scratch Save paths use pane source identity
 
 Saving an assembly draft now reads and clears dirty state on its
@@ -6237,6 +6256,6 @@ scene is persisted when another pane is closed. Pane closure and tutorial
 transition tests pass. The full run at 5e74e36 finished with 459 passed and
 1 failed (246.89s): one test still expected the former “Save the manuscript
 buffer” wording after the preflight message was deliberately broadened. That
-assertion has been updated. The run did not include the later hidden-scratch
-reporting, pane-close, or tutorial transition changes; a full run for the
-current tree is still needed.
+assertion has been updated. The full terminal unit suite on 762aa1a passed
+462/462 (246.97s). The subsequent 463-test result is recorded in the focused
+buffer-ownership entry above.

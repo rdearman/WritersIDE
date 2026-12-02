@@ -40,7 +40,7 @@ pub mod onboarding;
 pub mod pane_layout;
 mod pane_registry;
 
-use pane_registry::{DocumentBuffers, PaneOwnership, PaneState, PaneStates};
+use pane_registry::{DocumentBuffer, DocumentBuffers, PaneOwnership, PaneState, PaneStates};
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
 type OutlineMoveDestinations = Vec<(Option<NodeId>, String)>;
@@ -13893,10 +13893,9 @@ impl AppState {
         scene_id: Option<SceneId>,
     ) -> Result<u32, Box<dyn std::error::Error>> {
         if let Some(scene_id) = scene_id {
-            let text = if self.focused_scene_id() == Some(scene_id) {
-                self.editor.join("\n")
-            } else {
-                self.app.load_scene_text(scene_id)?.0
+            let text = match self.editor.get_buffer(&format!("scene:{scene_id}")) {
+                Some(buffer) => buffer.join("\n"),
+                None => self.app.load_scene_text(scene_id)?.0,
             };
             return Ok(self.count_words_for_scene(&text, Some(scene_id)));
         }
@@ -13905,9 +13904,11 @@ impl AppState {
             && let Some(row) = self.scenes.iter().find(|row| row.0 == scene_id)
         {
             total = total.saturating_sub(u64::from(row.3));
-            total = total.saturating_add(u64::from(
-                self.count_words_for_project(&self.editor.join("\n")),
-            ));
+            let text = match self.focused_registered_buffer() {
+                Some(buffer) => buffer.join("\n"),
+                None => self.app.load_scene_text(scene_id)?.0,
+            };
+            total = total.saturating_add(u64::from(self.count_words_for_project(&text)));
         }
         Ok(total.min(u64::from(u32::MAX)) as u32)
     }
@@ -14068,7 +14069,7 @@ impl AppState {
         self.record_tutorial_action("search");
         self.search_location_index = self.search_locations.len().saturating_sub(1);
         let (scene, title) = &found[0];
-        if self.editor.dirty && self.focused_scene_id() != Some(*scene) {
+        if self.focused_pane_buffer_is_dirty() && self.focused_scene_id() != Some(*scene) {
             self.message = format!(
                 "{} matches found; save the current scene before navigating to {title}",
                 self.search_locations.len()
@@ -14173,7 +14174,7 @@ impl AppState {
         Ok(())
     }
     fn remember_editor_location(&mut self) {
-        if self.editor.dirty {
+        if self.focused_pane_buffer_is_dirty() {
             return;
         }
         let Some(bookmark) = self.editor_bookmark_at_cursor() else {
@@ -14184,8 +14185,9 @@ impl AppState {
     }
     fn editor_bookmark_at_cursor(&self) -> Option<EditorBookmark> {
         let scene_id = self.focused_scene_id()?;
-        let offset = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
-        let text = self.editor.join("\n");
+        let buffer = self.focused_registered_buffer()?;
+        let offset = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+        let text = buffer.join("\n");
         let line_end = text[offset..]
             .find('\n')
             .map_or(text.len(), |position| offset + position);
@@ -14244,7 +14246,7 @@ impl AppState {
             self.message = "No previous manuscript position".into();
             return Ok(());
         };
-        if self.editor.dirty {
+        if self.focused_pane_buffer_is_dirty() {
             self.message =
                 "Save the current manuscript before returning to the previous position".into();
             return Ok(());
@@ -14267,7 +14269,7 @@ impl AppState {
             self.message = "No next manuscript position".into();
             return Ok(());
         };
-        if self.editor.dirty {
+        if self.focused_pane_buffer_is_dirty() {
             self.message =
                 "Save the current manuscript before returning to the next position".into();
             return Ok(());
@@ -14699,24 +14701,31 @@ impl AppState {
         scene: SceneId,
         scope: &str,
     ) -> Result<(String, String), Box<dyn std::error::Error>> {
-        if self.focused_scene_id() == Some(scene) {
-            return Ok((self.editor.join("\n"), self.editor.saved_hash.clone()));
-        }
         if scope == "open"
             && let Some(draft_id) = self.focused_assembly_draft_id()
         {
             let draft = self.app.load_assembly_draft(draft_id)?;
+            let buffer = self
+                .editor
+                .get_buffer(&format!("assembly-draft:{draft_id}"))
+                .ok_or("open assembly buffer is not loaded")?;
             let item = draft
                 .items
                 .iter()
                 .find(|item| item.scene_id == scene)
                 .ok_or("open assembly buffer no longer contains this scene")?;
-            let edited = parse_assembly_draft(&draft, &self.editor.join("\n"))?
+            let edited = parse_assembly_draft(&draft, &buffer.join("\n"))?
                 .into_iter()
                 .find(|(scene_id, _)| *scene_id == scene)
                 .ok_or("open assembly buffer scene marker is missing")?
                 .1;
             return Ok((edited, item.expected_hash.clone()));
+        }
+        if let Some(buffer) = self.editor.get_buffer(&format!("scene:{scene}")) {
+            return Ok((buffer.join("\n"), buffer.saved_hash.clone()));
+        }
+        if self.focused_scene_id() == Some(scene) {
+            return Ok(self.app.load_scene_text(scene)?);
         }
         Ok(self.app.load_scene_text(scene)?)
     }
@@ -14965,9 +14974,12 @@ impl AppState {
                 .is_some_and(|identity| identity.starts_with("scratch-buffer:"))
     }
     fn focused_pane_buffer_is_dirty(&self) -> bool {
+        self.focused_registered_buffer()
+            .is_some_and(|buffer| buffer.dirty)
+    }
+    fn focused_registered_buffer(&self) -> Option<&DocumentBuffer> {
         self.pane_buffer_identity(self.focused_pane_id())
             .and_then(|identity| self.editor.get_buffer(identity))
-            .is_some_and(|buffer| buffer.dirty)
     }
     fn revision_scene_buffer_is_dirty(&self) -> bool {
         self.revision_scene
@@ -17469,16 +17481,21 @@ impl AppState {
                 % self.search_locations.len()
         };
         let (scene, start, end) = self.search_locations[index];
-        if self.focused_scene_id() != Some(scene) && self.editor.dirty {
+        if self.focused_scene_id() != Some(scene) && self.focused_pane_buffer_is_dirty() {
             self.message =
                 "Save the dirty scene before navigating to a match in another scene".into();
             return Ok(());
         }
         self.search_location_index = index;
-        if self.focused_scene_id() != Some(scene) {
+        let buffer_key = format!("scene:{scene}");
+        if self.focused_scene_id() != Some(scene) || self.editor.get_buffer(&buffer_key).is_none() {
             self.open_scene(scene)?;
         }
-        let text = self.editor.join("\n");
+        let text = self
+            .editor
+            .get_buffer(&buffer_key)
+            .ok_or("search result scene buffer is not loaded")?
+            .join("\n");
         let (start_row, start_col) = editor_position_from_byte(&text, start)
             .ok_or("match no longer aligns with manuscript UTF-8")?;
         let (end_row, end_col) = editor_position_from_byte(&text, end)
@@ -29289,18 +29306,19 @@ impl AppState {
                 .pending_replace
                 .clone()
                 .ok_or("run replace-preview before replace-apply")?;
-            if self.editor.dirty
-                && self
-                    .focused_scene_id()
-                    .is_some_and(|scene| targets.iter().any(|target| target.scene == scene))
-                && targets.len() > 1
+            if targets.len() > 1
+                && targets.iter().any(|target| {
+                    self.editor
+                        .get_buffer(&format!("scene:{}", target.scene))
+                        .is_some_and(|buffer| buffer.dirty)
+                })
             {
                 return Err(
-                    "save the dirty editor buffer before applying a multi-scene replacement preview"
+                    "save dirty manuscript buffers before applying a multi-scene replacement preview"
                         .into(),
                 );
             }
-            if self.editor.dirty && self.focused_assembly_draft_id().is_some() {
+            if self.focused_pane_buffer_is_dirty() && self.focused_assembly_draft_id().is_some() {
                 return Err(
                     "save the dirty assembly buffer before applying a replacement preview".into(),
                 );
@@ -29324,31 +29342,25 @@ impl AppState {
                 }
             }
             for target in &targets {
-                if self.focused_scene_id() == Some(target.scene) {
-                    if self.editor.join("\n") != target.original {
-                        return Err(format!(
-                            "replacement preview is stale for {}; preview again",
-                            target.title
-                        )
-                        .into());
-                    }
-                    let (_, disk_hash) = self.app.load_scene_text(target.scene)?;
-                    if disk_hash != target.expected_hash {
-                        return Err(format!(
-                            "saved manuscript changed after preview for {}; preview again",
-                            target.title
-                        )
-                        .into());
-                    }
-                } else {
-                    let (current, hash) = self.app.load_scene_text(target.scene)?;
-                    if current != target.original || hash != target.expected_hash {
-                        return Err(format!(
-                            "manuscript changed after preview for {}; preview again",
-                            target.title
-                        )
-                        .into());
-                    }
+                let buffer_key = format!("scene:{}", target.scene);
+                let current = match self.editor.get_buffer(&buffer_key) {
+                    Some(buffer) => buffer.join("\n"),
+                    None => self.app.load_scene_text(target.scene)?.0,
+                };
+                if current != target.original {
+                    return Err(format!(
+                        "replacement preview is stale for {}; preview again",
+                        target.title
+                    )
+                    .into());
+                }
+                let (_, disk_hash) = self.app.load_scene_text(target.scene)?;
+                if disk_hash != target.expected_hash {
+                    return Err(format!(
+                        "saved manuscript changed after preview for {}; preview again",
+                        target.title
+                    )
+                    .into());
                 }
             }
             let mut prepared = Vec::new();
@@ -29461,20 +29473,16 @@ impl AppState {
                 },
             )?;
             remove_replace_recovery(&recovery_path)?;
-            if let Some(active) = self.focused_scene_id()
-                && let Some((target, hash)) =
-                    applied.iter().find(|(target, _)| target.scene == active)
-            {
-                self.editor
-                    .replace_active(target.proposed.split('\n').map(str::to_owned).collect());
-                if self.editor.is_empty() {
-                    self.editor.push(String::new());
+            for (target, hash) in &applied {
+                let buffer_key = format!("scene:{}", target.scene);
+                if let Some(buffer) = self.editor.get_buffer_mut(&buffer_key) {
+                    buffer.replace_lines(target.proposed.split('\n').map(str::to_owned).collect());
+                    buffer.saved_hash = hash.clone();
+                    buffer.dirty = false;
+                    buffer.undo_stack.clear();
+                    buffer.redo_stack.clear();
                 }
-                self.editor.saved_hash = hash.clone();
-                self.editor.dirty = false;
             }
-            self.editor.undo_stack.clear();
-            self.editor.redo_stack.clear();
             self.pending_replace = None;
             self.message =
                 format!("Applied {replacements} replacement(s) to {changed_files} scene(s)");
@@ -29510,13 +29518,12 @@ impl AppState {
                     changed += 1;
                     replacements += count;
                     if self.focused_scene_id() == Some(record.scene.id) {
-                        self.editor
-                            .replace_active(updated.split('\n').map(str::to_owned).collect());
-                        if self.editor.is_empty() {
-                            self.editor.push(String::new());
-                        }
-                        self.editor.dirty = false;
-                        self.editor.saved_hash = saved_hash;
+                        let buffer_key = format!("scene:{}", record.scene.id);
+                        self.editor.seed_loaded_buffer(
+                            buffer_key.clone(),
+                            updated.split('\n').map(str::to_owned).collect(),
+                        );
+                        self.editor.mark_saved(&buffer_key, saved_hash);
                     }
                 }
             }
@@ -31287,17 +31294,24 @@ impl AppState {
         true
     }
     fn move_cursor(&mut self, row: usize, col: usize, selecting: bool) {
+        let lines = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().to_vec())
+            .unwrap_or_else(|| self.editor.lines().to_vec());
+        if lines.is_empty() {
+            return;
+        }
         if selecting {
             let cursor = self.cursor;
             self.editor_selection.get_or_insert(cursor);
         } else {
             self.editor_selection = None;
         }
-        let row = row.min(self.editor.len().saturating_sub(1));
-        let mut target = (row, col.min(grapheme_count(&self.editor[row])));
+        let row = row.min(lines.len().saturating_sub(1));
+        let mut target = (row, col.min(grapheme_count(&lines[row])));
         if let Some((start, end)) = self.narrowed_passage {
-            let text = self.editor.join("\n");
-            let byte = editor_position_byte(&self.editor, target.0, target.1).clamp(start, end);
+            let text = lines.join("\n");
+            let byte = editor_position_byte(&lines, target.0, target.1).clamp(start, end);
             target = editor_position_from_byte(&text, byte).unwrap_or(self.cursor);
         }
         self.cursor = target;
@@ -52454,8 +52468,12 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.scenes = vec![(scene, "Scene".into(), SceneStatus::Idea, 0)];
-        state.editor.replace_active(vec!["one two".into()]);
         state.set_focused_scene_identity(scene);
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer(scene_buffer.clone(), vec!["one two".into()]);
+        state.editor.activate(scene_buffer);
         state
             .execute_legacy_palette_command("writing-stats on")
             .unwrap();
@@ -55793,7 +55811,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_scene_replace_requires_dirty_active_buffer_to_be_saved_first() {
+    fn multi_scene_replace_protects_hidden_dirty_scene_buffers() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Replace"), "Replace").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -55804,14 +55822,29 @@ mod tests {
             app.save_scene_text(scene, Some(&hash), "A cat waits.")
                 .unwrap();
         }
-        let saved_hash = app.load_scene_text(first).unwrap().1;
+        let first_hash = app.load_scene_text(first).unwrap().1;
+        let second_hash = app.load_scene_text(second).unwrap().1;
         let mut state = AppState::new(app, default_bindings());
         state.set_focused_scene_identity(first);
+        let first_buffer = format!("scene:{first}");
+        let second_buffer = format!("scene:{second}");
         state
             .editor
-            .replace_active(vec!["A cat waits after an unsaved edit.".into()]);
-        state.editor.saved_hash = saved_hash;
-        state.editor.dirty = true;
+            .seed_loaded_buffer(first_buffer.clone(), vec!["A cat waits.".into()]);
+        state.editor.mark_saved(&first_buffer, first_hash);
+        state.editor.seed_loaded_buffer(
+            second_buffer.clone(),
+            vec!["A cat waits after an unsaved edit.".into()],
+        );
+        {
+            let buffer = state.editor.get_buffer_mut(&second_buffer).unwrap();
+            buffer.saved_hash = second_hash;
+            buffer.dirty = true;
+        }
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["unrelated".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state
             .execute_legacy_palette_command("replace-preview normal all cat => fox")
             .unwrap();
@@ -55820,14 +55853,16 @@ mod tests {
                 .execute_legacy_palette_command("replace-apply")
                 .unwrap_err()
                 .to_string()
-                .contains("save the dirty editor buffer")
+                .contains("save dirty manuscript buffers")
         );
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "A cat waits.");
-        assert!(state.editor.dirty);
+        assert_eq!(state.app.load_scene_text(second).unwrap().0, "A cat waits.");
+        assert!(state.editor.get_buffer(&second_buffer).unwrap().dirty);
         assert_eq!(
-            state.editor.join("\n"),
+            state.editor.get_buffer(&second_buffer).unwrap().join("\n"),
             "A cat waits after an unsaved edit."
         );
+        assert_eq!(state.editor.join("\n"), "unrelated");
     }
 
     #[test]
@@ -55863,7 +55898,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_uses_dirty_active_editor_buffer_and_saves_with_its_expected_hash() {
+    fn replace_uses_dirty_scene_buffer_and_saves_with_its_expected_hash() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Replace"), "Replace").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -55874,11 +55909,20 @@ mod tests {
         let saved_hash = app.load_scene_text(scene).unwrap().1;
         let mut state = AppState::new(app, default_bindings());
         state.set_focused_scene_identity(scene);
+        let scene_buffer = format!("scene:{scene}");
+        state.editor.seed_loaded_buffer(
+            scene_buffer.clone(),
+            vec!["A cat waits, and the new sentence remains.".into()],
+        );
+        {
+            let buffer = state.editor.get_buffer_mut(&scene_buffer).unwrap();
+            buffer.saved_hash = saved_hash;
+            buffer.dirty = true;
+        }
         state
             .editor
-            .replace_active(vec!["A cat waits, and the new sentence remains.".into()]);
-        state.editor.saved_hash = saved_hash;
-        state.editor.dirty = true;
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["unrelated".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state
             .execute_legacy_palette_command("replace normal all cat => fox")
             .unwrap();
@@ -55888,11 +55932,15 @@ mod tests {
             "A fox waits, and the new sentence remains."
         );
         assert_eq!(
-            state.editor.join("\n"),
+            state.editor.get_buffer(&scene_buffer).unwrap().join("\n"),
             "A fox waits, and the new sentence remains."
         );
-        assert!(!state.editor.dirty);
-        assert_ne!(saved, state.editor.join("\n"));
+        assert!(!state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+        assert_eq!(state.editor.join("\n"), "unrelated");
+        assert_ne!(
+            saved,
+            state.editor.get_buffer(&scene_buffer).unwrap().join("\n")
+        );
     }
 
     #[test]
@@ -59836,6 +59884,45 @@ mod tests {
             state.app.load_scene_text(scene).unwrap().0,
             "Ankara and Iskenderun."
         );
+    }
+
+    #[test]
+    fn focused_scene_reads_ignore_the_active_buffer_facade() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "saved prose")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        let buffer = state.editor.get_buffer_mut(&scene_buffer).unwrap();
+        buffer.replace_lines(vec!["unsaved alpha".into()]);
+        buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["x".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        assert_eq!(state.current_writing_words(Some(scene)).unwrap(), 2);
+        assert_eq!(
+            state.editor_bookmark_at_cursor().unwrap().quote,
+            "unsaved alpha"
+        );
+
+        open_find_panel(&mut state, false);
+        state.find_panel.as_mut().unwrap().pattern = "alpha".into();
+        state.run_find_panel_search().unwrap();
+        assert_eq!(state.search_locations.len(), 1);
+        assert_eq!(
+            &state.search_result_rows[0],
+            &format_search_result_row("First", "unsaved alpha", 8)
+        );
+        assert_eq!(state.editor_selection, Some((0, 8)));
+        assert_eq!(state.cursor, (0, 13));
+        assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
     }
 
     #[test]
