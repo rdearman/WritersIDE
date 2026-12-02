@@ -86,6 +86,7 @@ impl std::ops::DerefMut for DocumentBuffer {
 }
 
 impl DocumentBuffers {
+    #[cfg(test)]
     pub(super) fn active_id(&self) -> &str {
         &self.active_id
     }

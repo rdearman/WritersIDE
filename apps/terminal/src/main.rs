@@ -19451,7 +19451,10 @@ impl AppState {
     fn save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some() {
             self.persist_challenge_draft()?;
-            let buffer_id = self.editor.active_id().to_owned();
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("challenge buffer is not loaded")?
+                .to_owned();
             self.editor
                 .get_buffer_mut(&buffer_id)
                 .ok_or("challenge buffer is not loaded")?
@@ -19516,16 +19519,21 @@ impl AppState {
             return Ok(());
         }
         let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
-        let active_buffer_id = self.editor.active_id().to_owned();
-        let active_buffer_dirty = self
-            .editor
-            .get_buffer(&active_buffer_id)
-            .is_some_and(|buffer| buffer.dirty);
-        if active_buffer_dirty && focused_scene.is_none() && focused_content_unit.is_none() {
+        let focused_buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        let focused_buffer_dirty = focused_buffer_id.as_deref().is_some_and(|buffer_id| {
+            self.editor
+                .get_buffer(buffer_id)
+                .is_some_and(|buffer| buffer.dirty)
+        });
+        if focused_buffer_dirty && focused_scene.is_none() && focused_content_unit.is_none() {
             return Err(io::Error::other(
                 "This edited buffer is not attached to a manuscript document. Its text remains open and unsaved; open or create a document before saving.",
             )
             .into());
+        }
+        if focused_scene.is_none() && focused_content_unit.is_none() {
+            self.message = "No manuscript document is selected; focus one before saving.".into();
+            return Ok(());
         }
         if let Some(id) = focused_scene {
             match self.persist_manuscript_buffer(&format!("scene:{id}")) {
@@ -19556,11 +19564,12 @@ impl AppState {
                 Err(error) => self.message = format!("Save conflict/error: {error}"),
             }
         }
-        if !self
-            .editor
-            .get_buffer(&active_buffer_id)
-            .is_some_and(|buffer| buffer.dirty)
-        {
+        let focused_buffer_still_dirty = focused_buffer_id.as_deref().is_some_and(|buffer_id| {
+            self.editor
+                .get_buffer(buffer_id)
+                .is_some_and(|buffer| buffer.dirty)
+        });
+        if !focused_buffer_still_dirty {
             self.refresh()?;
         }
         Ok(())
@@ -59469,6 +59478,45 @@ mod tests {
                 .get_buffer(&format!("scene:{second}"))
                 .unwrap()
                 .dirty
+        );
+    }
+
+    #[test]
+    fn save_from_reference_pane_does_not_follow_dirty_active_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Draft", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.open_reference_buffer(
+            "research:reference".into(),
+            None,
+            "Research".into(),
+            "Reference text".into(),
+        );
+
+        state.save().unwrap();
+
+        assert_eq!(
+            state.message,
+            "No manuscript document is selected; focus one before saving."
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Original");
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty,
+            "saving from another pane must not persist or clear the hidden scene buffer"
         );
     }
 

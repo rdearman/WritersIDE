@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 Save uses the focused pane's registered buffer
+
+Save no longer uses `DocumentBuffers.active_id` to decide whether content is
+dirty, whether the focused buffer is unattached, or whether the workspace
+should refresh. When a reference pane has focus, Save reports that no manuscript
+document is selected and leaves dirty prose in another pane untouched. The
+challenge checkpoint's dirty-state update also resolves the focused registered
+buffer identity. The `active_id()` accessor is now test-only.
+
+The regression verifies Save from a research reference does not persist or
+clear a dirty scene in another pane. Focused-save and timed-challenge tests,
+formatting, and warnings-denied Clippy pass; the full terminal suite passed
+468/468 (249.35s). Human acceptance remains pending; #79 remains open.
+
 ## #79 editor focus follows registered authoring views
 
 `focus_editor_pane` now resolves from the focused registered authoring view or
