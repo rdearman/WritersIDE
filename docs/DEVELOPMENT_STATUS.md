@@ -6193,7 +6193,7 @@ Regressions verify both open dirty scenes are saved before a Git snapshot,
 unresolved hidden dirty text blocks a snapshot, and single-scene/full-project
 restores preserve unrelated scratch content. These four tests, formatting and
 warnings-denied Clippy pass. The full terminal suite at the preceding
-checkpoint passed 456/456 (249.31s). A subsequent full run at fa1f92f is
+checkpoint passed 456/456 (249.31s). A subsequent full run at fa1f92f
 passed 458/458 (280.06s). The follow-up
 scratch-detachment change also passes the full-project restore and scene-removal
 regressions, formatting, and warnings-denied Clippy.
@@ -6231,5 +6231,12 @@ buffer category and keeps its dirty state until the author resolves it. Added
 coverage for hidden scratch buffers and confirmed that Git snapshot creation
 continues to refuse unresolved text. Save All conflict continuation, hidden
 scratch, Git snapshot refusal, and new-project preflight tests pass; formatting
-and terminal Clippy with warnings denied pass. The full run started at 5e74e36
-does not include this follow-up.
+and terminal Clippy with warnings denied pass. Pane closure also saves all dirty
+documents before removing a pane; a regression verifies that a hidden dirty
+scene is persisted when another pane is closed. Pane closure and tutorial
+transition tests pass. The full run at 5e74e36 finished with 459 passed and
+1 failed (246.89s): one test still expected the former “Save the manuscript
+buffer” wording after the preflight message was deliberately broadened. That
+assertion has been updated. The run did not include the later hidden-scratch
+reporting, pane-close, or tutorial transition changes; a full run for the
+current tree is still needed.

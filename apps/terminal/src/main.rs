@@ -12946,7 +12946,7 @@ impl AppState {
                         }
                     }
                     FileBrowserPurpose::BackupProjectArchive => {
-                        if let Err(error) = self.save_all_for_project_operation("Project backup") {
+                        if let Err(error) = self.save_all_before_transition("Project backup") {
                             self.message = format!("Backup not created: {error}");
                             self.file_browser = Some(browser);
                             return Ok(());
@@ -14969,6 +14969,11 @@ impl AppState {
             .and_then(|identity| self.editor.get_buffer(identity))
             .is_some_and(|buffer| buffer.dirty)
     }
+    fn revision_scene_buffer_is_dirty(&self) -> bool {
+        self.revision_scene
+            .and_then(|scene| self.editor.get_buffer(&format!("scene:{scene}")))
+            .is_some_and(|buffer| buffer.dirty)
+    }
     fn focused_pane_is_editable_manuscript_buffer(&self) -> bool {
         self.workspace == Workspace::Editor
             && self
@@ -15392,10 +15397,7 @@ impl AppState {
                 return Ok(());
             }
             if self.editor.has_dirty_buffers() {
-                self.save_all_for_project_operation("Tutorial restart")?;
-                if self.editor.dirty {
-                    return Err("the focused pane could not retain its unsaved buffer".into());
-                }
+                self.save_all_before_transition("Closing pane")?;
             }
             let survivor = self
                 .pane_states
@@ -15434,11 +15436,8 @@ impl AppState {
             .ok_or("the focused window is not registered")?;
         layout.close(closing)?;
         let surviving_focus = layout.focused();
-        if self.editor.dirty {
-            self.save()?;
-            if self.editor.dirty {
-                return Err("the focused pane could not retain its unsaved buffer".into());
-            }
+        if self.editor.has_dirty_buffers() {
+            self.save_all_before_transition("Closing pane")?;
         }
         // Activate the survivor before removing the closing pane so the
         // normal focus path can checkpoint its independent cursor and view.
@@ -19646,7 +19645,7 @@ impl AppState {
         }
     }
 
-    fn save_all_for_project_operation(
+    fn save_all_before_transition(
         &mut self,
         operation: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -20191,7 +20190,7 @@ impl AppState {
             });
         if let Some(progress) = progress {
             if self.editor.has_dirty_buffers() {
-                self.save_all_for_project_operation("Leaving the tutorial")?;
+                self.save_all_before_transition("Tutorial restart")?;
             }
             let original = PathBuf::from(progress.return_project);
             if self.app.project_root().canonicalize()? != original.canonicalize()? {
@@ -20296,8 +20295,8 @@ impl AppState {
             self.help_panel = None;
             return Ok(());
         };
-        if self.editor.dirty {
-            self.save()?;
+        if self.editor.has_dirty_buffers() {
+            self.save_all_before_transition("Leaving the tutorial")?;
         }
         let recent_projects_path = self.recent_projects_path.take();
         let switched = self.switch_to_project(
@@ -21289,7 +21288,7 @@ impl AppState {
             {
                 Some("Select a scene first")
             }
-            CommandAction::ResolveSaveConflict if !self.editor.dirty => {
+            CommandAction::ResolveSaveConflict if !self.focused_pane_buffer_is_dirty() => {
                 Some("There are no unsaved manuscript changes to resolve")
             }
             CommandAction::ResolveSaveConflict
@@ -21301,14 +21300,14 @@ impl AppState {
             CommandAction::RestoreRevisionHunk if self.revision_diff.is_none() => {
                 Some("Open a revision diff first")
             }
-            CommandAction::RestoreRevisionHunk if self.editor.dirty => {
-                Some("Save the manuscript buffer first")
+            CommandAction::RestoreRevisionHunk if self.revision_scene_buffer_is_dirty() => {
+                Some("Save the selected scene's buffer first")
             }
             CommandAction::RestoreRevisionDocument if self.revision_diff.is_none() => {
                 Some("Open a revision diff first")
             }
-            CommandAction::RestoreRevisionDocument if self.editor.dirty => {
-                Some("Save the manuscript buffer first")
+            CommandAction::RestoreRevisionDocument if self.revision_scene_buffer_is_dirty() => {
+                Some("Save the selected scene's buffer first")
             }
             _ if matches!(
                 spec.id,
@@ -27065,7 +27064,7 @@ impl AppState {
                 if enabled { "enabled" } else { "disabled" }
             );
         } else if let Some(label) = cmd.strip_prefix("git-snapshot ") {
-            self.save_all_for_project_operation("Git snapshot")?;
+            self.save_all_before_transition("Git snapshot")?;
             self.message = match self.app.git_snapshot(label)? {
                 Some(commit) => format!("Project snapshot created: {commit}"),
                 None => "No project changes; snapshot not created".into(),
@@ -27109,7 +27108,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-back-up REMOTE BRANCH".into());
             }
-            self.save_all_for_project_operation("Git backup")?;
+            self.save_all_before_transition("Git backup")?;
             let commit = self.app.back_up_git_branch(remote, branch)?;
             self.message = format!("Backed up {branch} to {remote} at {commit}");
         } else if let Some(args) = cmd.strip_prefix("git-retrieve ") {
@@ -27119,7 +27118,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-retrieve REMOTE BRANCH".into());
             }
-            self.save_all_for_project_operation("Remote retrieval")?;
+            self.save_all_before_transition("Remote retrieval")?;
             let commit = self.app.retrieve_git_branch(remote, branch)?;
             if let Some(scene) = self.focused_scene_id()
                 && self
@@ -27173,7 +27172,7 @@ impl AppState {
             if parts.next() != Some("--confirm") || parts.next().is_some() {
                 return Err("review git-restore-preview first, then pass --confirm".into());
             }
-            self.save_all_for_project_operation("Full project restore")?;
+            self.save_all_before_transition("Full project restore")?;
             let current_preview = self.app.preview_git_restore(commit)?;
             let mut token_hasher = std::collections::hash_map::DefaultHasher::new();
             use std::hash::{Hash, Hasher};
@@ -27242,7 +27241,7 @@ impl AppState {
                     .ok_or("use git-restore-scene COMMIT SCENE-UUID")?
                     .parse()?,
             );
-            self.save_all_for_project_operation("Scene restore")?;
+            self.save_all_before_transition("Scene restore")?;
             self.app.restore_scene_from_git(commit, scene)?;
             if self.focused_scene_id() == Some(scene) {
                 self.refresh_saved_scene_buffer(scene)?;
@@ -27264,7 +27263,7 @@ impl AppState {
                 .next()
                 .ok_or("use git-restore-scene-archived COMMIT SCENE-UUID")?;
             let scene = story_core::SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
-            self.save_all_for_project_operation("Archived scene recovery")?;
+            self.save_all_before_transition("Archived scene recovery")?;
             self.app.restore_archived_scene_from_git(commit, scene)?;
             if self.focused_scene_id() == Some(scene) {
                 self.refresh_saved_scene_buffer(scene)?;
@@ -27301,7 +27300,7 @@ impl AppState {
                 .next()
                 .ok_or("missing destination position")?
                 .parse::<u32>()?;
-            self.save_all_for_project_operation("Deleted scene recovery")?;
+            self.save_all_before_transition("Deleted scene recovery")?;
             let restored = self
                 .app
                 .restore_deleted_scene_as_new(commit, scene, chapter, position)?;
@@ -31792,11 +31791,7 @@ impl AppState {
     fn request_revision_hunk_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
-        if self
-            .editor
-            .get_buffer(&format!("scene:{scene}"))
-            .is_some_and(|buffer| buffer.dirty)
-        {
+        if self.revision_scene_buffer_is_dirty() {
             return Err(
                 "save the selected scene's unsaved edits before restoring a revision".into(),
             );
@@ -31829,11 +31824,7 @@ impl AppState {
     fn confirm_revision_hunk_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
-        if self
-            .editor
-            .get_buffer(&format!("scene:{scene}"))
-            .is_some_and(|buffer| buffer.dirty)
-        {
+        if self.revision_scene_buffer_is_dirty() {
             return Err(
                 "save the selected scene's unsaved edits before restoring a revision".into(),
             );
@@ -31865,11 +31856,7 @@ impl AppState {
     fn request_revision_document_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
-        if self
-            .editor
-            .get_buffer(&format!("scene:{scene}"))
-            .is_some_and(|buffer| buffer.dirty)
-        {
+        if self.revision_scene_buffer_is_dirty() {
             return Err(
                 "save the selected scene's unsaved edits before restoring a revision".into(),
             );
@@ -31898,11 +31885,7 @@ impl AppState {
     fn confirm_revision_document_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
-        if self
-            .editor
-            .get_buffer(&format!("scene:{scene}"))
-            .is_some_and(|buffer| buffer.dirty)
-        {
+        if self.revision_scene_buffer_is_dirty() {
             return Err(
                 "save the selected scene's unsaved edits before restoring a revision".into(),
             );
@@ -55344,7 +55327,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(MENU_CATEGORIES[state.menu.unwrap().top], "File");
-        assert!(state.message.contains("Save the manuscript buffer"));
+        assert!(state.message.contains("Save all manuscript buffers"));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(state.menu.is_none());
         assert_eq!(state.workspace, Workspace::Editor);
@@ -58369,6 +58352,38 @@ mod tests {
         assert!(reopened.pane_states.get(1).is_none());
         assert_eq!(reopened.pane_states.focused_id, 2);
         assert_eq!(reopened.focused_scene_id(), Some(scene));
+    }
+
+    #[test]
+    fn closing_a_pane_saves_dirty_documents_in_other_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        let first_buffer_id = format!("scene:{first}");
+        let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
+        first_buffer.replace_lines(vec!["Hidden unsaved first document".to_owned()]);
+        first_buffer.dirty = true;
+        state.editor.activate(format!("scene:{second}"));
+
+        state.close_focused_window().unwrap();
+
+        assert_eq!(
+            state.app.load_scene_text(first).unwrap().0,
+            "Hidden unsaved first document"
+        );
+        assert!(!state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [1]);
+        assert_eq!(state.pane_states.focused_id, 1);
     }
 
     #[test]
