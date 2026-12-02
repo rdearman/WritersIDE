@@ -25252,16 +25252,23 @@ impl AppState {
         } else if let Some(arguments) = cmd.strip_prefix("snippet-user-insert ") {
             self.insert_named_snippet(arguments, true)?;
         } else if let Some(name) = cmd.strip_prefix("register-save ") {
+            let lines = self
+                .focused_registered_buffer()
+                .ok_or("focused document buffer is unavailable")?
+                .lines();
             let value = if let Some(start) = self.editor_selection {
-                let a = editor_position_byte(&self.editor, start.0, start.1);
-                let b = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
-                self.editor
+                let a = editor_position_byte(lines, start.0, start.1);
+                let b = editor_position_byte(lines, self.cursor.0, self.cursor.1);
+                lines
                     .join("\n")
                     .get(a.min(b)..a.max(b))
                     .unwrap_or("")
                     .to_owned()
             } else {
-                self.editor[self.cursor.0].clone()
+                lines
+                    .get(self.cursor.0)
+                    .ok_or("editor cursor is outside the focused buffer")?
+                    .clone()
             };
             self.registers.insert(name.trim().to_owned(), value);
             self.persist_editor_tools()?;
@@ -25299,7 +25306,11 @@ impl AppState {
                 .ok_or("use cursor-add ROW COLUMN (zero based grapheme positions)")?;
             let row = row.parse::<usize>()?;
             let column = column.parse::<usize>()?;
-            if row >= self.editor.len() || column > grapheme_count(&self.editor[row]) {
+            let lines = self
+                .focused_registered_buffer()
+                .ok_or("focused document buffer is unavailable")?
+                .lines();
+            if row >= lines.len() || column > grapheme_count(&lines[row]) {
                 return Err("multi-cursor position is outside the editor buffer".into());
             }
             let cursor = (row, column);
@@ -53301,6 +53312,38 @@ mod tests {
             ]
         );
         assert_eq!(loaded.registers["a"], "Saved text");
+    }
+
+    #[test]
+    fn register_and_cursor_commands_use_focused_buffer_when_facade_is_stale() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "one two").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let scratch_id = "scratch-buffer:unrelated";
+        state
+            .editor
+            .seed_loaded_buffer(scratch_id, vec!["abcdef".into()]);
+        state.editor.activate(scratch_id);
+        state.cursor = (0, 7);
+        state.editor_selection = Some((0, 4));
+        state.prompt = "register-save selected-word".into();
+        state.command().unwrap();
+        assert_eq!(state.registers["selected-word"], "two");
+
+        state.cursor = (0, 0);
+        state.prompt = "cursor-add 0 7".into();
+        state.command().unwrap();
+        assert_eq!(state.extra_cursors, [(0, 7)]);
+        assert_eq!(
+            state.editor.get_buffer(scratch_id).unwrap().lines(),
+            ["abcdef"]
+        );
     }
 
     #[test]

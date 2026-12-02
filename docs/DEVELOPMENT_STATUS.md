@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 command reads use focused buffer identity
+
+The register-save and cursor-add commands now resolve text and bounds through
+the focused pane's registered buffer, not the active-buffer compatibility
+facade. A regression keeps a shorter unrelated scratch buffer active while
+saving a selected scene word and adding a cursor at the scene's final column.
+The full terminal suite passed: 507 unit tests, 3 author-workflow tests, and
+101 production PTYs; 1 protected PTY was ignored. Warnings-denied Clippy,
+formatting, and diff checks passed; no WIDE terminal debug processes remained.
+
 ## PTY regression concurrency and cleanup checkpoint
 
 The production PTY tests use isolated project, HOME, temporary, Screen, and
