@@ -744,6 +744,7 @@ struct ActiveWritingSession {
 
 #[derive(Clone, Debug)]
 struct ThesaurusReview {
+    buffer_id: String,
     source_text: String,
     selected_range: Option<std::ops::Range<usize>>,
     selected_word: String,
@@ -15177,6 +15178,23 @@ impl AppState {
             self.focus_manual_pane(target);
         }
     }
+    fn focus_document_buffer_pane(&mut self, buffer_id: &str) -> bool {
+        let target = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| {
+                pane.workspace == Workspace::Editor
+                    && pane.source_key == buffer_id
+                    && is_editable_buffer_key(&pane.source_key)
+                    && pane.proofreading.is_none()
+                    && pane.spelling.is_none()
+                    && pane.unicode.is_none()
+                    && pane.thesaurus.is_none()
+            })
+            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+        target.is_some_and(|pane_id| self.focus_manual_pane(pane_id))
+    }
     fn focus_other_pane(&mut self) {
         if !self.focused_pane_is_editable_manuscript_buffer() {
             return;
@@ -16242,13 +16260,12 @@ impl AppState {
         let finding = entry.finding;
         let scene_id = document.scene_id;
         let content_unit_id = document.content_unit_id;
-        if self.editor.dirty
-            && ((scene_id.is_some() && self.focused_scene_id() != scene_id)
-                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
-        {
-            self.message =
-                "Save the current document before navigating to the Unicode finding".into();
-            return Ok(());
+        let buffer_id = scene_id
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
+            .ok_or("Unicode finding has no manuscript document identity")?;
+        if !self.focus_document_buffer_pane(&buffer_id) {
+            self.focus_editor_pane();
         }
         if let Some(scene) = scene_id {
             if self.focused_scene_id() != Some(scene) {
@@ -16259,7 +16276,12 @@ impl AppState {
         {
             self.open_content_unit(unit)?;
         }
-        let text = self.editor.join("\n");
+        let text = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("Unicode source buffer is not loaded")?
+            .lines()
+            .join("\n");
         if text != document.source_text {
             self.message = "Unicode result is stale · inspect the current document again".into();
             return Ok(());
@@ -16272,7 +16294,6 @@ impl AppState {
             self.message = "Unicode result no longer points to a valid text boundary".into();
             return Ok(());
         };
-        self.focus_editor_pane();
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
@@ -16284,6 +16305,7 @@ impl AppState {
         Ok(())
     }
     fn apply_unicode_preview(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let review_pane_id = self.focused_pane_id();
         let Some(pane) = self.focused_registered_pane() else {
             return Ok(());
         };
@@ -16304,12 +16326,14 @@ impl AppState {
         let source = document.source_text.clone();
         let scene_id = document.scene_id;
         let content_unit_id = document.content_unit_id;
-        if self.editor.dirty
-            && ((scene_id.is_some() && self.focused_scene_id() != scene_id)
-                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
-        {
-            self.message = "Save the current document before applying this Unicode change".into();
-            return Ok(());
+        let buffer_id = scene_id
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
+            .ok_or_else(|| {
+                io::Error::other("Unicode finding has no manuscript document identity")
+            })?;
+        if !self.focus_document_buffer_pane(&buffer_id) {
+            self.focus_editor_pane();
         }
         if let Some(scene) = scene_id {
             if self.focused_scene_id() != Some(scene) {
@@ -16320,7 +16344,12 @@ impl AppState {
         {
             self.open_content_unit(unit)?;
         }
-        let current = self.editor.join("\n");
+        let current = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("Unicode source buffer is not loaded")?
+            .lines()
+            .join("\n");
         if current != source {
             self.message = "Unicode preview is stale · inspect the current document again".into();
             return Ok(());
@@ -16332,30 +16361,26 @@ impl AppState {
         )
         .map_err(std::io::Error::other)?;
         let old_range = self
-            .focused_registered_pane()
+            .pane_states
+            .get(review_pane_id)
             .and_then(|pane| pane.unicode.as_ref())
             .and_then(|review| review.findings.get(review.selected))
             .map(|finding| finding.finding.byte_range.clone())
             .unwrap_or(0..0);
         self.push_undo();
-        self.editor
-            .replace_active(updated.lines().map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("Unicode source buffer is not loaded")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         self.cursor = editor_position_from_byte(&updated, old_range.start.min(updated.len()))
             .unwrap_or(self.cursor);
         self.editor_selection = None;
-        self.editor.dirty = true;
-        let buffer_id = if let Some(scene) = scene_id {
-            format!("scene:{scene}")
-        } else if let Some(unit) = content_unit_id {
-            format!("content-unit:{unit}")
-        } else {
-            return Err(
-                io::Error::other("Unicode finding has no manuscript document identity").into(),
-            );
-        };
         self.persist_manuscript_buffer(&buffer_id)?;
         if let Some(scene) = scene_id {
             self.queue_background_grammar_check(scene)?;
@@ -16364,7 +16389,7 @@ impl AppState {
         if self.writing_stats_enabled {
             self.successful_saves = self.successful_saves.saturating_add(1);
         }
-        if let Some(pane) = self.focused_registered_pane_mut()
+        if let Some(pane) = self.pane_states.get_mut(review_pane_id)
             && let Some(review) = pane.unicode.as_mut()
         {
             review.documents[entry.document].source_text = updated.clone();
@@ -16374,6 +16399,10 @@ impl AppState {
             pane.content =
                 unicode_review_text(&review.documents, &review.findings, review.selected);
             pane.scroll = review.selected;
+        }
+        if let Some(pane) = self.pane_states.get(review_pane_id) {
+            let layout_id = pane.layout_id.unwrap_or(review_pane_id);
+            self.focus_manual_pane(layout_id);
         }
         self.message =
             "Selected Unicode whitespace normalised · saved · Undo can restore the original".into();
@@ -16642,13 +16671,12 @@ impl AppState {
         let source_text = review.source_text.clone();
         let scene_id = review.scene_id;
         let content_unit_id = review.content_unit_id;
-        if self.editor.dirty
-            && ((scene_id.is_some() && self.focused_scene_id() != scene_id)
-                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
-        {
-            self.message =
-                "Save the current document before correcting this spelling result".into();
-            return Ok(());
+        let buffer_id = scene_id
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
+            .ok_or("Spelling result has no manuscript document identity")?;
+        if !self.focus_document_buffer_pane(&buffer_id) {
+            self.focus_editor_pane();
         }
         if let Some(scene) = scene_id {
             if self.focused_scene_id() != Some(scene) {
@@ -16659,7 +16687,12 @@ impl AppState {
         {
             self.open_content_unit(content)?;
         }
-        let current = self.editor.join("\n");
+        let current = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("Spelling source buffer is not loaded")?
+            .lines()
+            .join("\n");
         if current != source_text
             || current.get(occurrence.byte_range.clone()) != Some(occurrence.word.as_str())
         {
@@ -16669,18 +16702,21 @@ impl AppState {
         let mut corrected = current.clone();
         corrected.replace_range(occurrence.byte_range.clone(), replacement);
         self.push_undo();
-        self.editor
-            .replace_active(corrected.lines().map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = corrected.lines().map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("Spelling source buffer is not loaded")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         self.cursor =
             editor_position_from_byte(&corrected, occurrence.byte_range.start + replacement.len())
                 .unwrap_or(self.cursor);
         self.editor_selection = None;
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&current);
-        self.focus_editor_pane();
+        self.update_narrowed_passage_with_text(&current, &corrected);
         self.message = format!(
             "Changed '{}' to '{}' · Undo available · save to keep the correction",
             occurrence.word, replacement
@@ -16694,7 +16730,8 @@ impl AppState {
         else {
             return Ok(());
         };
-        let (source, range, word, replacement) = (
+        let (buffer_id, source, range, word, replacement) = (
+            review.buffer_id.clone(),
             review.source_text.clone(),
             review.selected_range.clone(),
             review.selected_word.clone(),
@@ -16708,7 +16745,16 @@ impl AppState {
             self.message = "No thesaurus suggestion is available for replacement".into();
             return Ok(());
         };
-        let current = self.editor.join("\n");
+        if !self.focus_document_buffer_pane(&buffer_id) {
+            self.message = "The source document pane is no longer available".into();
+            return Ok(());
+        }
+        let current = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("thesaurus source buffer is not loaded")?
+            .lines()
+            .join("\n");
         if current != source || current.get(range.clone()) != Some(word.as_str()) {
             self.message = "Manuscript selection changed · run Thesaurus again".into();
             return Ok(());
@@ -16716,17 +16762,20 @@ impl AppState {
         let mut updated = current.clone();
         updated.replace_range(range.clone(), &replacement);
         self.push_undo();
-        self.editor
-            .replace_active(updated.lines().map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("thesaurus source buffer is not loaded")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         self.cursor = editor_position_from_byte(&updated, range.start + replacement.len())
             .unwrap_or(self.cursor);
         self.editor_selection = None;
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&current);
-        self.focus_editor_pane();
+        self.update_narrowed_passage_with_text(&current, &updated);
         self.message = format!("Replaced selected text with ‘{replacement}’ · Undo available");
         Ok(())
     }
@@ -28665,10 +28714,16 @@ impl AppState {
             let bytes = fs::read(&dictionary_path)?;
             let thesaurus = story_analysis::OfflineThesaurus::parse_mythes_bytes(&bytes)?;
             let senses = thesaurus.lookup(word);
-            let source_text = self.editor.join("\n");
-            let selected_range = self.selection_bounds().map(|(start, end)| {
-                editor_position_byte(&self.editor, start.0, start.1)
-                    ..editor_position_byte(&self.editor, end.0, end.1)
+            let source_buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+            let source_text = self
+                .focused_registered_buffer()
+                .map(|buffer| buffer.lines().join("\n"))
+                .unwrap_or_default();
+            let selected_range = self.focused_registered_buffer().and_then(|buffer| {
+                self.selection_bounds().map(|(start, end)| {
+                    editor_position_byte(buffer.lines(), start.0, start.1)
+                        ..editor_position_byte(buffer.lines(), end.0, end.1)
+                })
             });
             let selected_word = selected_range
                 .as_ref()
@@ -28709,6 +28764,8 @@ impl AppState {
                 _ => body.push_str("No thesaurus entry was found for this term.\n"),
             }
             if selected_range.is_some() && self.workspace == Workspace::Editor {
+                let source_buffer_id = source_buffer_id
+                    .ok_or("selected manuscript text has no document-buffer identity")?;
                 self.ensure_manual_pane_layout()?;
                 let source_key = format!("thesaurus:{}", word.to_lowercase());
                 self.open_temporary_activity_buffer(
@@ -28720,6 +28777,7 @@ impl AppState {
                 );
                 if let Some(pane) = self.focused_registered_pane_mut() {
                     pane.thesaurus = Some(ThesaurusReview {
+                        buffer_id: source_buffer_id,
                         source_text,
                         selected_range,
                         selected_word,
@@ -54315,6 +54373,7 @@ mod tests {
             "hue · pigment".into(),
         );
         state.focused_registered_pane_mut().unwrap().thesaurus = Some(ThesaurusReview {
+            buffer_id: format!("scene:{scene}"),
             source_text: "colour.".into(),
             selected_range: Some(0..6),
             selected_word: "colour".into(),

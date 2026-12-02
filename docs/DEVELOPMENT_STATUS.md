@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## #79 review actions target their source buffers
+
+Unicode finding navigation and safe-normalisation preview, spelling
+correction, and thesaurus replacement now resolve the source document by stable
+buffer identity. They focus an existing author pane showing that buffer before
+updating pane-owned cursor or selection state, rather than routing the content
+through the active-buffer facade. Thesaurus review records its source buffer
+identity when created.
+
+Focused Unicode, spelling, and thesaurus unit/production PTY checks passed.
+Warnings-denied Clippy and formatting passed. The full terminal run passed all
+480 unit tests and all 3 author-workflow tests; its PTY group was non-clean:
+96 passed, 5 failed, and 1 was ignored (1367.13s). The failures were same-
+chapter Move To, Outline return, prose/structural Move To, and external Unicode
+review startup. The external Unicode failure reports an existing scene-file
+hash conflict while opening the project; the other failures are in unrelated
+workflows. No clean full-regression result is claimed.
+
 ## #79 scoped replace undo checks and reloads document buffers by identity
 
 Scoped multi-scene replacement undo now refuses to run while any manuscript
