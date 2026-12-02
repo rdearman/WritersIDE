@@ -14910,10 +14910,22 @@ impl AppState {
     }
 
     fn clear_focused_manuscript_identity(&mut self) {
-        if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
-            pane.source_key = "empty-editor".into();
+        let pane_id = self.focused_pane_id();
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.source_key = format!("scratch-buffer:{pane_id}:{}", uuid::Uuid::new_v4());
             pane.scene_id = None;
             pane.shared_scene = false;
+            pane.workspace = Workspace::Editor;
+        }
+        let buffer_id = self
+            .focused_registered_pane()
+            .map(|pane| pane.source_key.clone());
+        if let Some(buffer_id) = buffer_id {
+            self.editor
+                .seed_loaded_buffer(buffer_id.clone(), vec![String::new()]);
+            self.editor.activate(buffer_id);
+            self.cursor = (0, 0);
+            self.editor_selection = None;
         }
     }
 
@@ -17671,7 +17683,7 @@ impl AppState {
             };
             return Ok(());
         };
-        if self.editor.dirty && self.focused_scene_id() == Some(id) {
+        if self.focused_pane_buffer_is_dirty() && self.focused_scene_id() == Some(id) {
             self.message =
                 "Save or cancel this scene's unsaved edits before moving it to Removed Scenes"
                     .into();
@@ -17696,9 +17708,6 @@ impl AppState {
         } else {
             self.app.archive_scene(dialog.id)?;
             if self.focused_scene_id() == Some(dialog.id) {
-                self.editor.clear();
-                self.editor.saved_hash.clear();
-                self.editor.dirty = false;
                 self.cursor = (0, 0);
                 self.clear_focused_manuscript_identity();
             }
@@ -48703,9 +48712,15 @@ mod tests {
             .save_scene_text(scene, Some(&hash), "Original prose.")
             .unwrap();
         let commit = state.app.git_snapshot("First draft").unwrap().unwrap();
-        state.app.create_scene(chapter, "Later", 1).unwrap();
+        let later_scene = state.app.create_scene(chapter, "Later", 1).unwrap();
         state.app.git_snapshot("Second draft").unwrap().unwrap();
         state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let later_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(later_pane));
+        state.open_scene(later_scene).unwrap();
         let unrelated_buffer_id = "scratch-buffer:904";
         state.editor.seed_loaded_buffer(
             unrelated_buffer_id,
@@ -48765,6 +48780,13 @@ mod tests {
                 .unwrap()
                 .lines(),
             ["unrelated scratch text"]
+        );
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .source_key
+                .starts_with("scratch-buffer:")
         );
     }
 

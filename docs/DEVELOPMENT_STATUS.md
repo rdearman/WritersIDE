@@ -6185,12 +6185,14 @@ workflow pass; formatting and terminal Clippy with warnings denied pass.
 Git snapshots, backups, retrievals, and restore/recovery actions now run
 Save All across dirty manuscript documents and abort if any dirty editor buffer
 remains unresolved. A project-history restore preserves its preview token
-through Save All, refreshes the restored scene by stable ID, and no longer
-clears an unrelated active buffer when the focused scene was removed. Scene
-and archived-scene restores also update only the matching scene buffer.
+through Save All, refreshes the restored scene by stable ID, and routes a pane
+whose scene was removed to a fresh pane-local scratch buffer instead of
+clearing whichever buffer is active. Scene and archived-scene restores also
+update only the matching scene buffer.
 Regressions verify both open dirty scenes are saved before a Git snapshot,
 unresolved hidden dirty text blocks a snapshot, and single-scene/full-project
 restores preserve unrelated scratch content. These four tests, formatting and
 warnings-denied Clippy pass. The full terminal suite at the preceding
 checkpoint passed 456/456 (249.31s); this increment has not yet had a full-suite
-run.
+run. The follow-up scratch-detachment change also passes the full-project
+restore and scene-removal regressions, formatting, and warnings-denied Clippy.
