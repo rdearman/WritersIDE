@@ -1766,14 +1766,13 @@ struct MultiReplacePreview {
 
 #[derive(Clone, Debug)]
 struct SnippetPreview {
+    buffer_id: String,
     name: String,
     scope: String,
     source: String,
     proposed: String,
     cursor_byte: usize,
     expansion_cursor_byte: usize,
-    scene_id: Option<SceneId>,
-    content_unit_id: Option<story_core::ContentUnitId>,
 }
 
 #[derive(Clone, Debug)]
@@ -9549,11 +9548,19 @@ impl AppState {
         .ok_or("unknown snippet in the requested scope")?
         .clone();
         let expansion = story_core::expand_snippet(&source, &values)?;
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("open a registered manuscript buffer before inserting a snippet")?
+            .to_owned();
         self.insert_text_at_cursor(&expansion.text)?;
-        let text = self.editor.join("\n");
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?;
+        let text = buffer.lines().join("\n");
         if let Some((row, column)) = editor_position_from_byte(
             &text,
-            editor_position_byte(&self.editor, self.cursor.0, self.cursor.1)
+            editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1)
                 .saturating_sub(expansion.text.len())
                 .saturating_add(expansion.cursor_byte),
         ) {
@@ -9852,16 +9859,23 @@ impl AppState {
             template.ok_or("unknown snippet in the requested scope")?,
             &values,
         )?;
-        let source = self.editor.join("\n");
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("open a registered manuscript buffer before previewing a snippet")?
+            .to_owned();
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?;
+        let source = buffer.lines().join("\n");
         self.snippet_preview = Some(SnippetPreview {
+            buffer_id,
             name: name.to_owned(),
             scope: scope.to_owned(),
             source,
             proposed: expansion.text,
-            cursor_byte: editor_position_byte(&self.editor, self.cursor.0, self.cursor.1),
+            cursor_byte: editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1),
             expansion_cursor_byte: expansion.cursor_byte,
-            scene_id: self.focused_scene_id(),
-            content_unit_id: self.focused_content_unit_id(),
         });
         self.message = format!("Previewing {scope} snippet {name} · Enter inserts, Esc cancels");
         Ok(())
@@ -45051,11 +45065,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         match k.code {
             KeyCode::Enter => {
                 s.snippet_preview = None;
-                if s.editor.join("\n") != preview.source
-                    || editor_position_byte(&s.editor, s.cursor.0, s.cursor.1)
-                        != preview.cursor_byte
-                    || s.focused_scene_id() != preview.scene_id
-                    || s.focused_content_unit_id() != preview.content_unit_id
+                let current = s
+                    .editor
+                    .get_buffer(&preview.buffer_id)
+                    .map(|buffer| buffer.lines().join("\n"));
+                let cursor_byte = s
+                    .editor
+                    .get_buffer(&preview.buffer_id)
+                    .map(|buffer| editor_position_byte(buffer.lines(), s.cursor.0, s.cursor.1));
+                if current.as_deref() != Some(preview.source.as_str())
+                    || cursor_byte != Some(preview.cursor_byte)
+                    || s.focused_registered_buffer_identity() != Some(preview.buffer_id.as_str())
                 {
                     s.message =
                         "Snippet preview expired because the active buffer or cursor changed"
@@ -45063,7 +45083,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(false);
                 }
                 s.insert_text_at_cursor(&preview.proposed)?;
-                let text = s.editor.join("\n");
+                let buffer = s
+                    .editor
+                    .get_buffer(&preview.buffer_id)
+                    .ok_or("focused manuscript buffer is unavailable")?;
+                let text = buffer.lines().join("\n");
                 if let Some(position) = editor_position_from_byte(
                     &text,
                     preview.cursor_byte + preview.expansion_cursor_byte,
@@ -52555,6 +52579,73 @@ mod tests {
         .unwrap();
         assert!(state.message.contains("preview expired"));
         assert_eq!(state.editor.join("\n"), "x");
+    }
+
+    #[test]
+    fn snippet_preview_targets_focused_buffer_when_active_facade_differs() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer_id = format!("scene:{scene}");
+        let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        scene_buffer.replace_lines(vec!["body".into()]);
+        scene_buffer.dirty = true;
+        state.cursor = (0, 4);
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["scratch".into()]);
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:unrelated")
+            .unwrap()
+            .dirty = true;
+        state.editor.activate("scratch-buffer:unrelated");
+        state
+            .snippets
+            .insert("greeting".into(), "Hello ${cursor}".into());
+
+        state
+            .execute_legacy_palette_command("snippet-preview greeting")
+            .unwrap();
+        let preview = state.snippet_preview.as_ref().unwrap();
+        assert_eq!(preview.buffer_id, scene_buffer_id);
+        assert_eq!(preview.source, "body");
+        assert_eq!(preview.proposed, "Hello ");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        let scene_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
+        assert_eq!(scene_buffer.lines(), ["bodyHello "]);
+        assert!(scene_buffer.dirty);
+        let scratch_buffer = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(scratch_buffer.lines(), ["scratch"]);
+        assert!(scratch_buffer.dirty);
+
+        state
+            .execute_legacy_palette_command("snippet-insert greeting")
+            .unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer_id).unwrap().lines(),
+            ["bodyHello Hello "]
+        );
+        assert_eq!(
+            state.cursor,
+            (0, "bodyHello Hello ".graphemes(true).count())
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .lines(),
+            ["scratch"]
+        );
     }
 
     #[test]

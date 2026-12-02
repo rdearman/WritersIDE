@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 snippet commands follow buffer identity
+
+Snippet preview and insertion now read and update the focused registered
+document buffer rather than the active-buffer compatibility facade. A preview
+captures its buffer identity and expires if focus moves to another buffer,
+even when its text and cursor happen to match. Regression coverage keeps a
+different dirty scratch buffer active while previewing, confirming, and
+directly inserting a snippet into the focused dirty scene buffer. Both snippet
+preview tests passed; warnings-denied Clippy, formatting, and `git diff
+--check` passed. Production PTY coverage was not rerun for this increment.
+
 ## #79 bookmarks and temporary marks follow buffer identity
 
 Named manuscript bookmarks and temporary marks now read their text from the
