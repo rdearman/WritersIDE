@@ -14969,8 +14969,12 @@ impl AppState {
         self.focused_registered_buffer()
             .is_some_and(|buffer| buffer.dirty)
     }
-    fn focused_registered_buffer(&self) -> Option<&DocumentBuffer> {
+    fn focused_registered_buffer_identity(&self) -> Option<&str> {
         self.pane_buffer_identity(self.focused_pane_id())
+            .filter(|identity| self.editor.get_buffer(identity).is_some())
+    }
+    fn focused_registered_buffer(&self) -> Option<&DocumentBuffer> {
+        self.focused_registered_buffer_identity()
             .and_then(|identity| self.editor.get_buffer(identity))
     }
     fn revision_scene_buffer_is_dirty(&self) -> bool {
@@ -18923,8 +18927,7 @@ impl AppState {
             self.extra_cursors.clear();
         }
         let cached = self.editor.get_buffer(&buffer_key).cloned();
-        let same_live_document =
-            pane_keeps_view_state && self.editor.active_id() == buffer_key && cached.is_some();
+        let same_live_document = pane_keeps_view_state && cached.is_some();
         let already_shown_in_pane = self
             .pane_states
             .get(self.pane_states.focused_id)
@@ -19318,11 +19321,7 @@ impl AppState {
             self.extra_cursors.clear();
         }
         let cached = self.editor.get_buffer(&buffer_key).cloned();
-        let same_live_document = self.focused_content_unit_id() == Some(id)
-            && self.focused_scene_id().is_none()
-            && self.focused_assembly_draft_id().is_none()
-            && self.editor.active_id() == buffer_key
-            && cached.is_some();
+        let same_live_document = pane_keeps_view_state && cached.is_some();
         let already_shown_in_pane = self
             .pane_states
             .get(focused_identity)
@@ -31237,8 +31236,9 @@ impl AppState {
             })
     }
     fn ensure_editor_cursor_visible(&mut self) {
-        let buffer_id = self.editor.active_id().to_owned();
-        self.ensure_editor_cursor_visible_for_buffer(&buffer_id);
+        if let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) {
+            self.ensure_editor_cursor_visible_for_buffer(&buffer_id);
+        }
     }
     fn ensure_editor_cursor_visible_for_buffer(&mut self, buffer_id: &str) {
         if self.workspace != Workspace::Editor
@@ -31259,8 +31259,9 @@ impl AppState {
         }
     }
     fn update_editor_scroll_to_cursor(&mut self) {
-        let buffer_id = self.editor.active_id().to_owned();
-        self.update_editor_scroll_to_cursor_for_buffer(&buffer_id);
+        if let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) {
+            self.update_editor_scroll_to_cursor_for_buffer(&buffer_id);
+        }
     }
     fn update_editor_scroll_to_cursor_for_buffer(&mut self, buffer_id: &str) {
         let width = self.editor_viewport_width.max(1);
@@ -31615,8 +31616,9 @@ impl AppState {
         true
     }
     fn push_undo(&mut self) {
-        let buffer_id = self.editor.active_id().to_owned();
-        self.push_undo_for_buffer(&buffer_id);
+        if let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) {
+            self.push_undo_for_buffer(&buffer_id);
+        }
     }
     fn push_undo_for_buffer(&mut self, buffer_id: &str) {
         const MAX_UNDO_STEPS: usize = 100;
@@ -31702,12 +31704,13 @@ impl AppState {
         }
     }
     fn undo_edit(&mut self) {
-        let buffer_id = self.editor.active_id().to_owned();
-        let previous = self
-            .editor
-            .get_buffer_mut(&buffer_id)
-            .and_then(|buffer| buffer.undo_stack.pop());
-        if let Some(previous) = previous {
+        let buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        let previous = buffer_id.as_ref().and_then(|buffer_id| {
+            self.editor
+                .get_buffer_mut(buffer_id)
+                .and_then(|buffer| buffer.undo_stack.pop())
+        });
+        if let (Some(buffer_id), Some(previous)) = (buffer_id, previous) {
             let buffer = self
                 .editor
                 .get_buffer(&buffer_id)
@@ -31748,12 +31751,13 @@ impl AppState {
         }
     }
     fn redo_edit(&mut self) {
-        let buffer_id = self.editor.active_id().to_owned();
-        let next = self
-            .editor
-            .get_buffer_mut(&buffer_id)
-            .and_then(|buffer| buffer.redo_stack.pop());
-        if let Some(next) = next {
+        let buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        let next = buffer_id.as_ref().and_then(|buffer_id| {
+            self.editor
+                .get_buffer_mut(buffer_id)
+                .and_then(|buffer| buffer.redo_stack.pop())
+        });
+        if let (Some(buffer_id), Some(next)) = (buffer_id, next) {
             let buffer = self
                 .editor
                 .get_buffer(&buffer_id)
@@ -59006,6 +59010,48 @@ mod tests {
         .unwrap();
         assert_eq!(state.editor.join("\n"), "a");
         assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn focused_document_undo_redo_ignores_the_active_buffer_facade() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Undo", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .get_buffer_mut(&scene_buffer)
+            .unwrap()
+            .replace_lines(vec!["before".into()]);
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["scratch".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.push_undo();
+        {
+            let buffer = state.editor.get_buffer_mut(&scene_buffer).unwrap();
+            buffer.replace_lines(vec!["after".into()]);
+            buffer.dirty = true;
+        }
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().join("\n"),
+            "before"
+        );
+        assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+        assert_eq!(state.editor.join("\n"), "scratch");
+
+        state.redo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().join("\n"),
+            "after"
+        );
+        assert_eq!(state.editor.join("\n"), "scratch");
+        assert_eq!(state.editor.active_id(), "scratch-buffer:unrelated");
     }
 
     #[test]

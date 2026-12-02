@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 undo, redo and cursor visibility resolve the focused buffer by identity
+
+Undo checkpoint creation, undo and redo now resolve the buffer from the
+focused pane's `source_key`, not `DocumentBuffers.active_id`. Cursor visibility
+and scroll updates use the same focused-buffer identity, and opening an already
+visible scene or prose document no longer requires the active facade to match
+the pane before preserving its live state.
+
+A regression keeps a different scratch buffer active while undoing and redoing
+the focused scene, then verifies document text/history and scratch text remain
+independent. Existing shared-document undo/redo and pane-state regressions pass.
+The full terminal unit suite passed 466/466 (252.49s), with formatting and
+warnings-denied Clippy passing. Human acceptance remains pending.
+
 ## #79 series book transitions Save All before switching projects
 
 Opening another series book and creating a new series book now use the shared
