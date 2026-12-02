@@ -15419,9 +15419,6 @@ impl AppState {
                 self.save_session()?;
                 return Ok(());
             }
-            if self.editor.has_dirty_buffers() {
-                self.save_all_before_transition("Closing pane")?;
-            }
             let survivor = self
                 .pane_states
                 .preferred_other_pane_id
@@ -15459,9 +15456,6 @@ impl AppState {
             .ok_or("the focused window is not registered")?;
         layout.close(closing)?;
         let surviving_focus = layout.focused();
-        if self.editor.has_dirty_buffers() {
-            self.save_all_before_transition("Closing pane")?;
-        }
         // Activate the survivor before removing the closing pane so the
         // normal focus path can checkpoint its independent cursor and view.
         if !self.focus_manual_pane(surviving_focus) {
@@ -58564,7 +58558,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_pane_saves_dirty_documents_in_other_panes() {
+    fn closing_a_pane_does_not_save_dirty_documents_in_other_panes() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -58586,13 +58580,55 @@ mod tests {
 
         state.close_focused_window().unwrap();
 
-        assert_eq!(
-            state.app.load_scene_text(first).unwrap().0,
-            "Hidden unsaved first document"
-        );
-        assert!(!state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "");
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
         assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [1]);
         assert_eq!(state.pane_states.focused_id, 1);
+    }
+
+    #[test]
+    fn closing_dirty_document_pane_keeps_its_buffer_available_for_reopening() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let closing_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(closing_pane));
+        state.open_scene(second).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Unsaved text survives pane close".into()]);
+        state.editor.dirty = true;
+        let second_buffer_id = format!("scene:{second}");
+
+        state.close_focused_window().unwrap();
+
+        assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&second_buffer_id)
+                .unwrap()
+                .join("\n"),
+            "Unsaved text survives pane close"
+        );
+        assert!(state.editor.get_buffer(&second_buffer_id).unwrap().dirty);
+
+        assert!(state.focus_manual_pane(1));
+        state.open_scene(second).unwrap();
+        assert_eq!(state.editor.join("\n"), "Unsaved text survives pane close");
+        assert!(state.editor.dirty);
+        state.save().unwrap();
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "Unsaved text survives pane close"
+        );
     }
 
     #[test]

@@ -195,6 +195,7 @@ def main():
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pane_buffer_workflow = modes == ["pane-buffer-workflow"]
+    pane_close_unsaved = modes == ["pane-close-unsaved"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     temporary_project_open_confirmation = modes == ["temporary-project-open-confirmation"]
@@ -310,6 +311,7 @@ def main():
         or external_unicode_adopt
         or seed_session
         or pane_buffer_workflow
+        or pane_close_unsaved
         or external_in_pane_one
         or shared_buffer_peer_edit
         or editor_scenes_pane_focus
@@ -3574,6 +3576,81 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             print("PTY U47-11 recovery passed: the last Scene Cards pane switches back to the interactive Outline.")
+            return
+
+        if pane_close_unsaved:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("View menu could not open the manuscript Outline")
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable in the unified Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"FIRST-PROSE-ANCHOR",), timeout=4.0):
+                raise AssertionError("Scene One did not open in the manuscript editor")
+
+            start = open_global_menu_category("View")
+            select_visible_menu_item("Split side-by-side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
+                raise AssertionError("View menu did not split the manuscript editor")
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+                raise AssertionError("pane 2 did not receive focus before opening Scene Two")
+
+            start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Open Scene in Focused Pane", b"Scene One", b"Scene Two"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Navigate menu did not open the scene chooser")
+            os.write(master, b"\x1b[B")
+            read_for(0.2)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"SECOND-PROSE-ANCHOR",), start, timeout=3.0):
+                raise AssertionError("Scene Two did not open in pane 2")
+            os.write(master, b"\x1b[F CLOSE-PANE-UNSAVED")
+            read_for(0.1)
+
+            os.write(master, b"\x1cx")
+            if not wait_for_screen_fragments(
+                (b"Pane closed", b"FIRST-PROSE-ANCHOR"), timeout=3.0
+            ):
+                raise AssertionError("closing the dirty pane did not return to the surviving view")
+
+            start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Open Scene in Focused Pane", b"Scene One", b"Scene Two"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError("the surviving pane could not reopen the scene chooser")
+            os.write(master, b"\x1b[B")
+            read_for(0.2)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"SECOND-PROSE-ANCHOR", b"CLOSE-PANE-UNSAVED"), timeout=3.0
+            ):
+                raise AssertionError("the dirty scene buffer was not available after pane closure")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("the reopened dirty scene did not save")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after saving the reopened scene")
+            print("PTY dirty-pane close passed: closing a view retained its unsaved document buffer.")
             return
 
         if split_independent_scenes:

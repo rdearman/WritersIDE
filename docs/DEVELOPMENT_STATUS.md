@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## #79 closing a pane no longer saves its document buffers
+
+Closing a pane now removes only that view; it no longer runs registry-wide
+Save All, in either layout-backed or legacy pane paths. Dirty document buffers
+remain loaded and retain their content and dirty state after their last view is
+closed, so reopening the document in a surviving pane restores the in-memory
+text. Dirty buffers in other panes are likewise left untouched.
+
+Regressions verify closure does not persist another pane's dirty document and
+that a closed dirty document can be reopened and explicitly saved without text
+loss. A production PTY workflow also closes a dirty scene pane, reopens the
+scene in the surviving pane, and saves the retained text. The terminal suite
+passed 469/469 (249.99s), the targeted PTY test passed, and formatting and
+warnings-denied Clippy pass. Human acceptance remains pending; #79 remains open.
+
 ## #79 Save uses the focused pane's registered buffer
 
 Save no longer uses `DocumentBuffers.active_id` to decide whether content is
