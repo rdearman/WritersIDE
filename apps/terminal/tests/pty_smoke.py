@@ -1623,6 +1623,54 @@ def main():
                 raise AssertionError("Scene Two did not open in pane 3")
             if "Original Scene One passage." in (current_pane_text(3) or ""):
                 raise AssertionError("newly opened Scene Two pane already shows Scene One content")
+
+            # A dirty scratch buffer in Pane 2 must not block opening the
+            # selected Outline item in focused Pane 1 or contaminate Pane 3.
+            os.write(master, b"\x1c2")
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("closing Pane 2's clean scene buffer did not expose its scratch buffer")
+            os.write(master, b"UNSAVED-OUTLINE-PEER")
+            if not wait_for_pane_fragments(2, ("UNSAVED-OUTLINE-PEER",), timeout=2.0):
+                raise AssertionError("Pane 2 scratch buffer did not accept unsaved test text")
+            os.write(master, b"\x1c1\r")
+            if not wait_for_pane_title(1, "Scene One", timeout=3.0) or not wait_for_pane_fragments(
+                1, ("Original Scene One passage.",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Enter from the focused Outline did not open its selected scene beside a dirty scratch buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(3, ("Original Scene Two passage.",), timeout=3.0):
+                raise AssertionError("opening a scene from Pane 1 changed Pane 3's independent document")
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_fragments(2, ("UNSAVED-OUTLINE-PEER",), timeout=3.0):
+                raise AssertionError("Outline navigation lost the unsaved scratch buffer in Pane 2")
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Discard Buffer and Close", b"Cancel (Esc)"), view_menu, timeout=3.0
+            ):
+                raise AssertionError("closing the dirty peer scratch buffer did not request confirmation")
+            os.write(master, b"d")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r\r")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+                raise AssertionError("Pane 2 did not restore Scene One after scratch-buffer cleanup")
+            os.write(master, b"\x1c1")
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
+            if not wait_for_pane_title(1, "Outline", timeout=3.0):
+                raise AssertionError("Pane 1 did not return to Outline after the independent-open check")
+            os.write(master, b"\x1c3")
+            if not wait_for_pane_title(3, "Scene Two", timeout=3.0):
+                raise AssertionError("Pane 3 did not regain focus before the independent edit checks")
+
             # Idle Escape is cancellation only; repeating it must not replace
             # any pane's view or restore a stale workspace association.
             escape_start = len(output)

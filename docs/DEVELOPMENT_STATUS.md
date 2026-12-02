@@ -48,6 +48,14 @@ primary/secondary compatibility paths and pane-1 assumptions remain, and full
 shared-buffer multi-view behavior still requires human acceptance. Human UAT
 remains pending.
 
+The production three-pane authoring PTY now also covers a dirty scratch buffer
+in Pane 2 while Pane 1 is an Outline and Pane 3 contains a separate manuscript.
+Enter opens the selected scene in focused Pane 1; Pane 2's unsaved scratch text
+and Pane 3's document remain intact. The test explicitly discards its temporary
+scratch buffer, restores the normal editor views, then completes its existing
+save/reopen and multi-buffer workflow. The focused three-pane PTY passed; the
+complete terminal suite has not been rerun for this added regression.
+
 ## Ctrl+Backspace dispatches the registered delete-word action
 
 The shortcut parser did not recognise the named Backspace key, so the
