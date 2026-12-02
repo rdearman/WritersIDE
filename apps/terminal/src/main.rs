@@ -25241,18 +25241,26 @@ impl AppState {
             if name.is_empty() {
                 return Err("bookmark name cannot be empty".into());
             }
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered manuscript scene first")?
+                .to_owned();
             let scene_id = self
                 .focused_scene_id()
                 .ok_or("open a manuscript scene first")?;
-            let text = self.editor.join("\n");
+            let buffer = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused manuscript buffer is unavailable")?;
+            let text = buffer.lines().join("\n");
             let (offset, quote) = if let Some((start, end)) = self.selection_bounds() {
-                let start = editor_position_byte(&self.editor, start.0, start.1);
-                let end = editor_position_byte(&self.editor, end.0, end.1);
+                let start = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end = editor_position_byte(buffer.lines(), end.0, end.1);
                 let quote = text.get(start..end).ok_or("selection is not valid UTF-8")?;
                 (start, quote.to_owned())
             } else {
-                let offset = editor_position_byte(&self.editor, self.cursor.0, 0);
-                (offset, self.editor[self.cursor.0].clone())
+                let offset = editor_position_byte(buffer.lines(), self.cursor.0, 0);
+                (offset, buffer.lines()[self.cursor.0].clone())
             };
             if quote.is_empty() {
                 return Err("bookmark a non-empty selection or current line".into());
@@ -25281,15 +25289,17 @@ impl AppState {
                 .collect::<Vec<_>>()
                 .join(" | ");
         } else if let Some(name) = cmd.strip_prefix("manuscript-bookmark-jump ") {
-            if self.editor.dirty {
-                return Err("save the current manuscript before jumping to a bookmark".into());
-            }
             let bookmark = self
                 .bookmarks
                 .get(name.trim())
                 .ok_or("unknown manuscript bookmark")?
                 .clone();
-            let (text, _) = self.app.load_scene_text(bookmark.scene_id)?;
+            let buffer_id = format!("scene:{}", bookmark.scene_id);
+            let text = if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
+                buffer.lines().join("\n")
+            } else {
+                self.app.load_scene_text(bookmark.scene_id)?.0
+            };
             let offset = text
                 .get(bookmark.offset..bookmark.offset.saturating_add(bookmark.quote.len()))
                 .filter(|candidate| *candidate == bookmark.quote)
@@ -25300,7 +25310,12 @@ impl AppState {
                     matches.next().is_none().then_some(first)
                 })
                 .ok_or("bookmark passage is missing or ambiguous; source was left unchanged")?;
-            self.open_scene(bookmark.scene_id)?;
+            if !self.focus_document_buffer_pane(&buffer_id) {
+                self.focus_editor_pane();
+            }
+            if self.focused_scene_id() != Some(bookmark.scene_id) {
+                self.open_scene(bookmark.scene_id)?;
+            }
             self.cursor = editor_position_from_byte(&text, offset)
                 .ok_or("bookmark offset is not a valid UTF-8 position")?;
             self.message = format!("Jumped to manuscript bookmark {}", name.trim());
@@ -25312,10 +25327,18 @@ impl AppState {
             let scene_id = self
                 .focused_scene_id()
                 .ok_or("open a manuscript scene first")?;
-            let text = self.editor.join("\n");
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered manuscript scene first")?
+                .to_owned();
+            let buffer = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused manuscript buffer is unavailable")?;
+            let text = buffer.lines().join("\n");
             let (offset, quote) = if let Some((start, end)) = self.selection_bounds() {
-                let start = editor_position_byte(&self.editor, start.0, start.1);
-                let end = editor_position_byte(&self.editor, end.0, end.1);
+                let start = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end = editor_position_byte(buffer.lines(), end.0, end.1);
                 (
                     start,
                     text.get(start..end)
@@ -25323,8 +25346,8 @@ impl AppState {
                         .to_owned(),
                 )
             } else {
-                let offset = editor_position_byte(&self.editor, self.cursor.0, 0);
-                (offset, self.editor[self.cursor.0].clone())
+                let offset = editor_position_byte(buffer.lines(), self.cursor.0, 0);
+                (offset, buffer.lines()[self.cursor.0].clone())
             };
             self.ephemeral_marks.insert(
                 name.to_owned(),
@@ -25358,18 +25381,18 @@ impl AppState {
                 marks
             };
         } else if let Some(name) = cmd.strip_prefix("mark-jump ") {
-            if self.editor.dirty {
-                return Err(
-                    "save the current manuscript before jumping to a temporary mark".into(),
-                );
-            }
             let name = name.trim();
             let mark = self
                 .ephemeral_marks
                 .get(name)
                 .ok_or("unknown temporary mark in this terminal session")?
                 .clone();
-            let (text, _) = self.app.load_scene_text(mark.scene_id)?;
+            let buffer_id = format!("scene:{}", mark.scene_id);
+            let text = if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
+                buffer.lines().join("\n")
+            } else {
+                self.app.load_scene_text(mark.scene_id)?.0
+            };
             let offset = if mark.quote.is_empty() {
                 mark.offset.min(text.len())
             } else {
@@ -25383,7 +25406,12 @@ impl AppState {
                     })
                     .ok_or("temporary mark passage is missing or ambiguous")?
             };
-            self.open_scene(mark.scene_id)?;
+            if !self.focus_document_buffer_pane(&buffer_id) {
+                self.focus_editor_pane();
+            }
+            if self.focused_scene_id() != Some(mark.scene_id) {
+                self.open_scene(mark.scene_id)?;
+            }
             self.cursor = editor_position_from_byte(&text, offset)
                 .ok_or("temporary mark offset is not a valid UTF-8 position")?;
             self.message = format!("Jumped to temporary mark {name}");
@@ -52871,8 +52899,32 @@ mod tests {
         state.editor_selection = Some((0, 4));
         state.cursor = (0, 12);
         state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:unrelated")
+            .unwrap()
+            .dirty = true;
+        state.editor.activate("scratch-buffer:unrelated");
+        state
             .execute_legacy_palette_command("manuscript-bookmark-save old-road")
             .unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .lines(),
+            ["Scratch"]
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .dirty
+        );
         state.app.move_scene(scene, second_chapter, 0).unwrap();
 
         let mut reopened = AppState::new(
@@ -52903,12 +52955,24 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(first).unwrap();
+        let first_buffer_id = format!("scene:{first}");
+        let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
+        first_buffer.replace_lines(vec![
+            "Road before the bridge.".into(),
+            "UNSAVED Next line.".into(),
+        ]);
+        first_buffer.dirty = true;
         state.cursor = (0, 0);
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state
             .execute_legacy_palette_command("mark-set bridge")
             .unwrap();
         assert!(state.message.contains("temporary"));
         assert_eq!(state.ephemeral_marks.len(), 1);
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
 
         state.open_scene(second).unwrap();
         state
@@ -52916,6 +52980,15 @@ mod tests {
             .unwrap();
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.cursor, (0, 0));
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+        assert_eq!(
+            state.editor.get_buffer(&first_buffer_id).unwrap().lines(),
+            ["Road before the bridge.", "UNSAVED Next line."]
+        );
+        assert_eq!(
+            state.app.load_scene_text(first).unwrap().0,
+            "Road before the bridge.\nNext line."
+        );
         state.execute_legacy_palette_command("mark-list").unwrap();
         assert!(state.message.contains("bridge"));
         state

@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 bookmarks and temporary marks follow buffer identity
+
+Named manuscript bookmarks and temporary marks now read their text from the
+focused registered scene buffer rather than the active-buffer compatibility
+facade. Jumping uses a cached target buffer when available and no longer
+requires saving the current buffer; dirty target text remains in its document
+buffer when focus moves to the passage. Regressions cover stale active-facade
+state during bookmark/mark creation and navigating to an unsaved dirty buffer
+without changing its persisted manuscript text. All 483 terminal unit tests
+passed (271.16s), along with warnings-denied Clippy, formatting, and
+`git diff --check`. Production PTY coverage was not rerun for this increment.
+
 ## #79 destructive macro previews retain buffer identity
 
 Named edit-macro preview and repeated destructive execution now capture the
