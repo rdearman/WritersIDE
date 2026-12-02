@@ -2978,8 +2978,8 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         legacy_command(
             "scene.field",
-            "Edit Scene Planning…",
-            "Choose a planning field for the selected scene",
+            "Edit Metadata…",
+            "Edit planning metadata for the selected scene",
             "Edit",
             "scene-field",
             false,
@@ -21333,7 +21333,7 @@ impl AppState {
                             spec.takes_arguments = false;
                         }
                         "scene.field" => {
-                            spec.label = "Edit Scene Planning…";
+                            spec.label = "Edit Metadata…";
                             spec.takes_arguments = false;
                         }
                         "scene.move" => {
@@ -23215,27 +23215,26 @@ impl AppState {
 
     fn open_scene_planning_field_picker(&mut self) {
         if selected_scene_for_workspace(self).is_none() {
-            self.message =
-                "Select a scene in the Outline before editing its planning fields".into();
+            self.message = "Select a scene in the Outline before editing its metadata".into();
             return;
         }
         self.help_panel = Some(HelpPanel {
-            title: "Edit Scene Planning Field".into(),
+            title: "Edit Scene Metadata".into(),
             lines: vec![
                 "Synopsis".into(),
                 "Purpose".into(),
                 "Goal".into(),
                 "Outcome".into(),
+                "Target words".into(),
             ],
             scroll: 0,
         });
-        self.message = "Choose a planning field · ↑/↓ select · Enter edit · Esc cancel".into();
+        self.message = "Choose a metadata field · ↑/↓ select · Enter edit · Esc cancel".into();
     }
 
     fn start_scene_planning_edit(&mut self, mode: char, field: &str) {
         let Some(scene_id) = selected_scene_for_workspace(self) else {
-            self.message =
-                "Select a scene in the Outline before editing its planning fields".into();
+            self.message = "Select a scene in the Outline before editing its metadata".into();
             return;
         };
         let Ok(record) = self.app.get_scene(scene_id) else {
@@ -23249,12 +23248,21 @@ impl AppState {
             "purpose" => record.scene.purpose,
             "goal" => record.scene.goal,
             "outcome" => record.scene.outcome,
+            "target_words" => record
+                .scene
+                .target_words
+                .map(|words| words.to_string())
+                .unwrap_or_default(),
             _ => String::new(),
         };
+        let label = match field {
+            "target_words" => "word target",
+            "synopsis" | "purpose" | "goal" | "outcome" => field,
+            _ => "metadata",
+        };
         self.message = format!(
-            "Edit {} for ‘{}’ · Enter saves · Esc cancels",
-            field.to_ascii_lowercase(),
-            record.scene.title
+            "Edit {} for ‘{}’ · leave blank to clear · Enter saves · Esc cancels",
+            label, record.scene.title
         );
     }
 
@@ -24379,10 +24387,26 @@ impl AppState {
             self.message = format!("Renamed document to ‘{}’", cmd.trim());
             return Ok(());
         }
-        if matches!(mode, Some('T' | 'Y' | 'A' | 'B' | 'C')) {
+        if matches!(mode, Some('T' | 'Y' | 'A' | 'B' | 'C' | 'Q')) {
             let Some(scene_id) = selected_scene_for_workspace(self) else {
                 self.message = "Select a scene in the Outline first · no scene was changed".into();
                 return Ok(());
+            };
+            let target_words = if mode == Some('Q') {
+                match cmd.trim() {
+                    "" => None,
+                    value => match value.parse::<u64>() {
+                        Ok(words) => Some(words),
+                        Err(_) => {
+                            self.message =
+                                "Word target must be a non-negative whole number; metadata unchanged"
+                                    .into();
+                            return Ok(());
+                        }
+                    },
+                }
+            } else {
+                None
             };
             if mode == Some('T') && cmd.trim().is_empty() {
                 self.message =
@@ -24395,10 +24419,13 @@ impl AppState {
                     Some('A') => "purpose",
                     Some('B') => "goal",
                     Some('C') => "outcome",
+                    Some('Q') => "target_words",
                     _ => "synopsis",
                 };
                 if mode == Some('T') {
                     scene.title = cmd.clone();
+                } else if mode == Some('Q') {
+                    scene.target_words = target_words;
                 } else {
                     match planning_field {
                         "synopsis" => scene.synopsis = cmd.clone(),
@@ -24413,6 +24440,12 @@ impl AppState {
                 self.select_scene_in_current_outliner(scene_id);
                 self.message = if mode == Some('T') {
                     format!("Renamed scene to “{cmd}”")
+                } else if mode == Some('Q') {
+                    if let Some(words) = target_words {
+                        format!("Scene word target set to {words}")
+                    } else {
+                        "Scene word target cleared".into()
+                    }
                 } else {
                     format!("Scene {planning_field} saved")
                 };
@@ -34290,7 +34323,7 @@ fn selected_outline_detail_at(state: &AppState, selected: usize) -> String {
         }
     };
     format!(
-        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCustom metadata: {}\nEnter opens prose · Outline > Edit Scene Planning… edits core planning fields",
+        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCustom metadata: {}\nEnter opens prose · Outline > Edit Metadata… edits scene metadata",
         record.scene.title,
         manuscript_status_label(record.scene.status, &statuses),
         if included { "Included" } else { "Excluded" },
@@ -37854,7 +37887,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let area = f.area();
     let tutorial = panel.title.starts_with("Tutorial ·");
     let scrivener_layout_chooser = panel.title == "Choose Scrivener Layout";
-    let scene_planning_field_chooser = panel.title == "Edit Scene Planning Field";
+    let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let width = if tutorial {
         area.width.saturating_sub(2).clamp(1, 78)
     } else {
@@ -37956,7 +37989,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else if scrivener_layout_chooser {
                     " Choose Scrivener Layout · ↑/↓ select · Enter continue · Esc cancel ".into()
                 } else if scene_planning_field_chooser {
-                    " Edit Scene Planning · ↑/↓ select · Enter edit · Esc cancel ".into()
+                    " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
                 } else {
                     format!(" {} · Esc closes ", panel.title)
                 })
@@ -45673,7 +45706,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
-        if panel_title == Some("Edit Scene Planning Field") {
+        if panel_title == Some("Edit Scene Metadata") {
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
@@ -45700,6 +45733,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         "Purpose" => ('A', "purpose"),
                         "Goal" => ('B', "goal"),
                         "Outcome" => ('C', "outcome"),
+                        "Target words" => ('Q', "target_words"),
                         _ => ('Y', "synopsis"),
                     };
                     s.help_panel = None;
@@ -48494,7 +48528,7 @@ mod tests {
             "New Scene",
             "Open Item",
             "Rename",
-            "Edit Scene Planning…",
+            "Edit Metadata…",
             "Move Item Earlier",
             "Move Item Later",
             "Move To…",
@@ -48590,7 +48624,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             state.help_panel.as_ref().map(|panel| panel.title.as_str()),
-            Some("Edit Scene Planning Field")
+            Some("Edit Scene Metadata")
         );
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.help_panel.as_ref().unwrap().scroll, 1);
@@ -48605,6 +48639,56 @@ mod tests {
         assert_eq!(
             state.app.get_scene(second).unwrap().scene.purpose,
             "Keep the opening chapter focused"
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..4 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('Q'));
+        state.prompt = "0".into();
+        state.command().unwrap();
+        assert_eq!(
+            state.app.get_scene(second).unwrap().scene.target_words,
+            Some(0)
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..4 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.prompt = "-1".into();
+        state.command().unwrap();
+        assert_eq!(
+            state.app.get_scene(second).unwrap().scene.target_words,
+            Some(0)
+        );
+        assert!(state.message.contains("non-negative whole number"));
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..4 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.prompt.clear();
+        state.command().unwrap();
+        assert_eq!(
+            state.app.get_scene(second).unwrap().scene.target_words,
+            None
         );
         state.command_bindings.push((
             KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
@@ -64124,7 +64208,7 @@ mod tests {
             .position(|row| *row == OutlineRow::Scene(scene))
             .unwrap();
         state.open_command_palette(false);
-        state.command_palette.as_mut().unwrap().query = "Edit Scene Planning".into();
+        state.command_palette.as_mut().unwrap().query = "Edit Metadata".into();
         state.command_palette.as_mut().unwrap().selected = 0;
         handle_command_palette_key(
             &mut state,
@@ -64133,7 +64217,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             state.help_panel.as_ref().map(|panel| panel.title.as_str()),
-            Some("Edit Scene Planning Field")
+            Some("Edit Scene Metadata")
         );
         assert!(state.mode.is_none());
     }
