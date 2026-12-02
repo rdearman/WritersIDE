@@ -19540,6 +19540,25 @@ impl AppState {
         Ok(())
     }
 
+    fn refresh_saved_scene_buffer(
+        &mut self,
+        scene: SceneId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let buffer_id = format!("scene:{scene}");
+        let (text, saved_hash) = self.app.load_scene_text(scene)?;
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("saved scene buffer is not loaded")?;
+        buffer.replace_lines(text.split('\n').map(str::to_owned).collect());
+        if buffer.is_empty() {
+            buffer.push(String::new());
+        }
+        buffer.saved_hash = saved_hash;
+        buffer.dirty = false;
+        Ok(())
+    }
+
     fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some()
             || self.focused_assembly_draft_id().is_some()
@@ -25788,16 +25807,14 @@ impl AppState {
             let base = fs::read_to_string(base_path)?;
             let reviewed = fs::read_to_string(reviewed_path)?;
             let result = self.app.merge_review_text(scene, &base, &reviewed)?;
-            self.message = if let Some(merged) = result.merged_text {
+            self.message = if result.merged_text.is_some() {
                 if self.focused_scene_id() == Some(scene) {
-                    self.editor
-                        .replace_active(merged.lines().map(str::to_owned).collect());
-                    self.editor.dirty = false;
+                    self.refresh_saved_scene_buffer(scene)?;
                     self.cursor = (0, 0);
                 }
                 "Editorial merge applied through the manuscript write journal".into()
             } else {
-                if self.editor.dirty {
+                if self.focused_pane_buffer_is_dirty() {
                     return Err(
                         "save the open scene buffer before reviewing an editorial merge".into(),
                     );
@@ -25836,13 +25853,10 @@ impl AppState {
                 .collect::<Result<Vec<_>, _>>()?;
             let base = fs::read_to_string(base_path)?;
             let reviewed = fs::read_to_string(reviewed_path)?;
-            let merged = self
-                .app
+            self.app
                 .resolve_review_text(scene, &base, &reviewed, &choices)?;
             if self.focused_scene_id() == Some(scene) {
-                self.editor
-                    .replace_active(merged.lines().map(str::to_owned).collect());
-                self.editor.dirty = false;
+                self.refresh_saved_scene_buffer(scene)?;
                 self.cursor = (0, 0);
             }
             self.message = format!(
@@ -25899,16 +25913,10 @@ impl AppState {
             let result = self
                 .app
                 .merge_docx_review(scene, &base, review_path, accept_changes)?;
-            self.message = if let Some(merged) = result.merged_text {
+            self.message = if result.merged_text.is_some() {
                 if self.focused_scene_id() == Some(scene) {
-                    self.editor
-                        .replace_active(merged.lines().map(str::to_owned).collect());
-                    if self.editor.is_empty() {
-                        self.editor.push(String::new());
-                    }
-                    self.editor.dirty = false;
+                    self.refresh_saved_scene_buffer(scene)?;
                     self.cursor = (0, 0);
-                    self.editor.saved_hash = self.app.load_scene_text(scene)?.1;
                 }
                 format!(
                     "DOCX review changes {} and merged through the durable save journal",
@@ -53443,6 +53451,12 @@ mod tests {
             state.app.load_scene_text(scene).unwrap().0,
             "One local.\nTwo.\nThree reviewed.\n"
         );
+        let unrelated_buffer_id = "scratch-buffer:900";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
         state.mode = Some(':');
         state.prompt = format!(
             "review-resolve {scene} {} {} external",
@@ -53453,6 +53467,22 @@ mod tests {
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "One external.\nTwo.\nThree reviewed.\n"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "One external.\nTwo.\nThree reviewed.\n"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
         );
     }
 
@@ -53481,6 +53511,12 @@ mod tests {
         fs::write(&base_path, base).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let unrelated_buffer_id = "scratch-buffer:901";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
         state.prompt = format!(
             "review-docx {scene} {} {} accept",
             base_path.display(),
@@ -53488,7 +53524,22 @@ mod tests {
         );
         state.command().unwrap();
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "The new door.");
-        assert_eq!(state.editor.join("\n"), "The new door.");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "The new door."
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
+        );
         assert!(state.message.contains("accepted"));
         assert_eq!(fs::read(docx).unwrap(), source);
     }

@@ -6156,3 +6156,15 @@ regression now deliberately points the facade at unrelated scratch text and
 verifies both manuscript recovery and scratch preservation; it and the stale
 save conflict regression pass (2/2). Formatting and terminal Clippy with
 warnings denied pass. The facade and remaining #79 work are still outstanding.
+
+## 1 December 2026 — editorial review updates the scene buffer by identity
+
+Review merge, conflict resolution, and DOCX tracked-change acceptance now
+refresh the saved text and hash in the matching `scene:<id>` buffer rather
+than replacing whichever buffer is active. The merge-conflict path checks
+focused-buffer dirty state before switching scenes. Existing review-merge and
+DOCX acceptance regressions now keep the active facade pointed at unrelated
+scratch text and verify that the intended manuscript buffer changes without
+altering scratch content. Both tests, formatting, and terminal Clippy with
+warnings denied pass. The compatibility facade remains; #79 and human
+acceptance are still open.
