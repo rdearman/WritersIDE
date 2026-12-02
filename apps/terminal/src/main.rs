@@ -31770,11 +31770,17 @@ impl AppState {
     }
 
     fn request_revision_hunk_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            return Err("save the current manuscript buffer before restoring a revision".into());
-        }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
+        if self
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .is_some_and(|buffer| buffer.dirty)
+        {
+            return Err(
+                "save the selected scene's unsaved edits before restoring a revision".into(),
+            );
+        }
         let diff = self.app.diff_snapshot(scene, snapshot)?;
         let hunks = revision_hunks(&diff);
         if self.revision_hunk >= hunks.len() {
@@ -31801,11 +31807,17 @@ impl AppState {
     }
 
     fn confirm_revision_hunk_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            return Err("save the current manuscript buffer before restoring a revision".into());
-        }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
+        if self
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .is_some_and(|buffer| buffer.dirty)
+        {
+            return Err(
+                "save the selected scene's unsaved edits before restoring a revision".into(),
+            );
+        }
         let diff = self.app.diff_snapshot(scene, snapshot)?;
         let hunk = revision_hunks(&diff)
             .get(self.revision_hunk)
@@ -31814,11 +31826,10 @@ impl AppState {
         let (_, expected_hash) = self.app.load_scene_text(scene)?;
         self.app
             .restore_snapshot_lines(scene, snapshot, &expected_hash, hunk.selection)?;
+        if self.editor.get_buffer(&format!("scene:{scene}")).is_some() {
+            self.refresh_saved_scene_buffer(scene)?;
+        }
         if self.focused_scene_id() == Some(scene) {
-            let (text, hash) = self.app.load_scene_text(scene)?;
-            self.editor
-                .replace_active(text.split('\n').map(str::to_owned).collect());
-            self.editor.saved_hash = hash;
             self.cursor = (0, 0);
             self.editor_selection = None;
         }
@@ -31832,11 +31843,17 @@ impl AppState {
     }
 
     fn request_revision_document_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            return Err("save the current manuscript buffer before restoring a revision".into());
-        }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
+        if self
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .is_some_and(|buffer| buffer.dirty)
+        {
+            return Err(
+                "save the selected scene's unsaved edits before restoring a revision".into(),
+            );
+        }
         let record = self
             .app
             .list_snapshots(scene)?
@@ -31859,18 +31876,23 @@ impl AppState {
     }
 
     fn confirm_revision_document_restore(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            return Err("save the current manuscript buffer before restoring a revision".into());
-        }
         let scene = self.revision_scene.ok_or("open a snapshot diff first")?;
         let snapshot = self.revision_diff.ok_or("open a snapshot diff first")?;
+        if self
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .is_some_and(|buffer| buffer.dirty)
+        {
+            return Err(
+                "save the selected scene's unsaved edits before restoring a revision".into(),
+            );
+        }
         let (_, expected_hash) = self.app.load_scene_text(scene)?;
         self.app.restore_snapshot(scene, snapshot, &expected_hash)?;
+        if self.editor.get_buffer(&format!("scene:{scene}")).is_some() {
+            self.refresh_saved_scene_buffer(scene)?;
+        }
         if self.focused_scene_id() == Some(scene) {
-            let (text, saved_hash) = self.app.load_scene_text(scene)?;
-            self.editor
-                .replace_active(text.split('\n').map(str::to_owned).collect());
-            self.editor.saved_hash = saved_hash;
             self.cursor = (0, 0);
             self.editor_selection = None;
         }
@@ -53742,6 +53764,61 @@ mod tests {
 
         let (restored_text, restored_hash) = state.app.load_scene_text(scene).unwrap();
         assert_eq!(restored_text, "before\nmiddle\nend");
+        let scene_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
+        assert_eq!(scene_buffer.join("\n"), restored_text);
+        assert_eq!(scene_buffer.saved_hash, restored_hash);
+        assert!(!scene_buffer.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
+        );
+    }
+
+    #[test]
+    fn revision_restore_guards_and_refreshes_the_selected_scene_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Historical prose")
+            .unwrap();
+        let snapshot = app.create_snapshot(scene, "Historical version").unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Current prose")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.revision_scene = Some(scene);
+        state.revision_diff = Some(snapshot);
+        let scene_buffer_id = format!("scene:{scene}");
+        let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        scene_buffer.replace_lines(vec!["Unsaved current prose".to_owned()]);
+        scene_buffer.dirty = true;
+
+        let error = state.request_revision_document_restore().unwrap_err();
+        assert!(error.to_string().contains("selected scene's unsaved edits"));
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Current prose");
+
+        let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        scene_buffer.replace_lines(vec!["Current prose".to_owned()]);
+        scene_buffer.dirty = false;
+        state.request_revision_document_restore().unwrap();
+        let unrelated_buffer_id = "scratch-buffer:906";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
+
+        state.confirm_revision_document_restore().unwrap();
+
+        let (restored_text, restored_hash) = state.app.load_scene_text(scene).unwrap();
+        assert_eq!(restored_text, "Historical prose");
         let scene_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
         assert_eq!(scene_buffer.join("\n"), restored_text);
         assert_eq!(scene_buffer.saved_hash, restored_hash);

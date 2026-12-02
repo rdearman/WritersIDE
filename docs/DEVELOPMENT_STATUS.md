@@ -6193,6 +6193,19 @@ Regressions verify both open dirty scenes are saved before a Git snapshot,
 unresolved hidden dirty text blocks a snapshot, and single-scene/full-project
 restores preserve unrelated scratch content. These four tests, formatting and
 warnings-denied Clippy pass. The full terminal suite at the preceding
-checkpoint passed 456/456 (249.31s); this increment has not yet had a full-suite
-run. The follow-up scratch-detachment change also passes the full-project
-restore and scene-removal regressions, formatting, and warnings-denied Clippy.
+checkpoint passed 456/456 (249.31s). A subsequent full run at fa1f92f is
+currently executing 458 tests; its result is pending. The follow-up
+scratch-detachment change also passes the full-project restore and scene-removal
+regressions, formatting, and warnings-denied Clippy.
+
+## 1 December 2026 — revision restore follows selected scene identity
+
+Revision restore prompts and confirmations now check dirty state on the
+selected snapshot's scene buffer, not the legacy active buffer. Successful
+whole-document and hunk restores reload persisted text/hash into that scene's
+buffer even when another buffer is active. The new regression proves unsaved
+selected-scene text blocks restoration and that a confirmed restore updates
+only the intended scene while preserving scratch text; it and existing full
+snapshot/hunk restoration tests pass. Formatting and terminal Clippy with
+warnings denied pass. The 458-test full suite noted above does not include this
+follow-up change.
