@@ -59,10 +59,13 @@ have been exercised.
 
 ## Current verified checkpoint and next actions
 
-- The complete terminal suite passed on the current working tree: 505 unit
+- The complete terminal suite passed on the current working tree: 506 unit
   tests, 3 author-workflow tests, 101 production PTYs, and 1 protected ignored
-  PTY. A new focused stale-facade cursor regression also passed separately.
-  Warnings-denied Clippy, formatting, and diff checks passed. The
+  PTY. The PTY binary completed in 380.73 seconds with a four-test concurrency
+  cap, versus 1,455.97 seconds when serialized. Warnings-denied Clippy,
+  formatting, and diff checks passed. Screen/tmux success and injected
+  assertion, timeout, and interruption cleanup probes passed; no WIDE
+  terminal debug processes remained. The
   `story-core` suite passed (38 tests); 25 manuscript-regression Python tests
   passed at the preceding checkpoint.
 - Release PTY measurement on a synthetic 100,013-byte scene recorded editing

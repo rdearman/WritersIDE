@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## PTY regression concurrency and cleanup checkpoint
+
+The production PTY tests use isolated project, HOME, temporary, Screen, and
+tmux paths, so the global serialization lock was replaced with a four-test
+permit limit. The complete terminal suite passed: 506 unit tests, 3
+author-workflow tests, and 101 production PTYs; 1 protected PTY was ignored.
+The PTY test binary completed in 380.73 seconds, versus 1,455.97 seconds at
+the preceding serialized run. Warnings-denied Clippy, formatting, and diff
+checks passed. Both Screen and tmux were available, so the existing success,
+assertion-failure, timeout, and interruption cleanup probes ran; no WIDE
+terminal debug processes remained afterward.
+
 ## #79 pane-local editor cursor routing checkpoint
 
 Editor line counts, cursor movement, and semantic-render cursor mapping now

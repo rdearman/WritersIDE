@@ -1,4 +1,18 @@
-static PTY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+const MAX_PARALLEL_PTY_TESTS: usize = 4;
+static ACTIVE_PTY_TESTS: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+static PTY_TEST_AVAILABLE: std::sync::Condvar = std::sync::Condvar::new();
+
+struct PtyTestPermit;
+
+impl Drop for PtyTestPermit {
+    fn drop(&mut self) {
+        let mut active = ACTIVE_PTY_TESTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *active -= 1;
+        PTY_TEST_AVAILABLE.notify_one();
+    }
+}
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -974,10 +988,17 @@ fn prose_move_to_changes_heading_owner_through_the_production_pty() {
 }
 
 #[cfg(target_os = "linux")]
-fn lock_pty_test() -> std::sync::MutexGuard<'static, ()> {
-    PTY_TEST_LOCK
+fn lock_pty_test() -> PtyTestPermit {
+    let mut active = ACTIVE_PTY_TESTS
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    while *active >= MAX_PARALLEL_PTY_TESTS {
+        active = PTY_TEST_AVAILABLE
+            .wait(active)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
+    *active += 1;
+    PtyTestPermit
 }
 
 #[cfg(target_os = "linux")]
