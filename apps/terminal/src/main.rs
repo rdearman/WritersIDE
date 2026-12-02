@@ -10056,25 +10056,26 @@ impl AppState {
             .get(1)
             .cloned()
             .unwrap_or_else(PaneState::primary);
-        if self.workspace == Workspace::Editor {
-            if focused_id == 1 {
-                let pane = self.pane_states.pane_one_mut();
-                pane.scene_id = focused_scene;
-                pane.selected = selected;
-            } else if let Some(pane) = self.pane_states.get_mut(focused_id) {
-                // Only manuscript buffers are backed by the shared live
-                // editor cache. Read-only external text and application tool
-                // panes own their cursor/scroll locally and must not inherit
-                // the inactive manuscript pane's position during checkpoint.
-                let manuscript_buffer = pane.shared_scene
-                    || pane.source_key.starts_with("scene:")
-                    || pane.source_key.starts_with("content-unit:")
-                    || pane.source_key.starts_with("scratch-buffer:")
-                    || pane.source_key == "manuscript-editor";
-                if manuscript_buffer {
-                    pane.scene_id = focused_scene.or(pane.scene_id);
-                }
+        if self.workspace == Workspace::Editor
+            && let Some(pane) = self.pane_states.get_mut(focused_id)
+        {
+            // Only manuscript buffers are backed by the shared live editor
+            // cache. Read-only external text and application tool panes own
+            // their cursor/scroll locally and must not inherit the inactive
+            // manuscript pane's position during checkpoint.
+            let manuscript_buffer = pane.shared_scene
+                || pane.source_key.starts_with("scene:")
+                || pane.source_key.starts_with("content-unit:")
+                || pane.source_key.starts_with("scratch-buffer:")
+                || pane.source_key == "manuscript-editor";
+            if manuscript_buffer {
+                pane.scene_id = if pane.source_key == "manuscript-editor" {
+                    focused_scene
+                } else {
+                    focused_scene.or(pane.scene_id)
+                };
             }
+            pane.selected = selected;
         }
         let path = self.session_path();
         let parent = path.parent().ok_or("session file has no parent")?;
@@ -57184,6 +57185,7 @@ mod tests {
             reopened.pane_states.get(17).unwrap().source_key,
             format!("scene:{scene}")
         );
+        assert_eq!(reopened.pane_states.get(17).unwrap().scene_id, Some(scene));
     }
 
     #[test]

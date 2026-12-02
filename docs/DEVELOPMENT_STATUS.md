@@ -8,12 +8,14 @@ whose source key matches the active document buffer, independent of workspace
 or pane number, then uses normal focus synchronization. This preserves
 compile-diagnostic navigation from a non-Editor workspace and routes the
 editor to the pane that owns the active manuscript. The unused read-only
-`PaneStates::pane_one()` accessor was also removed; mutable legacy use remains.
+`PaneStates::pane_one()` accessor was also removed. Session checkpointing now
+updates the focused registered pane's scene/selection metadata uniformly
+instead of branching on focused ID 1.
 
 The first full run exposed a compile-diagnostic regression where the default
 pane was not in the Editor workspace; matching the active buffer key directly
-fixed it. Final terminal unit suite: 447/447 (242.83s); production three-pane
-authoring PTY: pass (78.26s); focused stable-ID routing regression, formatting,
+fixed it. Final terminal unit suite: 447/447 (238.56s); production three-pane
+authoring PTY: pass (77.99s); stable-ID session/focus regressions, formatting,
 warnings-denied Clippy and diff checks pass. Other primary/secondary routes and
 the active-buffer compatibility facade remain; no human UAT was performed.
 
