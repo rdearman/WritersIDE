@@ -60,6 +60,13 @@ impl Default for DocumentBuffer {
     }
 }
 
+impl DocumentBuffer {
+    pub(super) fn replace_lines(&mut self, lines: Vec<String>) {
+        self.lines = lines;
+        self.loaded = true;
+    }
+}
+
 impl std::ops::Deref for DocumentBuffer {
     type Target = Vec<String>;
 
@@ -103,12 +110,15 @@ impl DocumentBuffers {
             .documents
             .get_mut(&self.active_id)
             .expect("active document buffer must be registered");
-        buffer.lines = lines;
-        buffer.loaded = true;
+        buffer.replace_lines(lines);
     }
 
     pub(super) fn get_buffer(&self, id: &str) -> Option<&DocumentBuffer> {
         self.documents.get(id).filter(|buffer| buffer.loaded)
+    }
+
+    pub(super) fn get_buffer_mut(&mut self, id: &str) -> Option<&mut DocumentBuffer> {
+        self.documents.get_mut(id).filter(|buffer| buffer.loaded)
     }
 
     pub(super) fn dirty_manuscript_buffers(&self) -> Vec<(String, Vec<String>, String)> {

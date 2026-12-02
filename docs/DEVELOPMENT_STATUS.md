@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 undo/redo history mutates buffers through explicit identity lookups
+
+Undo checkpoints, redo checkpoints, document-line replacement and dirty-state
+updates now resolve the current document's stable buffer ID and use explicit
+`get_buffer`/`get_buffer_mut` access. View-coordinate clamping reads the same
+identified buffer, while cursor, selection, narrowing and extra cursors remain
+pane-local. Added a loaded-buffer mutable lookup and an explicit line
+replacement method on `DocumentBuffer`; the active-buffer Deref facade remains
+in place for other callers and is not considered removed.
+
+Verification: shared-document undo/redo with independent pane state and
+document-switch/dirty-buffer regressions pass; warnings-denied Clippy and
+formatting pass. Human acceptance remains pending.
+
 ## #79 production reference routing no longer uses peer-index helpers
 
 Reference commands now confirm the newly opened view by focused stable source

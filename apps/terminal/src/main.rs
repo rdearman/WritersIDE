@@ -31416,51 +31416,72 @@ impl AppState {
     }
     fn push_undo(&mut self) {
         const MAX_UNDO_STEPS: usize = 100;
+        let buffer_id = self.editor.active_id().to_owned();
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .expect("undo requires a loaded document buffer");
         let snapshot = EditorSnapshot {
-            lines: self.editor.to_vec(),
+            lines: buffer.to_vec(),
             pane_view: PaneEditCheckpoint {
                 owner_pane_id: self.pane_states.focused_id,
                 cursor: self.cursor,
                 selection: self.editor_selection,
             },
         };
-        self.editor.undo_stack.push(snapshot);
-        if self.editor.undo_stack.len() > MAX_UNDO_STEPS {
-            self.editor.undo_stack.remove(0);
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .expect("undo buffer must remain loaded");
+        buffer.undo_stack.push(snapshot);
+        if buffer.undo_stack.len() > MAX_UNDO_STEPS {
+            buffer.undo_stack.remove(0);
         }
-        self.editor.redo_stack.clear();
+        buffer.redo_stack.clear();
     }
     /// Keep the focused pane's presentation coordinates valid after a shared
     /// document edit changes shape. Undo/redo never restores view state from a
     /// document snapshot; it only clamps the currently owned pane state.
-    fn clamp_focused_editor_view_after_text_change(&mut self) {
-        let clamp_position = |position: (usize, usize), lines: &[String]| {
-            let row = position.0.min(lines.len().saturating_sub(1));
-            (row, position.1.min(grapheme_count(&lines[row])))
-        };
-        self.cursor = clamp_position(self.cursor, &self.editor);
-        self.editor_selection = self
-            .editor_selection
-            .map(|position| clamp_position(position, &self.editor));
-        self.extra_cursors = std::mem::take(&mut self.extra_cursors)
-            .into_iter()
-            .map(|position| clamp_position(position, &self.editor))
-            .filter(|position| *position != self.cursor)
-            .collect();
-
-        if let Some((start, end)) = self.narrowed_passage {
-            let text = self.editor.join("\n");
-            let safe_boundary = |offset: usize| {
-                let mut offset = offset.min(text.len());
-                while !text.is_char_boundary(offset) {
-                    offset = offset.saturating_sub(1);
-                }
-                offset
+    fn clamp_focused_editor_view_after_text_change(&mut self, buffer_id: &str) {
+        let current_cursor = self.cursor;
+        let current_selection = self.editor_selection;
+        let current_extra_cursors = std::mem::take(&mut self.extra_cursors);
+        let current_narrowing = self.narrowed_passage;
+        let (cursor, selection, extra_cursors, narrowed_passage) = {
+            let lines = self
+                .editor
+                .get_buffer(buffer_id)
+                .expect("edited document buffer must remain loaded");
+            let clamp_position = |position: (usize, usize)| {
+                let row = position.0.min(lines.len().saturating_sub(1));
+                (row, position.1.min(grapheme_count(&lines[row])))
             };
-            let start = safe_boundary(start);
-            let end = safe_boundary(end);
-            self.narrowed_passage = (start <= end).then_some((start, end));
-        }
+            let cursor = clamp_position(current_cursor);
+            let selection = current_selection.map(clamp_position);
+            let extra_cursors = current_extra_cursors
+                .into_iter()
+                .map(clamp_position)
+                .filter(|position| *position != cursor)
+                .collect();
+            let narrowed_passage = current_narrowing.and_then(|(start, end)| {
+                let text = lines.join("\n");
+                let safe_boundary = |offset: usize| {
+                    let mut offset = offset.min(text.len());
+                    while !text.is_char_boundary(offset) {
+                        offset = offset.saturating_sub(1);
+                    }
+                    offset
+                };
+                let start = safe_boundary(start);
+                let end = safe_boundary(end);
+                (start <= end).then_some((start, end))
+            });
+            (cursor, selection, extra_cursors, narrowed_passage)
+        };
+        self.cursor = cursor;
+        self.editor_selection = selection;
+        self.extra_cursors = extra_cursors;
+        self.narrowed_passage = narrowed_passage;
 
         self.ensure_editor_cursor_visible();
         let cursor = self.cursor;
@@ -31477,23 +31498,36 @@ impl AppState {
         }
     }
     fn undo_edit(&mut self) {
-        if let Some(previous) = self.editor.undo_stack.pop() {
+        let buffer_id = self.editor.active_id().to_owned();
+        let previous = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .and_then(|buffer| buffer.undo_stack.pop());
+        if let Some(previous) = previous {
+            let buffer = self
+                .editor
+                .get_buffer(&buffer_id)
+                .expect("undo buffer must remain loaded");
             let snapshot = EditorSnapshot {
-                lines: self.editor.to_vec(),
+                lines: buffer.to_vec(),
                 pane_view: PaneEditCheckpoint {
                     owner_pane_id: self.pane_states.focused_id,
                     cursor: self.cursor,
                     selection: self.editor_selection,
                 },
             };
-            self.editor.redo_stack.push(snapshot);
-            self.editor.replace_active(previous.lines);
-            self.editor.dirty = true;
+            let buffer = self
+                .editor
+                .get_buffer_mut(&buffer_id)
+                .expect("undo buffer must remain loaded");
+            buffer.redo_stack.push(snapshot);
+            buffer.replace_lines(previous.lines);
+            buffer.dirty = true;
             if previous.pane_view.owner_pane_id == self.pane_states.focused_id {
                 self.cursor = previous.pane_view.cursor;
                 self.editor_selection = previous.pane_view.selection;
             }
-            self.clamp_focused_editor_view_after_text_change();
+            self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
             match self.app.restore_structural_subtree(removal_id) {
@@ -31510,23 +31544,36 @@ impl AppState {
         }
     }
     fn redo_edit(&mut self) {
-        if let Some(next) = self.editor.redo_stack.pop() {
+        let buffer_id = self.editor.active_id().to_owned();
+        let next = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .and_then(|buffer| buffer.redo_stack.pop());
+        if let Some(next) = next {
+            let buffer = self
+                .editor
+                .get_buffer(&buffer_id)
+                .expect("redo buffer must remain loaded");
             let snapshot = EditorSnapshot {
-                lines: self.editor.to_vec(),
+                lines: buffer.to_vec(),
                 pane_view: PaneEditCheckpoint {
                     owner_pane_id: self.pane_states.focused_id,
                     cursor: self.cursor,
                     selection: self.editor_selection,
                 },
             };
-            self.editor.undo_stack.push(snapshot);
-            self.editor.replace_active(next.lines);
-            self.editor.dirty = true;
+            let buffer = self
+                .editor
+                .get_buffer_mut(&buffer_id)
+                .expect("redo buffer must remain loaded");
+            buffer.undo_stack.push(snapshot);
+            buffer.replace_lines(next.lines);
+            buffer.dirty = true;
             if next.pane_view.owner_pane_id == self.pane_states.focused_id {
                 self.cursor = next.pane_view.cursor;
                 self.editor_selection = next.pane_view.selection;
             }
-            self.clamp_focused_editor_view_after_text_change();
+            self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
             match self.app.redo_structural_removal(removal_id) {
