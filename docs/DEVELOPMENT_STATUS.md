@@ -33,6 +33,19 @@ formatting, and warnings-denied Clippy pass. This removes two positional
 lookups only; legacy root/peer routing and the active-buffer facade remain
 outstanding. Human acceptance remains pending; #79 remains open.
 
+## #79 review and reference key dispatch follows focused-pane context
+
+Editor key handling for external-text, thesaurus, Unicode, spelling,
+proofreading, and shared-scene views now dispatches from the focused pane's
+registered view state, without requiring that pane to be non-root. A focused
+review-state regression verifies Down advances the selected finding and a
+subsequent action mutates that same finding when the pane is the first
+registered pane.
+
+The focused regression, formatting, and warnings-denied Clippy pass. Other
+root-based rendering, menu, and reference-focus branches remain for later
+migration; #79 and human acceptance remain open.
+
 ## #79 closing a pane no longer saves its document buffers
 
 Closing a pane now removes only that view; it no longer runs registry-wide

@@ -45287,7 +45287,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
         && ((k.modifiers.contains(KeyModifiers::CONTROL)
@@ -45460,7 +45459,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('[' | ']'))
@@ -45469,7 +45467,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('r' | 'R'))
@@ -45478,7 +45475,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.unicode.is_some())
     {
@@ -45529,7 +45525,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.spelling.is_some())
     {
@@ -45664,7 +45659,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.proofreading.is_some())
     {
@@ -45703,7 +45697,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && !s.pane_states.focused_is_root()
         && s.focused_pane_shares_open_scene()
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
@@ -69435,6 +69428,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Editor;
         let finding = ProofreadingAction {
             scene_id: SceneId(uuid::Uuid::new_v4()),
             scene_title: "Opening".into(),
@@ -69448,12 +69442,23 @@ mod tests {
             status: ProofreadingActionStatus::Pending,
         };
         state.pane_states.get_mut(1).unwrap().proofreading = Some(ProofreadingReview {
-            findings: vec![finding],
+            findings: vec![finding.clone(), finding],
             selected: 0,
             notes: Vec::new(),
         });
 
         assert_eq!(state.focused_pane_id(), 1);
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .proofreading
+                .as_ref()
+                .unwrap()
+                .selected,
+            1
+        );
         assert!(state.ignore_selected_proofreading_finding());
         assert_eq!(
             state
@@ -69462,7 +69467,7 @@ mod tests {
                 .proofreading
                 .as_ref()
                 .unwrap()
-                .findings[0]
+                .findings[1]
                 .status,
             ProofreadingActionStatus::Ignored
         );
