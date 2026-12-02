@@ -14710,9 +14710,9 @@ impl AppState {
         Ok(())
     }
     fn undo_last_scoped_replace(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
+        if self.editor.has_dirty_manuscript_buffers() {
             return Err(
-                "save the current manuscript buffer before undoing a scoped replacement".into(),
+                "save all dirty manuscript buffers before undoing a scoped replacement".into(),
             );
         }
         let undo = load_replace_undo(self.app.project_root())?
@@ -14781,12 +14781,19 @@ impl AppState {
             && undo.entries.iter().any(|entry| entry.scene_id == scene)
         {
             let (text, hash) = self.app.load_scene_text(scene)?;
+            let buffer_id = format!("scene:{scene}");
+            self.editor.seed_loaded_buffer(
+                buffer_id.clone(),
+                text.split('\n').map(str::to_owned).collect(),
+            );
             self.editor
-                .replace_active(text.split('\n').map(str::to_owned).collect());
-            self.editor.saved_hash = hash;
-            self.cursor = (0, 0);
-            self.editor_selection = None;
-            self.editor.dirty = false;
+                .get_buffer_mut(&buffer_id)
+                .expect("reloaded scene buffer must remain registered")
+                .saved_hash = hash;
+            if self.focused_registered_buffer_identity() == Some(buffer_id.as_str()) {
+                self.cursor = (0, 0);
+                self.editor_selection = None;
+            }
         }
         self.message = format!(
             "Undid scoped replacement across {} scene(s)",
@@ -62564,6 +62571,75 @@ mod tests {
             "cat cat"
         );
         assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+    }
+
+    #[test]
+    fn scoped_replace_undo_checks_dirty_documents_and_reloads_by_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Current", 0).unwrap();
+        let second = app.create_scene(chapter, "Other", 1).unwrap();
+        let (_, before_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&before_hash), "before")
+            .unwrap();
+        let (_, after_hash) = app.load_scene_text(first).unwrap();
+        let after_hash = app
+            .save_scene_text(first, Some(&after_hash), "after")
+            .unwrap();
+        persist_replace_undo(
+            app.project_root(),
+            &ReplaceUndoFile {
+                version: 1,
+                operation_id: "scoped-undo".into(),
+                entries: vec![ReplaceUndoEntry {
+                    scene_id: first,
+                    title: "Current".into(),
+                    before: "before".into(),
+                    after: "after".into(),
+                    after_hash,
+                }],
+            },
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        let first_buffer = format!("scene:{first}");
+        let second_buffer = format!("scene:{second}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+        state
+            .editor
+            .seed_loaded_buffer(second_buffer.clone(), vec!["Unsaved other scene".into()]);
+        state.editor.get_buffer_mut(&second_buffer).unwrap().dirty = true;
+
+        assert!(state.undo_last_scoped_replace().is_err());
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "after");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .lines(),
+            ["Scratch"]
+        );
+
+        state.editor.get_buffer_mut(&second_buffer).unwrap().dirty = false;
+        state.undo_last_scoped_replace().unwrap();
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "before");
+        let restored = state.editor.get_buffer(&first_buffer).unwrap();
+        assert_eq!(restored.lines(), ["before"]);
+        assert!(!restored.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .lines(),
+            ["Scratch"]
+        );
     }
 
     #[test]

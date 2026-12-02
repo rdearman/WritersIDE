@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 scoped replace undo checks and reloads document buffers by identity
+
+Scoped multi-scene replacement undo now refuses to run while any manuscript
+buffer is dirty, not merely when the active-buffer facade happens to be dirty.
+After a successful rollback it reloads the affected focused scene buffer by
+stable key, preserving unrelated active scratch text and its state.
+
+A regression verifies that a dirty non-focused scene blocks the database
+rollback; after it is clean, undo restores the target scene buffer and leaves
+the scratch buffer unchanged. The full terminal unit suite passed (480/480,
+269.95s); warnings-denied Clippy, formatting, and `git diff --check` passed.
+
 ## #79 Find and Ex substitution target the focused buffer
 
 Single-scene Find/Replace and Ex-style substitutions now derive matches,
