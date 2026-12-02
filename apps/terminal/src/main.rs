@@ -20516,6 +20516,15 @@ impl AppState {
     }
     fn keep_conflicted_memory_version(&mut self) -> Result<PathBuf, Box<dyn std::error::Error>> {
         let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
+        let buffer_id = focused_scene
+            .map(|id| format!("scene:{id}"))
+            .or_else(|| focused_content_unit.map(|id| format!("content-unit:{id}")))
+            .ok_or("Keep My Changes requires one scene or chapter document")?;
+        let memory_text = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("conflicted manuscript buffer is not loaded")?
+            .join("\n");
         let (disk_text, observed_hash, project_hash, scene) = if let Some(scene) = focused_scene {
             let (text, hash) = self.app.read_external_scene_text(scene)?;
             let project_hash = self.app.get_scene(scene)?.content_hash;
@@ -20539,17 +20548,20 @@ impl AppState {
         };
         let new_hash = if let Some(scene) = scene {
             self.app
-                .save_scene_text(scene, Some(&disk_hash), &self.editor.join("\n"))?
+                .save_scene_text(scene, Some(&disk_hash), &memory_text)?
         } else if let Some(unit) = focused_content_unit {
             self.app
-                .save_content_unit_text(unit, Some(&disk_hash), &self.editor.join("\n"))?
+                .save_content_unit_text(unit, Some(&disk_hash), &memory_text)?
         } else {
             unreachable!()
         };
-        self.editor.saved_hash = new_hash;
-        self.editor.dirty = false;
-        self.editor.undo_stack.clear();
-        self.editor.redo_stack.clear();
+        self.editor.mark_saved(&buffer_id, new_hash);
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("conflicted manuscript buffer was unloaded during save")?;
+        buffer.undo_stack.clear();
+        buffer.redo_stack.clear();
         Ok(recovery)
     }
     fn save_conflict_context(&self) -> String {
@@ -58833,6 +58845,12 @@ mod tests {
             second_pane
         };
         assert!(state.focus_manual_pane(conflicted_pane));
+        let unrelated_buffer_id = "scratch-buffer:900";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
         let recovery_path = state.keep_conflicted_memory_version().unwrap();
         assert_eq!(
             std::fs::read_to_string(recovery_path).unwrap(),
@@ -58843,6 +58861,14 @@ mod tests {
             state.app.load_scene_text(conflicted_scene).unwrap().0,
             conflicted_text,
             "Keep My Changes restores the focused pane's document content"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
         );
         assert!(!state.editor.has_dirty_manuscript_buffers());
     }

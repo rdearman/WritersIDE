@@ -6144,3 +6144,15 @@ undo history on the scene. The new regression plus existing suggestion
 acceptance and stale-source tests pass (3/3); formatting and terminal Clippy
 with warnings denied pass. The active-buffer facade remains and #79 is still
 open pending complete migration and human acceptance.
+
+## 1 December 2026 — conflict recovery uses the focused document buffer
+
+“Keep My Changes” now takes manuscript text, saved hash, and history from the
+focused scene/content-unit buffer identity instead of whichever buffer the
+legacy active facade references. It preserves the competing disk revision in
+the recovery file, writes the selected in-memory version, and clears history
+only on that document after a successful save. The conflict Save All recovery
+regression now deliberately points the facade at unrelated scratch text and
+verifies both manuscript recovery and scratch preservation; it and the stale
+save conflict regression pass (2/2). Formatting and terminal Clippy with
+warnings denied pass. The facade and remaining #79 work are still outstanding.
