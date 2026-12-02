@@ -23226,6 +23226,9 @@ impl AppState {
                 "Goal".into(),
                 "Outcome".into(),
                 "Target words".into(),
+                "POV character".into(),
+                "Start location".into(),
+                "End location".into(),
             ],
             scroll: 0,
         });
@@ -23264,6 +23267,114 @@ impl AppState {
             "Edit {} for ‘{}’ · leave blank to clear · Enter saves · Esc cancels",
             label, record.scene.title
         );
+    }
+
+    fn open_scene_metadata_entity_picker(
+        &mut self,
+        field: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (title, empty_label, names) = match field {
+            "pov_character" => (
+                "Choose POV Character",
+                "No POV character",
+                self.app
+                    .list_characters()?
+                    .into_iter()
+                    .map(|character| character.name)
+                    .collect::<Vec<_>>(),
+            ),
+            "start_location" => (
+                "Choose Start Location",
+                "No start location",
+                self.app
+                    .list_locations()?
+                    .into_iter()
+                    .map(|location| location.name)
+                    .collect::<Vec<_>>(),
+            ),
+            "end_location" => (
+                "Choose End Location",
+                "No end location",
+                self.app
+                    .list_locations()?
+                    .into_iter()
+                    .map(|location| location.name)
+                    .collect::<Vec<_>>(),
+            ),
+            _ => return Err(format!("unsupported scene metadata field: {field}").into()),
+        };
+        let mut lines = vec![empty_label.to_owned()];
+        lines.extend(names);
+        self.help_panel = Some(HelpPanel {
+            title: title.into(),
+            lines,
+            scroll: 0,
+        });
+        let label = match field {
+            "pov_character" => "POV character",
+            "start_location" => "start location",
+            _ => "end location",
+        };
+        self.message = format!("Choose {label} · ↑/↓ select · Enter saves · Esc cancels");
+        Ok(())
+    }
+
+    fn save_scene_metadata_entity_choice(
+        &mut self,
+        picker: &str,
+        selected: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(scene_id) = selected_scene_for_workspace(self) else {
+            self.message = "Select a scene in the Outline first · metadata unchanged".into();
+            return Ok(());
+        };
+        let mut scene = self.app.get_scene(scene_id)?.scene;
+        let (label, value) = match picker {
+            "Choose POV Character" => {
+                let characters = self.app.list_characters()?;
+                if selected == 0 {
+                    scene.pov_character = None;
+                    ("POV character", "cleared".to_owned())
+                } else if let Some(character) = characters.get(selected - 1) {
+                    scene.pov_character = Some(character.id);
+                    ("POV character", character.name.clone())
+                } else {
+                    self.message =
+                        "That character is no longer available · metadata unchanged".into();
+                    return Ok(());
+                }
+            }
+            "Choose Start Location" | "Choose End Location" => {
+                let locations = self.app.list_locations()?;
+                let choice = if selected == 0 {
+                    None
+                } else {
+                    let Some(location) = locations.get(selected - 1) else {
+                        self.message =
+                            "That location is no longer available · metadata unchanged".into();
+                        return Ok(());
+                    };
+                    Some(location.id)
+                };
+                let name = choice
+                    .and_then(|id| locations.iter().find(|location| location.id == id))
+                    .map(|location| location.name.clone())
+                    .unwrap_or_else(|| "cleared".into());
+                if picker == "Choose Start Location" {
+                    scene.start_location = choice;
+                    ("start location", name)
+                } else {
+                    scene.end_location = choice;
+                    ("end location", name)
+                }
+            }
+            _ => return Err(format!("unsupported scene metadata picker: {picker}").into()),
+        };
+        self.app.update_scene_metadata(&scene)?;
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        self.message = format!("Scene {label} set to {value}");
+        Ok(())
     }
 
     fn record_recent_command(&mut self, command_id: &str) {
@@ -34299,6 +34410,21 @@ fn selected_outline_detail_at(state: &AppState, selected: usize) -> String {
         .target_words
         .map(|target| target.to_string())
         .unwrap_or_else(|| "—".into());
+    let pov = record
+        .scene
+        .pov_character
+        .map(|character| custom_entity_display_name(state, "character", &character.to_string()))
+        .unwrap_or_else(|| "—".into());
+    let start_location = record
+        .scene
+        .start_location
+        .map(|location| custom_entity_display_name(state, "location", &location.to_string()))
+        .unwrap_or_else(|| "—".into());
+    let end_location = record
+        .scene
+        .end_location
+        .map(|location| custom_entity_display_name(state, "location", &location.to_string()))
+        .unwrap_or_else(|| "—".into());
     let custom_fields = state
         .app
         .scene_custom_field_values(*id)
@@ -34323,12 +34449,15 @@ fn selected_outline_detail_at(state: &AppState, selected: usize) -> String {
         }
     };
     format!(
-        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCustom metadata: {}\nEnter opens prose · Outline > Edit Metadata… edits scene metadata",
+        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCustom metadata: {}\nEnter opens prose · Outline > Edit Metadata… edits scene metadata",
         record.scene.title,
         manuscript_status_label(record.scene.status, &statuses),
         if included { "Included" } else { "Excluded" },
         words,
         target_words,
+        pov,
+        start_location,
+        end_location,
         value(&record.scene.synopsis),
         value(&record.scene.purpose),
         value(&record.scene.goal),
@@ -45706,6 +45835,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if matches!(
+            panel_title,
+            Some("Choose POV Character" | "Choose Start Location" | "Choose End Location")
+        ) {
+            let picker = panel_title.unwrap_or_default().to_owned();
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Scene metadata unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        panel.scroll = if k.code == KeyCode::Up {
+                            (panel.scroll + count - 1) % count
+                        } else {
+                            (panel.scroll + 1) % count
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.help_panel = None;
+                    s.save_scene_metadata_entity_choice(&picker, selected)?;
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Edit Scene Metadata") {
             match k.code {
                 KeyCode::Esc => {
@@ -45734,6 +45892,21 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         "Goal" => ('B', "goal"),
                         "Outcome" => ('C', "outcome"),
                         "Target words" => ('Q', "target_words"),
+                        "POV character" => {
+                            s.help_panel = None;
+                            s.open_scene_metadata_entity_picker("pov_character")?;
+                            return Ok(false);
+                        }
+                        "Start location" => {
+                            s.help_panel = None;
+                            s.open_scene_metadata_entity_picker("start_location")?;
+                            return Ok(false);
+                        }
+                        "End location" => {
+                            s.help_panel = None;
+                            s.open_scene_metadata_entity_picker("end_location")?;
+                            return Ok(false);
+                        }
                         _ => ('Y', "synopsis"),
                     };
                     s.help_panel = None;
@@ -48453,6 +48626,8 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
         let first = app.create_scene(chapter, "First", 0).unwrap();
         let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let pov_character = app.create_character("Mara").unwrap();
+        let harbour = app.create_location("Harbour").unwrap();
         let mut second_record = app.get_scene(second).unwrap().scene;
         second_record.synopsis = "Mara finds the station empty".into();
         second_record.purpose = "Introduce the missing informant".into();
@@ -48690,6 +48865,94 @@ mod tests {
             state.app.get_scene(second).unwrap().scene.target_words,
             None
         );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..5 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose POV Character"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.get_scene(second).unwrap().scene.pov_character,
+            Some(pov_character)
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..6 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose Start Location"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let scene = state.app.get_scene(second).unwrap().scene;
+        assert_eq!(scene.start_location, Some(harbour));
+        let detail = selected_outline_detail(&state);
+        assert!(detail.contains("POV: Mara"), "{detail}");
+        assert!(detail.contains("Locations: Harbour → —"), "{detail}");
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..7 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.get_scene(second).unwrap().scene.end_location,
+            Some(harbour)
+        );
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..7 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.get_scene(second).unwrap().scene.end_location,
+            None
+        );
+
         state.command_bindings.push((
             KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
             "scene.toggle-inclusion".into(),

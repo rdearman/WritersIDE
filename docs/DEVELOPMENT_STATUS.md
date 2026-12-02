@@ -29,20 +29,22 @@ verifies that the focused manuscript word is deleted instead. The targeted
 test, warnings-denied Clippy, formatting, and `git diff --check` passed. The
 complete terminal suite passed immediately before this isolated parser change.
 
-## #68 scene metadata editing includes word targets
+## #68 scene metadata editing includes core planning fields
 
 The Outline action is now labelled Edit Metadata and exposes the existing
-scene synopsis, purpose, goal, outcome and word target through one selectable
-metadata workflow. Word targets preserve unset versus zero, reject negative
-or non-numeric input without mutating metadata, and can be cleared explicitly.
-The regression covers the menu route, command-palette route, persistence,
-validation, and clearing. Focused metadata and command-palette tests, strict
-Clippy, formatting and diff checks pass.
+scene synopsis, purpose, goal, outcome, word target, POV character, and start
+and end locations through one selectable metadata workflow. Entity choices
+use author-facing names and can be cleared without exposing UUIDs. Word targets
+preserve unset versus zero, reject negative or non-numeric input without
+mutating metadata, and can be cleared explicitly. The regression covers the
+menu route, command-palette route, persistence, validation, and clearing.
+Focused metadata and command-palette tests, strict Clippy, formatting and diff
+checks pass.
 
 This is a partial #68 implementation, not completion: editable custom typed
-fields, character/plot/location/POV/chronology associations, private notes,
-chapter/document metadata, configurable columns/views, sorting/filtering and
-human UAT remain outstanding.
+fields, character participation/arc and plotline associations, chronology,
+private notes, chapter/document metadata, configurable columns/views,
+sorting/filtering and human UAT remain outstanding.
 
 ## #79 challenge penalties follow the challenge buffer identity
 
