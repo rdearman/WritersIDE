@@ -28653,9 +28653,6 @@ impl AppState {
                 );
             }
         } else if cmd == "grammar-check" || cmd.starts_with("grammar-check ") {
-            if self.editor.dirty {
-                return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
-            }
             let scope = cmd.split_whitespace().nth(1).unwrap_or("current");
             let target = self.focused_scene_id().or(self.active_scene());
             let records = self.app.list_scenes(false)?;
@@ -28690,6 +28687,12 @@ impl AppState {
                 .collect::<Vec<_>>();
             if selected.is_empty() {
                 return Err("no scenes matched the grammar-check scope".into());
+            }
+            if selected
+                .iter()
+                .any(|record| self.scene_buffer_is_dirty(record.scene.id))
+            {
+                return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
             }
             let mut findings = Vec::new();
             let mut unsupported = Vec::new();
@@ -70913,6 +70916,13 @@ mod tests {
             .unwrap_err();
 
         assert!(error.to_string().contains("save the manuscript"));
+        assert!(
+            state
+                .execute_legacy_palette_command("grammar-check")
+                .unwrap_err()
+                .to_string()
+                .contains("save the manuscript")
+        );
         assert!(state.grammar_worker.is_none());
         assert!(
             state
