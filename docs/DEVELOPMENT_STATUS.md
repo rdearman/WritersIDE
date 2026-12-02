@@ -1,6 +1,6 @@
 # Writer's IDE Development Status
 
-## PTY failure follow-up and Alpha UAT 76 readiness
+## Alpha UAT 76 — PTY failure follow-up and release evidence
 
 The five failures from the preceding full terminal run are resolved. Move To
 PTYs now verify the persisted hierarchy after reopen instead of expecting
@@ -16,6 +16,20 @@ The complete `cargo test -p writers-ide-terminal` run passed: 481 unit tests
 (1345.61s); one protected local Arrowmaking corpus PTY was ignored because
 `WIDE_PRIVATE_ARROWMAKING_PROJECT` was not configured. There were no test
 failures. Warnings-denied Clippy, formatting, and `git diff --check` passed.
+
+Alpha UAT 76 was packaged from commit
+`2a6c7212ecfaa94e5170762aa6d300d43ba4301c` at
+`test-builds/alpha-uat-76-2a6c721`. The isolated offline release build,
+two synthetic project database integrity checks, immutable-file checksums,
+input-diagnostic launcher smoke, and packaged chooser/PTY launch smoke all
+passed. Existing UAT 73–75 bundles were left untouched; private manuscripts
+and regression publications were not included.
+
+Launch with:
+
+```sh
+./test-builds/alpha-uat-76-2a6c721/run.sh
+```
 
 The PTY failures are no longer outstanding. The protected corpus workflow
 remains unverified in this environment; the equal-pane migration under #79 and
