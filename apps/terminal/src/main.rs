@@ -16524,15 +16524,13 @@ impl AppState {
         let source_text = review.source_text.clone();
         let scene_id = review.scene_id;
         let content_unit_id = review.content_unit_id;
-        if self.editor.dirty
-            && ((scene_id.is_some() && self.focused_scene_id() != scene_id)
-                || (content_unit_id.is_some() && self.focused_content_unit_id() != content_unit_id))
-        {
-            self.message =
-                "Save the current document before navigating to the spelling result".into();
-            return Ok(());
+        let buffer_id = scene_id
+            .map(|scene| format!("scene:{scene}"))
+            .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
+            .ok_or("Spelling result has no manuscript document identity")?;
+        if !self.focus_document_buffer_pane(&buffer_id) {
+            self.focus_editor_pane();
         }
-        self.focus_editor_pane();
         if let Some(scene) = scene_id {
             if self.focused_scene_id() != Some(scene) {
                 self.open_scene(scene)?;
@@ -16542,7 +16540,12 @@ impl AppState {
         {
             self.open_content_unit(content)?;
         }
-        let text = self.editor.join("\n");
+        let text = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("Spelling source buffer is not loaded")?
+            .lines()
+            .join("\n");
         if text != source_text {
             self.message =
                 "Spelling result is stale · run Spell Check again for the current text".into();
@@ -53943,6 +53946,69 @@ mod tests {
             reopened.load_scene_text(scene).unwrap().0,
             "Bade weather ahead."
         );
+    }
+
+    #[test]
+    fn spelling_navigation_preserves_unsaved_source_buffer_and_review_focus() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved manuscript text.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let buffer = state.editor.get_buffer_mut(&buffer_id).unwrap();
+        buffer.replace_lines(vec!["Baad unsaved text.".into()]);
+        buffer.dirty = true;
+        state.open_reference_buffer(
+            "spellcheck:current".into(),
+            Some(scene),
+            "Spell Check".into(),
+            "Baad unsaved text.".into(),
+        );
+        state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
+            document_title: "Opening".into(),
+            scene_id: Some(scene),
+            content_unit_id: None,
+            language: "en-GB".into(),
+            source_text: "Baad unsaved text.".into(),
+            occurrences: vec![SpellCheckOccurrence {
+                word: "Baad".into(),
+                byte_range: 0..4,
+                line: 1,
+                column: 1,
+            }],
+            selected: 0,
+            jumped_to_source: false,
+            suggestions: Vec::new(),
+            selected_suggestion: 0,
+            choosing_suggestion: false,
+        });
+        let review_pane_id = state.focused_pane_id();
+
+        state.jump_to_selected_spelling_occurrence().unwrap();
+
+        assert_eq!(state.focused_pane_id(), review_pane_id);
+        assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().lines(),
+            ["Baad unsaved text."]
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Saved manuscript text."
+        );
+        let author_pane = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key == buffer_id)
+            .unwrap();
+        assert_eq!(author_pane.editor_selection, Some((0, 4)));
+        assert_eq!(author_pane.cursor, (0, 0));
     }
 
     #[test]

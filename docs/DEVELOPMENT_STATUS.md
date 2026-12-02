@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 spelling navigation targets the source buffer without saving
+
+Spell Check navigation now focuses the authoring pane showing the result's
+stable document-buffer identity and reads the occurrence from that buffer. It
+no longer blocks on dirty text in another buffer or reloads a document already
+open in a pane. A regression verifies navigation against unsaved source text,
+retains the review pane's focus, and confirms the stored manuscript is
+unchanged. The regression and production Spell Check PTY passed; warnings-
+denied Clippy, formatting, and `git diff --check` passed.
+
 ## #79 review actions target their source buffers
 
 Unicode finding navigation and safe-normalisation preview, spelling
