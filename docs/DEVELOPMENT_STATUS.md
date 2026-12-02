@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## #79 conflict diagnostics read dirty state from the focused buffer
+
+The save-conflict context now reports unsaved edits from the focused pane's
+registered buffer, not the active-buffer compatibility facade. A regression
+keeps dirty prose focused while activating a clean scratch facade and confirms
+the diagnostic still reports unsaved text. Focused test, warnings-denied
+Clippy, formatting, and diff checks passed; the complete suite remains pending.
+
 ## #79 indexed scene actions inspect dirty buffers by identity
 
 Entity-mention navigation now refuses stale cross-scene index results when any

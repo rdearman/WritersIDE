@@ -20977,7 +20977,7 @@ impl AppState {
             .unwrap_or_else(|| "unavailable".to_owned());
         format!(
             "Project: {project} · Document: {document} · On-disk modified: {modified} · In-memory edits: {}",
-            if self.editor.dirty {
+            if self.focused_pane_buffer_is_dirty() {
                 "unsaved"
             } else {
                 "saved"
@@ -65094,6 +65094,33 @@ mod tests {
         );
         let recovery = project.join(".writers-ide/recovery");
         assert_eq!(fs::read_dir(recovery).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn save_conflict_context_uses_focused_buffer_dirty_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved copy")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Unsaved focused prose".into()]);
+        state.editor.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        assert!(
+            state
+                .save_conflict_context()
+                .contains("In-memory edits: unsaved")
+        );
     }
 
     #[test]
