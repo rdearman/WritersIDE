@@ -16613,7 +16613,12 @@ impl AppState {
             self.message = "This finding has no automatic replacement suggestion".into();
             return Ok(());
         };
-        if self.editor.dirty {
+        let buffer_id = format!("scene:{}", action.scene_id);
+        if self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.dirty)
+        {
             self.message =
                 "Save or discard the current edit before applying a proofreading suggestion".into();
             return Ok(());
@@ -16621,12 +16626,16 @@ impl AppState {
         if self.focused_scene_id() != Some(action.scene_id) {
             self.open_scene(action.scene_id)?;
         }
-        if self.editor.saved_hash != action.source_hash {
+        if !self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.saved_hash == action.source_hash)
+        {
             self.message =
                 "Suggestion is stale · run Grammar Check again for the current text".into();
             return Ok(());
         }
-        self.push_undo();
+        self.push_undo_for_buffer(&buffer_id);
         let hash = match self.app.apply_scene_text_suggestion(
             action.scene_id,
             &action.source_hash,
@@ -16636,19 +16645,24 @@ impl AppState {
         ) {
             Ok(hash) => hash,
             Err(error) => {
-                self.editor.undo_stack.pop();
+                if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                    buffer.undo_stack.pop();
+                }
                 self.message = format!("Suggestion was not applied: {error}");
                 return Ok(());
             }
         };
         let (text, _) = self.app.load_scene_text(action.scene_id)?;
-        self.editor
-            .replace_active(text.split('\n').map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("proofreading scene buffer is not loaded")?;
+        buffer.replace_lines(text.split('\n').map(str::to_owned).collect());
+        if buffer.is_empty() {
+            buffer.push(String::new());
         }
-        self.editor.saved_hash = hash;
-        self.editor.dirty = false;
+        buffer.saved_hash = hash;
+        buffer.dirty = false;
         if let Some(pane) = self.focused_registered_pane_mut()
             && let Some(review) = &mut pane.proofreading
             && let Some(finding) = review.findings.get_mut(review.selected)
@@ -31512,11 +31526,14 @@ impl AppState {
         true
     }
     fn push_undo(&mut self) {
-        const MAX_UNDO_STEPS: usize = 100;
         let buffer_id = self.editor.active_id().to_owned();
+        self.push_undo_for_buffer(&buffer_id);
+    }
+    fn push_undo_for_buffer(&mut self, buffer_id: &str) {
+        const MAX_UNDO_STEPS: usize = 100;
         let buffer = self
             .editor
-            .get_buffer(&buffer_id)
+            .get_buffer(buffer_id)
             .expect("undo requires a loaded document buffer");
         let snapshot = EditorSnapshot {
             lines: buffer.lines().to_vec(),
@@ -31528,7 +31545,7 @@ impl AppState {
         };
         let buffer = self
             .editor
-            .get_buffer_mut(&buffer_id)
+            .get_buffer_mut(buffer_id)
             .expect("undo buffer must remain loaded");
         buffer.undo_stack.push(snapshot);
         if buffer.undo_stack.len() > MAX_UNDO_STEPS {
@@ -68174,6 +68191,51 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, original);
+    }
+
+    #[test]
+    fn proofreading_acceptance_targets_scene_buffer_when_active_facade_differs() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        app.set_project_language("en-GB").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let original = "Mara said, \"They is ready.\"";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .dispatch_registered_command_id("proofread.grammar-check")
+            .unwrap();
+        let unrelated_buffer_id = "scratch-buffer:99";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
+
+        state.accept_selected_proofreading_finding().unwrap();
+
+        let scene_buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+        assert_eq!(scene_buffer.undo_stack.len(), 1);
+        assert!(!scene_buffer.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
+        );
+        assert!(
+            state
+                .app
+                .load_scene_text(scene)
+                .unwrap()
+                .0
+                .contains("They are ready.")
+        );
     }
 
     #[test]

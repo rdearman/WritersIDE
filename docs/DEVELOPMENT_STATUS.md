@@ -6132,3 +6132,15 @@ Clippy with warnings denied and formatting checks pass. The previously running
 full terminal suite completed at the preceding assembly-draft checkpoint with
 454 passed, 0 failed (249.14s). This increment does not remove the remaining
 active-buffer facade usages; #79 and human acceptance remain open.
+
+## 1 December 2026 — proofreading suggestions target scene buffers explicitly
+
+Accepting a proofreading suggestion now reads the scene's saved hash and dirty
+state, pushes undo history, and replaces the text through its stable
+`scene:<id>` buffer key. A focused regression deliberately points the legacy
+active-buffer facade at unrelated scratch text, then verifies that the
+suggestion updates only the scene, leaves scratch text intact, and records
+undo history on the scene. The new regression plus existing suggestion
+acceptance and stale-source tests pass (3/3); formatting and terminal Clippy
+with warnings denied pass. The active-buffer facade remains and #79 is still
+open pending complete migration and human acceptance.
