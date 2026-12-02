@@ -1623,6 +1623,8 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
     .unwrap();
     let main_plotline = app.create_plotline("Main plot").unwrap();
     let subplot = app.create_plotline("Mara's subplot").unwrap();
+    app.create_character("Mara").unwrap();
+    app.create_character("Mira").unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -1656,6 +1658,18 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         linked_plotlines
             .iter()
             .any(|link| link.plotline_id == subplot)
+    );
+    let participants = reopened.scene_character_analytics(scene).unwrap();
+    assert_eq!(participants.len(), 2);
+    assert!(
+        participants
+            .iter()
+            .any(|(_, name, role)| name == "Mara" && role == "major")
+    );
+    assert!(
+        participants
+            .iter()
+            .any(|(_, name, role)| name == "Mira" && role == "minor")
     );
     assert!(record.scene.purpose.is_empty());
     assert_eq!(

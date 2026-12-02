@@ -101,16 +101,24 @@ production PTY exercises two associations and verifies they persist after
 project reopen; the unit regression covers cancellation, storage, and
 author-share validation.
 
-The plotline increment passed its focused metadata unit test, production PTY,
-warnings-denied Clippy, formatting, PTY-harness syntax, and `git diff --check`.
+Scene character participation is now editable from the same Outline metadata
+workflow. Authors can add/remove named characters and cycle through POV, major,
+minor, off-camera, and mentioned roles; the existing single-POV constraint is
+validated on save. Replacing the complete participation set is transactional,
+so a conflict with recorded character absence leaves prior links intact. A
+storage/app regression covers replacement, removal, duplicate IDs, multiple
+POVs, rollback and persistence semantics. The production PTY assigns two
+different roles and verifies them after reopening the project.
+
+The character increment passed its storage/app regression and production PTY.
 The last complete terminal suite passed 510 unit tests, 3 author workflows,
 and 101 production PTYs; 1 protected-corpus PTY was ignored because its
-private fixture was unavailable. The full suite has not been rerun for this
-increment.
+private fixture was unavailable. The full suite has not been rerun for these
+metadata increments.
 
 This is a partial #68 implementation, not completion: editing field
 definitions (required/default values, rename/delete and choice lifecycle),
-character participation/arc associations, chronology, a dedicated
+character arc associations, chronology, a dedicated
 private-notes workflow, chapter/document metadata, configurable columns/views,
 sorting/filtering and human UAT remain outstanding.
 

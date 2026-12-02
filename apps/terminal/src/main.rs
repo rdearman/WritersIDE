@@ -449,6 +449,13 @@ struct PendingScenePlotlineEdit {
     selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
 }
 
+#[derive(Clone, Debug)]
+struct PendingSceneCharacterEdit {
+    scene_id: SceneId,
+    choices: Vec<(story_core::CharacterId, String)>,
+    roles: Vec<Option<story_core::ParticipationRole>>,
+}
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
@@ -468,6 +475,7 @@ struct AppState {
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
+    pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
@@ -9251,6 +9259,7 @@ impl AppState {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
@@ -23268,6 +23277,7 @@ impl AppState {
             "Start location".into(),
             "End location".into(),
             "Plotline associations…".into(),
+            "Character participation…".into(),
         ];
         lines.extend(custom_fields);
         lines.push("Add Custom Field…".into());
@@ -23402,6 +23412,136 @@ impl AppState {
             "Saved {} plotline association{}",
             links.len(),
             if links.len() == 1 { "" } else { "s" }
+        );
+        Ok(())
+    }
+
+    fn open_scene_character_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(scene_id) = selected_scene_for_workspace(self) else {
+            self.message = "Select a scene in the Outline before editing its metadata".into();
+            return Ok(());
+        };
+        let existing = self
+            .app
+            .scene_character_analytics(scene_id)?
+            .into_iter()
+            .map(|(_, name, role)| Ok((name, parse_participation_role(&role)?)))
+            .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
+        let choices = self
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|character| (character.id, character.name))
+            .collect::<Vec<_>>();
+        let roles = choices
+            .iter()
+            .map(|(_, name)| existing.get(name).copied())
+            .collect::<Vec<_>>();
+        let lines = if choices.is_empty() {
+            vec!["No characters are defined in this project.".into()]
+        } else {
+            choices
+                .iter()
+                .zip(&roles)
+                .map(|((_, name), role)| format!("[{}] {name}", participation_role_marker(*role)))
+                .collect()
+        };
+        self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
+            scene_id,
+            choices,
+            roles,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Edit Scene Characters".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = if self
+            .pending_scene_character_edit
+            .as_ref()
+            .is_some_and(|edit| !edit.choices.is_empty())
+        {
+            "Space adds or removes · R cycles role · Enter saves · Esc cancels".into()
+        } else {
+            "No characters to assign · Esc returns to metadata".into()
+        };
+        Ok(())
+    }
+
+    fn cycle_pending_scene_character_role(&mut self, selected: usize) {
+        let Some(edit) = self.pending_scene_character_edit.as_mut() else {
+            self.message = "Character editor expired · participation unchanged".into();
+            return;
+        };
+        let Some(role) = edit.roles.get_mut(selected) else {
+            self.message = "No character is selected".into();
+            return;
+        };
+        *role = Some(match *role {
+            None => story_core::ParticipationRole::Major,
+            Some(story_core::ParticipationRole::Pov) => story_core::ParticipationRole::Major,
+            Some(story_core::ParticipationRole::Major) => story_core::ParticipationRole::Minor,
+            Some(story_core::ParticipationRole::Minor) => story_core::ParticipationRole::OffCamera,
+            Some(story_core::ParticipationRole::OffCamera) => {
+                story_core::ParticipationRole::Mentioned
+            }
+            Some(story_core::ParticipationRole::Mentioned) => story_core::ParticipationRole::Pov,
+        });
+        if let Some(panel) = self.help_panel.as_mut()
+            && let Some((_, name)) = edit.choices.get(selected)
+            && let Some(line) = panel.lines.get_mut(selected)
+        {
+            *line = format!("[{}] {name}", participation_role_marker(*role));
+        }
+    }
+
+    fn toggle_pending_scene_character(&mut self, selected: usize) {
+        let Some(edit) = self.pending_scene_character_edit.as_mut() else {
+            self.message = "Character editor expired · participation unchanged".into();
+            return;
+        };
+        let (Some((_, name)), Some(role)) =
+            (edit.choices.get(selected), edit.roles.get_mut(selected))
+        else {
+            self.message = "No character is selected".into();
+            return;
+        };
+        *role = if role.is_some() {
+            None
+        } else {
+            Some(story_core::ParticipationRole::Major)
+        };
+        if let Some(panel) = self.help_panel.as_mut()
+            && let Some(line) = panel.lines.get_mut(selected)
+        {
+            *line = format!("[{}] {name}", participation_role_marker(*role));
+        }
+    }
+
+    fn save_pending_scene_characters(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(edit) = self.pending_scene_character_edit.as_ref() else {
+            self.message = "Character editor expired · participation unchanged".into();
+            return Ok(());
+        };
+        let participants = edit
+            .choices
+            .iter()
+            .zip(&edit.roles)
+            .filter_map(|((id, _), role)| role.map(|role| (*id, role)))
+            .collect::<Vec<_>>();
+        let scene_id = edit.scene_id;
+        if let Err(error) = self.app.set_scene_characters(scene_id, &participants) {
+            self.message = format!("Character participation was not saved: {error}");
+            return Ok(());
+        }
+        self.pending_scene_character_edit = None;
+        self.help_panel = None;
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        self.message = format!(
+            "Saved {} character participation{}",
+            participants.len(),
+            if participants.len() == 1 { "" } else { "s" }
         );
         Ok(())
     }
@@ -38742,6 +38882,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let scrivener_layout_chooser = panel.title == "Choose Scrivener Layout";
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
+    let scene_character_chooser = panel.title == "Edit Scene Characters";
     let width = if tutorial {
         area.width.saturating_sub(2).clamp(1, 78)
     } else {
@@ -38807,7 +38948,11 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 }
             })
             .collect::<Text>()
-    } else if scrivener_layout_chooser || scene_planning_field_chooser || scene_plotline_chooser {
+    } else if scrivener_layout_chooser
+        || scene_planning_field_chooser
+        || scene_plotline_chooser
+        || scene_character_chooser
+    {
         panel
             .lines
             .iter()
@@ -38846,6 +38991,9 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
                 } else if scene_plotline_chooser {
                     " Edit Plotlines · ↑/↓ move · Space toggle · Enter save · Esc cancel ".into()
+                } else if scene_character_chooser {
+                    " Edit Characters · ↑/↓ move · Space add/remove · R role · Enter save · Esc cancel "
+                        .into()
                 } else {
                     format!(" {} · Esc closes ", panel.title)
                 })
@@ -45210,6 +45358,16 @@ fn parse_participation_role(
         _ => return Err(format!("unknown participation role: {value}").into()),
     })
 }
+fn participation_role_marker(role: Option<story_core::ParticipationRole>) -> &'static str {
+    match role {
+        None => " ",
+        Some(story_core::ParticipationRole::Pov) => "P",
+        Some(story_core::ParticipationRole::Major) => "M",
+        Some(story_core::ParticipationRole::Minor) => "m",
+        Some(story_core::ParticipationRole::OffCamera) => "o",
+        Some(story_core::ParticipationRole::Mentioned) => "?",
+    }
+}
 fn parse_terminal_link_kind(
     value: &str,
 ) -> Result<story_core::LinkKind, Box<dyn std::error::Error>> {
@@ -46679,6 +46837,38 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if panel_title == Some("Edit Scene Characters") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.pending_scene_character_edit = None;
+                    s.help_panel = None;
+                    s.message = "Character participation edit cancelled · scene unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                (panel.scroll + count - 1) % count
+                            } else {
+                                (panel.scroll + 1) % count
+                            };
+                        }
+                    }
+                }
+                KeyCode::Char(' ') => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.toggle_pending_scene_character(selected);
+                }
+                KeyCode::Char('r' | 'R') => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.cycle_pending_scene_character_role(selected);
+                }
+                KeyCode::Enter => s.save_pending_scene_characters()?,
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Edit Scene Metadata") {
             match k.code {
                 KeyCode::Esc => {
@@ -46707,7 +46897,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .as_ref()
                         .map(|panel| panel.scroll)
                         .unwrap_or_default();
-                    if selected_index >= 9 {
+                    if selected_index == 8 {
+                        s.help_panel = None;
+                        s.open_scene_plotline_association_picker()?;
+                        return Ok(false);
+                    }
+                    if selected_index == 9 {
+                        s.help_panel = None;
+                        s.open_scene_character_picker()?;
+                        return Ok(false);
+                    }
+                    if selected_index >= 10 {
                         let Some(scene_id) = selected_scene_for_workspace(s) else {
                             s.help_panel = None;
                             s.message =
@@ -46715,7 +46915,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             return Ok(false);
                         };
                         let fields = s.app.scene_custom_field_values(scene_id)?;
-                        let field_index = selected_index - 9;
+                        let field_index = selected_index - 10;
                         if field_index == fields.len() {
                             s.help_panel = None;
                             s.open_scene_custom_field_type_picker(scene_id);
@@ -46751,11 +46951,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         "End location" => {
                             s.help_panel = None;
                             s.open_scene_metadata_entity_picker("end_location")?;
-                            return Ok(false);
-                        }
-                        "Plotline associations…" => {
-                            s.help_panel = None;
-                            s.open_scene_plotline_association_picker()?;
                             return Ok(false);
                         }
                         _ => ('Y', "synopsis"),
@@ -49944,7 +50139,7 @@ mod tests {
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..10 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49979,7 +50174,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..10 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50006,7 +50201,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..10 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50034,7 +50229,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..10 {
+        for _ in 0..11 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50063,7 +50258,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..10 {
+        for _ in 0..11 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50106,7 +50301,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..10 {
+        for _ in 0..11 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50133,7 +50328,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..11 {
+        for _ in 0..12 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50175,7 +50370,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..12 {
+        for _ in 0..13 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -50207,7 +50402,7 @@ mod tests {
         assert_eq!(choice_field.enum_values, ["Setup", "Resolution"]);
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..13 {
+        for _ in 0..14 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -59654,6 +59849,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -66886,6 +67082,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67067,6 +67264,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67357,6 +67555,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67542,6 +67741,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67882,6 +68082,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -68066,6 +68267,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -70074,6 +70276,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -70476,6 +70679,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -72320,6 +72524,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -72515,6 +72720,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -72762,6 +72968,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
+            pending_scene_character_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,

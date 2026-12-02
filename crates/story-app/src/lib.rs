@@ -5107,6 +5107,13 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.link_character(scene, character, role)?)
     }
+    pub fn set_scene_characters(
+        &mut self,
+        scene: SceneId,
+        participants: &[(CharacterId, ParticipationRole)],
+    ) -> Result<()> {
+        Ok(self.store.set_scene_characters(scene, participants)?)
+    }
     pub fn set_scene_plotlines(
         &mut self,
         scene: SceneId,
@@ -8613,6 +8620,96 @@ unexpected_prose = "must not be silently discarded"
                 .iter()
                 .any(|item| item.scene.id == restored)
         );
+    }
+
+    #[test]
+    fn scene_participation_updates_are_atomic_and_validate_unique_pov() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mara = app.create_character("Mara").unwrap();
+        let orin = app.create_character("Orin").unwrap();
+        let absent = app.create_character("Absent").unwrap();
+        let original = [
+            (mara, ParticipationRole::Major),
+            (orin, ParticipationRole::Minor),
+        ];
+        app.set_scene_characters(scene, &original).unwrap();
+        app.record_character_absence(scene, absent, "not present")
+            .unwrap();
+
+        assert!(
+            app.set_scene_characters(
+                scene,
+                &[
+                    (mara, ParticipationRole::Major),
+                    (absent, ParticipationRole::Major),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            app.set_scene_characters(
+                scene,
+                &[
+                    (mara, ParticipationRole::Pov),
+                    (orin, ParticipationRole::Pov),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            app.set_scene_characters(
+                scene,
+                &[
+                    (mara, ParticipationRole::Major),
+                    (mara, ParticipationRole::Minor),
+                ],
+            )
+            .is_err()
+        );
+
+        let unchanged = app.scene_character_analytics(scene).unwrap();
+        assert_eq!(unchanged.len(), 2);
+        assert!(
+            unchanged
+                .iter()
+                .any(|(_, name, role)| name == "Mara" && role == "major")
+        );
+        assert!(
+            unchanged
+                .iter()
+                .any(|(_, name, role)| name == "Orin" && role == "minor")
+        );
+
+        app.set_scene_characters(
+            scene,
+            &[
+                (mara, ParticipationRole::Pov),
+                (orin, ParticipationRole::Major),
+            ],
+        )
+        .unwrap();
+        let updated = app.scene_character_analytics(scene).unwrap();
+        assert!(
+            updated
+                .iter()
+                .any(|(_, name, role)| name == "Mara" && role == "pov")
+        );
+        assert!(
+            updated
+                .iter()
+                .any(|(_, name, role)| name == "Orin" && role == "major")
+        );
+
+        app.set_scene_characters(scene, &[(orin, ParticipationRole::Minor)])
+            .unwrap();
+        let cleared = app.scene_character_analytics(scene).unwrap();
+        assert_eq!(cleared.len(), 1);
+        assert_eq!(cleared[0].1, "Orin");
+        assert_eq!(cleared[0].2, "minor");
     }
 
     #[test]

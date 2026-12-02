@@ -6027,7 +6027,22 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
-            for _ in range(10):
+            for _ in range(9):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Characters", b"Mara", b"Mira"), menu_start, timeout=3.0):
+                raise AssertionError("scene metadata did not expose character participation editing")
+            os.write(master, b" ")
+            os.write(master, b"\x1b[Brr")
+            read_for(0.2)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved 2 character participations",), menu_start, timeout=3.0):
+                raise AssertionError("character participation roles were not saved")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(11):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
@@ -6042,7 +6057,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
-            for _ in range(11):
+            for _ in range(12):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")

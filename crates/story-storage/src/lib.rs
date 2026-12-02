@@ -8797,6 +8797,42 @@ impl ProjectStore {
         self.conn.execute("INSERT INTO scene_character(scene_id,character_id,participation_role) VALUES(?1,?2,?3)",params![scene.to_string(),char.to_string(),role.as_str()])?;
         Ok(())
     }
+    pub fn set_scene_characters(
+        &mut self,
+        scene: SceneId,
+        participants: &[(CharacterId, ParticipationRole)],
+    ) -> Result<()> {
+        let mut character_ids = std::collections::BTreeSet::new();
+        let mut pov_count = 0;
+        for (character, role) in participants {
+            if !character_ids.insert(*character) {
+                return Err(StorageError::Invalid(
+                    "a character can participate in a scene only once".into(),
+                ));
+            }
+            pov_count += usize::from(*role == ParticipationRole::Pov);
+        }
+        if pov_count > 1 {
+            return Err(StorageError::Invalid(
+                "a scene can have only one POV character participant".into(),
+            ));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM scene_character WHERE scene_id=?1",
+            [scene.to_string()],
+        )?;
+        for (character, role) in participants {
+            tx.execute(
+                "INSERT INTO scene_character(scene_id,character_id,participation_role) VALUES(?1,?2,?3)",
+                params![scene.to_string(), character.to_string(), role.as_str()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn record_character_absence(
         &mut self,
         scene: SceneId,
