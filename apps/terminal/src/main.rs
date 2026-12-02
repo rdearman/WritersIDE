@@ -22404,7 +22404,11 @@ impl AppState {
                                 "open a manuscript document before running Spell Check".into()
                             );
                         };
-                        let text = self.editor.join("\n");
+                        let text = self
+                            .focused_registered_buffer()
+                            .ok_or("focused manuscript buffer is unavailable")?
+                            .lines()
+                            .join("\n");
                         let aspell = std::env::var_os("WIDE_ASPELL")
                             .map(std::path::PathBuf::from)
                             .unwrap_or_else(|| "aspell".into());
@@ -32486,7 +32490,7 @@ impl AppState {
             || self
                 .editor
                 .get_buffer(buffer_id)
-                .is_none_or(|buffer| buffer.is_empty())
+                .is_none_or(|buffer| buffer.lines().is_empty())
         {
             return;
         }
@@ -32495,7 +32499,11 @@ impl AppState {
     /// Keep a manuscript pane following a result while another pane retains
     /// focus (for example, when Spell Check selects an occurrence).
     fn ensure_manuscript_pane_cursor_visible(&mut self) {
-        if self.workspace == Workspace::Editor && !self.editor.is_empty() {
+        if self.workspace == Workspace::Editor
+            && self
+                .focused_registered_buffer()
+                .is_some_and(|buffer| !buffer.lines().is_empty())
+        {
             self.update_editor_scroll_to_cursor();
         }
     }

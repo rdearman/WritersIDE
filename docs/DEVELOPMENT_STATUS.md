@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 spelling and viewport reads remain buffer-identity routed
+
+Spell Check now reads text from the focused registered manuscript buffer.
+Viewport visibility checks use explicit buffer lines rather than the
+compatibility dereference. The bounded-parallel PTY run exposed a false positive
+in the independent-scroll workflow: it waited for line 00 anywhere on screen,
+although pane 1 already contained it. The assertion now waits for pane 2's
+content specifically. The full terminal suite passed (507 unit, 3
+author-workflow, 101 production PTYs; 1 protected PTY ignored); Clippy and diff
+checks passed, and no WIDE terminal debug processes remained.
+
 ## #79 command reads use focused buffer identity
 
 The register-save and cursor-add commands now resolve text and bounds through

@@ -4880,7 +4880,7 @@ def main():
             if not wait_for_screen_fragments((b"Open Scene in Focused Pane",), navigate_start, timeout=3.0):
                 raise AssertionError("Navigate did not offer scene selection in pane 2")
             os.write(master, b"\r")  # Open the selected Harbour scene in pane 2.
-            if not wait_for_screen_fragments((b"PANE-LINE-00",), navigate_start, timeout=3.0):
+            if not wait_for_pane_fragments(2, ("PANE-LINE-00",), timeout=3.0):
                 raise AssertionError("pane 2 did not open the selected manuscript before scrolling")
             os.write(master, b"\x1b[6~" * 3)  # Page Down in the focused second view
             read_for(0.3)
