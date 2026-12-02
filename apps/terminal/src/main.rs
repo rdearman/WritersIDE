@@ -15017,18 +15017,28 @@ impl AppState {
         self.selected_text()
     }
     fn focus_editor_pane(&mut self) {
-        let active_buffer = self.editor.active_id();
+        let is_authoring_view = |pane: &PaneState| {
+            is_editable_buffer_key(&pane.source_key)
+                && pane.proofreading.is_none()
+                && pane.spelling.is_none()
+                && pane.unicode.is_none()
+                && pane.thesaurus.is_none()
+        };
         let target = self
-            .pane_states
-            .panes
-            .iter()
-            .find(|pane| pane.source_key == active_buffer)
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Editor && is_authoring_view(pane))
+            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
             .or_else(|| {
-                self.pane_states.panes.iter().find(|pane| {
-                    pane.workspace == Workspace::Editor && is_editable_buffer_key(&pane.source_key)
-                })
-            })
-            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+                self.pane_states
+                    .panes
+                    .iter()
+                    .find(|pane| {
+                        is_authoring_view(pane)
+                            && (pane.workspace == Workspace::Editor
+                                || pane.source_key == "manuscript-editor")
+                    })
+                    .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+            });
         if let Some(target) = target {
             self.focus_manual_pane(target);
         }
@@ -27625,11 +27635,16 @@ impl AppState {
             let row = self.app.get_scene(id)?;
             let (content, _) = self.app.load_scene_text(id)?;
             let source_key = format!("scene:{id}");
+            let editor_pane = self
+                .focused_registered_pane()
+                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
             self.open_reference_buffer(source_key.clone(), Some(id), row.scene.title, content);
             let pane_number = self
                 .focused_pane_number_for_source(&source_key)
                 .ok_or("reference scene did not open in a registered pane")?;
-            self.focus_editor_pane();
+            if let Some(editor_pane) = editor_pane {
+                self.focus_manual_pane(editor_pane);
+            }
             self.message = format!(
                 "Reference opened in pane {pane_number} · :reference-next/prev switches buffers"
             );
@@ -56838,6 +56853,7 @@ mod tests {
         state.pane_states.get_mut(3).unwrap().pane_id = 31;
         state.pane_states.focused_id = 31;
         state.pane_states.preferred_other_pane_id = Some(31);
+        state.pane_layout.as_mut().unwrap().focus(3).unwrap();
         assert_eq!(state.pane_states.focused_additional_index(), 1);
 
         state
@@ -57162,7 +57178,8 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "aXbcdef");
         let secondary_cursor = state.cursor;
         state.focus_editor_pane();
-        assert_eq!(state.cursor, (0, 6));
+        assert_eq!(state.cursor, secondary_cursor);
+        assert_eq!(state.pane_states.get(1).unwrap().cursor, (0, 6));
         assert_eq!(state.pane_states.additional()[0].cursor, secondary_cursor);
         assert!(
             state.editor.dirty,
@@ -57176,7 +57193,6 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "aXbcdef");
         state.save().unwrap();
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "aXbcdef");
-        state.toggle_reference_focus();
         state.save_session().unwrap();
         let mut reopened = AppState::new(
             WriterApp::open_project(state.app.project_root()).unwrap(),
@@ -57185,9 +57201,13 @@ mod tests {
         reopened.restore_session().unwrap();
         assert!(reopened.pane_states.focused_id != 1);
         assert_eq!(reopened.cursor, secondary_cursor);
-        assert_eq!(reopened.pane_states.additional()[0].cursor, (0, 2));
+        assert_eq!(reopened.pane_states.get(1).unwrap().cursor, (0, 6));
+        assert_eq!(
+            reopened.pane_states.additional()[0].cursor,
+            secondary_cursor
+        );
         reopened.focus_editor_pane();
-        assert_eq!(reopened.cursor, (0, 6));
+        assert_eq!(reopened.cursor, secondary_cursor);
         assert_eq!(reopened.editor.join("\n"), "aXbcdef");
     }
 
@@ -59255,6 +59275,31 @@ mod tests {
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.editor.active_id(), format!("scene:{first}"));
+    }
+
+    #[test]
+    fn focus_editor_pane_prefers_the_registered_focused_view_over_active_facade() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let first_pane = state.pane_layout.as_ref().unwrap().panes()[0];
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        assert!(state.focus_manual_pane(first_pane));
+        state.editor.activate(format!("scene:{second}"));
+
+        state.focus_editor_pane();
+
+        assert_eq!(state.focused_pane_id(), first_pane);
+        assert_eq!(state.focused_scene_id(), Some(first));
     }
 
     #[test]

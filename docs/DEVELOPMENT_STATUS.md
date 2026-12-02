@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## #79 editor focus follows registered authoring views
+
+`focus_editor_pane` now resolves from the focused registered authoring view or
+another registered authoring view, rather than `DocumentBuffers.active_id`.
+Scene-backed proofreading/review panes are excluded from authoring-view
+selection, while the initial `manuscript-editor` view remains a valid
+destination for first-document navigation. Opening a scene reference preserves
+the invoking pane instead of leaving focus on a second view of the same
+document.
+
+Regressions cover a stale active-buffer facade, independent same-scene cursor
+and session state, focus restoration after opening scene references, and
+reference-pane identity/order. The terminal unit suite passed 467/467
+(249.37s); formatting and warnings-denied Clippy pass. Human acceptance
+remains pending; #79 remains open.
+
 ## #79 undo, redo and cursor visibility resolve the focused buffer by identity
 
 Undo checkpoint creation, undo and redo now resolve the buffer from the
