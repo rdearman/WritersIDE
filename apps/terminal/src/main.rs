@@ -14880,7 +14880,12 @@ impl AppState {
                     self.message =
                         "A surviving pane could not be focused after activity cleanup".into();
                 }
-            } else if let Some(focused) = self.pane_states.panes.first().map(|pane| pane.pane_id) {
+            } else if let Some(focused) = self
+                .pane_states
+                .preferred_other_pane_id
+                .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
+                .or_else(|| self.pane_states.panes.iter().map(|pane| pane.pane_id).min())
+            {
                 self.pane_states.focused_id = focused;
                 if !self.focus_manual_pane(focused) {
                     self.message =
@@ -15219,11 +15224,11 @@ impl AppState {
         if self.pane_states.panes.len() > 1 {
             return self.ensure_manual_pane_layout();
         }
-        let Some(root_pane) = self.pane_states.panes.first() else {
+        let focused_pane_id = self.pane_states.focused_id;
+        let Some(focused_pane) = self.pane_states.get(focused_pane_id) else {
             return Err("cannot add an Outline pane without a registered editor pane".into());
         };
-        let root_identity = root_pane.pane_id;
-        let root_layout_id = root_pane.layout_id.unwrap_or(root_identity);
+        let root_layout_id = focused_pane.layout_id.unwrap_or(focused_pane_id);
 
         let mut layout = pane_layout::PaneLayout::default();
         let generated_pane_id = layout.split_before_focused(
@@ -15248,7 +15253,7 @@ impl AppState {
         }
         layout.remap_panes(&[(1, root_layout_id), (generated_pane_id, pane_id)])?;
         self.pane_states
-            .get_mut(root_identity)
+            .get_mut(focused_pane_id)
             .ok_or("the editor pane disappeared while adding the Outline pane")?
             .layout_id = Some(root_layout_id);
 
@@ -54596,6 +54601,47 @@ mod tests {
             "Author Outline"
         );
         assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [pane_id]);
+    }
+
+    #[test]
+    fn temporary_pane_cleanup_prefers_registered_peer_identity_without_layout() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Peers"), "Peers").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "ended".into(),
+        };
+
+        let mut preferred = PaneState::primary();
+        preferred.pane_id = 2;
+        preferred.layout_id = None;
+        preferred.title = "Preferred author pane".into();
+        state.pane_states.push(preferred);
+
+        let mut retained = PaneState::primary();
+        retained.pane_id = 3;
+        retained.layout_id = None;
+        retained.ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "retained".into(),
+        };
+        state.pane_states.push(retained);
+        state.pane_states.preferred_other_pane_id = Some(2);
+        state.pane_states.panes.swap(1, 2);
+
+        state
+            .retire_temporary_panes_except(Some("retained"))
+            .unwrap();
+
+        assert_eq!(state.pane_states.focused_id, 2);
+        assert_eq!(
+            state
+                .pane_states
+                .get(state.pane_states.focused_id)
+                .unwrap()
+                .title,
+            "Preferred author pane"
+        );
+        assert!(state.pane_states.get(3).is_some());
     }
 
     #[test]

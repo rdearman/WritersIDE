@@ -19,6 +19,20 @@ success/quit tests pass. The terminal suite passed 469/469 (280.69s), with
 formatting and warnings-denied Clippy passing. Human acceptance remains
 pending; #79 remains open.
 
+## #79 cleanup and Outline bootstrap use registered pane identities
+
+Temporary-pane cleanup no longer chooses its no-layout focus fallback from the
+first element of the pane vector. It prefers the registered `preferred_other`
+pane identity and falls back deterministically to a registered pane ID.
+Editor Outline bootstrap now resolves the existing pane from `focused_id`
+instead of assuming the first vector entry is the editor pane.
+
+A regression reorders the registry and verifies cleanup focuses the designated
+surviving author pane rather than a retained temporary pane. The targeted test,
+formatting, and warnings-denied Clippy pass. This removes two positional
+lookups only; legacy root/peer routing and the active-buffer facade remain
+outstanding. Human acceptance remains pending; #79 remains open.
+
 ## #79 closing a pane no longer saves its document buffers
 
 Closing a pane now removes only that view; it no longer runs registry-wide
