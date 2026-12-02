@@ -14986,6 +14986,11 @@ impl AppState {
             .and_then(|scene| self.editor.get_buffer(&format!("scene:{scene}")))
             .is_some_and(|buffer| buffer.dirty)
     }
+    fn content_unit_buffer_is_dirty(&self, id: story_core::ContentUnitId) -> bool {
+        self.editor
+            .get_buffer(&format!("content-unit:{id}"))
+            .is_some_and(|buffer| buffer.dirty)
+    }
     fn focused_pane_is_editable_manuscript_buffer(&self) -> bool {
         self.workspace == Workspace::Editor
             && self
@@ -18492,7 +18497,7 @@ impl AppState {
             self.message = "Select a chapter or section prose document first".into();
             return Ok(());
         };
-        if self.editor.dirty && self.focused_content_unit_id() == Some(id) {
+        if !restoring && self.content_unit_buffer_is_dirty(id) {
             self.message = "Save or cancel this document's unsaved edits before removing it".into();
             return Ok(());
         }
@@ -18512,13 +18517,44 @@ impl AppState {
             self.app.restore_archived_content_unit(dialog.id)?;
             self.removed_content_units_list = false;
         } else {
+            if self.content_unit_buffer_is_dirty(dialog.id) {
+                self.pending_content_unit_removal = None;
+                self.message =
+                    "Save or cancel this document's unsaved edits before removing it".into();
+                return Ok(());
+            }
             self.app.archive_content_unit(dialog.id)?;
-            if self.focused_content_unit_id() == Some(dialog.id) {
-                self.editor.clear();
-                self.editor.saved_hash.clear();
-                self.editor.dirty = false;
-                self.cursor = (0, 0);
-                self.set_focused_pane_source_key("empty-editor");
+            let buffer_key = format!("content-unit:{}", dialog.id);
+            let affected_panes = self
+                .pane_states
+                .panes
+                .iter()
+                .filter(|pane| pane.source_key == buffer_key)
+                .map(|pane| pane.pane_id)
+                .collect::<Vec<_>>();
+            for pane_id in affected_panes {
+                let scratch_key = format!("scratch-buffer:{pane_id}:{}", uuid::Uuid::new_v4());
+                if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                    pane.source_key = scratch_key.clone();
+                    pane.scene_id = None;
+                    pane.shared_scene = false;
+                    pane.content.clear();
+                    if pane.workspace == Workspace::Editor {
+                        pane.title = "Scratch".into();
+                        pane.cursor = (0, 0);
+                        pane.scroll = 0;
+                        pane.editor_selection = None;
+                        pane.narrowed_passage = None;
+                        pane.extra_cursors.clear();
+                        pane.selection_anchor = None;
+                        pane.text_selection_anchor = None;
+                    }
+                }
+                self.editor
+                    .seed_loaded_buffer(scratch_key.clone(), vec![String::new()]);
+                if pane_id == self.focused_pane_id() {
+                    self.editor.activate(scratch_key);
+                }
             }
         }
         self.pending_content_unit_removal = None;
@@ -66145,6 +66181,93 @@ mod tests {
             reopened.load_content_unit_text(unit).unwrap().0,
             "The chapter's prose remains intact."
         );
+    }
+
+    #[test]
+    fn removing_content_unit_guards_and_detaches_its_keyed_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let unit = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Part One prose",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, hash) = app.load_content_unit_text(unit).unwrap();
+        app.save_content_unit_text(unit, Some(&hash), "Original prose.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_content_unit(unit).unwrap();
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::ContentUnit(unit))
+            .unwrap();
+        let unit_buffer = format!("content-unit:{unit}");
+        let buffer = state.editor.get_buffer_mut(&unit_buffer).unwrap();
+        buffer.replace_lines(vec!["Unsaved prose.".into()]);
+        buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Unrelated text.".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.begin_content_unit_removal(false).unwrap();
+        assert!(state.pending_content_unit_removal.is_none());
+        assert!(state.content_unit_buffer_is_dirty(unit));
+        assert_eq!(
+            state.editor.get_buffer(&unit_buffer).unwrap().join("\n"),
+            "Unsaved prose."
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .join("\n"),
+            "Unrelated text."
+        );
+
+        state.editor.get_buffer_mut(&unit_buffer).unwrap().dirty = false;
+        state.begin_content_unit_removal(false).unwrap();
+        let dialog = state.pending_content_unit_removal.clone().unwrap();
+        state.editor.get_buffer_mut(&unit_buffer).unwrap().dirty = true;
+        state.finish_content_unit_removal(dialog).unwrap();
+        assert!(state.pending_content_unit_removal.is_none());
+        assert!(!state.app.get_content_unit(unit).unwrap().archived);
+
+        {
+            let buffer = state.editor.get_buffer_mut(&unit_buffer).unwrap();
+            buffer.replace_lines(vec!["Original prose.".into()]);
+            buffer.dirty = false;
+        }
+        state.begin_content_unit_removal(false).unwrap();
+        let dialog = state.pending_content_unit_removal.clone().unwrap();
+        state.finish_content_unit_removal(dialog).unwrap();
+
+        let pane = state.focused_registered_pane().unwrap();
+        assert!(pane.source_key.starts_with("scratch-buffer:"));
+        assert_eq!(state.editor.active_id(), pane.source_key);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .join("\n"),
+            "Unrelated text."
+        );
+        assert_eq!(
+            state.editor.get_buffer(&unit_buffer).unwrap().join("\n"),
+            "Original prose."
+        );
+        assert!(state.app.get_content_unit(unit).unwrap().archived);
+        assert!(state.app.list_content_units(false).unwrap().is_empty());
     }
 
     #[test]

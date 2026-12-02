@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## #79 content-unit archive preserves keyed text and detaches every view
+
+Archiving a prose document now checks its `content-unit:<id>` buffer rather
+than the active-buffer facade, both before opening confirmation and again when
+confirming. A dirty document cannot be archived while its text is unsaved,
+including if it became dirty after the dialog opened. After a successful
+archive, every pane referring to that document moves to a fresh pane-local
+scratch buffer; the saved document buffer is retained and unrelated active
+scratch text is not cleared.
+
+The regression covers hidden dirty text behind an unrelated active buffer,
+the confirmation-time dirty-state race, and successful archive/detach without
+changing the saved content. The full terminal unit suite passed 464/464
+(268.51s); the existing section-prose removal/restoration test, formatting, and
+warnings-denied Clippy also pass. Human acceptance remains pending.
+
 ## #79 authoring reads, navigation and replacement use document identity
 
 Word counts, Find results, editor-location bookmarks and search-match cursor
