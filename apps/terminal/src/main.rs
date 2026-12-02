@@ -19384,18 +19384,34 @@ impl AppState {
             return Ok(());
         }
         if self.focused_pane_is_scratch_buffer() {
-            self.editor.dirty = false;
+            let buffer_id = self
+                .focused_registered_pane()
+                .map(|pane| pane.source_key.clone())
+                .ok_or("focused scratch pane is not registered")?;
+            self.editor
+                .get_buffer_mut(&buffer_id)
+                .ok_or("focused scratch buffer is not loaded")?
+                .dirty = false;
             self.message = "Scratch buffer retained in this pane for the current session".into();
             return Ok(());
         }
         if let Some(draft_id) = self.focused_assembly_draft_id() {
             let draft = self.app.load_assembly_draft(draft_id)?;
-            match parse_assembly_draft(&draft, &self.editor.join("\n")) {
+            let buffer_key = format!("assembly-draft:{draft_id}");
+            let draft_text = self
+                .editor
+                .get_buffer(&buffer_key)
+                .ok_or("assembly draft buffer is not loaded")?
+                .join("\n");
+            match parse_assembly_draft(&draft, &draft_text) {
                 Ok(items) => match self.app.replace_assembly_draft_items(draft_id, &items) {
                     Ok(()) => match self.app.commit_assembly_draft(draft_id) {
                         Ok(()) => {
                             self.set_focused_assembly_draft_identity(None);
-                            self.editor.dirty = false;
+                            self.editor
+                                .get_buffer_mut(&buffer_key)
+                                .ok_or("assembly draft buffer was unloaded during save")?
+                                .dirty = false;
                             if self.writing_stats_enabled {
                                 self.successful_saves = self.successful_saves.saturating_add(1);
                             }

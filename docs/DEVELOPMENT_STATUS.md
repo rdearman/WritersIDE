@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 assembly and scratch Save paths use pane source identity
+
+Saving an assembly draft now reads and clears dirty state on its
+`assembly-draft:<id>` buffer; saving a scratch pane clears only the buffer
+identified by that pane's source key. These actions no longer mutate dirty
+state or parse text through whichever buffer happens to be active.
+
+Verification: assembly open/save and unsaved assembly search/replace tests,
+populated-scratch external-text test, warnings-denied Clippy and formatting
+pass. Human acceptance remains pending.
+
 ## #79 assembly draft pane focus activates its document buffer
 
 Assembly drafts are now classified as editable buffer identities during
