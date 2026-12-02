@@ -19617,6 +19617,24 @@ impl AppState {
         }
     }
 
+    fn save_all_before_project_history_change(
+        &mut self,
+        operation: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let prior_message = self.message.clone();
+        self.save_all_dirty_buffers()?;
+        let unresolved = self.editor.dirty_buffer_ids();
+        if !unresolved.is_empty() {
+            return Err(io::Error::other(format!(
+                "{operation} was not started; {} dirty editor buffer(s) remain unresolved",
+                unresolved.len()
+            ))
+            .into());
+        }
+        self.message = prior_message;
+        Ok(())
+    }
+
     fn persist_challenge_draft(&self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(challenge) = &self.active_challenge else {
             return Ok(());
@@ -27018,9 +27036,7 @@ impl AppState {
                 if enabled { "enabled" } else { "disabled" }
             );
         } else if let Some(label) = cmd.strip_prefix("git-snapshot ") {
-            if self.editor.dirty {
-                self.save()?;
-            }
+            self.save_all_before_project_history_change("Git snapshot")?;
             self.message = match self.app.git_snapshot(label)? {
                 Some(commit) => format!("Project snapshot created: {commit}"),
                 None => "No project changes; snapshot not created".into(),
@@ -27064,9 +27080,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-back-up REMOTE BRANCH".into());
             }
-            if self.editor.dirty {
-                self.save()?;
-            }
+            self.save_all_before_project_history_change("Git backup")?;
             let commit = self.app.back_up_git_branch(remote, branch)?;
             self.message = format!("Backed up {branch} to {remote} at {commit}");
         } else if let Some(args) = cmd.strip_prefix("git-retrieve ") {
@@ -27076,10 +27090,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-retrieve REMOTE BRANCH".into());
             }
-            self.save()?;
-            if self.editor.dirty {
-                return Err("save conflict; remote retrieval was not started".into());
-            }
+            self.save_all_before_project_history_change("Remote retrieval")?;
             let commit = self.app.retrieve_git_branch(remote, branch)?;
             if let Some(scene) = self.focused_scene_id()
                 && self
@@ -27088,11 +27099,7 @@ impl AppState {
                     .iter()
                     .any(|record| record.scene.id == scene)
             {
-                let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor
-                    .replace_active(text.split('\n').map(str::to_owned).collect());
-                self.editor.saved_hash = hash;
-                self.editor.dirty = false;
+                self.refresh_saved_scene_buffer(scene)?;
             }
             self.refresh()?;
             self.message = format!("Retrieved {remote}/{branch} at {commit}");
@@ -27137,10 +27144,7 @@ impl AppState {
             if parts.next() != Some("--confirm") || parts.next().is_some() {
                 return Err("review git-restore-preview first, then pass --confirm".into());
             }
-            self.save()?;
-            if self.editor.dirty {
-                return Err("save conflict; full project restore was not started".into());
-            }
+            self.save_all_before_project_history_change("Full project restore")?;
             let current_preview = self.app.preview_git_restore(commit)?;
             let mut token_hasher = std::collections::hash_map::DefaultHasher::new();
             use std::hash::{Hash, Hasher};
@@ -27163,16 +27167,10 @@ impl AppState {
                     .iter()
                     .any(|record| record.scene.id == scene)
             {
-                self.editor.clear();
-                self.editor.saved_hash.clear();
-                self.editor.dirty = false;
                 self.clear_focused_manuscript_identity();
                 self.workspace = Workspace::Outline;
             } else if let Some(scene) = self.focused_scene_id() {
-                let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor
-                    .replace_active(text.split('\n').map(str::to_owned).collect());
-                self.editor.saved_hash = hash;
+                self.refresh_saved_scene_buffer(scene)?;
             }
             self.refresh()?;
             self.message = format!(
@@ -27215,14 +27213,16 @@ impl AppState {
                     .ok_or("use git-restore-scene COMMIT SCENE-UUID")?
                     .parse()?,
             );
-            self.save()?;
+            self.save_all_before_project_history_change("Scene restore")?;
             self.app.restore_scene_from_git(commit, scene)?;
             if self.focused_scene_id() == Some(scene) {
-                let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor
-                    .replace_active(text.split('\n').map(str::to_owned).collect());
-                self.editor.saved_hash = hash;
-                self.cursor.0 = self.cursor.0.min(self.editor.len().saturating_sub(1));
+                self.refresh_saved_scene_buffer(scene)?;
+                let line_count = self
+                    .editor
+                    .get_buffer(&format!("scene:{scene}"))
+                    .ok_or("restored scene buffer is not loaded")?
+                    .len();
+                self.cursor.0 = self.cursor.0.min(line_count.saturating_sub(1));
                 self.cursor.1 = 0;
             }
             self.refresh()?;
@@ -27235,17 +27235,16 @@ impl AppState {
                 .next()
                 .ok_or("use git-restore-scene-archived COMMIT SCENE-UUID")?;
             let scene = story_core::SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
-            self.save()?;
-            if self.editor.dirty {
-                return Err("save conflict; archived-scene recovery was not started".into());
-            }
+            self.save_all_before_project_history_change("Archived scene recovery")?;
             self.app.restore_archived_scene_from_git(commit, scene)?;
             if self.focused_scene_id() == Some(scene) {
-                let (text, hash) = self.app.load_scene_text(scene)?;
-                self.editor
-                    .replace_active(text.split('\n').map(str::to_owned).collect());
-                self.editor.saved_hash = hash;
-                self.cursor.0 = self.cursor.0.min(self.editor.len().saturating_sub(1));
+                self.refresh_saved_scene_buffer(scene)?;
+                let line_count = self
+                    .editor
+                    .get_buffer(&format!("scene:{scene}"))
+                    .ok_or("restored scene buffer is not loaded")?
+                    .len();
+                self.cursor.0 = self.cursor.0.min(line_count.saturating_sub(1));
                 self.cursor.1 = 0;
             }
             self.refresh()?;
@@ -27273,10 +27272,7 @@ impl AppState {
                 .next()
                 .ok_or("missing destination position")?
                 .parse::<u32>()?;
-            self.save()?;
-            if self.editor.dirty {
-                return Err("save conflict; deleted-scene recovery was not started".into());
-            }
+            self.save_all_before_project_history_change("Deleted scene recovery")?;
             let restored = self
                 .app
                 .restore_deleted_scene_as_new(commit, scene, chapter, position)?;
@@ -48709,6 +48705,13 @@ mod tests {
         let commit = state.app.git_snapshot("First draft").unwrap().unwrap();
         state.app.create_scene(chapter, "Later", 1).unwrap();
         state.app.git_snapshot("Second draft").unwrap().unwrap();
+        state.open_scene(scene).unwrap();
+        let unrelated_buffer_id = "scratch-buffer:904";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
 
         assert!(
             command_registry().iter().any(|command| {
@@ -48746,6 +48749,22 @@ mod tests {
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "Original prose."
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "Original prose."
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
         );
     }
 
@@ -52792,12 +52811,35 @@ mod tests {
             .save_scene_text(scene, Some(&hash), "Revised draft.")
             .unwrap();
         let mut state = AppState::new(project, default_bindings());
+        state.open_scene(scene).unwrap();
+        let unrelated_buffer_id = "scratch-buffer:903";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
 
         state
             .execute_legacy_palette_command(&format!("git-restore-scene {commit} {scene}"))
             .unwrap();
 
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "First draft.");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "First draft."
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
+        );
         assert!(
             state
                 .message
@@ -52807,6 +52849,78 @@ mod tests {
             state.app.git_history(10).unwrap()[0]
                 .subject
                 .contains("Before restoring scene Opening")
+        );
+    }
+
+    #[test]
+    fn git_snapshot_saves_dirty_buffers_for_all_open_scenes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for (scene, text) in [(first, "First draft"), (second, "Second draft")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        for (scene, text) in [(first, "First unsaved"), (second, "Second unsaved")] {
+            let buffer = state
+                .editor
+                .get_buffer_mut(&format!("scene:{scene}"))
+                .unwrap();
+            buffer.replace_lines(vec![text.to_owned()]);
+            buffer.dirty = true;
+        }
+        state.editor.activate(format!("scene:{second}"));
+        state.mode = Some(':');
+        state.prompt = "git-snapshot All documents checkpointed".into();
+
+        state.command().unwrap();
+
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "First unsaved");
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "Second unsaved"
+        );
+        assert!(!state.editor.has_dirty_manuscript_buffers());
+        assert!(state.message.contains("Project snapshot created"));
+    }
+
+    #[test]
+    fn git_snapshot_refuses_unresolved_hidden_dirty_buffers() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let hidden_buffer_id = "scratch-buffer:905";
+        state
+            .editor
+            .seed_loaded_buffer(hidden_buffer_id, vec!["unsaved scratch text".to_owned()]);
+        state.editor.get_buffer_mut(hidden_buffer_id).unwrap().dirty = true;
+        state.mode = Some(':');
+        state.prompt = "git-snapshot Must not omit hidden dirty text".into();
+
+        let error = state.command().unwrap_err().to_string();
+
+        assert!(error.contains("dirty editor buffer"), "{error}");
+        assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
+        assert!(
+            state
+                .app
+                .git_history(10)
+                .unwrap_err()
+                .to_string()
+                .contains("no local Git history")
         );
     }
 

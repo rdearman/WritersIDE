@@ -6179,3 +6179,18 @@ restore commands while the active facade points at unrelated scratch text,
 including a stale scene view, and verifies persisted and in-memory prose,
 hashes, dirty state, and scratch content. It and the existing revision-hunk
 workflow pass; formatting and terminal Clippy with warnings denied pass.
+
+## 1 December 2026 — project history operations preserve all open buffers
+
+Git snapshots, backups, retrievals, and restore/recovery actions now run
+Save All across dirty manuscript documents and abort if any dirty editor buffer
+remains unresolved. A project-history restore preserves its preview token
+through Save All, refreshes the restored scene by stable ID, and no longer
+clears an unrelated active buffer when the focused scene was removed. Scene
+and archived-scene restores also update only the matching scene buffer.
+Regressions verify both open dirty scenes are saved before a Git snapshot,
+unresolved hidden dirty text blocks a snapshot, and single-scene/full-project
+restores preserve unrelated scratch content. These four tests, formatting and
+warnings-denied Clippy pass. The full terminal suite at the preceding
+checkpoint passed 456/456 (249.31s); this increment has not yet had a full-suite
+run.
