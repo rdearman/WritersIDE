@@ -35,10 +35,18 @@ The complete terminal suite passed: 510 unit tests, 3 author-workflow tests,
 and 101 production PTYs; 1 protected-corpus PTY was ignored because its
 private fixture was unavailable. Focused buffer regressions, warnings-denied
 Clippy, production `cargo check`, formatting, and `git diff --check` passed. No
-WIDE terminal test process remained. The #79 migration is incomplete:
+WIDE terminal test process remained. A production release PTY run on commit
+`551ff30` with 100,013 synthetic bytes recorded edit latency median/p95/max
+of 20.9/27.2/43.6 ms and navigation event-to-render of 29.7/32.1/45.1 ms
+(60 samples each). Both p95 values are below 50 ms and maxima below 200 ms;
+autosaves were 15.1–15.9 ms. Reproduce with
+`cargo build --offline --release -p writers-ide-terminal -p writers-ide &&
+python3 tools/measure_terminal_latency.py --characters 100000`. This synthetic
+benchmark is not sustained human UAT. Alpha UAT 77 was packaged from commit
+`0619ad0`; details are recorded below. The #79 migration is incomplete:
 primary/secondary compatibility paths and pane-1 assumptions remain, and full
-shared-buffer multi-view behavior still requires human acceptance. No UAT
-package was produced.
+shared-buffer multi-view behavior still requires human acceptance. Human UAT
+remains pending.
 
 ## Ctrl+Backspace dispatches the registered delete-word action
 
