@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## PTY multiplexer tests clean up child processes and sessions
+
+The Screen/tmux pane-prefix PTY harness now tears down its isolated
+multiplexer session and process group from a `finally` path, also registering
+cleanup for interpreter exit and SIGINT/SIGTERM. Screen sessions receive a
+test-specific name, and tmux teardown uses the isolated test environment.
+Regression coverage verifies no process remains for the temporary project
+after normal completion, assertion failure, timeout, or SIGTERM interruption
+under both wrappers. The focused production PTY passed, warnings-denied Clippy
+and `git diff --check` passed, and a post-test process scan found no terminal
+debug instances. Ten aged debug processes and their ten temporary multiplexer
+parents from prior runs were terminated by exact PID after current tests
+finished; the packaged Alpha 76 instance was not touched. The full terminal
+suite was not rerun for this test-harness-only correction.
+
 ## #79 scene and workspace navigation preserve dirty buffers
 
 Opening another scene from the focused-pane picker, switching a pane between

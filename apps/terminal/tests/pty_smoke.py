@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the built terminal application through a real Linux PTY."""
 
+import atexit
 import fcntl
 import json
 import os
@@ -9,6 +10,7 @@ import pty
 import re
 import select
 import signal
+import subprocess
 import struct
 import sys
 import termios
@@ -344,22 +346,22 @@ def main():
         os.makedirs(os.path.dirname(recent_file), exist_ok=True)
         with open(recent_file, "w", encoding="utf-8") as recent_store:
             json.dump({"version": 1, "paths": [recent_path]}, recent_store)
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "TERM": "xterm-256color",
+            "HOME": isolated_home,
+            "XDG_CONFIG_HOME": os.path.join(isolated_home, "config"),
+            "XDG_DATA_HOME": os.path.join(isolated_home, "data"),
+            "TMPDIR": os.path.join(isolated_home, "tmp"),
+            "TMUX_TMPDIR": os.path.join(isolated_home, "tmp"),
+            "SCREENDIR": os.path.join(isolated_home, "screen"),
+        }
+    )
+    os.makedirs(environment["SCREENDIR"], exist_ok=True)
+    os.chmod(environment["SCREENDIR"], 0o700)
     child_pid, master = pty.fork()
     if child_pid == 0:
-        environment = os.environ.copy()
-        environment.update(
-            {
-                "TERM": "xterm-256color",
-                "HOME": isolated_home,
-                "XDG_CONFIG_HOME": os.path.join(isolated_home, "config"),
-                "XDG_DATA_HOME": os.path.join(isolated_home, "data"),
-                "TMPDIR": os.path.join(isolated_home, "tmp"),
-                "TMUX_TMPDIR": os.path.join(isolated_home, "tmp"),
-                "SCREENDIR": os.path.join(isolated_home, "screen"),
-            }
-        )
-        os.makedirs(environment["SCREENDIR"], exist_ok=True)
-        os.chmod(environment["SCREENDIR"], 0o700)
         application = (
             [binary, "--diagnose-input"]
             if input_diagnostic
@@ -371,10 +373,79 @@ def main():
                 "new-session", "-s", "wide-prefix-pty", *application,
             ]
         elif pty_wrapper == "screen":
-            arguments = ["screen", "-c", "/dev/null", *application]
+            arguments = ["screen", "-S", "wide-prefix-pty", "-c", "/dev/null", *application]
         else:
             arguments = application
         os.execvpe(arguments[0], arguments, environment)
+
+    cleanup_in_progress = False
+
+    def cleanup_child():
+        nonlocal cleanup_in_progress
+        if cleanup_in_progress:
+            return
+        cleanup_in_progress = True
+        cleanup_command = (
+            ["tmux", "-L", "wide-prefix-pty", "-f", "/dev/null", "kill-server"]
+            if pty_wrapper == "tmux"
+            else ["screen", "-S", "wide-prefix-pty", "-X", "quit"]
+            if pty_wrapper == "screen"
+            else None
+        )
+        if cleanup_command is not None:
+            try:
+                subprocess.run(
+                    cleanup_command,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3.0,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        try:
+            os.killpg(child_pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + 2.0
+        while True:
+            try:
+                finished_pid, _ = os.waitpid(child_pid, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if finished_pid == child_pid:
+                break
+            if time.monotonic() >= deadline:
+                try:
+                    os.killpg(child_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    os.waitpid(child_pid, 0)
+                except ChildProcessError:
+                    pass
+                break
+            time.sleep(0.05)
+        try:
+            os.close(master)
+        except OSError:
+            pass
+
+    previous_signal_handlers = {
+        signum: signal.getsignal(signum)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
+
+    def interrupt_test(signum, _frame):
+        cleanup_child()
+        signal.signal(signum, previous_signal_handlers[signum])
+        os.kill(os.getpid(), signum)
+
+    signal.signal(signal.SIGINT, interrupt_test)
+    signal.signal(signal.SIGTERM, interrupt_test)
+    atexit.register(cleanup_child)
 
     set_size(master, 24, 80)
     screen_rows, screen_columns = 24, 80
@@ -4500,6 +4571,23 @@ def main():
                 )
 
             if pty_wrapper is not None:
+                cleanup_probe = os.environ.get("WIDE_PTY_TEST_CLEANUP_PROBE")
+                if cleanup_probe == "assertion":
+                    raise AssertionError("intentional multiplexer cleanup assertion probe")
+                if cleanup_probe == "timeout":
+                    raise TimeoutError("intentional multiplexer cleanup timeout probe")
+                if cleanup_probe == "interrupt":
+                    interrupt_marker = os.environ.get("WIDE_PTY_TEST_INTERRUPT_MARKER")
+                    if interrupt_marker:
+                        with open(interrupt_marker, "w", encoding="utf-8") as marker_file:
+                            marker_file.write("ready")
+                    os.kill(os.getpid(), signal.SIGTERM)
+                interrupt_marker = os.environ.get("WIDE_PTY_TEST_INTERRUPT_MARKER")
+                if interrupt_marker:
+                    with open(interrupt_marker, "w", encoding="utf-8") as marker_file:
+                        marker_file.write("ready")
+                    while True:
+                        time.sleep(1.0)
                 # Keep the multiplexer probe focused on the raw prefix path;
                 # F10 and Escape may be intercepted by the host layer.
                 os.write(master, b"\x1c")
@@ -7009,15 +7097,10 @@ def main():
             raise AssertionError("the application did not exit cleanly through Ctrl+Q")
         print("PTY smoke passed: scene rendered at 80x24; F10 opened File; resize to 201x60; Ctrl+Q exited cleanly.")
     finally:
-        try:
-            os.kill(child_pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            os.waitpid(child_pid, 0)
-        except ChildProcessError:
-            pass
-        os.close(master)
+        cleanup_child()
+        atexit.unregister(cleanup_child)
+        for signum, handler in previous_signal_handlers.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == "__main__":

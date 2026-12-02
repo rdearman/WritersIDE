@@ -3973,6 +3973,23 @@ fn window_prefix_survives_installed_screen_and_tmux_pty_layers() {
     let binary = env!("CARGO_BIN_EXE_writers-ide-terminal");
     let mut ran = false;
     let mut failures = Vec::new();
+    let assert_no_project_processes = |project: &std::path::Path| {
+        let process_list = Command::new("ps")
+            .args(["-eo", "args"])
+            .output()
+            .expect("inspect processes after the multiplexer PTY workflow");
+        assert!(
+            process_list.status.success(),
+            "ps failed after PTY workflow"
+        );
+        let process_list = String::from_utf8_lossy(&process_list.stdout);
+        assert!(
+            !process_list.contains(&project.to_string_lossy().to_string()),
+            "multiplexer PTY processes survived for {}:\n{}",
+            project.display(),
+            process_list
+        );
+    };
     for mux in ["screen", "tmux"] {
         if Command::new(mux).arg("--version").output().is_err() {
             eprintln!("skipping {mux} pane-prefix check: {mux} is unavailable");
@@ -4000,6 +4017,7 @@ fn window_prefix_survives_installed_screen_and_tmux_pty_layers() {
             .arg(format!("split-navigation-{mux}"))
             .output()
             .expect("run the WIDE pane-prefix workflow under the terminal multiplexer");
+        assert_no_project_processes(&project);
         if !result.status.success() {
             let stderr = String::from_utf8_lossy(&result.stderr);
             let restricted_mux = match mux {
@@ -4027,6 +4045,52 @@ fn window_prefix_survives_installed_screen_and_tmux_pty_layers() {
         }
         let reopened = WriterApp::open_project(&project).unwrap();
         assert_eq!(reopened.load_scene_text(scene).unwrap().0, text);
+        for probe in ["assertion", "timeout", "interrupt"] {
+            let probe_project = root.path().join(format!("{mux} Probe {probe}"));
+            let mut probe_app =
+                WriterApp::create_project(&probe_project, "Pane Prefix Cleanup Probe").unwrap();
+            let chapter = probe_app.create_chapter(None, "Opening", 0).unwrap();
+            let scene = probe_app.create_scene(chapter, "Harbour", 0).unwrap();
+            let (_, hash) = probe_app.load_scene_text(scene).unwrap();
+            probe_app
+                .save_scene_text(scene, Some(&hash), &text)
+                .unwrap();
+            drop(probe_app);
+
+            let probe_home = root.path().join(format!("home-{mux}-{probe}"));
+            let interrupt_marker = probe_home.join("interrupt-ready");
+            let mut command = Command::new("python3");
+            command
+                .arg(&harness)
+                .arg(binary)
+                .arg(&probe_project)
+                .arg(&probe_home)
+                .arg(format!("split-navigation-{mux}"))
+                .env("WIDE_PTY_TEST_CLEANUP_PROBE", probe);
+            if probe == "interrupt" {
+                command.env("WIDE_PTY_TEST_INTERRUPT_MARKER", &interrupt_marker);
+            }
+            let result = command
+                .output()
+                .unwrap_or_else(|error| panic!("run {mux} {probe} cleanup probe: {error}"));
+            assert!(
+                !result.status.success(),
+                "{mux} {probe} probe unexpectedly passed"
+            );
+            if probe == "interrupt" {
+                assert!(
+                    interrupt_marker.exists(),
+                    "{mux} interrupt probe did not start"
+                );
+            } else {
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                assert!(
+                    stderr.contains(&format!("intentional multiplexer cleanup {probe} probe")),
+                    "{mux} {probe} probe failed before exercising cleanup:\n{stderr}"
+                );
+            }
+            assert_no_project_processes(&probe_project);
+        }
     }
     if !ran {
         eprintln!(
