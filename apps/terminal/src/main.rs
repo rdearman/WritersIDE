@@ -26546,10 +26546,14 @@ impl AppState {
                 .editor
                 .get_buffer(&format!("scene:{scene}"))
                 .ok_or("the focused scene buffer is not loaded")?;
+            let (cursor_row, cursor_column) = self
+                .focused_registered_pane()
+                .ok_or("the focused scene pane is not registered")?
+                .cursor;
             let cursor = u64::try_from(editor_position_byte(
                 scene_buffer.lines(),
-                self.cursor.0,
-                self.cursor.1,
+                cursor_row,
+                cursor_column,
             ))?;
             let mentions = self.app.list_scene_mentions(scene)?;
             let mention = mentions
@@ -57737,7 +57741,26 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         let text = state.editor.join("\n");
-        state.cursor = editor_position_from_byte(&text, text.find("Silver Key").unwrap()).unwrap();
+        let scene_cursor =
+            editor_position_from_byte(&text, text.find("Silver Key").unwrap()).unwrap();
+        let focused_pane_id = state.focused_pane_id();
+        state.pane_states.get_mut(focused_pane_id).unwrap().cursor = scene_cursor;
+        assert_eq!(
+            state.pane_states.get(focused_pane_id).unwrap().cursor,
+            scene_cursor,
+            "focused pane id {focused_pane_id}; registered panes: {:?}",
+            state
+                .pane_states
+                .panes
+                .iter()
+                .map(|pane| (pane.pane_id, pane.cursor))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(state.focused_scene_id(), Some(scene));
+        assert_eq!(
+            state.focused_registered_pane().unwrap().cursor,
+            scene_cursor
+        );
         state
             .editor
             .seed_loaded_buffer("scratch-buffer:unrelated", vec![String::new()]);
@@ -57745,7 +57768,11 @@ mod tests {
         state
             .execute_legacy_palette_command("mention-preview")
             .unwrap();
-        assert!(state.message.contains("confirmed object: Silver Key"));
+        assert!(
+            state.message.contains("confirmed object: Silver Key"),
+            "{}",
+            state.message
+        );
         assert!(
             state
                 .message

@@ -1,13 +1,13 @@
 # Writer's IDE Development Status
 
-## #79 mention preview reads focused scene text by identity
+## #79 mention preview uses pane cursor and focused scene text
 
-Mention-preview byte offsets are now calculated from the keyed scene buffer
-instead of the active-buffer compatibility facade. The regression points the
-facade at an unrelated empty scratch buffer while preserving the scene pane's
-cursor and confirms the indexed mention still resolves. Focused test,
-warnings-denied Clippy, formatting, and diff checks passed; complete regression
-verification remains pending.
+Mention-preview byte offsets now use the focused pane's cursor and keyed scene
+buffer instead of resolving text through the active-buffer compatibility
+facade. The regression points the facade at an unrelated empty scratch buffer
+while preserving the scene pane's cursor and confirms the indexed mention
+still resolves. Focused test, warnings-denied Clippy, formatting, and diff
+checks passed; complete regression verification remains pending.
 
 ## #79 conflict diagnostics read dirty state from the focused buffer
 
