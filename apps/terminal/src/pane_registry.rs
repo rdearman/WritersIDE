@@ -302,6 +302,12 @@ impl PaneStates {
         self.panes.iter_mut().find(|pane| pane.pane_id == pane_id)
     }
 
+    pub(super) fn focused_is_root(&self) -> bool {
+        self.panes
+            .first()
+            .is_some_and(|pane| pane.pane_id == self.focused_id)
+    }
+
     pub(super) fn for_layout(&self, layout_id: u64) -> Option<&PaneState> {
         self.panes
             .iter()

@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 focused-pane routing compares against the registered root
+
+Production routing and rendering no longer classify a focused pane by
+comparing its ID to literal `1`. `PaneStates::focused_is_root()` compares the
+focused identity with the first registered pane; View-menu availability,
+window restore, writing challenges, review/external-text dispatch, focused
+editor rendering, footer labels and reference-pane keyboard routing now use
+that identity check. A production renderer regression remaps the root to ID
+17 while a peer is open and confirms focus mode renders the manuscript rather
+than treating the root as a reference pane.
+
+Verification: remapped-root renderer and existing focus-mode regressions pass;
+warnings-denied Clippy and formatting pass. Human acceptance remains pending.
+
 ## #79 peer ordering derives its IDs from the complete pane registry
 
 The peer-order command now derives candidate peer IDs by filtering the

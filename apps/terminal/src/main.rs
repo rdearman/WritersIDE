@@ -20623,7 +20623,7 @@ impl AppState {
                 "view.rendered-markdown" => self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
                 "view.pin-reference" => {
-                    editor && self.pane_states.focused_id != 1 && has_references
+                    editor && !self.pane_states.focused_is_root() && has_references
                 }
                 "view.toggle-references" => editor && has_references,
                 "view.reference-outline"
@@ -20644,7 +20644,7 @@ impl AppState {
                 "window.move-reference-earlier" | "window.move-reference-later" => {
                     editor && multiple_references
                 }
-                "window.return-to-writing" => editor && self.pane_states.focused_id != 1,
+                "window.return-to-writing" => editor && !self.pane_states.focused_is_root(),
                 // The visible maximize action becomes the matching restore
                 // action while maximized. Keep the stable restore command in
                 // Search All Commands for keybindings and automation.
@@ -27776,7 +27776,7 @@ impl AppState {
                         .into();
             } else {
                 self.editor_focus_mode = true;
-                if self.pane_states.focused_id != 1 && self.secondary_panes_hidden {
+                if !self.pane_states.focused_is_root() && self.secondary_panes_hidden {
                     self.secondary_panes_hidden = false;
                 }
                 self.message =
@@ -29564,7 +29564,7 @@ impl AppState {
         if self.workspace != Workspace::Editor
             || self.mode.is_some()
             || self.menu.is_some()
-            || self.pane_states.focused_id != 1
+            || !self.pane_states.focused_is_root()
         {
             self.active_challenge
                 .as_mut()
@@ -33782,7 +33782,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .map(|mention| (mention.start_byte, mention.end_byte))
             .collect::<Vec<_>>();
         let maximized_reference = s.editor_focus_mode
-            && s.pane_states.focused_id != 1
+            && !s.pane_states.focused_is_root()
             && !s.secondary_panes_hidden
             && !s.pane_states.additional().is_empty();
         let has_open_document = s.focused_scene_id().is_some()
@@ -34110,7 +34110,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         } else {
                             Style::default()
                         };
-                        if s.pane_states.focused_id == 1
+                        if s.pane_states.focused_is_root()
                             && row == view_cursor.0
                             && col == view_cursor.1
                         {
@@ -34120,7 +34120,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         display_column += tab_cells.unwrap_or_else(|| UnicodeWidthStr::width(ch));
                         byte_offset += ch.len() as u64;
                     }
-                    if s.pane_states.focused_id == 1
+                    if s.pane_states.focused_is_root()
                         && row == view_cursor.0
                         && view_cursor.1 >= grapheme_count(line)
                     {
@@ -34247,7 +34247,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 visible_layout.only_focused();
             }
             draw_manual_pane_layout(f, s, rows[1], visible_layout, editor);
-        } else if has_secondary_panes && compact_single_pane && s.pane_states.focused_id != 1 {
+        } else if has_secondary_panes && compact_single_pane && !s.pane_states.focused_is_root() {
             let index = s
                 .pane_states
                 .focused_additional_index()
@@ -34279,13 +34279,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         }) && !is_shared_scene
                         {
                             Line::styled(line, Style::default().fg(Color::White).bg(Color::Blue))
-                        } else if s.pane_states.focused_id != 1
+                        } else if !s.pane_states.focused_is_root()
                             && reference.proofreading.as_ref().is_some_and(|review| {
                                 review.selected == row
                                     && row >= reference.scroll
                                     && row < reference.scroll.saturating_add(1)
                             })
-                            || (s.pane_states.focused_id != 1
+                            || (!s.pane_states.focused_is_root()
                                 && reference.spelling.as_ref().is_some_and(|review| {
                                     review.selected == row
                                         && row >= reference.scroll
@@ -34349,7 +34349,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 let is_shared_scene = reference.shared_scene
                     && reference.scene_id == s.focused_scene_id()
                     && s.focused_assembly_draft_id().is_none();
-                let reference_cursor = if s.pane_states.focused_id != 1
+                let reference_cursor = if !s.pane_states.focused_is_root()
                     && index == s.pane_states.focused_additional_index()
                     && is_shared_scene
                 {
@@ -34368,7 +34368,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     external_reference_render_lines(
                         reference,
                         &text,
-                        s.pane_states.focused_id != 1
+                        !s.pane_states.focused_is_root()
                             && index == s.pane_states.focused_additional_index(),
                         reference.scroll,
                         s.editor_preferences.indent_width.clamp(1, 8),
@@ -34394,13 +34394,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                     line,
                                     Style::default().fg(Color::White).bg(Color::Blue),
                                 )
-                            } else if s.pane_states.focused_id != 1
+                            } else if !s.pane_states.focused_is_root()
                                 && reference.proofreading.as_ref().is_some_and(|review| {
                                     review.selected == row
                                         && row >= reference.scroll
                                         && row < reference.scroll.saturating_add(1)
                                 })
-                                || (s.pane_states.focused_id != 1
+                                || (!s.pane_states.focused_is_root()
                                     && reference.spelling.as_ref().is_some_and(|review| {
                                         review.selected == row
                                             && row >= reference.scroll
@@ -34440,7 +34440,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                     "read-only"
                                 },
                                 if index == s.pane_states.focused_additional_index() {
-                                    if s.pane_states.focused_id != 1 {
+                                    if !s.pane_states.focused_is_root() {
                                         " · active · Ctrl+\\ then Tab"
                                     } else {
                                         " · selected · Ctrl+\\ then Tab"
@@ -34892,7 +34892,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             );
             let focus = if s.menu.is_some() {
                 "menu"
-            } else if s.pane_states.focused_id != 1 {
+            } else if !s.pane_states.focused_is_root() {
                 "reference"
             } else if s.workspace == Workspace::Editor {
                 "manuscript"
@@ -34900,17 +34900,17 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "navigation"
             };
             let pane_hint: String = if s.workspace == Workspace::Editor {
-                if s.pane_states.focused_id != 1
+                if !s.pane_states.focused_is_root()
                     && s.focused_registered_pane()
                         .is_some_and(|pane| pane.unicode.is_some())
                 {
                     "↑/↓ finding · Enter jump · N normalise preview · Esc manuscript".into()
-                } else if s.pane_states.focused_id != 1
+                } else if !s.pane_states.focused_is_root()
                     && s.focused_registered_pane()
                         .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
-                } else if s.pane_states.focused_id != 1
+                } else if !s.pane_states.focused_is_root()
                     && s.focused_registered_pane()
                         .is_some_and(|pane| pane.proofreading.is_some())
                 {
@@ -35020,7 +35020,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 let focus = if s.menu.is_some() {
                     "menu"
-                } else if s.pane_states.focused_id != 1 {
+                } else if !s.pane_states.focused_is_root() {
                     "reference"
                 } else if s.workspace == Workspace::Editor {
                     "manuscript"
@@ -35112,17 +35112,17 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let pane_hint: String = if s.window_prefix_active {
                 r"Prefix: ↑↓←→ focus · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
-                if s.pane_states.focused_id != 1
+                if !s.pane_states.focused_is_root()
                     && s.focused_registered_pane()
                         .is_some_and(|pane| pane.unicode.is_some())
                 {
                     "↑/↓ findings · Enter: jump · N: normalise preview · Esc: manuscript".into()
-                } else if s.pane_states.focused_id != 1
+                } else if !s.pane_states.focused_is_root()
                     && s.focused_registered_pane()
                         .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
-                } else if s.pane_states.focused_id != 1
+                } else if !s.pane_states.focused_is_root()
                     && s.focused_registered_pane()
                         .is_some_and(|pane| pane.proofreading.is_some())
                 {
@@ -35139,7 +35139,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 pane_hint
             };
             let menu_hint = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
-            let actions = if s.pane_states.focused_id != 1
+            let actions = if !s.pane_states.focused_is_root()
                 && let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.unicode.as_ref()
             {
@@ -35151,7 +35151,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         review.findings.len()
                     )
                 }
-            } else if s.pane_states.focused_id != 1
+            } else if !s.pane_states.focused_is_root()
                 && let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.thesaurus.as_ref()
             {
@@ -35163,7 +35163,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     "Thesaurus · Esc manuscript".into()
                 }
-            } else if s.pane_states.focused_id != 1
+            } else if !s.pane_states.focused_is_root()
                 && let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.spelling.as_ref()
             {
@@ -35171,7 +35171,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     "Spell {} · Enter jump · S sugg · C fix · I ignore once · D add word · Esc",
                     review.occurrences.len(),
                 )
-            } else if s.pane_states.focused_id != 1
+            } else if !s.pane_states.focused_is_root()
                 && let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.proofreading.as_ref()
             {
@@ -44874,7 +44874,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
         && ((k.modifiers.contains(KeyModifiers::CONTROL)
@@ -45023,7 +45023,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && !s.secondary_panes_hidden
     {
         s.toggle_reference_focus();
-        s.message = if s.pane_states.focused_id != 1 {
+        s.message = if !s.pane_states.focused_is_root() {
             "Reference pane focused · arrows scroll"
         } else {
             "Manuscript editor focused"
@@ -45047,7 +45047,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('[' | ']'))
@@ -45056,7 +45056,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.thesaurus.is_some())
         && matches!(k.code, KeyCode::Char('r' | 'R'))
@@ -45065,7 +45065,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.unicode.is_some())
     {
@@ -45116,7 +45116,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.spelling.is_some())
     {
@@ -45251,7 +45251,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.proofreading.is_some())
     {
@@ -45290,7 +45290,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
     }
     if s.workspace == Workspace::Editor
-        && s.pane_states.focused_id != 1
+        && !s.pane_states.focused_is_root()
         && s.focused_pane_shares_open_scene()
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
@@ -56598,6 +56598,41 @@ mod tests {
             .collect::<String>();
         assert!(maximized.contains("REFERENCEHIDDEN"));
         assert!(!maximized.contains("PROSEVISIBLE"));
+    }
+
+    #[test]
+    fn remapped_root_pane_is_not_rendered_as_a_focused_reference() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Draft", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor.replace_active(vec!["ROOTMANUSCRIPT".into()]);
+        state.open_reference_buffer(
+            "research:fixture".into(),
+            None,
+            "Pinned reference".into(),
+            "PEERREFERENCE".into(),
+        );
+        state.pane_states.get_mut(1).unwrap().pane_id = 17;
+        state.pane_states.get_mut(2).unwrap().pane_id = 23;
+        state.pane_states.focused_id = 17;
+        state.editor_focus_mode = true;
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+
+        assert!(rendered.contains("ROOTMANUSCRIPT"), "{rendered}");
+        assert!(!rendered.contains("PEERREFERENCE"), "{rendered}");
     }
 
     #[test]
