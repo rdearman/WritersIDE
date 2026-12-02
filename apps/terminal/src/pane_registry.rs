@@ -14,6 +14,7 @@ use super::*;
 pub(super) struct DocumentBuffers {
     active_id: String,
     documents: BTreeMap<String, DocumentBuffer>,
+    render_cache_order: VecDeque<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -24,6 +25,13 @@ pub(super) struct DocumentBuffer {
     pub(super) dirty: bool,
     pub(super) undo_stack: Vec<EditorSnapshot>,
     pub(super) redo_stack: Vec<EditorSnapshot>,
+    render_cache: Option<BufferRenderCache>,
+}
+
+#[derive(Clone, Debug)]
+struct BufferRenderCache {
+    source: Arc<str>,
+    projection: Option<Arc<story_document::RenderedProjection>>,
 }
 
 impl Default for DocumentBuffers {
@@ -35,6 +43,7 @@ impl Default for DocumentBuffers {
         Self {
             active_id: "manuscript-editor".into(),
             documents: BTreeMap::from([("manuscript-editor".into(), initial)]),
+            render_cache_order: VecDeque::new(),
         }
     }
 }
@@ -56,6 +65,7 @@ impl Default for DocumentBuffer {
             dirty: false,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            render_cache: None,
         }
     }
 }
@@ -66,12 +76,42 @@ impl DocumentBuffer {
     }
 
     pub(super) fn lines_mut(&mut self) -> &mut Vec<String> {
+        self.render_cache = None;
         &mut self.lines
     }
 
     pub(super) fn replace_lines(&mut self, lines: Vec<String>) {
         self.lines = lines;
         self.loaded = true;
+        self.render_cache = None;
+    }
+
+    fn render_data(
+        &mut self,
+        render_markdown: bool,
+    ) -> (Arc<str>, Option<Arc<story_document::RenderedProjection>>) {
+        if self.render_cache.is_none() {
+            self.render_cache = Some(BufferRenderCache {
+                source: Arc::from(self.lines.join("\n")),
+                projection: None,
+            });
+        }
+        let cache = self
+            .render_cache
+            .as_mut()
+            .expect("render cache was initialized");
+        if render_markdown && cache.projection.is_none() {
+            cache.projection = Some(Arc::new(
+                story_document::SemanticDocument::parse(cache.source.to_string())
+                    .rendered_projection(),
+            ));
+        }
+        let projection = render_markdown
+            .then_some(cache.projection.as_ref())
+            .flatten()
+            .filter(|projection| projection.mode == story_document::ProjectionMode::Rendered)
+            .cloned();
+        (Arc::clone(&cache.source), projection)
     }
 }
 
@@ -85,6 +125,7 @@ impl std::ops::Deref for DocumentBuffer {
 
 impl std::ops::DerefMut for DocumentBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        self.render_cache = None;
         &mut self.lines
     }
 }
@@ -108,6 +149,7 @@ impl DocumentBuffers {
         let buffer = self.documents.entry(id).or_default();
         buffer.lines = lines;
         buffer.loaded = true;
+        buffer.render_cache = None;
         buffer.saved_hash.clear();
         buffer.dirty = false;
         buffer.undo_stack.clear();
@@ -130,10 +172,38 @@ impl DocumentBuffers {
         self.documents.get_mut(id).filter(|buffer| buffer.loaded)
     }
 
+    pub(super) fn loaded_buffer_ids(&self) -> Vec<String> {
+        self.documents
+            .iter()
+            .filter(|(_, buffer)| buffer.loaded)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    pub(super) fn render_data(
+        &mut self,
+        id: &str,
+        render_markdown: bool,
+    ) -> Option<(Arc<str>, Option<Arc<story_document::RenderedProjection>>)> {
+        self.get_buffer(id)?;
+        self.render_cache_order.retain(|cached_id| cached_id != id);
+        self.render_cache_order.push_back(id.to_owned());
+        while self.render_cache_order.len() > 4 {
+            if let Some(evicted_id) = self.render_cache_order.pop_front()
+                && let Some(buffer) = self.documents.get_mut(&evicted_id)
+            {
+                buffer.render_cache = None;
+            }
+        }
+        self.get_buffer_mut(id)
+            .map(|buffer| buffer.render_data(render_markdown))
+    }
+
     pub(super) fn remove_buffer(&mut self, id: &str) -> Option<DocumentBuffer> {
         if self.active_id == id {
             return None;
         }
+        self.render_cache_order.retain(|cached_id| cached_id != id);
         self.documents.remove(id)
     }
 
@@ -260,6 +330,15 @@ pub(super) struct PaneState {
     pub(super) narrowed_passage: Option<(usize, usize)>,
     pub(super) extra_cursors: Vec<(usize, usize)>,
     pub(super) ownership: PaneOwnership,
+    pub(super) return_contexts: Vec<PaneReturnContext>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct PaneReturnContext {
+    pub(super) workspace: Workspace,
+    pub(super) selected: usize,
+    pub(super) selection_key: Option<String>,
+    pub(super) scroll: usize,
 }
 
 /// Pane ownership controls lifecycle only. Every pane is otherwise an equal,
@@ -296,6 +375,7 @@ impl PaneState {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
+            return_contexts: Vec::new(),
         }
     }
 }
@@ -389,6 +469,7 @@ impl PaneStates {
 #[cfg(test)]
 mod tests {
     use super::{DocumentBuffers, PaneState, PaneStates};
+    use std::sync::Arc;
 
     #[test]
     fn document_contents_and_history_stay_with_stable_buffer_identity() {
@@ -445,6 +526,45 @@ mod tests {
                 .join("\n"),
             "Recovered notes"
         );
+    }
+
+    #[test]
+    fn document_render_data_is_cached_until_the_buffer_text_changes() {
+        let mut buffers = DocumentBuffers::from(vec!["A **bold** line.".into()]);
+        let (source, projection) = buffers.render_data("manuscript-editor", true).unwrap();
+        let (cached_source, cached_projection) =
+            buffers.render_data("manuscript-editor", true).unwrap();
+        assert!(Arc::ptr_eq(&source, &cached_source));
+        assert!(Arc::ptr_eq(
+            &projection.unwrap(),
+            &cached_projection.unwrap()
+        ));
+
+        buffers.lines_mut()[0].push_str(" Updated.");
+        let (updated_source, updated_projection) =
+            buffers.render_data("manuscript-editor", true).unwrap();
+        assert_eq!(&*updated_source, "A **bold** line. Updated.");
+        assert!(updated_projection.unwrap().text.contains("Updated."));
+    }
+
+    #[test]
+    fn document_render_cache_is_bounded_to_recent_buffers() {
+        let mut buffers = DocumentBuffers::default();
+        let mut first_source = None;
+        for index in 0..5 {
+            let id = format!("scratch-buffer:{index}");
+            buffers.seed_loaded_buffer(&id, vec![format!("Buffer {index}")]);
+            let (source, _) = buffers.render_data(&id, false).unwrap();
+            if index == 0 {
+                first_source = Some(source);
+            }
+        }
+
+        let (reloaded_source, _) = buffers.render_data("scratch-buffer:0", false).unwrap();
+        assert!(!Arc::ptr_eq(
+            &first_source.expect("first source was recorded"),
+            &reloaded_source
+        ));
     }
 
     #[test]

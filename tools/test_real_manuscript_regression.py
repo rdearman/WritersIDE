@@ -3,6 +3,7 @@ import unittest
 import zipfile
 import os
 import sqlite3
+import json
 from unittest import mock
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from real_manuscript_regression import (
     epub_semantic_css_rules,
     epubcheck_command,
     epubcheck_result,
+    expected_import_policy_text,
     make_plan,
     regression_acceptance,
     verify_imported_source_content,
@@ -69,6 +71,54 @@ class EpubSemanticTests(unittest.TestCase):
         self.assertEqual(result["research_bodies_exactly_preserved"], 1)
         self.assertEqual(result["missing_destination_count"], 0)
         self.assertEqual(result["changed_body_count"], 0)
+
+    def test_import_fidelity_distinguishes_safe_policy_normalisation_from_loss(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "manuscript").mkdir()
+            (project / "manuscript/scene.md").write_text("A ordinary space.", encoding="utf-8")
+            db = sqlite3.connect(project / "story.db")
+            db.executescript(
+                """CREATE TABLE project (singleton INTEGER, language_code TEXT);
+                   INSERT INTO project VALUES (1, 'en-GB');
+                   CREATE TABLE import_source_item (
+                       id TEXT PRIMARY KEY, source_document_id TEXT, raw_fields TEXT,
+                       mapping_decision TEXT);
+                   CREATE TABLE entity_provenance (
+                       source_item_id TEXT, destination_type TEXT, destination_id TEXT);
+                   CREATE TABLE content_unit (id TEXT PRIMARY KEY, relative_path TEXT);
+                   CREATE TABLE scene_content (scene_id TEXT PRIMARY KEY, relative_path TEXT);
+                   CREATE TABLE reading_document (id TEXT PRIMARY KEY, extracted_text TEXT);"""
+            )
+            source_text = "A\u00a0ordinary space."
+            raw = json.dumps({"binder_item": {"area": "manuscript", "content_markdown": source_text}})
+            db.execute("INSERT INTO import_source_item VALUES (?, ?, ?, ?)", ("source", "source-1", raw, "Scene"))
+            db.execute("INSERT INTO entity_provenance VALUES (?, ?, ?)", ("source", "scene", "scene-1"))
+            db.execute("INSERT INTO scene_content VALUES (?, ?)", ("scene-1", "manuscript/scene.md"))
+            db.commit()
+            db.close()
+
+            result = verify_imported_source_content(project)
+
+        self.assertEqual(result["exactly_preserved"], 0)
+        self.assertEqual(result["exact_after_import_policy"], 1)
+        self.assertEqual(result["matched_after_safe_policy_normalisation"], 1)
+        self.assertEqual(result["policy_normalised_codepoints"], {"U+00A0": 1})
+        self.assertEqual(result["unexplained_changed_body_count"], 0)
+        self.assertEqual(result["changed_body_count"], 0)
+
+    def test_expected_import_policy_preserves_french_spacing_and_markdown_code(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            db = sqlite3.connect(project / "story.db")
+            db.execute("CREATE TABLE project (singleton INTEGER, language_code TEXT)")
+            db.execute("INSERT INTO project VALUES (1, 'fr-FR')")
+            db.commit()
+            db.close()
+            actual = "Mot\u00a0: yes\n`literal\u00a0space`\n    \u00a0indented code"
+            expected, changes = expected_import_policy_text(project, actual)
+        self.assertEqual(expected, "Mot\u00a0: yes\n`literal\u00a0space`\n    \u00a0indented code")
+        self.assertEqual(changes, {})
 
     def test_unmapped_unknown_binder_body_is_missing_not_misreported_as_research(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -197,7 +247,10 @@ class EpubSemanticTests(unittest.TestCase):
         self.assertEqual(char_edit["reference_text"], "–")
         self.assertEqual(char_edit["missing_characters"][0]["codepoint"], "U+2013")
         self.assertIn("Compile IR", change["probable_stage"])
-        self.assertEqual(change["stage_evidence"]["status"], "source-bodies-exact-after-reopen")
+        self.assertEqual(
+            change["stage_evidence"]["status"],
+            "source-bodies-preserved-after-import-policy-and-reopen",
+        )
         self.assertTrue(any(
             "canonical manuscript persistence" in stage
             for stage in change["stage_evidence"]["ruled_out"]
@@ -223,7 +276,12 @@ class EpubSemanticTests(unittest.TestCase):
         evidence = difference["paragraphs"]["changed_regions"][0]["stage_evidence"]
         self.assertEqual(evidence["status"], "source-body-mismatch")
         self.assertIn("Scrivener extraction or import mapping", evidence["probable_stages"])
-        self.assertEqual(evidence["evidence"], "2/3 checked manuscript bodies match after reopen; 1 destinations are missing and 0 persisted bodies differ.")
+        self.assertEqual(
+            evidence["evidence"],
+            "2/3 checked manuscript bodies match after configured policy and reopen "
+            "(2 raw-exact); 1 destinations are missing and 0 persisted bodies have "
+            "unexplained changes.",
+        )
 
     def test_detailed_comparison_lists_css_and_metadata_differences(self):
         reference = {

@@ -200,8 +200,19 @@ pub fn inspect(text: &str, language: Option<&str>) -> Vec<UnicodeHygieneFinding>
             && matches!(ch as u32, 0x00A0 | 0x202F)
             && (previous == Some('«')
                 || next.is_some_and(|next| matches!(next, ';' | ':' | '?' | '!' | '»')));
+        // The Scrivener RTF importer uses a leading run of NBSPs to preserve
+        // paragraph indentation without emitting Markdown's four-space code
+        // block marker. Treat that run as semantic layout, not accidental
+        // prose whitespace, so the default import policy cannot turn an
+        // indented paragraph back into code.
+        let nonbreaking_paragraph_indent = ch == '\u{00a0}'
+            && text[..start]
+                .rsplit(['\n', '\r'])
+                .next()
+                .is_some_and(|prefix| prefix.chars().all(|character| character == '\u{00a0}'));
         let protected_code = code_ranges.iter().any(|range| range.contains(&start));
         if !french_nonbreaking_layout
+            && !nonbreaking_paragraph_indent
             && let Some((code_point, name, action, replacement)) = classify(ch)
         {
             let code_point = if code_point == "control character" {
@@ -641,6 +652,25 @@ mod tests {
         assert!(result.findings.iter().any(|finding| {
             finding.code_point == "U+200D" && finding.suggested_replacement.is_none()
         }));
+    }
+
+    #[test]
+    fn imported_nonbreaking_paragraph_indentation_survives_default_policy() {
+        let source =
+            "\u{00a0}\u{00a0}Indented prose.\nOrdinary\u{00a0}spacing.\n\u{00a0}Next indent.";
+        let result =
+            apply_input_policy(source, Some("en-GB"), UnicodeInputPolicy::Normalise).unwrap();
+        assert_eq!(
+            result.text,
+            "\u{00a0}\u{00a0}Indented prose.\nOrdinary spacing.\n\u{00a0}Next indent."
+        );
+        assert_eq!(result.normalised_count, 1);
+        assert_eq!(result.findings.len(), 1);
+        assert_eq!(result.findings[0].byte_range, 28..30);
+        assert_eq!(
+            result.findings[0].suggested_replacement.as_deref(),
+            Some(" ")
+        );
     }
 
     #[test]

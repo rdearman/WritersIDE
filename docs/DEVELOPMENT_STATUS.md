@@ -1,5 +1,30 @@
 # Writer's IDE Development Status
 
+## #79 loaded-buffer switching and full terminal regression checkpoint
+
+The author interface now provides Switch Buffer, List Buffers, Next Buffer,
+and Previous Buffer for loaded documents. Choosing an existing buffer reuses
+the focused pane without creating another pane or saving its previous buffer;
+dirty text remains available by document identity, and transient editor text is
+included in session restoration. Buffer lifecycle is not complete: Close
+Buffer, Close Buffer and Pane, and the remaining compatibility-path removal
+are still outstanding.
+
+The complete `cargo test -p writers-ide-terminal` run passed: 502 unit tests,
+3 author-workflow tests, and 101 production PTYs; 1 protected PTY was ignored.
+Warnings-denied Clippy, formatting, and `git diff --check` passed. The
+`story-core` suite passed (38 tests) with warnings-denied Clippy, and the
+manuscript-regression Python tests passed (25 tests). A release-build PTY
+measurement on a synthetic 100,013-byte scene recorded editing median/p95/max
+of 22.9/27.1/29.3 ms and navigation event-to-render of 25.7/31.9/51.9 ms
+(60 samples each). Both measured p95 values are below 50 ms and maxima below
+200 ms; this is a reproducible synthetic baseline, not sustained human UAT.
+Persistence samples recorded autosaves between 2.5 and 15.7 ms. The PTY suite
+left no observed terminal child processes running.
+
+No new UAT package was produced because pane lifecycle and architecture
+acceptance blockers remain. Human acceptance is still required.
+
 ## #79 mention preview uses pane cursor and focused scene text
 
 Mention-preview byte offsets now use the focused pane's cursor and keyed scene

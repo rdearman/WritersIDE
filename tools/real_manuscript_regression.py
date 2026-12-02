@@ -395,16 +395,23 @@ def detailed_epub_difference(
         }
     else:
         checked = source_fidelity.get("manuscript_bodies_checked", 0)
-        exact = source_fidelity.get("exactly_preserved", 0)
+        raw_exact = source_fidelity.get("exactly_preserved", 0)
+        exact = source_fidelity.get("exact_after_import_policy", raw_exact)
         missing = source_fidelity.get("missing_destination_count", 0)
-        changed = source_fidelity.get("changed_body_count", 0)
+        changed = source_fidelity.get(
+            "unexplained_changed_body_count",
+            source_fidelity.get("changed_body_count", 0),
+        )
         if checked and exact == checked and not missing and not changed:
             stage_evidence = {
-                "status": "source-bodies-exact-after-reopen",
+                "status": "source-bodies-preserved-after-import-policy-and-reopen",
                 "evidence": (
                     f"All {exact} checked manuscript bodies match the extracted Scrivener "
-                    "bodies after save/reopen; extraction and persistence are not indicated "
-                    "by those body checks."
+                    f"bodies after save/reopen and configured safe input normalisation "
+                    f"({raw_exact} raw-exact; "
+                    f"{source_fidelity.get('matched_after_safe_policy_normalisation', 0)} "
+                    "matched after policy normalisation); extraction and persistence are "
+                    "not indicated by those body checks."
                 ),
                 "probable_stages": [
                     "Scrivener compile selection and section-layout mapping",
@@ -413,16 +420,17 @@ def detailed_epub_difference(
                     "historical source revision or Calibre conversion",
                 ],
                 "ruled_out": [
-                    "RTF extraction for the checked manuscript bodies",
-                    "canonical manuscript persistence for the checked manuscript bodies",
+                    "unexplained RTF extraction changes in the checked manuscript bodies",
+                    "unexplained canonical manuscript persistence changes",
                 ],
             }
         else:
             stage_evidence = {
                 "status": "source-body-mismatch",
                 "evidence": (
-                    f"{exact}/{checked} checked manuscript bodies match after reopen; "
-                    f"{missing} destinations are missing and {changed} persisted bodies differ."
+                    f"{exact}/{checked} checked manuscript bodies match after configured "
+                    f"policy and reopen ({raw_exact} raw-exact); {missing} destinations "
+                    f"are missing and {changed} persisted bodies have unexplained changes."
                 ),
                 "probable_stages": [
                     "Scrivener extraction or import mapping",
@@ -1039,6 +1047,9 @@ def verify_imported_source_content(project: pathlib.Path) -> dict:
     db.row_factory = sqlite3.Row
     checked = 0
     matched = 0
+    policy_matched = 0
+    unexplained_changed = 0
+    policy_normalised_codepoints: collections.Counter[str] = collections.Counter()
     missing: list[str] = []
     changed: list[str] = []
     excluded_trash = 0
@@ -1126,17 +1137,29 @@ def verify_imported_source_content(project: pathlib.Path) -> dict:
                     if hashlib.sha256(persisted.encode("utf-8")).hexdigest() == source_hash:
                         exact = True
                         break
+                    expected, normalised = expected_import_policy_text(project, original)
+                    if persisted == expected and normalised:
+                        policy_matched += 1
+                        policy_normalised_codepoints.update(normalised)
+                        exact = True
+                        break
             if exact:
-                matched += 1
+                if persisted == original:
+                    matched += 1
             elif not found:
                 missing.append(source["source_document_id"])
             else:
                 changed.append(source["source_document_id"])
+                unexplained_changed += 1
         return {
             "source_items_with_body": body_items,
             "source_body_items_total": body_items,
             "manuscript_bodies_checked": manuscript_bodies,
             "exactly_preserved": matched,
+            "exact_after_import_policy": matched + policy_matched,
+            "matched_after_safe_policy_normalisation": policy_matched,
+            "policy_normalised_codepoints": dict(sorted(policy_normalised_codepoints.items())),
+            "unexplained_changed_body_count": unexplained_changed,
             "research_bodies_checked": research_checked,
             "research_bodies_exactly_preserved": research_matched,
             "trash_bodies_intentionally_excluded": excluded_trash,
@@ -1147,6 +1170,134 @@ def verify_imported_source_content(project: pathlib.Path) -> dict:
         }
     finally:
         db.close()
+
+
+def expected_import_policy_text(project: pathlib.Path, source: str) -> tuple[str, collections.Counter[str]]:
+    """Apply only documented, unambiguous normalisations for fidelity checks.
+
+    This is a test oracle for the approved input-policy contract, not a
+    production normaliser. It deliberately leaves code regions and ambiguous
+    script/typography characters untouched so the production implementation
+    must match without broad text cleanup.
+    """
+    import sqlite3
+    import tomllib
+
+    language = "en-GB"
+    policy = "normalise"
+    database = project / "story.db"
+    if database.is_file():
+        db = sqlite3.connect(database)
+        try:
+            columns = {row[1] for row in db.execute('PRAGMA table_info("project")')}
+            if "language_code" in columns:
+                row = db.execute("SELECT language_code FROM project WHERE singleton = 1").fetchone()
+                if row and row[0]:
+                    language = row[0]
+        finally:
+            db.close()
+    policy_path = project / ".writers-ide/unicode-hygiene.toml"
+    if policy_path.is_file():
+        with policy_path.open("rb") as source_file:
+            config = tomllib.load(source_file)
+        settings = config.get("policy", {})
+        primary = language.split("-", 1)[0].lower()
+        overrides = {key.lower(): value for key, value in settings.get("language_overrides", {}).items()}
+        policy = overrides.get(language, overrides.get(primary, settings.get("default", "normalise")))
+    if policy != "normalise":
+        return source, collections.Counter()
+
+    protected = _markdown_code_ranges(source)
+    french = language.split("-", 1)[0].lower() == "fr"
+    zero_width_space_may_be_semantic = language.split("-", 1)[0].lower() in {
+        "th", "lo", "km", "my", "zh", "ja"
+    }
+    changes: collections.Counter[str] = collections.Counter()
+    output = []
+    protected_index = 0
+    line_prefix_is_nonbreaking_indent = True
+    index = 0
+    while index < len(source):
+        character = source[index]
+        while protected_index < len(protected) and protected[protected_index][1] <= index:
+            protected_index += 1
+        if protected_index < len(protected) and protected[protected_index][0] <= index < protected[protected_index][1]:
+            output.append(character)
+            index += 1
+            continue
+        replacement = None
+        if character == "\r":
+            if index + 1 < len(source) and source[index + 1] == "\n":
+                replacement = "\n"
+                changes["U+000D U+000A"] += 1
+                output.append(replacement)
+                line_prefix_is_nonbreaking_indent = True
+                index += 2
+                continue
+            else:
+                changes["U+000D"] += 1
+                output.append("\n")
+                line_prefix_is_nonbreaking_indent = True
+                index += 1
+                continue
+        elif character == "\n":
+            output.append(character)
+            line_prefix_is_nonbreaking_indent = True
+            index += 1
+            continue
+        elif character in "\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f":
+            previous = source[index - 1] if index else None
+            following = source[index + 1] if index + 1 < len(source) else None
+            french_layout = french and character in "\u00a0\u202f" and (
+                previous == "«" or following in ";:?!»"
+            )
+            semantic_indentation = character == "\u00a0" and line_prefix_is_nonbreaking_indent
+            if not french_layout and not semantic_indentation:
+                replacement = " "
+        elif character in "\u200b\u2060\ufeff" and not (
+            character == "\u200b" and zero_width_space_may_be_semantic
+        ):
+            replacement = ""
+        if replacement is None:
+            output.append(character)
+        else:
+            key = f"U+{ord(character):04X}"
+            changes[key] += 1
+            output.append(replacement)
+        line_prefix_is_nonbreaking_indent = (
+            character == "\u00a0"
+            and line_prefix_is_nonbreaking_indent
+            and replacement is None
+        )
+        index += 1
+    return "".join(output), changes
+
+
+def _markdown_code_ranges(text: str) -> list[tuple[int, int]]:
+    """Return Markdown code ranges protected from automatic whitespace edits."""
+    ranges: list[tuple[int, int]] = []
+    offset = 0
+    fence: tuple[str, int] | None = None
+    for line in text.splitlines(keepends=True):
+        content = line.rstrip("\r\n")
+        if fence:
+            ranges.append((offset, offset + len(content)))
+            marker, length = fence
+            close = re.match(r"^ {0,3}(`+|~+)\s*$", content)
+            if close and close.group(1)[0] == marker and len(close.group(1)) >= length:
+                fence = None
+        else:
+            opening = re.match(r"^ {0,3}(`{3,}|~{3,})", content)
+            if opening:
+                fence = (opening.group(1)[0], len(opening.group(1)))
+                ranges.append((offset, offset + len(content)))
+            elif content.startswith("\t") or content.startswith("    "):
+                ranges.append((offset, offset + len(content)))
+            else:
+                for match in re.finditer(r"(`+)(.*?)\1", content):
+                    ranges.append((offset + match.start(), offset + match.end()))
+        offset += len(line)
+    return ranges
 
 
 def compare_tokens(reference: dict, generated: dict) -> dict:
@@ -1459,7 +1610,11 @@ def main() -> int:
             lines.append(
                 f"- Source bodies: {fidelity['source_body_items_total']} total; "
                 f"{fidelity['exactly_preserved']}/{fidelity['manuscript_bodies_checked']} "
-                "manuscript bodies exact; "
+                "manuscript bodies raw-exact; "
+                f"{fidelity.get('matched_after_safe_policy_normalisation', 0)} "
+                "matched after configured safe normalisation; "
+                f"{fidelity.get('unexplained_changed_body_count', fidelity['changed_body_count'])} "
+                "unexplained changes; "
                 f"{fidelity['research_bodies_exactly_preserved']}/"
                 f"{fidelity['research_bodies_checked']} research bodies exact; "
                 f"{fidelity['trash_bodies_intentionally_excluded']} Trash bodies excluded"

@@ -4,12 +4,14 @@
 import atexit
 import fcntl
 import json
+import math
 import os
 import pathlib
 import pty
 import re
 import select
 import signal
+import statistics
 import subprocess
 import struct
 import sys
@@ -256,6 +258,7 @@ def main():
     rendered_markdown_default = modes == ["rendered-markdown-default"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
+    latency_probe = modes == ["latency-probe"]
     cursor_timeout_delayed = modes == ["cursor-timeout-delayed"]
     cursor_timeout_missing = modes == ["cursor-timeout-missing"]
     mouse_input_isolation = modes == ["mouse-input-isolation"]
@@ -320,6 +323,7 @@ def main():
         or shared_buffer_peer_edit
         or editor_scenes_pane_focus
         or temporary_project_open_confirmation
+        or latency_probe
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -358,6 +362,9 @@ def main():
             "SCREENDIR": os.path.join(isolated_home, "screen"),
         }
     )
+    render_trace = os.path.join(isolated_home, "render-latency.json")
+    if latency_probe:
+        environment["WIDE_RENDER_TRACE"] = render_trace
     os.makedirs(environment["SCREENDIR"], exist_ok=True)
     os.chmod(environment["SCREENDIR"], 0o700)
     child_pid, master = pty.fork()
@@ -634,6 +641,21 @@ def main():
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             selected = next(
                 (row for row in rows if row.strip("│ ").startswith("▸")),
+                "",
+            )
+            if predicate(selected):
+                return True
+            os.write(master, key)
+            read_for(0.12)
+        return False
+
+    def move_outline_selection_until_in_pane(number, predicate, direction, attempts=180):
+        """Navigate the selected row in one pane when multiple Outlines are visible."""
+        key = b"\x1b[A" if direction == "up" else b"\x1b[B"
+        for _ in range(attempts):
+            region = current_pane_text(number)
+            selected = next(
+                (row.strip() for row in (region or "").splitlines() if row.strip().startswith("▸")),
                 "",
             )
             if predicate(selected):
@@ -925,6 +947,125 @@ def main():
             if not wait_for_fragments((b"Diagnostic ended",), timeout=3.0):
                 raise AssertionError("Esc did not end the input diagnostic")
             print("PTY input diagnostic passed: exact 0x1C, Tab and digit events decoded without project access.")
+            return
+        if latency_probe:
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError(
+                    "latency fixture did not open in the manuscript editor: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_fragments((b"PERFBASELINE",), timeout=3.0):
+                raise AssertionError("synthetic performance prose was not rendered")
+
+            os.write(master, b"\x1b[H")
+            read_for(0.05)
+
+            def wait_for_output_fragment(start, marker, timeout=1.0):
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if marker in ANSI_CONTROL.sub(b"", output[start:]):
+                        return True
+                    read_for(min(0.002, max(0, deadline - time.monotonic())))
+                return marker in ANSI_CONTROL.sub(b"", output[start:])
+
+            edit_latencies_us = []
+            for _ in range(60):
+                start = len(output)
+                started = time.perf_counter_ns()
+                os.write(master, b"X")
+                if not wait_for_output_fragment(start, b"XPERFBASELINE"):
+                    raise AssertionError(
+                        "inserted marker did not reach the PTY within one second"
+                    )
+                edit_latencies_us.append((time.perf_counter_ns() - started) // 1000)
+
+                start = len(output)
+                os.write(master, b"\x7f")
+                if not wait_for_output_fragment(start, b"PERFBASELINE"):
+                    raise AssertionError(
+                        "backspace did not restore the synthetic line within one second"
+                    )
+
+            start = len(output)
+            os.write(master, b"X")
+            if not wait_for_output_fragment(start, b"XPERFBASELINE"):
+                raise AssertionError("final dirty marker did not reach the PTY")
+
+            read_for(0.8)
+            if not wait_for_screen_fragments((b"Autosaved",), timeout=2.0):
+                raise AssertionError("the autosave probe did not complete during the latency run")
+
+            navigation_inputs = 60
+            for _ in range(navigation_inputs):
+                os.write(master, b"\x1b[C")
+                read_for(0.002)
+
+            os.write(master, b"\x11")  # Ctrl+Q.
+            quit_deadline = time.monotonic() + 10.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.02)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if (
+                finished_pid != child_pid
+                or not os.WIFEXITED(status)
+                or os.WEXITSTATUS(status) != 0
+            ):
+                raise AssertionError("latency fixture did not exit cleanly")
+
+            def distribution(values):
+                ordered = sorted(values)
+                if not ordered:
+                    return {"count": 0, "p50_us": None, "p95_us": None, "max_us": None}
+                return {
+                    "count": len(ordered),
+                    "p50_us": statistics.median(ordered),
+                    "p95_us": ordered[math.ceil(0.95 * len(ordered)) - 1],
+                    "max_us": ordered[-1],
+                }
+
+            with open(render_trace, encoding="utf-8") as trace_file:
+                render_trace_data = json.load(trace_file)
+            render_samples = render_trace_data["samples"]
+            persistence_samples = render_trace_data.get("persistence", [])
+            navigation_samples = [
+                sample["input_to_render_us"]
+                for sample in render_samples
+                if "code: Right" in sample["event"]
+            ]
+            if len(navigation_samples) < navigation_inputs:
+                raise AssertionError(
+                    f"render trace captured only {len(navigation_samples)} Right events"
+                )
+            print(
+                json.dumps(
+                    {
+                        "project": "synthetic single-scene manuscript",
+                        "text_bytes": int(
+                            os.environ.get("WIDE_PTY_LATENCY_TEXT_BYTES", "0")
+                        ),
+                        "editing_input_to_visible_output": distribution(edit_latencies_us),
+                        "navigation_event_to_render": distribution(navigation_samples),
+                        "navigation_handler": distribution(
+                            [
+                                sample["handler_us"]
+                                for sample in render_samples
+                                if "code: Right" in sample["event"]
+                            ]
+                        ),
+                        "navigation_draw": distribution(
+                            [
+                                sample["draw_us"]
+                                for sample in render_samples
+                                if "code: Right" in sample["event"]
+                            ]
+                        ),
+                        "persistence": persistence_samples,
+                    },
+                    sort_keys=True,
+                )
+            )
             return
         if startup_chooser_restored:
             if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=3.0):
@@ -1227,6 +1368,30 @@ def main():
             os.write(master, b"\rOutline\r")
             if not wait_for_screen_fragments((b"Pane 2", b"Outline"), view_menu, timeout=4.0):
                 raise AssertionError("a full interactive Outline could not be opened in pane 2")
+            buffer_menu = open_global_menu_category("View")
+            select_visible_menu_item("Switch Buffer…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Buffers >", b"Arrival"), buffer_menu, timeout=3.0):
+                raise AssertionError("Window > Switch Buffer did not list the loaded Arrival document")
+            os.write(master, b"Arrival\r")
+            if not wait_for_pane_fragments(2, ("Original manuscript passage.",), timeout=4.0):
+                raise AssertionError(
+                    "switching to a hidden loaded buffer did not display its existing manuscript text"
+                )
+            buffer_menu = open_global_menu_category("View")
+            select_visible_menu_item("Switch Buffer…")
+            os.write(master, b"\rreference.org\r")
+            if not wait_for_pane_fragments(
+                2, ("Copied from the external reference.",), timeout=4.0
+            ):
+                raise AssertionError(
+                    "the loaded external reference could not be selected into another pane"
+                )
+            window_menu = open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
+            if not wait_for_pane_fragments(2, ("Arrival", "Outline"), timeout=3.0):
+                raise AssertionError("Pane 2 could not return to the Outline after buffer switching")
             selection_deadline = time.monotonic() + 8.0
             second_selection = ""
             while time.monotonic() < selection_deadline:
@@ -1862,7 +2027,9 @@ def main():
                 raise AssertionError("secondary pane did not restore its interactive Outline")
             os.write(master, b"\x1b[H")
             read_for(0.25)
-            if not move_outline_selection_until(lambda row: "Later" in row, "down"):
+            if not move_outline_selection_until_in_pane(
+                2, lambda row: "Later" in row, "down"
+            ):
                 raise AssertionError("the independent Outline could not navigate to the Later scene")
             editor_start = len(output)
             os.write(master, b"\r")
@@ -4143,15 +4310,13 @@ def main():
                 raise AssertionError("Enter on a section did not open its first scene")
 
             os.write(master, b"\x1b")
-            if not wait_for_workspace_title("Editor", timeout=3.0):
-                raise AssertionError("idle Escape unexpectedly left the editor")
-            navigate_start = open_global_menu_category("Navigate")
-            select_visible_menu_item("Outline")
-            os.write(master, b"\r")
-            if not wait_for_screen_fragments(
-                (b"Part I", b"Chapter 1", b"Opening"), navigate_start, timeout=5.0
-            ):
-                raise AssertionError("explicit Navigate > Outline did not restore the hierarchy")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("contextual Escape did not return to the originating Outline")
+            if not wait_for_screen_fragments((b"Part I", b"Chapter 1", b"Opening"), timeout=5.0):
+                raise AssertionError("contextual Escape did not restore the Outline contents")
+            os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("idle Escape changed the independently restored Outline")
             os.write(master, b"\x11")  # Ctrl+Q
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -5539,11 +5704,18 @@ def main():
 
             os.write(master, b"\x1b[21~")
             read_for(0.15)
-            os.write(master, b"\x1b[C" + b"\x1b[B" * 13 + b"\r")  # Edit > Select Sentence
+            os.write(master, b"\x1b[C")  # Edit menu
+            if not wait_for_screen_fragments(("Edit · actions".encode("utf-8"),), timeout=3.0):
+                raise AssertionError("Edit menu did not reopen before Select Sentence")
+            select_visible_menu_item("Select Sentence")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Selected sentence",), edit_start, timeout=3.0
+                (b"Selected sentence",), edit_start, timeout=5.0
             ):
-                raise AssertionError("Edit > Select Sentence did not dispatch from writing mode")
+                raise AssertionError(
+                    "Edit > Select Sentence did not dispatch from writing mode; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             os.write(master, b"\x1b[21~")
             read_for(0.15)

@@ -1,6 +1,6 @@
 # Outstanding v1.0 requirements and known defects
 
-Status snapshot: 30 November 2026. This is an implementation handover, not a
+Status snapshot: 2 December 2026. This is an implementation handover, not a
 change to scope. “Automated evidence” is not author acceptance; #44 and other
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
@@ -9,7 +9,7 @@ issue is the source for full acceptance text and later amendments.
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
 |---|---|---|---|
-| P0 | [#79](https://github.com/rdearman/WritersIDE/issues/79) | Complete equal-pane architecture. Remove primary/secondary compatibility routing and duplicated editor ownership; every displayed working view must be registered, numbered, independently focusable, and share one geometry for rendering and mouse focus. Focus changes must not save, reload, copy, or swap document state. | UAT 58 Scenes pane defect was fixed at the rendered surface and PTY covers mouse plus Ctrl+Backslash focus. Remaining AppState editor cache, pane-1 compatibility and focus synchronization mean the architecture is not complete. Continue the bounded state-ownership refactor; verify every actual pane type and preserve mouse-click focus. Windows Terminal/SSH prefix input still needs author verification. |
+| P0 | [#79](https://github.com/rdearman/WritersIDE/issues/79) | Complete equal-pane architecture. Remove primary/secondary compatibility routing and duplicated editor ownership; every displayed working view must be registered, numbered, independently focusable, and share one geometry for rendering and mouse focus. Focus changes must not save, reload, copy, or swap document state. | Switch/List/Next/Previous Buffer are exposed and covered by production PTYs; dirty buffer content remains available when a pane switches buffers. Release PTY baseline on a 100,013-byte synthetic scene: editing p95 27.1 ms, navigation p95 31.9 ms, max 51.9 ms. Still outstanding: Close Buffer lifecycle, AppState editor cache, pane-1 and primary/secondary compatibility routes, shared-buffer multi-view acceptance, metadata form, and human verification of Ctrl+Backslash+Tab on target terminals. |
 | P0 | [#44](https://github.com/rdearman/WritersIDE/issues/44) | Human release gate: coherent author workflows, regression evidence, known limitations and author acceptance. | Automated checks do not close this issue. Keep open pending author-led acceptance. |
 | P0 | [#53](https://github.com/rdearman/WritersIDE/issues/53) | Reliable Scrivener import through the normal UI; preserve hierarchy, identities, prose, metadata, assets and source inclusion semantics; open an immediately editable project. | Backend and selected production PTY import paths exist. Retest representative nested/private source projects and complete import→edit→save→reopen→compile. Historical EPUB differences remain unresolved and are not authoritative for current source text. |
 | P0 | [#55](https://github.com/rdearman/WritersIDE/issues/55), [#20](https://github.com/rdearman/WritersIDE/issues/20), [#68](https://github.com/rdearman/WritersIDE/issues/68) | One usable hierarchical manuscript outliner for chapters, sections, scenes and direct prose. Preserve inclusion, metadata, ordering, identity, branch operations and recovery. | Core hierarchy and authoring operations are implemented with partial PTY coverage. Verify all node types and transitions, empty structural nodes, branch moves/deletion/recovery, persistence and included-content output. |
@@ -59,22 +59,19 @@ have been exercised.
 
 ## Current verified checkpoint and next actions
 
-- Current source is recorded in `docs/DEVELOPMENT_STATUS.md`; confirm
-  `git rev-parse HEAD` before using an old candidate.
-- The last frozen candidate is Alpha UAT 59. Its source is immutable, but its
-  sample projects are writable author data and must not be copied over or
-  removed automatically.
-- Prior full PTY execution had two timing/test-setup failures that passed
-  individually after focused repairs. A full rerun is still required.
-- The 120-paragraph sustained-key-editing test previously exceeded 60 seconds,
-  then passed in 20.65 seconds after per-key dispatch/allocation optimisations.
-  It remains in the full suite; profile production redraw and input latency
-  separately before claiming real-terminal responsiveness.
-- `gh auth status` currently reports the stored GitHub token invalid. Git
-  transport push may still work; issue status/comment updates require restoring
-  GitHub CLI authentication.
-
-Immediate sequence: secure and test packaging; measure/fix the sustained
-typing path; run formatting, warnings-denied Clippy, the complete workspace
-suite and full production PTYs; commit and push; then continue the incomplete
-equal-pane state-ownership work under #79. Keep human acceptance issues open.
+- The complete terminal suite passed on the current working tree: 502 unit
+  tests, 3 author-workflow tests, 101 production PTYs, and 1 protected ignored
+  PTY. Warnings-denied Clippy, formatting, diff checks, and 25 manuscript-
+  regression Python tests passed.
+- Release PTY measurement on a synthetic 100,013-byte scene recorded editing
+  median/p95/max 22.9/27.1/29.3 ms and navigation event-to-render
+  25.7/31.9/51.9 ms (60 samples each). This meets the measurement targets but
+  does not replace sustained real-terminal UAT.
+- No new UAT package has been produced; Alpha UAT 76 remains the previous
+  candidate. Existing packages and private manuscript data remain untouched.
+- Continue #79 with Close Buffer and Close Buffer and Pane, shared-buffer
+  multi-view semantics, and removal of active-buffer, positional, and
+  primary/secondary compatibility paths. The structured Outline form and
+  human verification of pane-prefix input remain acceptance blockers.
+- GitHub CLI authentication is currently available. Keep #79 and human
+  acceptance gates open until their full criteria are independently verified.
