@@ -63,7 +63,8 @@ yes/no, date/time, choice, and single/multiple linked records. Choice values
 are entered as semicolon-separated options; linked-record fields choose a
 supported entity type. Regression coverage exercises text, enum and linked
 field creation, and a production PTY creates a field through the visible
-Outline menu and verifies it after reopening the project.
+Outline menu and verifies text and choice field definitions after reopening
+the project.
 Normal Markdown and plain-text compilation now have a regression proving
 custom scene values and field names, including private author notes, stay out
 of publication output while scene prose is retained.

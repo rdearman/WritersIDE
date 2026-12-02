@@ -1663,6 +1663,14 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         .expect("the author-created custom field persists");
     assert_eq!(author_field.field_type, story_core::FieldType::Text);
     assert!(!author_field.required);
+    let choice_field = reopened
+        .list_custom_field_definitions()
+        .unwrap()
+        .into_iter()
+        .find(|definition| definition.name == "Narrative Beat")
+        .expect("the author-created choice field persists");
+    assert_eq!(choice_field.field_type, story_core::FieldType::Enum);
+    assert_eq!(choice_field.enum_values, ["Setup", "Resolution"]);
 }
 
 #[cfg(target_os = "linux")]

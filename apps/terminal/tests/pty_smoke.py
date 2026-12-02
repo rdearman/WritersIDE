@@ -6024,6 +6024,25 @@ def main():
             os.write(master, b"Author Mood\r")
             if not wait_for_screen_fragments((b"Added optional text field", b"Author Mood"), menu_start, timeout=3.0):
                 raise AssertionError("custom field creation did not complete")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(10):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), menu_start, timeout=3.0):
+                raise AssertionError("custom field type chooser did not reopen")
+            for _ in range(6):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")  # Choice.
+            os.write(master, b"Narrative Beat\r")
+            if not wait_for_screen_fragments((b"Enter the choice values separated by semicolons",), menu_start, timeout=3.0):
+                raise AssertionError("choice values prompt did not open")
+            os.write(master, b"Setup;Resolution\r")
+            if not wait_for_screen_fragments((b"Added optional choice field", b"Narrative Beat"), menu_start, timeout=3.0):
+                raise AssertionError("choice metadata field was not created")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
