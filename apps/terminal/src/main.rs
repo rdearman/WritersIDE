@@ -385,9 +385,8 @@ struct UnicodePasteReview {
     selected: usize,
     success_message: String,
     source_editor: String,
+    buffer_id: String,
     cursor: (usize, usize),
-    scene_id: Option<SceneId>,
-    content_unit_id: Option<story_core::ContentUnitId>,
 }
 
 #[derive(Clone, Debug)]
@@ -1742,7 +1741,7 @@ struct RecordedCommand {
 
 #[derive(Clone, Debug)]
 struct LastYank {
-    scene_id: Option<SceneId>,
+    buffer_id: String,
     range: std::ops::Range<usize>,
     text: String,
 }
@@ -10017,28 +10016,46 @@ impl AppState {
             .last_yank
             .clone()
             .ok_or("yank-pop requires a recent manuscript paste")?;
-        if last.scene_id != self.focused_scene_id() {
-            return Err("yank-pop cannot cross a scene change".into());
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("yank-pop requires an open document buffer")?
+            .to_owned();
+        if last.buffer_id != buffer_id {
+            return Err("yank-pop cannot cross a document-buffer change".into());
         }
         if self.kill_ring.len() < 2 {
             return Err("yank-pop needs at least two retained entries".into());
         }
         let next_index = (self.kill_ring_index + 1) % self.kill_ring.len();
         let replacement = self.kill_ring[next_index].clone();
-        let mut text = self.editor.join("\n");
+        let mut text = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("yank-pop requires a loaded document buffer")?
+            .lines()
+            .join("\n");
         if text.get(last.range.clone()) != Some(last.text.as_str()) {
             return Err("the last yanked passage changed; yank-pop was cancelled".into());
         }
+        let before = text.clone();
         self.push_undo();
         text.replace_range(last.range.clone(), &replacement);
-        self.editor
-            .replace_active(text.split('\n').map(str::to_owned).collect());
+        let mut lines = text.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .expect("yank-pop document buffer must remain loaded");
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         self.cursor = editor_position_from_byte(&text, last.range.start + replacement.len())
             .ok_or("replacement cursor is not a valid UTF-8 position")?;
-        self.editor.dirty = true;
+        self.update_narrowed_passage_with_text(&before, &text);
         self.kill_ring_index = next_index;
         self.last_yank = Some(LastYank {
-            scene_id: self.focused_scene_id(),
+            buffer_id,
             range: last.range.start..last.range.start + replacement.len(),
             text: replacement,
         });
@@ -30091,8 +30108,24 @@ impl AppState {
         true
     }
     fn insert_text_at_cursor(&mut self, insertion: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let original = self.editor.join("\n");
-        let at = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("focused document buffer is unavailable")?
+            .to_owned();
+        let original = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?
+            .lines()
+            .join("\n");
+        let at = {
+            let lines = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is unavailable")?
+                .lines();
+            editor_position_byte(lines, self.cursor.0, self.cursor.1)
+        };
         if self
             .narrowed_passage
             .is_some_and(|(start, end)| at < start || at > end)
@@ -30106,16 +30139,20 @@ impl AppState {
         }
         self.push_undo();
         updated.insert_str(at, insertion);
-        self.editor
-            .replace_active(updated.lines().map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         if let Some((row, column)) = editor_position_from_byte(&updated, at + insertion.len()) {
             self.cursor = (row, column);
         }
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&before);
+        self.update_narrowed_passage_with_text(&before, &updated);
         Ok(())
     }
     fn toggle_inline_format(
@@ -30127,10 +30164,18 @@ impl AppState {
             self.message = format!("Select prose to apply {label} formatting");
             return Ok(());
         };
-        let source = self.editor.join("\n");
-        let selection_start =
-            editor_position_byte(&self.editor, start_position.0, start_position.1);
-        let selection_end = editor_position_byte(&self.editor, end_position.0, end_position.1);
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return Ok(());
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return Ok(());
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
+        let selection_start = editor_position_byte(lines, start_position.0, start_position.1);
+        let selection_end = editor_position_byte(lines, end_position.0, end_position.1);
         if selection_start >= selection_end || selection_end > source.len() {
             self.message = format!("Select prose to apply {label} formatting");
             return Ok(());
@@ -30191,16 +30236,23 @@ impl AppState {
         }
 
         self.push_undo();
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
+        let mut updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if updated_lines.is_empty() {
+            updated_lines.push(String::new());
+        }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?;
+        buffer.replace_lines(updated_lines);
+        buffer.dirty = true;
         let selection_start = editor_position_from_byte(&updated, start)
             .ok_or("formatted selection start is not a grapheme boundary")?;
         let selection_end = editor_position_from_byte(&updated, end)
             .ok_or("formatted selection end is not a grapheme boundary")?;
         self.editor_selection = Some(selection_start);
         self.cursor = selection_end;
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&source);
+        self.update_narrowed_passage_with_text(&source, &updated);
         self.message = format!("{label} formatting updated · manuscript stored as Markdown");
         Ok(())
     }
@@ -30826,7 +30878,7 @@ impl AppState {
         };
         let range_end = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
         self.last_yank = Some(LastYank {
-            scene_id: self.focused_scene_id(),
+            buffer_id,
             range: range_start..range_end,
             text: normalized,
         });
@@ -31070,16 +31122,28 @@ impl AppState {
                 .map(|finding| format!("{} {}", finding.code_point, finding.name))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned)
+            else {
+                self.message = "Focused document buffer is unavailable".into();
+                return false;
+            };
+            let Some(source_editor) = self
+                .editor
+                .get_buffer(&buffer_id)
+                .map(|buffer| buffer.lines().join("\n"))
+            else {
+                self.message = "Focused document buffer is unavailable".into();
+                return false;
+            };
             self.unicode_paste_review = Some(UnicodePasteReview {
                 source_text: text.to_owned(),
                 safe_text,
                 findings,
                 selected: 0,
                 success_message: success.to_owned(),
-                source_editor: self.editor.join("\n"),
+                source_editor,
+                buffer_id,
                 cursor: self.cursor,
-                scene_id: self.focused_scene_id(),
-                content_unit_id: self.focused_content_unit_id(),
             });
             self.message = format!(
                 "Text contains unusual spacing or invisible characters ({summary}) · review before inserting"
@@ -31136,10 +31200,13 @@ impl AppState {
                 self.unicode_paste_review = Some(review);
             }
             KeyCode::Enter => {
-                if self.editor.join("\n") != review.source_editor
+                let current_buffer_id = self.focused_registered_buffer_identity();
+                let current_text = current_buffer_id
+                    .and_then(|id| self.editor.get_buffer(id))
+                    .map(|buffer| buffer.lines().join("\n"));
+                if current_buffer_id != Some(review.buffer_id.as_str())
+                    || current_text.as_deref() != Some(review.source_editor.as_str())
                     || self.cursor != review.cursor
-                    || self.focused_scene_id() != review.scene_id
-                    || self.focused_content_unit_id() != review.content_unit_id
                 {
                     self.message = "Insertion review expired because the manuscript location changed; review the text again".into();
                     return;
@@ -60106,6 +60173,108 @@ mod tests {
         state.cursor = (0, 0);
         state.select_all_text();
         assert_eq!(state.selected_text().as_deref(), Some("Second sentence."));
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn inline_format_and_command_insertion_use_focused_buffer_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "alpha beta")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.editor_selection = Some((0, 0));
+        state.cursor = (0, 5);
+        state.toggle_inline_format("**", "bold").unwrap();
+        state.editor_selection = None;
+        state.cursor = (0, 9);
+        state.insert_text_at_cursor("!").unwrap();
+
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "**alpha**! beta"
+        );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn yank_pop_cannot_cross_document_buffer_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.paste_text("source");
+        state.kill_ring = vec!["second".into(), "first".into()];
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.set_focused_pane_source_key("scratch-buffer:unrelated");
+        state.editor.activate("scratch-buffer:unrelated");
+
+        assert!(state.yank_pop().is_err());
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            ["source"]
+        );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn unicode_paste_review_expires_when_focused_buffer_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let unusual_text = "safe\u{00A0}space\u{200B}\n    literal\u{00A0}value";
+        assert!(!state.insert_text_undoably(unusual_text, "Pasted text"));
+        assert!(state.unicode_paste_review.is_some());
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.set_focused_pane_source_key("scratch-buffer:unrelated");
+        state.editor.activate("scratch-buffer:unrelated");
+        state.handle_unicode_paste_review_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+        assert!(state.unicode_paste_review.is_none());
+        assert!(state.message.contains("Insertion review expired"));
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            [""]
+        );
         let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
         assert_eq!(unrelated.lines(), ["Other text"]);
         assert!(!unrelated.dirty);

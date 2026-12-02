@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## #79 temporary edit workflows retain document-buffer identity
+
+Inline formatting and command-driven text insertion now mutate the focused
+buffer explicitly. Kill-ring yank-pop records and validates the stable buffer
+key, preventing it from applying a prior yank to a different document.
+Unicode paste review snapshots the source buffer key and expires if focus moves
+to another document before confirmation.
+
+Stale-active-ID regressions cover formatting, insertion, yank-pop isolation,
+and Unicode-review expiry. The terminal unit suite passed (477/477, 268.86s).
+Production clipboard-across-documents and Format-menu PTYs passed (2/2);
+warnings-denied Clippy, formatting, and `git diff --check` passed.
+
 ## #79 selection and destructive commands use focused buffer identity
 
 Sentence/word/paragraph selection, Select All, sentence deletion, adjacent
