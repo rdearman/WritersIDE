@@ -14,6 +14,9 @@ The complete `cargo test -p writers-ide-terminal` run passed: 504 unit tests,
 3 author-workflow tests, and 101 production PTYs; 1 protected PTY was ignored.
 Warnings-denied Clippy, formatting, and `git diff --check` passed. A post-run
 process check found no lingering terminal test instances.
+A focused follow-up regression also verifies that Save Buffer persists dirty
+manuscript text before retiring its buffer; that test and warnings-denied
+Clippy passed.
 
 The architecture migration remains incomplete: document compatibility
 facades, primary/secondary routing, full shared-buffer view independence,

@@ -56871,6 +56871,40 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_dirty_buffer_during_close_persists_it_before_retirement() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Save Buffer"), "Save Buffer").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved prose.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let buffer = state.editor.get_buffer_mut(&buffer_id).unwrap();
+        buffer.replace_lines(vec!["Updated prose.".into()]);
+        buffer.dirty = true;
+
+        state
+            .dispatch_registered_command_id("window.close-buffer")
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        assert!(state.editor.get_buffer(&buffer_id).is_none());
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Updated prose."
+        );
+    }
+
+    #[test]
     fn closing_buffer_and_pane_retires_the_buffer_without_saving_the_pane() {
         let directory = tempfile::tempdir().unwrap();
         let mut app =
