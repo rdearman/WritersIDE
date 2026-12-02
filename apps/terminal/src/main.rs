@@ -30205,42 +30205,50 @@ impl AppState {
         Ok(())
     }
     fn current_paragraph_byte_range(&self, source: &str) -> (usize, usize) {
-        let row = self.cursor.0.min(self.editor.len().saturating_sub(1));
+        let lines = source.split('\n').collect::<Vec<_>>();
+        let row = self.cursor.0.min(lines.len().saturating_sub(1));
         let mut starts = vec![0usize];
         starts.extend(source.match_indices('\n').map(|(index, _)| index + 1));
         let mut first = row;
-        while first > 0 && !self.editor[first - 1].trim().is_empty() {
+        while first > 0 && !lines[first - 1].trim().is_empty() {
             first -= 1;
         }
         let mut last = row;
-        while last + 1 < self.editor.len() && !self.editor[last + 1].trim().is_empty() {
+        while last + 1 < lines.len() && !lines[last + 1].trim().is_empty() {
             last += 1;
         }
         let end = starts.get(last + 1).map_or(source.len(), |start| start - 1);
         (starts[first], end)
     }
     fn editor_operation_range(&self, paragraph: bool) -> (usize, usize) {
-        let source = self.editor.join("\n");
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return (0, 0);
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
         if let Some((start, end)) = self.selection_bounds() {
             return (
-                editor_position_byte(&self.editor, start.0, start.1),
-                editor_position_byte(&self.editor, end.0, end.1),
+                editor_position_byte(lines, start.0, start.1),
+                editor_position_byte(lines, end.0, end.1),
             );
         }
         if paragraph {
             return self.current_paragraph_byte_range(&source);
         }
-        let row = self.cursor.0.min(self.editor.len().saturating_sub(1));
-        let start = self
-            .editor
-            .iter()
-            .take(row)
-            .map(|line| line.len() + 1)
-            .sum();
-        (start, start + self.editor[row].len())
+        let row = self.cursor.0.min(lines.len().saturating_sub(1));
+        let start = lines.iter().take(row).map(|line| line.len() + 1).sum();
+        (start, start + lines[row].len())
     }
     fn replace_editor_range(&mut self, start: usize, end: usize, replacement: &str, label: &str) {
-        let source = self.editor.join("\n");
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let source = buffer.lines().join("\n");
         if start > end
             || end > source.len()
             || !source.is_char_boundary(start)
@@ -30264,20 +30272,33 @@ impl AppState {
         let mut updated = source;
         updated.replace_range(start..end, replacement);
         self.push_undo();
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         self.cursor =
             editor_position_from_byte(&updated, start + replacement.len()).unwrap_or((0, 0));
         self.editor_selection = None;
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&before);
+        self.update_narrowed_passage_with_text(&before, &updated);
         self.message = format!("{label} · Undo available");
     }
     fn adjust_paragraph_indentation(&mut self, indent: bool) {
-        let source = self.editor.join("\n");
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
         let (start, end) = self.editor_operation_range(false);
         if self
             .narrowed_passage
@@ -30307,10 +30328,10 @@ impl AppState {
         };
         let mut updated = source.clone();
         let mut delta_before_cursor = 0isize;
-        let cursor_byte = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let cursor_byte = editor_position_byte(lines, self.cursor.0, self.cursor.1);
         let anchor_byte = self
             .editor_selection
-            .map(|anchor| editor_position_byte(&self.editor, anchor.0, anchor.1));
+            .map(|anchor| editor_position_byte(lines, anchor.0, anchor.1));
         let mut delta_before_anchor = 0isize;
         for row in (first_row..=last_row.min(starts.len().saturating_sub(1))).rev() {
             let line_start = starts[row];
@@ -30348,8 +30369,16 @@ impl AppState {
         }
         let before = source;
         self.push_undo();
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
+        let mut updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if updated_lines.is_empty() {
+            updated_lines.push(String::new());
+        }
+        let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        buffer.replace_lines(updated_lines);
+        buffer.dirty = true;
         self.cursor = editor_position_from_byte(
             &updated,
             cursor_byte.saturating_add_signed(delta_before_cursor),
@@ -30362,8 +30391,7 @@ impl AppState {
             )
             .or(Some(self.cursor));
         }
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&before);
+        self.update_narrowed_passage_with_text(&before, &updated);
         self.message = if indent {
             "Paragraph indented · Undo available"
         } else {
@@ -30372,7 +30400,13 @@ impl AppState {
         .into();
     }
     fn reflow_selected_paragraphs(&mut self) {
-        let source = self.editor.join("\n");
+        let Some(source) = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         let (start, end) = self.editor_operation_range(true);
         let Some(selected) = source.get(start..end) else {
             self.message = "The current paragraph could not be reflowed safely".into();
@@ -30405,7 +30439,13 @@ impl AppState {
         self.replace_editor_range(start, end, &reflowed, "Paragraph reflowed");
     }
     fn transform_text_case(&mut self, mode: &str) {
-        let source = self.editor.join("\n");
+        let Some(source) = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         let (start, end) = self.editor_operation_range(true);
         let Some(selected) = source.get(start..end) else {
             self.message = "The current text could not be changed safely".into();
@@ -59921,6 +59961,49 @@ mod tests {
         assert_eq!(unrelated.lines(), ["Other text"]);
         assert!(!unrelated.dirty);
         assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+    }
+
+    #[test]
+    fn text_transforms_mutate_focused_buffer_when_active_identity_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "alpha beta")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.editor_selection = Some((0, 0));
+        state.cursor = (0, 5);
+        state.transform_text_case("upper");
+        state.editor_selection = None;
+        state.cursor = (0, 0);
+        state.adjust_paragraph_indentation(true);
+
+        let indent = if state.editor_preferences.indentation == "tabs" {
+            "\t".to_owned()
+        } else {
+            " ".repeat(state.editor_preferences.indent_width.max(1))
+        };
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            format!("{indent}ALPHA beta")
+        );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
     }
 
     #[test]

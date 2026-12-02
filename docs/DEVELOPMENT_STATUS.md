@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## #79 text transformation ranges target the focused buffer
+
+Editor operation-range calculation, paragraph indentation, reflow, case
+transformation, and shared range replacement now read and mutate the focused
+registered document buffer. Dirty state, undo snapshots, cursor movement, and
+narrowed-passage updates follow that same buffer identity. A stale-active-ID
+regression exercises case conversion and indentation while preserving an
+unrelated scratch buffer.
+
+The full terminal unit suite passed (473/473, 265.36s). Production Edit-menu
+and Format-menu PTY workflows passed (2/2, 13.46s); warnings-denied Clippy,
+formatting, and `git diff --check` passed.
+
 ## #79 basic text editing resolves the focused document buffer
 
 Backspace, forward delete, line splitting, paste, selection reads, selection
