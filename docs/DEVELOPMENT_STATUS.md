@@ -19,6 +19,16 @@ and primary/secondary compatibility paths remain, and full shared-buffer
 multi-view behavior still requires human acceptance. No UAT package was
 produced.
 
+## Ctrl+Backspace dispatches the registered delete-word action
+
+The shortcut parser did not recognise the named Backspace key, so the
+advertised Ctrl+Backspace command was unreachable and the editor deleted only
+one character. Backspace now round-trips through keymap parsing; a regression
+sends the actual modified key while an unrelated scratch buffer is active and
+verifies that the focused manuscript word is deleted instead. The targeted
+test, warnings-denied Clippy, formatting, and `git diff --check` passed. The
+complete terminal suite passed immediately before this isolated parser change.
+
 ## #79 challenge penalties follow the challenge buffer identity
 
 Kamikaze idle penalties now read, replace, dirty, and reset undo/redo on the

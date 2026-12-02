@@ -8212,6 +8212,7 @@ fn parse_shortcut(value: &str) -> Result<KeyEvent, Box<dyn std::error::Error>> {
         "tab" => Some(KeyCode::Tab),
         "backtab" => Some(KeyCode::BackTab),
         "enter" | "return" => Some(KeyCode::Enter),
+        "backspace" => Some(KeyCode::Backspace),
         "esc" | "escape" => Some(KeyCode::Esc),
         _ => None,
     };
@@ -62520,7 +62521,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_word_command_uses_focused_buffer_when_active_identity_is_stale() {
+    fn delete_word_shortcut_uses_focused_buffer_when_active_identity_is_stale() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -62538,9 +62539,11 @@ mod tests {
         state.editor.activate(unrelated_buffer_id);
         state.cursor = (0, 10);
 
-        state
-            .dispatch_registered_command_id("edit.delete-word")
-            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL),
+        )
+        .unwrap();
 
         assert_eq!(
             state
