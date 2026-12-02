@@ -33784,7 +33784,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         let maximized_reference = s.editor_focus_mode
             && !s.pane_states.focused_is_root()
             && !s.secondary_panes_hidden
-            && !s.pane_states.additional().is_empty();
+            && s.pane_states.panes.len() > 1;
         let has_open_document = s.focused_scene_id().is_some()
             || s.focused_content_unit_id().is_some()
             || s.focused_assembly_draft_id().is_some()
@@ -33832,10 +33832,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "Start Writing".into(),
             )
         } else if maximized_reference {
-            let reference = &s.pane_states.additional()[s
+            let reference = s
                 .pane_states
-                .focused_additional_index()
-                .min(s.pane_states.additional().len() - 1)];
+                .get(s.pane_states.focused_id)
+                .expect("focused reference pane must be registered");
             let shared_scene = reference.shared_scene && reference.scene_id == s.focused_scene_id();
             let content = if reference.source_key.starts_with("external-text:") {
                 let text = pane_text_buffer(&s.editor, reference);
@@ -34188,9 +34188,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else {
             body[1]
         };
-        let has_secondary_panes = !s.pane_states.additional().is_empty()
-            && !s.secondary_panes_hidden
-            && !s.editor_focus_mode;
+        let has_secondary_panes =
+            s.pane_states.panes.len() > 1 && !s.secondary_panes_hidden && !s.editor_focus_mode;
         let compact_single_pane =
             has_secondary_panes && should_collapse_to_single_pane(editor_and_reference);
         let editor_title = if let Some(layout) = s.pane_layout.as_ref() {
@@ -34248,11 +34247,11 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             }
             draw_manual_pane_layout(f, s, rows[1], visible_layout, editor);
         } else if has_secondary_panes && compact_single_pane && !s.pane_states.focused_is_root() {
-            let index = s
+            let reference = s
                 .pane_states
-                .focused_additional_index()
-                .min(s.pane_states.additional().len() - 1);
-            let reference = &s.pane_states.additional()[index];
+                .get(s.pane_states.focused_id)
+                .expect("focused reference pane must be registered");
+            let pane_number = reference.layout_id.unwrap_or(reference.pane_id);
             let is_shared_scene = reference.shared_scene
                 && reference.scene_id == s.focused_scene_id()
                 && s.focused_assembly_draft_id().is_none();
@@ -34305,7 +34304,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .title(format!(
                         "{} · {} · {} · {} · compact single pane · Ctrl+\\ then Tab",
                         reference.title,
-                        index + 1,
+                        pane_number,
                         if reference.follow_context {
                             "follow"
                         } else {
@@ -34338,21 +34337,30 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 (panes[0], panes[1])
             };
             f.render_widget(editor, editor_area);
+            let root_id = s.pane_states.panes.first().map(|pane| pane.pane_id);
+            let references = s
+                .pane_states
+                .panes
+                .iter()
+                .filter(|pane| Some(pane.pane_id) != root_id)
+                .collect::<Vec<_>>();
+            let focused_reference_index = references
+                .iter()
+                .position(|pane| pane.pane_id == s.pane_states.focused_id)
+                .unwrap_or(0);
             let visible = visible_reference_indices(
-                s.pane_states.additional().len(),
-                s.pane_states.focused_additional_index(),
+                references.len(),
+                focused_reference_index,
                 reference_area.height,
             );
             let reference_areas = reference_pane_layout(reference_area, visible.len(), s.width);
             for (index, area) in visible.into_iter().zip(reference_areas) {
-                let reference = &s.pane_states.additional()[index];
+                let reference = references[index];
+                let reference_focused = reference.pane_id == s.pane_states.focused_id;
                 let is_shared_scene = reference.shared_scene
                     && reference.scene_id == s.focused_scene_id()
                     && s.focused_assembly_draft_id().is_none();
-                let reference_cursor = if !s.pane_states.focused_is_root()
-                    && index == s.pane_states.focused_additional_index()
-                    && is_shared_scene
-                {
+                let reference_cursor = if reference_focused && is_shared_scene {
                     s.cursor
                 } else {
                     reference.cursor
@@ -34368,8 +34376,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     external_reference_render_lines(
                         reference,
                         &text,
-                        !s.pane_states.focused_is_root()
-                            && index == s.pane_states.focused_additional_index(),
+                        reference_focused,
                         reference.scroll,
                         s.editor_preferences.indent_width.clamp(1, 8),
                     )
@@ -34424,7 +34431,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                             .title(format!(
                                 "{} · {} · {} · {}{}",
                                 reference.title,
-                                index + 1,
+                                reference.layout_id.unwrap_or(reference.pane_id),
                                 if reference.follow_context {
                                     "follow"
                                 } else {
@@ -34439,12 +34446,8 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                 } else {
                                     "read-only"
                                 },
-                                if index == s.pane_states.focused_additional_index() {
-                                    if !s.pane_states.focused_is_root() {
-                                        " · active · Ctrl+\\ then Tab"
-                                    } else {
-                                        " · selected · Ctrl+\\ then Tab"
-                                    }
+                                if reference_focused {
+                                    " · active · Ctrl+\\ then Tab"
                                 } else {
                                     ""
                                 }

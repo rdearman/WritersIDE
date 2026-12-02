@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 no-layout reference rendering resolves focused panes by identity
+
+The no-layout editor renderer now loads a maximized or compact focused view
+directly from its registered pane ID instead of clamping a peer index into an
+`additional()` slice. Its multi-reference projection filters the full pane
+registry against the registered root, marks the active pane by identity, and
+uses the pane's stable/layout number in its title.
+
+Verification: remapped-root rendering, focus-mode and adaptive multi-reference
+layout regressions pass; warnings-denied Clippy and formatting pass. Human
+acceptance remains pending.
+
 ## #79 focused-pane routing compares against the registered root
 
 Production routing and rendering no longer classify a focused pane by
