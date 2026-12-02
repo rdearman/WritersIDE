@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## #79 spelling navigation targets the manuscript pane by identity
+
+Spell Check navigation now focuses an authoring pane before opening the result
+document, applies the occurrence cursor, selection, and scroll to that pane,
+then restores focus to the review pane. It no longer assumes the manuscript is
+the second registered pane or writes view state into an unrelated pane.
+
+The Spell Check production PTY workflows passed (2/2), including following a
+finding while retaining review focus and applying a non-first suggestion.
+Warnings-denied Clippy, formatting, and `git diff --check` passed. The full
+regression suite has not been rerun since this change; the historical full run
+remains non-clean and its other PTY failures are still outstanding.
+
 ## #79 prose insertion mutates the focused registered buffer
 
 Character insertion and selection deletion now resolve the buffer from the
@@ -13,10 +26,12 @@ The full terminal run passed all 471 unit tests and all 3 author-workflow tests.
 The PTY group was not clean: 95 passed, 6 failed, and 1 was ignored (1371.19s).
 The six failures were the same-chapter/prose/structural Move To save-message
 expectations, Outline return after Escape, Spell Check source-jump visibility,
-and external Unicode review startup conflict. The editor mouse-selection and
-paste PTY passed independently (1/1, 1.99s); warnings-denied Clippy, formatting,
-and `git diff --check` passed. These PTY failures remain under investigation;
-they are not reported as a clean regression run.
+and external Unicode review startup conflict. Spell Check source-jump
+visibility was corrected in the follow-up below and its production PTY now
+passes; the other historical failures have not been rerun. The editor
+mouse-selection and paste PTY passed independently (1/1, 1.99s);
+warnings-denied Clippy, formatting, and `git diff --check` passed. The
+historical run is not reported as a clean regression result.
 
 ## #79 writing challenges use a separate registered buffer
 

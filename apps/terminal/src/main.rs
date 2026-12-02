@@ -16426,6 +16426,7 @@ impl AppState {
         pane.scroll = 0;
     }
     fn jump_to_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let review_pane_id = self.focused_pane_id();
         let Some(pane) = self.focused_registered_pane() else {
             return Ok(());
         };
@@ -16447,6 +16448,7 @@ impl AppState {
                 "Save the current document before navigating to the spelling result".into();
             return Ok(());
         }
+        self.focus_editor_pane();
         if let Some(scene) = scene_id {
             if self.focused_scene_id() != Some(scene) {
                 self.open_scene(scene)?;
@@ -16474,20 +16476,13 @@ impl AppState {
         self.editor_selection = Some(end);
         self.cursor = start;
         if let Some(review) = self
-            .focused_registered_pane_mut()
+            .pane_states
+            .get_mut(review_pane_id)
             .and_then(|pane| pane.spelling.as_mut())
         {
             review.jumped_to_source = true;
         }
         self.ensure_manuscript_pane_cursor_visible();
-        // A spelling result follows the manuscript, but does not take focus
-        // away from the review pane. Keep the manuscript pane's own viewport
-        // and selection in sync so the passage remains visible while the
-        // author continues operating Spell Check.
-        if let Some(manuscript_pane) = self.pane_states.get_mut(1) {
-            manuscript_pane.cursor = start;
-            manuscript_pane.editor_selection = Some(end);
-        }
         let selection_matches = self.selected_text().as_deref() == Some(occurrence.word.as_str());
         self.message = format!(
             "Selected spelling occurrence '{}' at line {}, column {} · {} · manuscript unchanged",
@@ -16500,6 +16495,14 @@ impl AppState {
                 "selection unavailable"
             }
         );
+        if self.pane_states.get(review_pane_id).is_some() {
+            let layout_id = self
+                .pane_states
+                .get(review_pane_id)
+                .and_then(|pane| pane.layout_id)
+                .unwrap_or(review_pane_id);
+            self.focus_manual_pane(layout_id);
+        }
         Ok(())
     }
     fn correct_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
