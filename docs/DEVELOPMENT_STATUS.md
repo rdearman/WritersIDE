@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 indexed scene actions inspect dirty buffers by identity
+
+Entity-mention navigation now refuses stale cross-scene index results when any
+scene buffer is dirty. Mention and typography previews and passage comments
+check the keyed target scene buffer rather than the active-buffer facade. A
+regression exercises all four actions with the target scene dirty and an
+unrelated clean scratch facade. Focused test, warnings-denied Clippy,
+formatting, and diff checks passed; complete regression verification remains
+pending.
+
 ## #79 tutorial navigation preserves dirty scene buffers
 
 Restoring a tutorial writing lesson no longer blocks on a dirty different

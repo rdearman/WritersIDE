@@ -26442,10 +26442,13 @@ impl AppState {
             };
             let id = parts.next().ok_or("missing entity UUID")?;
             let rows = self.app.confirmed_entity_mention_appearances(kind, id)?;
-            if self.editor.dirty {
-                return Err(
-                    "save the current scene before navigating to confirmed mentions".into(),
-                );
+            if self
+                .editor
+                .dirty_buffer_ids()
+                .iter()
+                .any(|identity| identity.starts_with("scene:"))
+            {
+                return Err("save changed scenes before navigating to indexed mentions".into());
             }
             self.search_locations.clear();
             self.search_result_rows.clear();
@@ -26530,15 +26533,15 @@ impl AppState {
                 .collect::<Vec<_>>()
                 .join(" | ");
         } else if cmd == "mention-preview" {
-            if self.editor.dirty {
-                self.message =
-                    "Save the scene before previewing indexed story-bible mentions".into();
-                return Ok(());
-            }
             let scene = self
                 .focused_scene_id()
                 .or_else(|| self.active_scene())
                 .ok_or("open or select a scene first")?;
+            if self.scene_buffer_is_dirty(scene) {
+                self.message =
+                    "Save the scene before previewing indexed story-bible mentions".into();
+                return Ok(());
+            }
             let cursor = u64::try_from(editor_position_byte(
                 &self.editor,
                 self.cursor.0,
@@ -26613,7 +26616,7 @@ impl AppState {
                 .focused_scene_id()
                 .or_else(|| self.active_scene())
                 .ok_or("open or select a scene first")?;
-            if self.editor.dirty {
+            if self.scene_buffer_is_dirty(scene_id) {
                 self.message = "Save the scene before previewing language typography".into();
                 return Ok(());
             }
@@ -26705,10 +26708,10 @@ impl AppState {
             self.app.dismiss_scene_mention(id)?;
             self.message = "Mention dismissed".into();
         } else if let Some(body) = cmd.strip_prefix("comment ") {
-            if self.editor.dirty {
+            let scene = self.focused_scene_id().ok_or("open a scene first")?;
+            if self.scene_buffer_is_dirty(scene) {
                 return Err("save the current scene before creating a passage comment".into());
             }
-            let scene = self.focused_scene_id().ok_or("open a scene first")?;
             let ((start_row, start_col), (end_row, end_col)) = self
                 .selection_bounds()
                 .ok_or("select manuscript text first")?;
@@ -57642,6 +57645,64 @@ mod tests {
         assert_eq!(state.search_locations.len(), 2);
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.selected_text().as_deref(), Some("Silver Key"));
+    }
+
+    #[test]
+    fn indexed_scene_commands_check_dirty_scene_buffers_by_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Mentions"), "Mentions").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let object = app
+            .create_story_object("Silver Key", "A small key.")
+            .unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Mara found the Silver Key.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Unsaved scene edit".into()]);
+        state.editor.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        assert!(
+            state
+                .execute_legacy_palette_command("mention-preview")
+                .is_ok()
+        );
+        assert!(state.message.contains("Save the scene"));
+        assert!(
+            state
+                .execute_legacy_palette_command("typography-preview")
+                .is_ok()
+        );
+        assert!(state.message.contains("Save the scene"));
+        assert!(
+            state
+                .execute_legacy_palette_command("comment add context")
+                .unwrap_err()
+                .to_string()
+                .contains("save the current scene")
+        );
+        assert!(
+            state
+                .execute_legacy_palette_command(&format!("entity-mentions object {object}"))
+                .unwrap_err()
+                .to_string()
+                .contains("save changed scenes")
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty
+        );
     }
 
     #[test]
