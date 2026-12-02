@@ -39,6 +39,19 @@ and their helper names remain for subsequent migration.
 Verification: focused registry regression passes; warnings-denied Clippy,
 formatting and diff checks pass.
 
+## #79 preferred other-pane target uses stable identity
+
+Renamed the internal remembered-peer identity to `preferred_other_pane_id`.
+Focus synchronization and pane-buffer opening now identify the root by the
+first registered pane's stable identity, not the literal ID 1, before
+updating the preferred peer. The registry regression covers a remapped root,
+focused peer and remembered peer; existing reorder/close identity coverage
+also passes. Legacy `additional()` slices and ID-1 presentation branches are
+still present and remain migration work.
+
+Verification: focused root-index, focus-other and reorder/close regressions
+pass; warnings-denied Clippy, formatting and diff checks pass.
+
 ## #79 session restoration now selects the saved root by stable identity
 
 New-format restoration no longer treats pane ID 1 as the root pane. It

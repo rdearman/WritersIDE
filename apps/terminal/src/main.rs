@@ -14982,7 +14982,7 @@ impl AppState {
         let focused_id = self.pane_states.focused_id;
         let target_id = self
             .pane_states
-            .selected_additional_id
+            .preferred_other_pane_id
             .filter(|pane_id| *pane_id != focused_id)
             .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
             .or_else(|| {
@@ -15010,8 +15010,13 @@ impl AppState {
             // currently open views. Keep the stable pane identity used for
             // input routing, not the transient geometry slot number.
             self.pane_states.focused_id = identity;
-            if identity != 1 {
-                self.pane_states.selected_additional_id = Some(identity);
+            if self
+                .pane_states
+                .panes
+                .first()
+                .is_some_and(|root| root.pane_id != identity)
+            {
+                self.pane_states.preferred_other_pane_id = Some(identity);
             }
             if workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
                 self.editor.activate(source_key);
@@ -15176,7 +15181,7 @@ impl AppState {
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
-        self.pane_states.selected_additional_id = Some(pane_id);
+        self.pane_states.preferred_other_pane_id = Some(pane_id);
         self.pane_layout = Some(layout);
         Ok(())
     }
@@ -15354,7 +15359,7 @@ impl AppState {
             }
             let survivor = self
                 .pane_states
-                .selected_additional_id
+                .preferred_other_pane_id
                 .filter(|pane_id| *pane_id != closing)
                 .or_else(|| {
                     self.pane_states
@@ -17140,8 +17145,13 @@ impl AppState {
                     ownership: ownership.clone(),
                 };
             }
-            if pane_id != 1 {
-                self.pane_states.selected_additional_id = Some(pane_id);
+            if self
+                .pane_states
+                .panes
+                .first()
+                .is_some_and(|root| root.pane_id != pane_id)
+            {
+                self.pane_states.preferred_other_pane_id = Some(pane_id);
             }
         } else {
             let pane_id = layout_id.unwrap_or_else(|| {
@@ -17178,7 +17188,7 @@ impl AppState {
                 extra_cursors: Vec::new(),
                 ownership: ownership.clone(),
             });
-            self.pane_states.selected_additional_id = Some(pane_id);
+            self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
         if let Some(layout_id) = layout_id {
             self.focus_manual_pane(layout_id);
@@ -56051,7 +56061,7 @@ mod tests {
         panes.push(second);
 
         assert!(panes.select_additional_index(1));
-        assert_eq!(panes.selected_additional_id, Some(3));
+        assert_eq!(panes.preferred_other_pane_id, Some(3));
         panes.additional_mut().swap(0, 1);
         assert_eq!(panes.focused_id, 1);
         assert_eq!(panes.focused_additional_index(), 0);
@@ -56061,7 +56071,7 @@ mod tests {
         );
 
         panes.remove_id(3).unwrap();
-        assert_eq!(panes.selected_additional_id, Some(2));
+        assert_eq!(panes.preferred_other_pane_id, Some(2));
         assert_eq!(panes.focused_additional_index(), 0);
     }
 
@@ -58164,7 +58174,7 @@ mod tests {
         let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
         // Opening content resolves the pane from layout identity without
         // relying on the legacy "selected additional pane" slot.
-        state.pane_states.selected_additional_id = None;
+        state.pane_states.preferred_other_pane_id = None;
         state
             .pane_layout
             .as_mut()
@@ -58173,7 +58183,7 @@ mod tests {
             .unwrap();
         state.open_scene(second).unwrap();
 
-        assert_eq!(state.pane_states.selected_additional_id, None);
+        assert_eq!(state.pane_states.preferred_other_pane_id, None);
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.focused_scene_id(), Some(first));
         assert!(state.focus_manual_pane(second_pane));

@@ -273,8 +273,8 @@ impl PaneState {
 pub(super) struct PaneStates {
     pub(super) panes: Vec<PaneState>,
     pub(super) focused_id: u64,
-    /// Stable identity of the most recently chosen non-manuscript pane.
-    pub(super) selected_additional_id: Option<u64>,
+    /// Stable target for actions that switch from the manuscript to another pane.
+    pub(super) preferred_other_pane_id: Option<u64>,
 }
 
 impl Default for PaneStates {
@@ -282,7 +282,7 @@ impl Default for PaneStates {
         Self {
             panes: vec![PaneState::primary()],
             focused_id: 1,
-            selected_additional_id: None,
+            preferred_other_pane_id: None,
         }
     }
 }
@@ -321,7 +321,7 @@ impl PaneStates {
         let target = if self.focused_id != root_id {
             self.focused_id
         } else {
-            self.selected_additional_id
+            self.preferred_other_pane_id
                 .or_else(|| self.additional().first().map(|pane| pane.pane_id))
                 .unwrap_or(0)
         };
@@ -335,7 +335,7 @@ impl PaneStates {
         let Some(pane) = self.additional().get(index) else {
             return false;
         };
-        self.selected_additional_id = Some(pane.pane_id);
+        self.preferred_other_pane_id = Some(pane.pane_id);
         true
     }
 
@@ -345,8 +345,8 @@ impl PaneStates {
 
     pub(super) fn remove_id(&mut self, pane_id: u64) -> Option<PaneState> {
         let index = self.panes.iter().position(|pane| pane.pane_id == pane_id)?;
-        if self.selected_additional_id == Some(pane_id) {
-            self.selected_additional_id = self
+        if self.preferred_other_pane_id == Some(pane_id) {
+            self.preferred_other_pane_id = self
                 .panes
                 .iter()
                 .find(|pane| pane.pane_id != pane_id && pane.pane_id != self.focused_id)
@@ -431,7 +431,7 @@ mod tests {
         selected_peer.layout_id = Some(9);
         panes.push(first_peer);
         panes.push(selected_peer);
-        panes.selected_additional_id = Some(31);
+        panes.preferred_other_pane_id = Some(31);
 
         assert_eq!(panes.focused_additional_index(), 1);
         panes.focused_id = 23;
