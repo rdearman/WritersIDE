@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 production reference routing no longer uses peer-index helpers
+
+Reference commands now confirm the newly opened view by focused stable source
+identity and report its pane number, rather than deriving a pane number from
+`focused_additional_index()`. The old `additional()` and
+`focused_additional_index()` accessors are now test-only; production code has
+no callers. If a reference command fails to register its requested pane, it
+returns an explicit error instead of reporting a fallback ordinal as success.
+
+Verification: stable scene-reference switching/restoration, plotline/event/
+object reference restoration, reference-workspace focus cycling and legacy
+session restoration regressions pass; warnings-denied Clippy and formatting
+pass. Human acceptance remains pending.
+
 ## #79 pane-count and open-document routing use the full registry
 
 Pane existence/count checks for split promotion, window limits, View-menu

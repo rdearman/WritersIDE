@@ -14852,6 +14852,11 @@ impl AppState {
     fn focused_registered_pane(&self) -> Option<&PaneState> {
         self.pane_states.get(self.pane_states.focused_id)
     }
+    fn focused_pane_number_for_source(&self, source_key: &str) -> Option<u64> {
+        self.focused_registered_pane()
+            .filter(|pane| pane.source_key == source_key)
+            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+    }
     fn focused_pane_id(&self) -> u64 {
         self.pane_states.focused_id
     }
@@ -27441,12 +27446,14 @@ impl AppState {
             let id = SceneId(id.parse()?);
             let row = self.app.get_scene(id)?;
             let (content, _) = self.app.load_scene_text(id)?;
-            self.open_reference_buffer(format!("scene:{id}"), Some(id), row.scene.title, content);
+            let source_key = format!("scene:{id}");
+            self.open_reference_buffer(source_key.clone(), Some(id), row.scene.title, content);
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("reference scene did not open in a registered pane")?;
             self.focus_editor_pane();
             self.message = format!(
-                "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
-                self.pane_states.focused_additional_index() + 1,
-                self.pane_states.panes.len().saturating_sub(1)
+                "Reference opened in pane {pane_number} · :reference-next/prev switches buffers"
             );
         } else if let Some(id) = cmd.strip_prefix("reference-research ") {
             let id = story_core::ResearchId(id.parse()?);
@@ -27457,43 +27464,45 @@ impl AppState {
                 .find(|row| row.id == id)
                 .ok_or("research reference not found")?;
             let content = self.app.load_research_text(id)?;
-            self.open_reference_buffer(format!("research:{id}"), None, row.title, content);
+            let source_key = format!("research:{id}");
+            self.open_reference_buffer(source_key.clone(), None, row.title, content);
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("research reference did not open in a registered pane")?;
             self.focus_editor_pane();
             self.message = format!(
-                "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
-                self.pane_states.focused_additional_index() + 1,
-                self.pane_states.panes.len().saturating_sub(1)
+                "Reference opened in pane {pane_number} · :reference-next/prev switches buffers"
             );
         } else if let Some(id) = cmd.strip_prefix("reference-character ") {
             let id = story_core::CharacterId(id.parse()?);
             let character = self.app.get_character(id)?;
+            let source_key = format!("character:{id}");
             self.open_reference_buffer(
-                format!("character:{id}"),
+                source_key.clone(),
                 None,
                 character.preferred_name.clone(),
                 format_character_reference(&character),
             );
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("character reference did not open in a registered pane")?;
             self.focus_editor_pane();
-            self.message = format!(
-                "Character reference opened in buffer {} of {}",
-                self.pane_states.focused_additional_index() + 1,
-                self.pane_states.panes.len().saturating_sub(1)
-            );
+            self.message = format!("Character reference opened in pane {pane_number}");
         } else if let Some(id) = cmd.strip_prefix("reference-location ") {
             let id = story_core::LocationId(id.parse()?);
             let location = self.app.get_location(id)?;
+            let source_key = format!("location:{id}");
             self.open_reference_buffer(
-                format!("location:{id}"),
+                source_key.clone(),
                 None,
                 location.name.clone(),
                 format_location_reference(&location),
             );
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("location reference did not open in a registered pane")?;
             self.focus_editor_pane();
-            self.message = format!(
-                "Location reference opened in buffer {} of {}",
-                self.pane_states.focused_additional_index() + 1,
-                self.pane_states.panes.len().saturating_sub(1)
-            );
+            self.message = format!("Location reference opened in pane {pane_number}");
         } else if let Some(id) = cmd.strip_prefix("reference-plotline ") {
             let id = story_core::PlotlineId(id.parse()?);
             let row = self
@@ -27502,17 +27511,18 @@ impl AppState {
                 .into_iter()
                 .find(|row| row.id == id)
                 .ok_or("plotline reference not found")?;
+            let source_key = format!("plotline:{id}");
             self.open_reference_buffer(
-                format!("plotline:{id}"),
+                source_key.clone(),
                 None,
                 row.name.clone(),
                 format!("Plotline: {}\nScenes: {}", row.name, row.scene_count),
             );
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("plotline reference did not open in a registered pane")?;
             self.focus_editor_pane();
-            self.message = format!(
-                "Plotline reference opened in buffer {}",
-                self.pane_states.focused_additional_index() + 1
-            );
+            self.message = format!("Plotline reference opened in pane {pane_number}");
         } else if let Some(id) = cmd.strip_prefix("reference-event ") {
             let id = story_core::EventId(id.parse()?);
             let row = self
@@ -27561,8 +27571,9 @@ impl AppState {
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
+            let source_key = format!("event:{id}");
             self.open_reference_buffer(
-                format!("event:{id}"),
+                source_key.clone(),
                 None,
                 row.title.clone(),
                 format!(
@@ -27572,11 +27583,11 @@ impl AppState {
                     if locations.is_empty() { "none" } else { &locations }
                 ),
             );
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("event reference did not open in a registered pane")?;
             self.focus_editor_pane();
-            self.message = format!(
-                "Event reference opened in buffer {}",
-                self.pane_states.focused_additional_index() + 1
-            );
+            self.message = format!("Event reference opened in pane {pane_number}");
         } else if let Some(id) = cmd.strip_prefix("reference-object ") {
             let id = story_core::StoryObjectId(id.parse()?);
             let row = self
@@ -27585,17 +27596,18 @@ impl AppState {
                 .into_iter()
                 .find(|row| row.id == id)
                 .ok_or("object reference not found")?;
+            let source_key = format!("object:{id}");
             self.open_reference_buffer(
-                format!("object:{id}"),
+                source_key.clone(),
                 None,
                 row.name.clone(),
                 format!("Object: {}\n{}", row.name, row.description),
             );
+            let pane_number = self
+                .focused_pane_number_for_source(&source_key)
+                .ok_or("object reference did not open in a registered pane")?;
             self.focus_editor_pane();
-            self.message = format!(
-                "Object reference opened in buffer {}",
-                self.pane_states.focused_additional_index() + 1
-            );
+            self.message = format!("Object reference opened in pane {pane_number}");
         } else if cmd == "reference-outline" {
             self.open_reference_buffer(
                 "outline:project".into(),

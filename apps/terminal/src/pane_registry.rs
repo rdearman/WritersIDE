@@ -314,10 +314,12 @@ impl PaneStates {
             .find(|pane| pane.layout_id == Some(layout_id))
     }
 
+    #[cfg(test)]
     pub(super) fn additional(&self) -> &[PaneState] {
         self.panes.get(1..).unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub(super) fn focused_additional_index(&self) -> usize {
         let root_id = self.panes.first().map_or(1, |pane| pane.pane_id);
         let target = if self.focused_id != root_id {
