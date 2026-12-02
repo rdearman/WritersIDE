@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## #79 outline navigation preserves dirty scene buffers
+
+Opening an outline container no longer blocks on the active editor's dirty
+flag. It opens the container's chapter-body buffer while retaining dirty scene
+text in its registered buffer; the regression confirms the scene remains
+unsaved on disk and intact in memory. The focused test, warnings-denied Clippy,
+formatting, and `git diff --check` passed; production PTYs were not rerun.
+
 ## #79 opening an assembly preserves the current manuscript buffer
 
 Opening an assembly draft no longer requires saving the focused manuscript

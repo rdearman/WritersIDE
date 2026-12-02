@@ -19055,12 +19055,6 @@ impl AppState {
         &mut self,
         node_id: story_core::NodeId,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            self.message =
-                "Save the open manuscript text before navigating from the outline".into();
-            return Ok(());
-        }
-
         let nodes = self.app.list_structural_nodes()?;
         let descendants = nodes
             .iter()
@@ -62948,6 +62942,34 @@ mod tests {
         state.open_scene(scene).unwrap();
         assert_eq!(state.editor.join("\n"), "Unsaved manuscript edit");
         assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn opening_outline_container_preserves_dirty_scene_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved manuscript text.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Unsaved scene edit".into()]);
+        state.editor.dirty = true;
+
+        state.open_outline_container(chapter).unwrap();
+
+        let scene_buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+        assert_eq!(scene_buffer.join("\n"), "Unsaved scene edit");
+        assert!(scene_buffer.dirty);
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Saved manuscript text."
+        );
+        assert!(state.focused_content_unit_id().is_some());
     }
 
     #[test]
