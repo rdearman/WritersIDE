@@ -6222,3 +6222,14 @@ creation does not switch projects or discard the edit. The new test and
 existing project creation/switching and tutorial workflow regressions pass;
 formatting and warnings-denied Clippy pass. These changes are not covered by
 the 458-test full run at fa1f92f.
+
+## 1 December 2026 — Save All reports hidden temporary buffers
+
+Save All no longer returns a success-shaped confirmation when dirty scratch or
+unattached buffers remain outside the focused pane. It reports the remaining
+buffer category and keeps its dirty state until the author resolves it. Added
+coverage for hidden scratch buffers and confirmed that Git snapshot creation
+continues to refuse unresolved text. Save All conflict continuation, hidden
+scratch, Git snapshot refusal, and new-project preflight tests pass; formatting
+and terminal Clippy with warnings denied pass. The full run started at 5e74e36
+does not include this follow-up.

@@ -19597,15 +19597,37 @@ impl AppState {
                 Err(error) => failures.push(format!("{buffer_id}: {error}")),
             }
         }
-        let dirty_assembly_drafts = self
-            .editor
-            .dirty_buffer_ids()
+        let dirty_buffer_ids = self.editor.dirty_buffer_ids();
+        let dirty_assembly_drafts = dirty_buffer_ids
             .iter()
             .filter(|buffer_id| buffer_id.starts_with("assembly-draft:"))
             .count();
         if dirty_assembly_drafts > 0 {
             failures.push(format!(
                 "{dirty_assembly_drafts} assembly draft(s) remain unsaved; open each draft and use Save to commit its changes"
+            ));
+        }
+        let dirty_scratch_buffers = dirty_buffer_ids
+            .iter()
+            .filter(|buffer_id| buffer_id.starts_with("scratch-buffer:"))
+            .count();
+        if dirty_scratch_buffers > 0 {
+            failures.push(format!(
+                "{dirty_scratch_buffers} scratch buffer(s) remain unsaved; focus each buffer and use Save to retain it for this session"
+            ));
+        }
+        let dirty_unattached_buffers = dirty_buffer_ids
+            .iter()
+            .filter(|buffer_id| {
+                !buffer_id.starts_with("scene:")
+                    && !buffer_id.starts_with("content-unit:")
+                    && !buffer_id.starts_with("assembly-draft:")
+                    && !buffer_id.starts_with("scratch-buffer:")
+            })
+            .count();
+        if dirty_unattached_buffers > 0 {
+            failures.push(format!(
+                "{dirty_unattached_buffers} unattached editor buffer(s) remain unsaved; open or create a document before saving"
             ));
         }
         if saved_any {
@@ -53004,7 +53026,7 @@ mod tests {
 
         let error = state.command().unwrap_err().to_string();
 
-        assert!(error.contains("dirty editor buffer"), "{error}");
+        assert!(error.contains("scratch buffer"), "{error}");
         assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
         assert!(
             state
@@ -53014,6 +53036,24 @@ mod tests {
                 .to_string()
                 .contains("no local Git history")
         );
+    }
+
+    #[test]
+    fn save_all_reports_hidden_dirty_scratch_buffers() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let hidden_buffer_id = "scratch-buffer:907";
+        state
+            .editor
+            .seed_loaded_buffer(hidden_buffer_id, vec!["unsaved scratch text".to_owned()]);
+        state.editor.get_buffer_mut(hidden_buffer_id).unwrap().dirty = true;
+
+        let error = state.save_all_dirty_buffers().unwrap_err().to_string();
+
+        assert!(error.contains("scratch buffer"), "{error}");
+        assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
+        assert!(state.message.contains("remain unsaved"));
     }
 
     #[test]
