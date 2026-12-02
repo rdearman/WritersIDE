@@ -1,5 +1,24 @@
 # Writer's IDE Development Status
 
+## #79 focused-buffer routing and shared-pane rendering checkpoint
+
+The remaining editor, navigation, and recovery paths in this increment now
+resolve document content and dirty state through registered buffer identity.
+Shared-pane rendering and mouse hit testing read each pane's source buffer;
+session cursor restoration, page bounds, undo/recovery, challenge completion,
+and Save All/quit checks no longer trust the active-buffer compatibility
+facade. The focused delete-word regression exercises the registered command
+action with an unrelated scratch buffer active.
+
+The complete terminal suite passed: 510 unit tests, 3 author-workflow tests,
+and 101 production PTYs; 1 protected-corpus PTY was ignored because its
+private fixture was unavailable. Focused buffer regressions, warnings-denied
+Clippy, formatting, and `git diff --check` passed. No WIDE terminal test
+process remained. The #79 migration is incomplete: the active-buffer facade
+and primary/secondary compatibility paths remain, and full shared-buffer
+multi-view behavior still requires human acceptance. No UAT package was
+produced.
+
 ## #79 challenge penalties follow the challenge buffer identity
 
 Kamikaze idle penalties now read, replace, dirty, and reset undo/redo on the

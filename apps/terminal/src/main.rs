@@ -6420,6 +6420,18 @@ fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
         .unwrap_or_else(|| pane.content.clone())
 }
 
+fn pane_text_lines<'a>(
+    buffers: &'a DocumentBuffers,
+    pane: &'a PaneState,
+) -> std::borrow::Cow<'a, [String]> {
+    buffers
+        .get_buffer(&pane.source_key)
+        .map(|buffer| std::borrow::Cow::Borrowed(buffer.lines()))
+        .unwrap_or_else(|| {
+            std::borrow::Cow::Owned(pane.content.lines().map(str::to_owned).collect())
+        })
+}
+
 fn reference_selection_byte_range(pane: &PaneState, text: &str) -> Option<std::ops::Range<usize>> {
     let anchor = pane.text_selection_anchor?;
     let start = reference_position_byte(text, anchor);
@@ -11209,16 +11221,25 @@ impl AppState {
                     .get(focused_id)
                     .ok_or("restored focused pane was not registered")?
                     .cursor;
+                let focused_buffer_id = self
+                    .pane_buffer_identity(focused_id)
+                    .ok_or("restored focused pane has no buffer identity")?
+                    .to_owned();
+                let focused_buffer = self
+                    .editor
+                    .get_buffer(&focused_buffer_id)
+                    .ok_or("restored focused buffer was not registered")?;
+                let row = side_cursor
+                    .0
+                    .min(focused_buffer.lines().len().saturating_sub(1));
+                let column = side_cursor
+                    .1
+                    .min(grapheme_count(&focused_buffer.lines()[row]));
                 self.pane_states
                     .get_mut(focused_id)
                     .ok_or("restored focused pane was not registered")?
                     .cursor = self.cursor;
-                self.cursor = (
-                    side_cursor.0.min(self.editor.len().saturating_sub(1)),
-                    side_cursor.1.min(grapheme_count(
-                        &self.editor[side_cursor.0.min(self.editor.len().saturating_sub(1))],
-                    )),
-                );
+                self.cursor = (row, column);
             }
         }
         if let Some(layout) = snapshot.pane_layout.clone() {
@@ -15232,6 +15253,10 @@ impl AppState {
     fn focused_registered_buffer(&self) -> Option<&DocumentBuffer> {
         self.focused_registered_buffer_identity()
             .and_then(|identity| self.editor.get_buffer(identity))
+    }
+    fn focused_registered_buffer_text(&self) -> Option<String> {
+        self.focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
     }
     fn revision_scene_buffer_is_dirty(&self) -> bool {
         self.revision_scene
@@ -21101,8 +21126,8 @@ impl AppState {
                 progress.step -= 1;
             }
         } else if progress.step >= last {
-            if self.editor.dirty {
-                self.save()?;
+            if self.editor.has_dirty_buffers() {
+                self.save_all_dirty_buffers()?;
             }
             let original = PathBuf::from(&progress.return_project);
             preferences.active_tutorial = None;
@@ -21527,7 +21552,9 @@ impl AppState {
                 return Some("Load another document before switching buffers");
             }
             "edit.undo"
-                if self.editor.undo_stack.is_empty()
+                if self
+                    .focused_registered_buffer()
+                    .is_none_or(|buffer| buffer.undo_stack.is_empty())
                     && load_replace_undo(self.app.project_root())
                         .ok()
                         .flatten()
@@ -21542,7 +21569,9 @@ impl AppState {
                 return Some("There is no edit or structural change to undo");
             }
             "edit.redo"
-                if self.editor.redo_stack.is_empty()
+                if self
+                    .focused_registered_buffer()
+                    .is_none_or(|buffer| buffer.redo_stack.is_empty())
                     && self
                         .app
                         .latest_structural_removal(true)
@@ -23801,7 +23830,9 @@ impl AppState {
             CommandAction::OpenSpecialCharacterPicker => self.open_special_character_picker(),
             CommandAction::UndoEdit => {
                 if self.workspace == Workspace::Editor
-                    && self.editor.undo_stack.is_empty()
+                    && self
+                        .focused_registered_buffer()
+                        .is_none_or(|buffer| buffer.undo_stack.is_empty())
                     && load_replace_undo(self.app.project_root())?.is_some()
                 {
                     self.undo_last_scoped_replace()?;
@@ -25120,9 +25151,18 @@ impl AppState {
             });
             self.cursor = (0, 0);
             self.editor_selection = None;
-            self.editor.undo_stack.clear();
-            self.editor.redo_stack.clear();
-            self.editor.dirty = false;
+            let challenge_buffer_id = self
+                .active_challenge
+                .as_ref()
+                .map(|challenge| challenge.buffer_id.clone())
+                .ok_or("challenge buffer was not registered")?;
+            let challenge_buffer = self
+                .editor
+                .get_buffer_mut(&challenge_buffer_id)
+                .ok_or("challenge buffer was not loaded")?;
+            challenge_buffer.undo_stack.clear();
+            challenge_buffer.redo_stack.clear();
+            challenge_buffer.dirty = false;
             self.workspace = Workspace::Editor;
             self.message = if mode == "kamikaze" {
                 format!(
@@ -30790,6 +30830,22 @@ impl AppState {
             .get_buffer(&challenge_buffer_id)
             .is_some_and(|buffer| buffer.dirty))
     }
+    fn active_challenge_reached_target(&self) -> Result<bool, Box<dyn std::error::Error>> {
+        let Some(challenge) = self.active_challenge.as_ref() else {
+            return Ok(false);
+        };
+        let buffer = self
+            .editor
+            .get_buffer(&challenge.buffer_id)
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "active challenge buffer is not loaded",
+                )
+            })?;
+        Ok(self.count_words_for_project(&buffer.lines().join("\n")) >= challenge.target_words)
+    }
+
     fn pause_challenge_inactivity(&mut self) {
         if let Some(challenge) = &mut self.active_challenge {
             challenge.last_activity = Instant::now();
@@ -33783,9 +33839,7 @@ fn run(
                         // that miss or defer partial cell updates.
                         clear_terminal_for_redraw(t)?;
                     }
-                    if s.active_challenge.as_ref().is_some_and(|challenge| {
-                        s.count_words_for_project(&s.editor.join("\n")) >= challenge.target_words
-                    }) {
+                    if s.active_challenge_reached_target()? {
                         s.finish_active_challenge("success")?;
                     }
                     if s.active_challenge.is_some() {
@@ -33823,9 +33877,7 @@ fn run(
                         s.paste_text(&text);
                         s.ensure_editor_cursor_visible();
                     }
-                    if s.active_challenge.as_ref().is_some_and(|challenge| {
-                        s.count_words_for_project(&s.editor.join("\n")) >= challenge.target_words
-                    }) {
+                    if s.active_challenge_reached_target()? {
                         s.finish_active_challenge("success")?;
                     }
                     if s.active_challenge.is_some() {
@@ -35608,11 +35660,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     s.editor_preferences.indent_width.clamp(1, 8),
                 )
             } else {
-                let lines = if shared_scene {
-                    s.editor.to_vec()
-                } else {
-                    reference.content.lines().map(str::to_owned).collect()
-                };
+                let lines = pane_text_lines(&s.editor, reference);
                 lines
                     .iter()
                     .enumerate()
@@ -36026,11 +36074,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let is_shared_scene = reference.shared_scene
                 && reference.scene_id == s.focused_scene_id()
                 && s.focused_assembly_draft_id().is_none();
-            let lines = if is_shared_scene {
-                s.editor.to_vec()
-            } else {
-                reference.content.lines().map(str::to_owned).collect()
-            };
+            let lines = pane_text_lines(&s.editor, reference);
             let reference = Paragraph::new(
                 lines
                     .iter()
@@ -36136,11 +36180,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     reference.cursor
                 };
-                let reference_lines = if is_shared_scene {
-                    s.editor.to_vec()
-                } else {
-                    reference.content.lines().map(str::to_owned).collect()
-                };
+                let reference_lines = pane_text_lines(&s.editor, reference);
                 let rendered_reference_lines = if reference.source_key.starts_with("external-text:")
                 {
                     let text = pane_text_buffer(&s.editor, reference);
@@ -36783,7 +36823,7 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     } else {
                         s.message.clone()
                     },
-                    if s.editor.dirty {
+                    if s.editor.has_dirty_buffers() {
                         "[UNSAVED]"
                     } else if s.temporary_project {
                         "[TEMPORARY]"
@@ -38695,7 +38735,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
     if content_width == 0 || mouse.column < content_x || mouse.row < content_y {
         return None;
     }
-    let text = state.editor.join("\n");
+    let text = state.focused_registered_buffer()?.lines().join("\n");
     let projection = if state.renders_manuscript_markdown() {
         let projection =
             story_document::SemanticDocument::parse(text.clone()).rendered_projection();
@@ -46389,20 +46429,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.mode = None;
                     s.message = "Conflict review cancelled; both versions remain unchanged".into();
                 }
-                KeyCode::Char('r' | 'R') => match s.write_recovery_text(&s.editor.join("\n")) {
-                    Ok(path) => {
-                        s.mode = None;
-                        s.message = format!(
-                            "Saved an independent recovery copy to {}. The on-disk manuscript was not changed.",
-                            path.display()
-                        );
+                KeyCode::Char('r' | 'R') => {
+                    let Some(text) = s.focused_registered_buffer_text() else {
+                        s.message =
+                            "Focused document buffer is unavailable; no recovery copy was created"
+                                .into();
+                        return Ok(false);
+                    };
+                    match s.write_recovery_text(&text) {
+                        Ok(path) => {
+                            s.mode = None;
+                            s.message = format!(
+                                "Saved an independent recovery copy to {}. The on-disk manuscript was not changed.",
+                                path.display()
+                            );
+                        }
+                        Err(error) => {
+                            s.message = format!(
+                                "Could not save the recovery copy; your editor buffer and on-disk manuscript are unchanged: {error}"
+                            )
+                        }
                     }
-                    Err(error) => {
-                        s.message = format!(
-                            "Could not save the recovery copy; your editor buffer and on-disk manuscript are unchanged: {error}"
-                        )
-                    }
-                },
+                }
                 KeyCode::Char('v' | 'V') => {
                     let loaded = if let Some(scene) = s.focused_scene_id() {
                         s.app.read_external_scene_text(scene)
@@ -46416,9 +46464,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     };
                     match loaded {
                         Ok((disk_text, disk_hash)) => {
+                            let in_memory_text = s
+                                .focused_registered_buffer_text()
+                                .ok_or("focused document buffer is unavailable")?;
                             let content = format!(
-                                "On disk · {disk_hash}\n------------------------------\n{disk_text}\n\nIn memory · unsaved\n------------------------------\n{}",
-                                s.editor.join("\n")
+                                "On disk · {disk_hash}\n------------------------------\n{disk_text}\n\nIn memory · unsaved\n------------------------------\n{in_memory_text}"
                             );
                             let key = format!(
                                 "save-conflict:{}",
@@ -46511,22 +46561,29 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                     &text, &findings, &ranges,
                                 )?;
                             }
-                            s.editor
-                                .replace_active(text.split('\n').map(str::to_owned).collect());
-                            if normalised > 0 {
-                                s.editor.replace_active(
-                                    adopted.split('\n').map(str::to_owned).collect(),
-                                );
+                            let buffer_id = s
+                                .focused_registered_buffer_identity()
+                                .ok_or("focused document buffer is unavailable")?
+                                .to_owned();
+                            let buffer = s
+                                .editor
+                                .get_buffer_mut(&buffer_id)
+                                .ok_or("focused document buffer is unavailable")?;
+                            let replacement = if normalised > 0 { &adopted } else { &text };
+                            let mut lines = replacement
+                                .split('\n')
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>();
+                            if lines.is_empty() {
+                                lines.push(String::new());
                             }
-                            if s.editor.is_empty() {
-                                s.editor.push(String::new());
-                            }
-                            s.editor.saved_hash = hash;
+                            buffer.replace_lines(lines);
+                            buffer.saved_hash = hash;
+                            buffer.undo_stack.clear();
+                            buffer.redo_stack.clear();
+                            buffer.dirty = normalised > 0;
                             s.cursor = (0, 0);
                             s.editor_selection = None;
-                            s.editor.undo_stack.clear();
-                            s.editor.redo_stack.clear();
-                            s.editor.dirty = normalised > 0;
                             s.mode = None;
                             s.message = if normalised > 0 {
                                 format!(
@@ -46683,7 +46740,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(true);
                 }
                 KeyCode::Char('r' | 'R') => {
-                    let text = s.editor.join("\n");
+                    let Some(text) = s.focused_registered_buffer_text() else {
+                        s.message =
+                            "Focused document buffer is unavailable; no recovery copy was created"
+                                .into();
+                        return Ok(false);
+                    };
                     match s.write_recovery_text(&text) {
                         Ok(path) => {
                             s.prompt = "Saved copy · Retry (s) · Review (v) · Quit Without Saving (d) · Edit (Esc)".into();
@@ -47233,7 +47295,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && s.focused_pane_shares_open_scene()
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
-        let max_scroll = s.editor.len().saturating_sub(1);
+        let max_scroll = s
+            .focused_registered_buffer()
+            .map_or(0, |buffer| buffer.lines().len().saturating_sub(1));
         let mut active_scroll = s.scroll;
         if let Some(pane) = s.focused_registered_pane_mut() {
             pane.scroll = if k.code == KeyCode::PageUp {
@@ -47407,7 +47471,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.message = "Choose whether to keep the isolated challenge draft".into();
             return Ok(false);
         }
-        if s.editor.dirty {
+        if s.editor.has_dirty_buffers() {
             s.mode = Some('q');
             s.prompt = "Save and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into();
             s.message = "Choose how to leave the current unsaved text".into();
@@ -47519,7 +47583,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             && !k.modifiers.contains(KeyModifiers::SHIFT)
             && k.code == KeyCode::Char('z')
         {
-            if s.editor.undo_stack.is_empty() && load_replace_undo(s.app.project_root())?.is_some()
+            if s.focused_registered_buffer()
+                .is_none_or(|buffer| buffer.undo_stack.is_empty())
+                && load_replace_undo(s.app.project_root())?.is_some()
             {
                 if let Err(error) = s.undo_last_scoped_replace() {
                     s.message = error.to_string();
@@ -47606,21 +47672,26 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.move_editor_cursors_in_view(CursorMotion::End, selecting)
             }
             KeyCode::Char('w') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                let row = s.cursor.0;
-                while s.cursor.1 > 0
-                    && s.editor[row]
-                        .graphemes(true)
-                        .nth(s.cursor.1 - 1)
-                        .is_some_and(|g| g.chars().all(char::is_whitespace))
-                {
+                while s.cursor.1 > 0 {
+                    let whitespace = s
+                        .focused_registered_buffer()
+                        .and_then(|buffer| buffer.lines().get(s.cursor.0))
+                        .and_then(|line| line.graphemes(true).nth(s.cursor.1 - 1))
+                        .is_some_and(|grapheme| grapheme.chars().all(char::is_whitespace));
+                    if !whitespace {
+                        break;
+                    }
                     s.backspace();
                 }
-                while s.cursor.1 > 0
-                    && s.editor[row]
-                        .graphemes(true)
-                        .nth(s.cursor.1 - 1)
-                        .is_some_and(|g| !g.chars().all(char::is_whitespace))
-                {
+                while s.cursor.1 > 0 {
+                    let non_whitespace = s
+                        .focused_registered_buffer()
+                        .and_then(|buffer| buffer.lines().get(s.cursor.0))
+                        .and_then(|line| line.graphemes(true).nth(s.cursor.1 - 1))
+                        .is_some_and(|grapheme| !grapheme.chars().all(char::is_whitespace));
+                    if !non_whitespace {
+                        break;
+                    }
                     s.backspace();
                 }
             }
@@ -48128,8 +48199,13 @@ fn handle_wordstar_editor_key(
                     return Ok(true);
                 }
                 (Some(KeyCode::Char('q')), KeyCode::Char('c')) if key.modifiers == control => {
-                    let row = state.editor.len().saturating_sub(1);
-                    let column = state.editor.get(row).map_or(0, |line| grapheme_count(line));
+                    let row = state
+                        .focused_registered_buffer()
+                        .map_or(0, |buffer| buffer.lines().len().saturating_sub(1));
+                    let column = state
+                        .focused_registered_buffer()
+                        .and_then(|buffer| buffer.lines().get(row))
+                        .map_or(0, |line| grapheme_count(line));
                     state.move_cursor(row, column, false);
                     return Ok(true);
                 }
@@ -53038,6 +53114,39 @@ mod tests {
     }
 
     #[test]
+    fn challenge_completion_counts_its_registered_buffer_not_the_active_facade() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.prompt = "challenge-start 10 60 pressure".into();
+        state.command().unwrap();
+
+        let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+        state
+            .editor
+            .get_buffer_mut(&challenge_buffer_id)
+            .unwrap()
+            .replace_lines(vec!["one two three".into()]);
+        let unrelated_buffer_id = "scratch-buffer:unrelated";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["one two three four five six seven eight nine ten".into()],
+        );
+        state.editor.activate(unrelated_buffer_id);
+
+        assert!(!state.active_challenge_reached_target().unwrap());
+
+        state
+            .editor
+            .get_buffer_mut(&challenge_buffer_id)
+            .unwrap()
+            .replace_lines(vec![
+                "one two three four five six seven eight nine ten".into(),
+            ]);
+        assert!(state.active_challenge_reached_target().unwrap());
+    }
+
+    #[test]
     fn kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable() {
         let root = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
@@ -57780,6 +57889,39 @@ mod tests {
     }
 
     #[test]
+    fn navigation_quit_prompts_when_a_hidden_buffer_is_dirty() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer_id = format!("scene:{scene}");
+        let buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        buffer.replace_lines(vec!["unsaved prose".into()]);
+        buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:clean", vec!["clean".into()]);
+        state.editor.activate("scratch-buffer:clean");
+        state.workspace = Workspace::Outline;
+
+        assert!(
+            !handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            )
+            .unwrap()
+        );
+        assert_eq!(state.mode, Some('q'));
+        assert!(state.prompt.contains("Quit Without Saving"));
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer_id).unwrap().lines(),
+            ["unsaved prose"]
+        );
+    }
+
+    #[test]
     fn registered_quit_command_is_global_and_uses_safe_dialogue() {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -59915,6 +60057,11 @@ mod tests {
             "opening a peer view must not persist the active edit"
         );
 
+        let unrelated_buffer_id = "scratch-buffer:renderer-probe";
+        state
+            .editor
+            .seed_loaded_buffer(unrelated_buffer_id, vec!["WRONG-FACADE-CONTENT".into()]);
+        state.editor.activate(unrelated_buffer_id);
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -59931,6 +60078,11 @@ mod tests {
             2,
             "both scene views must display their shared unsaved text"
         );
+        assert!(
+            !output.contains("WRONG-FACADE-CONTENT"),
+            "pane rendering must use each view's source buffer, not the active facade"
+        );
+        state.editor.activate(format!("scene:{scene}"));
 
         handle(
             &mut state,
@@ -60215,7 +60367,11 @@ mod tests {
         state
             .editor
             .seed_loaded_buffer(&source, vec!["Second scene prose".into()]);
-        state.editor.activate(source);
+        let unrelated_buffer_id = "scratch-buffer:mouse-probe";
+        state
+            .editor
+            .seed_loaded_buffer(unrelated_buffer_id, vec!["x".into()]);
+        state.editor.activate(unrelated_buffer_id);
         state.pane_bounds = pane_layout::PaneRect {
             x: 0,
             y: 0,
@@ -62361,6 +62517,48 @@ mod tests {
         assert_eq!(unrelated.lines(), ["Other text"]);
         assert!(!unrelated.dirty);
         assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+    }
+
+    #[test]
+    fn delete_word_command_uses_focused_buffer_when_active_identity_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "alpha beta")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        let unrelated_buffer_id = "scratch-buffer:unrelated";
+        state
+            .editor
+            .seed_loaded_buffer(unrelated_buffer_id, vec!["XXXXXXXXXXX".into()]);
+        state.editor.activate(unrelated_buffer_id);
+        state.cursor = (0, 10);
+
+        state
+            .dispatch_registered_command_id("edit.delete-word")
+            .unwrap();
+
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "alpha"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["XXXXXXXXXXX"]
+        );
     }
 
     #[test]
@@ -66633,6 +66831,10 @@ mod tests {
             .editor
             .replace_active(vec!["My in-memory edits".into()]);
         state.editor.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:recovery-probe", vec!["Unrelated".into()]);
+        state.editor.activate("scratch-buffer:recovery-probe");
 
         let mut concurrent = WriterApp::open_project(&project).unwrap();
         let (_, current_hash) = concurrent.load_scene_text(scene).unwrap();
@@ -66662,7 +66864,13 @@ mod tests {
             )
             .unwrap()
         );
-        assert!(state.editor.dirty);
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty
+        );
         assert!(state.message.contains("separate recovery copy"));
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
