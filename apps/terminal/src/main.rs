@@ -18856,9 +18856,13 @@ impl AppState {
             .pane_states
             .get(self.pane_states.focused_id)
             .is_some_and(|pane| pane.source_key == buffer_key);
-        self.editor.activate(buffer_key);
+        self.editor.activate(buffer_key.clone());
         let (text, hash) = if same_live_document {
-            (self.editor.join("\n"), self.editor.saved_hash.clone())
+            let buffer = self
+                .editor
+                .get_buffer(&buffer_key)
+                .expect("active scene buffer must remain loaded");
+            (buffer.join("\n"), buffer.saved_hash.clone())
         } else if let Some(buffer) = cached.as_ref() {
             (buffer.join("\n"), buffer.saved_hash.clone())
         } else {
@@ -18871,18 +18875,21 @@ impl AppState {
             self.app.reindex_scene_mentions(id, &text, &hash)?;
             // Preserve the final empty editor row when prose ends in a newline
             // so restored end-of-document cursors remain after the last paragraph.
-            self.editor
-                .replace_active(text.split('\n').map(str::to_owned).collect());
-            if self.editor.is_empty() {
-                self.editor.push(String::new());
-            }
+            self.editor.seed_loaded_buffer(
+                buffer_key.clone(),
+                text.split('\n').map(str::to_owned).collect(),
+            );
             self.cursor = (0, 0);
-            self.editor.saved_hash = hash.clone();
-            self.editor.undo_stack.clear();
-            self.editor.redo_stack.clear();
+            let buffer = self
+                .editor
+                .get_buffer_mut(&buffer_key)
+                .expect("loaded scene buffer must remain registered");
+            buffer.saved_hash = hash.clone();
+            buffer.undo_stack.clear();
+            buffer.redo_stack.clear();
+            buffer.dirty = false;
             self.editor_selection = None;
             self.last_yank = None;
-            self.editor.dirty = false;
         } else if !same_live_document && !already_shown_in_pane {
             self.cursor = (0, 0);
             self.scroll = 0;
@@ -31446,7 +31453,7 @@ impl AppState {
             .get_buffer(&buffer_id)
             .expect("undo requires a loaded document buffer");
         let snapshot = EditorSnapshot {
-            lines: buffer.to_vec(),
+            lines: buffer.lines().to_vec(),
             pane_view: PaneEditCheckpoint {
                 owner_pane_id: self.pane_states.focused_id,
                 cursor: self.cursor,
@@ -31475,7 +31482,8 @@ impl AppState {
             let lines = self
                 .editor
                 .get_buffer(buffer_id)
-                .expect("edited document buffer must remain loaded");
+                .expect("edited document buffer must remain loaded")
+                .lines();
             let clamp_position = |position: (usize, usize)| {
                 let row = position.0.min(lines.len().saturating_sub(1));
                 (row, position.1.min(grapheme_count(&lines[row])))
@@ -31533,7 +31541,7 @@ impl AppState {
                 .get_buffer(&buffer_id)
                 .expect("undo buffer must remain loaded");
             let snapshot = EditorSnapshot {
-                lines: buffer.to_vec(),
+                lines: buffer.lines().to_vec(),
                 pane_view: PaneEditCheckpoint {
                     owner_pane_id: self.pane_states.focused_id,
                     cursor: self.cursor,
@@ -31579,7 +31587,7 @@ impl AppState {
                 .get_buffer(&buffer_id)
                 .expect("redo buffer must remain loaded");
             let snapshot = EditorSnapshot {
-                lines: buffer.to_vec(),
+                lines: buffer.lines().to_vec(),
                 pane_view: PaneEditCheckpoint {
                     owner_pane_id: self.pane_states.focused_id,
                     cursor: self.cursor,

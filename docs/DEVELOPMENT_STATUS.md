@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 scene loading replaces text through the scene buffer identity
+
+`open_scene` now reads the active/cached scene using its `scene:<id>` key and
+initializes an uncached scene through the keyed buffer registry, setting its
+saved hash, dirty flag and document-owned undo/redo stacks on that buffer.
+It no longer replaces text or resets history through `DocumentBuffers`'
+active-buffer dereference path.
+
+Verification: dirty-buffer scene switching, shared-document undo and
+reference switching/restoration regressions pass; warnings-denied Clippy and
+formatting pass. Human acceptance remains pending.
+
 ## #79 undo/redo cursor visibility uses the same buffer identity
 
 The undo/redo view-clamp path now computes cursor visibility from the same
