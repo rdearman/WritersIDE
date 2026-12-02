@@ -65,6 +65,10 @@ impl DocumentBuffer {
         &self.lines
     }
 
+    pub(super) fn lines_mut(&mut self) -> &mut Vec<String> {
+        &mut self.lines
+    }
+
     pub(super) fn replace_lines(&mut self, lines: Vec<String>) {
         self.lines = lines;
         self.loaded = true;

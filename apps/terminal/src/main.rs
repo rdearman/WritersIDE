@@ -14964,9 +14964,23 @@ impl AppState {
 
     #[cfg(test)]
     fn set_focused_scene_identity(&mut self, scene_id: SceneId) {
+        let buffer_id = format!("scene:{scene_id}");
+        if self.editor.get_buffer(&buffer_id).is_none()
+            && let Some(source) = self.editor.get_buffer(self.editor.active_id()).cloned()
+        {
+            self.editor
+                .seed_loaded_buffer(buffer_id.clone(), source.lines().to_vec());
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                buffer.saved_hash = source.saved_hash;
+                buffer.dirty = source.dirty;
+                buffer.undo_stack = source.undo_stack;
+                buffer.redo_stack = source.redo_stack;
+            }
+        }
+        self.editor.activate(buffer_id.clone());
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.workspace = Workspace::Editor;
-            pane.source_key = format!("scene:{scene_id}");
+            pane.source_key = buffer_id;
             pane.scene_id = Some(scene_id);
             pane.shared_scene = true;
         }
@@ -29843,7 +29857,14 @@ impl AppState {
         Ok(())
     }
     fn insert(&mut self, ch: char) {
-        let was_dirty = self.editor.dirty;
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
+        let was_dirty = self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.dirty);
         self.last_yank = None;
         let insertion = if ch == '\t' && self.editor_preferences.indentation == "spaces" {
             " ".repeat(self.editor_preferences.indent_width)
@@ -29864,7 +29885,11 @@ impl AppState {
         } else if ch == '\t' {
             self.expand_text_before_cursor("tab", &insertion, false);
         }
-        if !was_dirty && self.editor.dirty {
+        let is_dirty = self
+            .editor
+            .get_buffer(&buffer_id)
+            .is_some_and(|buffer| buffer.dirty);
+        if !was_dirty && is_dirty {
             self.record_tutorial_action("write");
         }
         if let Some(challenge) = &mut self.active_challenge {
@@ -30415,10 +30440,17 @@ impl AppState {
         self.replace_editor_range(start, end, &transformed, label);
     }
     fn update_narrowed_passage(&mut self, old_text: &str) {
+        let new_text = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().join("\n"))
+            .unwrap_or_else(|| self.editor.join("\n"));
+        self.update_narrowed_passage_with_text(old_text, &new_text);
+    }
+
+    fn update_narrowed_passage_with_text(&mut self, old_text: &str, new_text: &str) {
         let Some((start, end)) = self.narrowed_passage else {
             return;
         };
-        let new_text = self.editor.join("\n");
         let mut prefix = old_text
             .bytes()
             .zip(new_text.bytes())
@@ -30466,11 +30498,19 @@ impl AppState {
         }
     }
     fn insert_text_char(&mut self, ch: char) {
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         if let Some(challenge) = &mut self.active_challenge {
             challenge.last_activity = Instant::now();
         }
         if self.editor_selection.is_none() && !self.extra_cursors.is_empty() {
-            let original = self.editor.join("\n");
+            let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+                self.message = "Focused document buffer is unavailable".into();
+                return;
+            };
+            let original = buffer.lines().join("\n");
             if self.narrowed_passage.is_some() {
                 self.message =
                     "Multi-cursor insertion is unavailable while passage narrowing is active"
@@ -30481,7 +30521,7 @@ impl AppState {
             cursors.extend(self.extra_cursors.iter().copied());
             let anchors = cursors
                 .iter()
-                .map(|(row, column)| editor_position_byte(&self.editor, *row, *column))
+                .map(|(row, column)| editor_position_byte(buffer.lines(), *row, *column))
                 .collect::<Vec<_>>();
             let insertion = ch.to_string();
             let unique = anchors.iter().copied().collect::<BTreeSet<_>>();
@@ -30500,17 +30540,26 @@ impl AppState {
                         .unwrap_or((0, 0))
                 })
                 .collect::<Vec<_>>();
-            self.editor
-                .replace_active(updated.lines().map(str::to_owned).collect());
-            if self.editor.is_empty() {
-                self.editor.push(String::new());
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
+                if lines.is_empty() {
+                    lines.push(String::new());
+                }
+                buffer.replace_lines(lines);
+                buffer.dirty = true;
             }
             self.cursor = mapped[0];
             self.extra_cursors = mapped.into_iter().skip(1).collect();
-            self.editor.dirty = true;
             return;
         }
-        let insertion_at = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let insertion_at = self
+            .editor
+            .get_buffer(&buffer_id)
+            .map(|buffer| editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1));
+        let Some(insertion_at) = insertion_at else {
+            self.message = "Focused document buffer is unavailable".into();
+            return;
+        };
         if self
             .narrowed_passage
             .is_some_and(|(start, end)| insertion_at < start || insertion_at > end)
@@ -30523,18 +30572,35 @@ impl AppState {
         // Normal typing does not need the whole document joined as a String.
         // Keeping this allocation conditional avoids quadratic copying while
         // editing an ordinary, non-narrowed manuscript.
-        let original = self
-            .narrowed_passage
-            .is_some()
-            .then(|| self.editor.join("\n"));
+        let original = self.narrowed_passage.is_some().then(|| {
+            self.editor
+                .get_buffer(&buffer_id)
+                .expect("focused document buffer must remain loaded")
+                .lines()
+                .join("\n")
+        });
         let (row, col) = self.cursor;
-        let line = &mut self.editor[row];
-        let byte = grapheme_byte(line, col);
-        line.insert(byte, ch);
-        self.cursor.1 = grapheme_count(&line[..byte + ch.len_utf8()]);
-        self.editor.dirty = true;
-        if let Some(original) = original.as_deref() {
-            self.update_narrowed_passage(original);
+        let (next_cursor_column, updated_text) =
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                let line = buffer
+                    .lines_mut()
+                    .get_mut(row)
+                    .expect("focused editor cursor row must be in range");
+                let byte = grapheme_byte(line, col);
+                line.insert(byte, ch);
+                let next_cursor_column = grapheme_count(&line[..byte + ch.len_utf8()]);
+                buffer.dirty = true;
+                let updated_text = original.as_ref().map(|_| buffer.lines().join("\n"));
+                (next_cursor_column, updated_text)
+            } else {
+                self.message = "Focused document buffer is unavailable".into();
+                return;
+            };
+        self.cursor.1 = next_cursor_column;
+        if let Some(original) = original.as_deref()
+            && let Some(updated_text) = updated_text
+        {
+            self.update_narrowed_passage_with_text(original, &updated_text);
         }
     }
     fn backspace(&mut self) {
@@ -31439,28 +31505,46 @@ impl AppState {
         let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() else {
             return false;
         };
-        let range_start = editor_position_byte(&self.editor, start_row, start_col);
-        let range_end = editor_position_byte(&self.editor, end_row, end_col);
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return false;
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return false;
+        };
+        let range_start = editor_position_byte(buffer.lines(), start_row, start_col);
+        let range_end = editor_position_byte(buffer.lines(), end_row, end_col);
         if self
             .narrowed_passage
             .is_some_and(|(start, end)| range_start < start || range_end > end)
         {
             return false;
         }
-        let original = self.editor.join("\n");
-        let prefix: String = self.editor[start_row]
+        let original = buffer.lines().join("\n");
+        let prefix: String = buffer.lines()[start_row]
             .graphemes(true)
             .take(start_col)
             .collect();
-        let suffix: String = self.editor[end_row].graphemes(true).skip(end_col).collect();
-        self.editor[start_row] = format!("{prefix}{suffix}");
-        if end_row > start_row {
-            self.editor.drain(start_row + 1..=end_row);
-        }
+        let suffix: String = buffer.lines()[end_row]
+            .graphemes(true)
+            .skip(end_col)
+            .collect();
+        let new_text = if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+            let lines = buffer.lines_mut();
+            lines[start_row] = format!("{prefix}{suffix}");
+            if end_row > start_row {
+                lines.drain(start_row + 1..=end_row);
+            }
+            buffer.dirty = true;
+            buffer.lines().join("\n")
+        } else {
+            self.message = "Focused document buffer is unavailable".into();
+            return false;
+        };
         self.cursor = (start_row, start_col);
         self.editor_selection = None;
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&original);
+        self.update_narrowed_passage_with_text(&original, &new_text);
         true
     }
     fn move_cursor(&mut self, row: usize, col: usize, selecting: bool) {
@@ -51784,6 +51868,7 @@ mod tests {
         state.cursor = (0, 1);
         state.prompt = "cursor-add 1 1".into();
         state.command().unwrap();
+        state.push_undo();
         state.insert('X');
         assert_eq!(state.editor, ["aXb", "cXd"]);
         state.prompt = "snippet greeting Hello ${name}.${cursor}".into();
@@ -59636,6 +59721,43 @@ mod tests {
             !state.focused_pane_buffer_is_dirty(),
             "another pane's dirty buffer cannot make the focused document appear dirty"
         );
+    }
+
+    #[test]
+    fn prose_insertion_mutates_focused_buffer_when_active_identity_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original prose")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.push_undo();
+        state.insert('X');
+
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "XOriginal prose"
+        );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+        let focused = state.editor.get_buffer(&scene_buffer).unwrap();
+        assert!(focused.dirty);
+        assert_eq!(focused.undo_stack.len(), 1);
     }
 
     #[test]

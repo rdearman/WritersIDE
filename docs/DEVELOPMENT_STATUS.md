@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## #79 prose insertion mutates the focused registered buffer
+
+Character insertion and selection deletion now resolve the buffer from the
+focused pane's `source_key`; they no longer mutate `DocumentBuffers` through
+its active-buffer dereference. The test-only scene setup now registers the
+scene-keyed buffer explicitly. A stale-facade regression proves typing changes
+the focused scene while leaving an unrelated scratch buffer and its dirty state
+unchanged.
+
+The full terminal run passed all 471 unit tests and all 3 author-workflow tests.
+The PTY group was not clean: 95 passed, 6 failed, and 1 was ignored (1371.19s).
+The six failures were the same-chapter/prose/structural Move To save-message
+expectations, Outline return after Escape, Spell Check source-jump visibility,
+and external Unicode review startup conflict. The editor mouse-selection and
+paste PTY passed independently (1/1, 1.99s); warnings-denied Clippy, formatting,
+and `git diff --check` passed. These PTY failures remain under investigation;
+they are not reported as a clean regression run.
+
 ## #79 writing challenges use a separate registered buffer
 
 Starting a writing challenge now creates a stable `challenge:<id>` buffer
