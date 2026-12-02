@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## #79 legacy session restoration resolves peers by registered identity
+
+The no-layout legacy-session restore path now identifies the root from the
+registered pane collection, validates the saved peer identity against the
+registered peers, and resolves the legacy focused-peer index to an identity
+before restoring focus. Shared-document cursor restoration also uses the
+focused pane's identity for reads and writes. Removed the mutable
+`additional()` slice and index-based peer-selection helper; their remaining
+test callers now use pane IDs. A regression converts a saved session to the
+legacy snapshot shape and verifies distinct manuscript/reference buffers,
+restored focus and pane-local cursor state.
+
+Verification: terminal unit suite 452/452 (247.28s), warnings-denied Clippy
+and formatting pass. Human acceptance remains pending.
+
 ## #79 focus-other routing no longer identifies panes by number
 
 Renamed the old `focus_secondary_pane` route to `focus_other_pane` and removed

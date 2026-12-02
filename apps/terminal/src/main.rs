@@ -10964,26 +10964,34 @@ impl AppState {
             }
         }
         if snapshot.pane_layout.is_none() {
-            if snapshot.pane_view_states.is_empty() && !self.pane_states.additional().is_empty() {
-                let restored_selection = snapshot.selected_additional_pane_id.and_then(|pane_id| {
-                    self.pane_states
-                        .additional()
-                        .iter()
-                        .position(|pane| pane.pane_id == pane_id)
-                });
-                let _ =
-                    self.pane_states
-                        .select_additional_index(restored_selection.unwrap_or_else(|| {
-                            snapshot
-                                .focused_secondary_index
-                                .min(self.pane_states.additional().len() - 1)
-                        }));
+            if snapshot.pane_view_states.is_empty() && self.pane_states.panes.len() > 1 {
+                let root_id = self
+                    .pane_states
+                    .panes
+                    .first()
+                    .map(|pane| pane.pane_id)
+                    .ok_or("session restoration requires a registered root pane")?;
+                let peers = self
+                    .pane_states
+                    .panes
+                    .iter()
+                    .filter(|pane| pane.pane_id != root_id)
+                    .map(|pane| pane.pane_id)
+                    .collect::<Vec<_>>();
+                let selected_peer_id = snapshot
+                    .selected_additional_pane_id
+                    .filter(|pane_id| peers.contains(pane_id))
+                    .or_else(|| {
+                        peers
+                            .get(snapshot.focused_secondary_index)
+                            .copied()
+                            .or_else(|| peers.first().copied())
+                    });
+                self.pane_states.preferred_other_pane_id = selected_peer_id;
                 self.pane_states.focused_id = if snapshot.focused_pane_is_secondary {
-                    self.pane_states.additional()[self.pane_states.focused_additional_index()]
-                        .layout_id
-                        .unwrap_or(2)
+                    selected_peer_id.unwrap_or(root_id)
                 } else {
-                    1
+                    root_id
                 };
             } else if !snapshot.pane_view_states.is_empty() {
                 self.pane_states.focused_id =
@@ -10997,17 +11005,26 @@ impl AppState {
                             .map_or(1, |pane| pane.pane_id)
                     };
             }
+            let root_id = self
+                .pane_states
+                .panes
+                .first()
+                .map(|pane| pane.pane_id)
+                .ok_or("session restoration requires a registered root pane")?;
             if snapshot.pane_view_states.is_empty()
-                && self.pane_states.focused_id != 1
+                && self.pane_states.focused_id != root_id
                 && self.focused_pane_shares_open_scene()
             {
-                let side_cursor = self.pane_states.additional()
-                    [self.pane_states.focused_additional_index()]
-                .cursor;
-                {
-                    let idx = self.pane_states.focused_additional_index();
-                    self.pane_states.additional_mut()[idx].cursor = self.cursor;
-                }
+                let focused_id = self.pane_states.focused_id;
+                let side_cursor = self
+                    .pane_states
+                    .get(focused_id)
+                    .ok_or("restored focused pane was not registered")?
+                    .cursor;
+                self.pane_states
+                    .get_mut(focused_id)
+                    .ok_or("restored focused pane was not registered")?
+                    .cursor = self.cursor;
                 self.cursor = (
                     side_cursor.0.min(self.editor.len().saturating_sub(1)),
                     side_cursor.1.min(grapheme_count(
@@ -56022,13 +56039,13 @@ mod tests {
         state
             .execute_legacy_palette_command(&format!("reference-scene {first}"))
             .unwrap();
-        state.pane_states.additional_mut()[0].scroll = 1;
-        state.pane_states.additional_mut()[0].cursor = (1, 3);
+        state.pane_states.get_mut(2).unwrap().scroll = 1;
+        state.pane_states.get_mut(2).unwrap().cursor = (1, 3);
         state
             .execute_legacy_palette_command(&format!("reference-scene {second}"))
             .unwrap();
-        state.pane_states.additional_mut()[1].scroll = 2;
-        state.pane_states.additional_mut()[1].cursor = (2, 4);
+        state.pane_states.get_mut(3).unwrap().scroll = 2;
+        state.pane_states.get_mut(3).unwrap().cursor = (2, 4);
         state.pane_states.get_mut(1).unwrap().pane_id = 17;
         state.pane_states.get_mut(2).unwrap().pane_id = 23;
         state.pane_states.get_mut(3).unwrap().pane_id = 31;
@@ -56075,6 +56092,69 @@ mod tests {
     }
 
     #[test]
+    fn legacy_reference_session_restores_focus_by_pane_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let manuscript = app.create_scene(chapter, "Manuscript", 0).unwrap();
+        let reference = app.create_scene(chapter, "Reference", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(manuscript).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer_id = state.pane_layout.as_ref().unwrap().panes()[1];
+        state.focus_manual_pane(peer_id);
+        state.open_scene(reference).unwrap();
+        state.cursor = (0, 4);
+        state.save_session().unwrap();
+
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        legacy["pane_view_states"] = serde_json::json!([]);
+        legacy["pane_layout"] = serde_json::Value::Null;
+        legacy["primary_pane_scene"] = serde_json::json!(manuscript.to_string());
+        legacy["primary_pane_workspace"] = serde_json::to_value(Workspace::Editor).unwrap();
+        legacy["primary_pane_cursor"] = serde_json::json!([0, 1]);
+        legacy["focused_pane_is_secondary"] = serde_json::json!(true);
+        legacy["focused_secondary_index"] = serde_json::json!(0);
+        legacy["selected_additional_pane_id"] = serde_json::json!(peer_id);
+        legacy["reference_sources"] = serde_json::json!([format!("scene:{reference}")]);
+        legacy["reference_scenes"] = serde_json::json!([reference.to_string()]);
+        legacy["reference_layout_ids"] = serde_json::json!([peer_id]);
+        legacy["reference_workspaces"] =
+            serde_json::json!([serde_json::to_value(Workspace::Editor).unwrap()]);
+        legacy["reference_cursors"] = serde_json::json!([[0, 4]]);
+        fs::write(state.session_path(), serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+
+        assert_eq!(reopened.pane_states.panes.len(), 2);
+        assert_eq!(reopened.pane_states.focused_id, peer_id);
+        assert_eq!(reopened.pane_states.preferred_other_pane_id, Some(peer_id));
+        assert_eq!(
+            reopened.pane_states.get(1).unwrap().scene_id,
+            Some(manuscript)
+        );
+        assert_eq!(
+            reopened.pane_states.get(peer_id).unwrap().scene_id,
+            Some(reference)
+        );
+        assert_eq!(reopened.pane_states.get(peer_id).unwrap().cursor, (0, 4));
+    }
+
+    #[test]
     fn selected_additional_pane_tracks_stable_identity_across_reorder_and_close() {
         let mut panes = PaneStates::default();
         let mut first = PaneState::primary();
@@ -56088,9 +56168,9 @@ mod tests {
         panes.push(first);
         panes.push(second);
 
-        assert!(panes.select_additional_index(1));
+        panes.preferred_other_pane_id = Some(3);
         assert_eq!(panes.preferred_other_pane_id, Some(3));
-        panes.additional_mut().swap(0, 1);
+        panes.panes.swap(1, 2);
         assert_eq!(panes.focused_id, 1);
         assert_eq!(panes.focused_additional_index(), 0);
         assert_eq!(
@@ -56283,7 +56363,7 @@ mod tests {
             .execute_legacy_palette_command(&format!("reference-scene {scene}"))
             .unwrap();
         assert!(state.pane_states.additional()[0].shared_scene);
-        state.pane_states.additional_mut()[0].cursor = (0, 1);
+        state.pane_states.get_mut(2).unwrap().cursor = (0, 1);
 
         state.toggle_reference_focus();
         assert_eq!(state.cursor, (0, 1));
@@ -56423,8 +56503,8 @@ mod tests {
         state.scroll = 2;
         state.cursor = (3, 0);
         state.pane_states.get_mut(1).unwrap().scroll = 3;
-        state.pane_states.additional_mut()[0].scroll = 14;
-        state.pane_states.additional_mut()[0].cursor = (14, 0);
+        state.pane_states.get_mut(2).unwrap().scroll = 14;
+        state.pane_states.get_mut(2).unwrap().cursor = (14, 0);
         state.toggle_reference_focus();
         handle(
             &mut state,
@@ -56694,9 +56774,9 @@ mod tests {
             "Second heading\nSECONDREFERENCE".into(),
         );
         state.focus_editor_pane();
-        state.pane_states.additional_mut()[0].scroll = 1;
-        state.pane_states.additional_mut()[1].scroll = 1;
-        let _ = state.pane_states.select_additional_index(1);
+        state.pane_states.get_mut(2).unwrap().scroll = 1;
+        state.pane_states.get_mut(3).unwrap().scroll = 1;
+        state.pane_states.preferred_other_pane_id = Some(3);
 
         let backend = ratatui::backend::TestBackend::new(80, 10);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -57905,7 +57985,7 @@ mod tests {
             .lines()
             .position(|line| line.contains("PUB004"))
             .unwrap();
-        state.pane_states.additional_mut()[0].scroll = diagnostic_row;
+        state.pane_states.get_mut(2).unwrap().scroll = diagnostic_row;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -57945,7 +58025,7 @@ mod tests {
             .lines()
             .position(|line| line.contains("STALE Warning PUB004"))
             .unwrap();
-        state.pane_states.additional_mut()[0].scroll = stale_row;
+        state.pane_states.get_mut(2).unwrap().scroll = stale_row;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),

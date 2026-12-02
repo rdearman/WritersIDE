@@ -312,10 +312,6 @@ impl PaneStates {
         self.panes.get(1..).unwrap_or_default()
     }
 
-    pub(super) fn additional_mut(&mut self) -> &mut [PaneState] {
-        self.panes.get_mut(1..).unwrap_or_default()
-    }
-
     pub(super) fn focused_additional_index(&self) -> usize {
         let root_id = self.panes.first().map_or(1, |pane| pane.pane_id);
         let target = if self.focused_id != root_id {
@@ -329,14 +325,6 @@ impl PaneStates {
             .iter()
             .position(|pane| pane.pane_id == target || pane.layout_id == Some(target))
             .unwrap_or(0)
-    }
-
-    pub(super) fn select_additional_index(&mut self, index: usize) -> bool {
-        let Some(pane) = self.additional().get(index) else {
-            return false;
-        };
-        self.preferred_other_pane_id = Some(pane.pane_id);
-        true
     }
 
     pub(super) fn push(&mut self, pane: PaneState) {
