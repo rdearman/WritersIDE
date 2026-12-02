@@ -140,16 +140,19 @@ impl DocumentBuffers {
         &self.active_id
     }
 
-    pub(super) fn activate(&mut self, id: impl Into<String>) {
+    pub(super) fn ensure_buffer(&mut self, id: impl Into<String>) {
         let id = id.into();
-        #[cfg(test)]
-        {
-            self.active_id = id.clone();
-        }
         let buffer = self.documents.entry(id.clone()).or_default();
         if id.starts_with("scratch-buffer:") {
             buffer.loaded = true;
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn activate(&mut self, id: impl Into<String>) {
+        let id = id.into();
+        self.active_id = id.clone();
+        self.ensure_buffer(id);
     }
 
     pub(super) fn seed_loaded_buffer(&mut self, id: impl Into<String>, lines: Vec<String>) {

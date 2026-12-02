@@ -13,8 +13,10 @@ action with an unrelated scratch buffer active.
 The production build no longer contains the global active-buffer dereference
 facade: `DocumentBuffers.active_id` and its `Deref`/`DerefMut` compatibility
 implementations are test-only, retained so regressions can deliberately make
-the old facade stale. Selected-text byte offsets now read the focused pane's
-registered buffer, and the challenge footer reads the challenge's buffer ID.
+the old facade stale. Production buffer setup now uses `ensure_buffer`; the
+legacy `activate` operation exists only in tests. Selected-text byte offsets
+now read the focused pane's registered buffer, and the challenge footer reads
+the challenge's buffer ID.
 
 The complete terminal suite passed: 510 unit tests, 3 author-workflow tests,
 and 101 production PTYs; 1 protected-corpus PTY was ignored because its

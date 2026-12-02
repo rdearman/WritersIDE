@@ -11316,7 +11316,7 @@ impl AppState {
                         }
                         self.editor.seed_loaded_buffer(buffer_key.clone(), lines);
                     }
-                    self.editor.activate(buffer_key);
+                    self.editor.ensure_buffer(buffer_key);
                     self.set_focused_assembly_draft_identity(Some(id));
                     self.set_focused_pane_source_key(format!("assembly-draft:{id}"));
                     let title = self.assembly_title(draft.assembly_id);
@@ -15197,7 +15197,7 @@ impl AppState {
                 buffer.redo_stack = source.redo_stack;
             }
         }
-        self.editor.activate(buffer_id.clone());
+        self.editor.ensure_buffer(buffer_id.clone());
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.workspace = Workspace::Editor;
             pane.source_key = buffer_id;
@@ -15220,7 +15220,7 @@ impl AppState {
         if let Some(buffer_id) = buffer_id {
             self.editor
                 .seed_loaded_buffer(buffer_id.clone(), vec![String::new()]);
-            self.editor.activate(buffer_id);
+            self.editor.ensure_buffer(buffer_id);
             self.cursor = (0, 0);
             self.editor_selection = None;
         }
@@ -15411,7 +15411,7 @@ impl AppState {
                 self.pane_states.preferred_other_pane_id = Some(identity);
             }
             if workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
-                self.editor.activate(source_key);
+                self.editor.ensure_buffer(source_key);
             }
         }
     }
@@ -15905,7 +15905,7 @@ impl AppState {
         }
 
         let focused_scratch = focused_scratch.ok_or("the focused buffer pane was not replaced")?;
-        self.editor.activate(focused_scratch);
+        self.editor.ensure_buffer(focused_scratch);
         self.editor
             .remove_buffer(&buffer_id)
             .ok_or("the buffer could not be retired after its panes switched to scratch buffers")?;
@@ -19074,7 +19074,7 @@ impl AppState {
                 self.editor
                     .seed_loaded_buffer(scratch_key.clone(), vec![String::new()]);
                 if pane_id == self.focused_pane_id() {
-                    self.editor.activate(scratch_key);
+                    self.editor.ensure_buffer(scratch_key);
                 }
             }
         }
@@ -19511,7 +19511,7 @@ impl AppState {
             .pane_states
             .get(self.pane_states.focused_id)
             .is_some_and(|pane| pane.source_key == buffer_key);
-        self.editor.activate(buffer_key.clone());
+        self.editor.ensure_buffer(buffer_key.clone());
         let (text, hash) = if same_live_document {
             let buffer = self
                 .editor
@@ -19900,7 +19900,7 @@ impl AppState {
             .pane_states
             .get(focused_identity)
             .is_some_and(|pane| pane.source_key == buffer_key);
-        self.editor.activate(buffer_key.clone());
+        self.editor.ensure_buffer(buffer_key.clone());
         let (text, hash) = if same_live_document {
             let buffer = self
                 .editor
@@ -19998,7 +19998,7 @@ impl AppState {
             }
             self.editor.seed_loaded_buffer(buffer_key.clone(), lines);
         }
-        self.editor.activate(buffer_key);
+        self.editor.ensure_buffer(buffer_key);
         self.cursor = (0, 0);
         self.scroll = 0;
         self.set_focused_assembly_draft_identity(Some(id));
@@ -24042,7 +24042,7 @@ impl AppState {
             pane.editor_selection = None;
             pane.narrowed_passage = None;
             pane.extra_cursors.clear();
-            self.editor.activate(id.to_owned());
+            self.editor.ensure_buffer(id.to_owned());
             self.set_focused_assembly_draft_identity(None);
             self.cursor = (0, 0);
             self.scroll = 0;
@@ -24119,7 +24119,7 @@ impl AppState {
                         pane.extra_cursors.clear();
                     }
                 }
-                self.editor.activate(scratch_key);
+                self.editor.ensure_buffer(scratch_key);
                 self.cursor = self
                     .pane_states
                     .get(focused_id)
@@ -25674,7 +25674,7 @@ impl AppState {
             let buffer_id = format!("challenge:{id}");
             self.editor
                 .seed_loaded_buffer(buffer_id.clone(), vec![String::new()]);
-            self.editor.activate(buffer_id.clone());
+            self.editor.ensure_buffer(buffer_id.clone());
             self.set_focused_pane_source_key(buffer_id.clone());
             if let Some(pane) = self.pane_states.get_mut(previous_pane_id) {
                 pane.workspace = Workspace::Editor;
@@ -31126,7 +31126,8 @@ impl AppState {
             challenge.destination_scene,
         )?;
         self.active_challenge = None;
-        self.editor.activate(challenge.previous_buffer_id.clone());
+        self.editor
+            .ensure_buffer(challenge.previous_buffer_id.clone());
         self.editor
             .remove_buffer(&challenge.buffer_id)
             .ok_or("challenge buffer could not be retired")?;
