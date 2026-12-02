@@ -308,10 +308,6 @@ impl PaneStates {
             .find(|pane| pane.layout_id == Some(layout_id))
     }
 
-    pub(super) fn pane_one_mut(&mut self) -> &mut PaneState {
-        self.get_mut(1).expect("pane 1 is always present")
-    }
-
     pub(super) fn additional(&self) -> &[PaneState] {
         self.panes.get(1..).unwrap_or_default()
     }

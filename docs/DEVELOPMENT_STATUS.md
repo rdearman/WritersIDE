@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## #79 session restoration now selects the saved root by stable identity
+
+New-format restoration no longer treats pane ID 1 as the root pane. It
+reuses the initial registered slot for the first saved pane identity/layout
+and reconstructs the remaining views from their identity-keyed snapshots.
+New session writes no longer populate the obsolete primary/reference arrays;
+those fields remain deserialize-only for older sessions. Removed the
+`pane_one_mut()` accessor and converted its remaining fixture callers to
+registry lookup.
+
+Verification: 37 restoration-related terminal unit tests pass; the
+non-primary root/named-layout restoration regression passes; the production
+search-to-outline PTY passes after correcting its setup to reach Outline using
+the visible View menu rather than expecting Escape to leave the editor.
+Warnings-denied Clippy, formatting and diff checks pass. The complete PTY
+suite was interrupted before completion, so full PTY regression status is
+pending; no user acceptance is claimed.
+
 ## #79 editor Outline bootstrap preserves the existing pane
 
 The editor-side Outline bootstrap now keeps the registered editor pane's

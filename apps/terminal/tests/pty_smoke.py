@@ -3833,13 +3833,7 @@ def main():
             return
 
         if search_outline_restore:
-            for _ in range(3):
-                if wait_for_workspace_title("Outline", timeout=0.2):
-                    break
-                os.write(master, b"\x1b")
-                read_for(0.2)
-            if not wait_for_workspace_title("Outline", timeout=1.0):
-                raise AssertionError("could not focus the manuscript outline before searching")
+            show_outline_tree_presentation()
             os.write(master, b"/needle\r")  # quick search narrows the result view
             if not wait_for_screen_fragments((b"1 search result",), timeout=5.0):
                 raise AssertionError(
