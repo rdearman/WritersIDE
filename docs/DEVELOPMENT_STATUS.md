@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 multi-cursor commands target the focused buffer
+
+Multi-cursor insertion and multi-selection replacement now read, preview, and
+mutate the focused registered buffer by stable identity. Replacement previews
+expire when their captured buffer changes or focus moves to another document;
+dirty state, undo, and narrowing updates stay with the target buffer/view.
+Regressions deliberately leave an unrelated dirty scratch buffer active in the
+compatibility facade and verify that it remains unchanged. Formatting,
+warnings-denied Clippy, and all 482 terminal unit tests passed (270.33s).
+
 ## Alpha UAT 76 — PTY failure follow-up and release evidence
 
 The five failures from the preceding full terminal run are resolved. Move To

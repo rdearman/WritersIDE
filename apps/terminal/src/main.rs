@@ -1757,8 +1757,7 @@ struct MacroPreview {
 
 #[derive(Clone, Debug)]
 struct MultiReplacePreview {
-    scene_id: Option<SceneId>,
-    content_unit_id: Option<story_core::ContentUnitId>,
+    buffer_id: String,
     source: String,
     proposed: String,
     ranges: Vec<std::ops::Range<usize>>,
@@ -24801,15 +24800,29 @@ impl AppState {
                 .split(',')
                 .map(str::parse::<usize>)
                 .collect::<Result<Vec<_>, _>>()?;
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered document buffer before inserting")?
+                .to_owned();
+            let original = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is not loaded")?
+                .lines()
+                .join("\n");
             self.push_undo();
-            let original = self.editor.join("\n");
             let updated = story_core::insert_at_anchors(&original, &anchors, text)?;
-            self.editor
-                .replace_active(updated.lines().map(str::to_owned).collect());
-            if self.editor.is_empty() {
-                self.editor.push(String::new());
+            let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
+            if lines.is_empty() {
+                lines.push(String::new());
             }
-            self.editor.dirty = true;
+            let buffer = self
+                .editor
+                .get_buffer_mut(&buffer_id)
+                .ok_or("focused document buffer is not loaded")?;
+            buffer.replace_lines(lines);
+            buffer.dirty = true;
+            self.update_narrowed_passage_with_text(&original, &updated);
             self.message = format!(
                 "Inserted at {} distinct UTF-8 cursor anchors",
                 anchors.iter().collect::<BTreeSet<_>>().len()
@@ -24824,7 +24837,16 @@ impl AppState {
             if needle.is_empty() {
                 return Err("multi-replace-matches needs non-empty search text".into());
             }
-            let source = self.editor.join("\n");
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered document buffer before replacing")?
+                .to_owned();
+            let source = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is not loaded")?
+                .lines()
+                .join("\n");
             let (narrow_start, narrow_end) = self.narrowed_passage.unwrap_or((0, source.len()));
             let ranges = source
                 .match_indices(needle)
@@ -24836,8 +24858,7 @@ impl AppState {
             }
             let proposed = story_core::replace_at_grapheme_ranges(&source, &ranges, replacement)?;
             self.multi_replace_preview = Some(MultiReplacePreview {
-                scene_id: self.focused_scene_id(),
-                content_unit_id: self.focused_content_unit_id(),
+                buffer_id,
                 source,
                 proposed,
                 ranges,
@@ -24861,7 +24882,16 @@ impl AppState {
                     Ok(start.parse::<usize>()?..end.parse::<usize>()?)
                 })
                 .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-            let original = self.editor.join("\n");
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered document buffer before replacing")?
+                .to_owned();
+            let original = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is not loaded")?
+                .lines()
+                .join("\n");
             if self.narrowed_passage.is_some_and(|(start, end)| {
                 ranges
                     .iter()
@@ -24873,8 +24903,7 @@ impl AppState {
             }
             let updated = story_core::replace_at_grapheme_ranges(&original, &ranges, replacement)?;
             self.multi_replace_preview = Some(MultiReplacePreview {
-                scene_id: self.focused_scene_id(),
-                content_unit_id: self.focused_content_unit_id(),
+                buffer_id,
                 source: original,
                 proposed: updated,
                 ranges: ranges.clone(),
@@ -30673,14 +30702,6 @@ impl AppState {
         };
         self.replace_editor_range(start, end, &transformed, label);
     }
-    fn update_narrowed_passage(&mut self, old_text: &str) {
-        let new_text = self
-            .focused_registered_buffer()
-            .map(|buffer| buffer.lines().join("\n"))
-            .unwrap_or_else(|| self.editor.join("\n"));
-        self.update_narrowed_passage_with_text(old_text, &new_text);
-    }
-
     fn update_narrowed_passage_with_text(&mut self, old_text: &str, new_text: &str) {
         let Some((start, end)) = self.narrowed_passage else {
             return;
@@ -45005,10 +45026,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         match k.code {
             KeyCode::Enter => {
                 s.multi_replace_preview = None;
-                let current = s.editor.join("\n");
-                if current != preview.source
-                    || s.focused_scene_id() != preview.scene_id
-                    || s.focused_content_unit_id() != preview.content_unit_id
+                let current = s
+                    .editor
+                    .get_buffer(&preview.buffer_id)
+                    .map(|buffer| buffer.lines().join("\n"));
+                if current.as_deref() != Some(preview.source.as_str())
+                    || s.focused_registered_buffer_identity() != Some(preview.buffer_id.as_str())
                 {
                     s.message =
                         "Multi-selection preview expired because the active document changed"
@@ -45017,9 +45040,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 if preview.proposed != preview.source {
                     let snapshot = if preview.ranges.len() > 1 {
-                        if s.editor.dirty {
+                        if s.editor
+                            .get_buffer(&preview.buffer_id)
+                            .is_some_and(|buffer| buffer.dirty)
+                        {
                             s.save()?;
-                            if s.editor.dirty {
+                            if s.editor
+                                .get_buffer(&preview.buffer_id)
+                                .is_some_and(|buffer| buffer.dirty)
+                            {
                                 s.message = "Multi-selection replacement cancelled because the source could not be saved safely".into();
                                 return Ok(false);
                             }
@@ -45030,18 +45059,26 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         None
                     };
                     s.push_undo();
-                    s.editor
-                        .replace_active(preview.proposed.lines().map(str::to_owned).collect());
-                    if s.editor.is_empty() {
-                        s.editor.push(String::new());
+                    let mut lines = preview
+                        .proposed
+                        .lines()
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>();
+                    if lines.is_empty() {
+                        lines.push(String::new());
                     }
+                    let buffer = s
+                        .editor
+                        .get_buffer_mut(&preview.buffer_id)
+                        .ok_or("multi-selection source buffer is not loaded")?;
+                    buffer.replace_lines(lines);
+                    buffer.dirty = true;
                     let first = preview.ranges.first().expect("preview has matches");
                     s.cursor =
                         editor_position_from_byte(&preview.proposed, first.start).unwrap_or((0, 0));
                     s.editor_selection = None;
                     s.extra_cursors.clear();
-                    s.editor.dirty = true;
-                    s.update_narrowed_passage(&preview.source);
+                    s.update_narrowed_passage_with_text(&preview.source, &preview.proposed);
                     s.message = format!(
                         "Applied {} exact match replacements as one undoable edit{}",
                         preview.ranges.len(),
@@ -53066,6 +53103,58 @@ mod tests {
     }
 
     #[test]
+    fn multi_cursor_insert_targets_focused_buffer_when_facade_is_stale() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "one two").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let scratch_id = "scratch-buffer:unrelated";
+        state
+            .editor
+            .seed_loaded_buffer(scratch_id, vec!["Scratch remains.".into()]);
+        state.editor.get_buffer_mut(scratch_id).unwrap().dirty = true;
+        state.editor.activate(scratch_id);
+
+        state.prompt = "multi-insert 0,7 !".into();
+        state.command().unwrap();
+
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "!one two!"
+        );
+        assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+        assert_eq!(
+            state.editor.get_buffer(scratch_id).unwrap().lines(),
+            ["Scratch remains."]
+        );
+        assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
+        assert_eq!(state.editor.active_id(), scratch_id);
+
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "one two"
+        );
+        assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
+        assert_eq!(state.editor.active_id(), scratch_id);
+    }
+
+    #[test]
     fn multi_selection_replace_is_grapheme_safe_undoable_and_scene_local() {
         let root = tempfile::tempdir().unwrap();
         let project_path = root.path().join("Book");
@@ -53136,15 +53225,37 @@ mod tests {
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let scratch_id = "scratch-buffer:unrelated";
         state
             .editor
-            .replace_active(vec!["🙂 cat, cat and e\u{301} cat".into()]);
-        state.editor.dirty = true;
-        let original = state.editor.join("\n");
+            .get_buffer_mut(&buffer_id)
+            .unwrap()
+            .replace_lines(vec!["🙂 cat, cat and e\u{301} cat".into()]);
+        state.editor.get_buffer_mut(&buffer_id).unwrap().dirty = true;
+        let original = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        state
+            .editor
+            .seed_loaded_buffer(scratch_id, vec!["Scratch remains.".into()]);
+        state.editor.get_buffer_mut(scratch_id).unwrap().dirty = true;
+        state.editor.activate(scratch_id);
 
         state.prompt = "multi-replace-matches cat => feline".into();
         state.command().unwrap();
-        assert_eq!(state.editor.join("\n"), original);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
         assert_eq!(
             state.multi_replace_preview.as_ref().unwrap().ranges.len(),
             3
@@ -53162,18 +53273,37 @@ mod tests {
         assert!(visible.contains("Current manuscript"));
         assert!(visible.contains("Proposed replacement"));
         assert!(visible.contains("feline"));
+        state.editor.activate(scratch_id);
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert!(state.multi_replace_preview.is_none());
-        assert_eq!(state.editor.join("\n"), original);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
 
         state.prompt = "multi-replace-matches cat => feline".into();
         state.command().unwrap();
+        state.editor.activate(scratch_id);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(state.editor, ["🙂 feline, feline and e\u{301} feline"]);
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().lines(),
+            ["🙂 feline, feline and e\u{301} feline"]
+        );
+        assert_eq!(
+            state.editor.get_buffer(scratch_id).unwrap().lines(),
+            ["Scratch remains."]
+        );
+        assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
+        assert_eq!(state.editor.active_id(), scratch_id);
         assert!(
             state
                 .app
@@ -53183,17 +53313,29 @@ mod tests {
                 .any(|commit| commit.subject == "Before simultaneous selection replacement")
         );
         state.undo_edit();
-        assert_eq!(state.editor.join("\n"), original);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
 
         state.prompt = "multi-replace-matches cat => feline".into();
         state.command().unwrap();
-        state.editor[0].push_str(" changed");
+        state.editor.activate(scratch_id);
+        state.editor.get_buffer_mut(&buffer_id).unwrap()[0].push_str(" changed");
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(state.editor, ["🙂 cat, cat and e\u{301} cat changed"]);
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().lines(),
+            ["🙂 cat, cat and e\u{301} cat changed"]
+        );
         assert!(state.message.contains("preview expired"));
     }
 
