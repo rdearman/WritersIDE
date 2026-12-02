@@ -12862,8 +12862,8 @@ impl AppState {
                         }
                     }
                     FileBrowserPurpose::NewProject => {
-                        if self.editor.dirty || self.active_challenge.is_some() {
-                            self.message = "Save or finish the active writing session before creating a project".into();
+                        if self.editor.has_dirty_buffers() || self.active_challenge.is_some() {
+                            self.message = "Save all manuscript buffers or finish the active writing session before creating a project".into();
                             self.file_browser = Some(browser);
                             return Ok(());
                         }
@@ -12946,10 +12946,8 @@ impl AppState {
                         }
                     }
                     FileBrowserPurpose::BackupProjectArchive => {
-                        self.save()?;
-                        if self.editor.dirty {
-                            self.message =
-                                "Backup not created: save the manuscript successfully first".into();
+                        if let Err(error) = self.save_all_for_project_operation("Project backup") {
+                            self.message = format!("Backup not created: {error}");
                             self.file_browser = Some(browser);
                             return Ok(());
                         }
@@ -13347,7 +13345,7 @@ impl AppState {
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.editor.has_dirty_buffers() {
-            return Err("save the current manuscript buffer before changing books".into());
+            return Err("save all manuscript buffers before changing books".into());
         }
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
@@ -13403,7 +13401,7 @@ impl AppState {
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.editor.has_dirty_buffers() {
-            return Err("save the current manuscript buffer before changing books".into());
+            return Err("save all manuscript buffers before changing books".into());
         }
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
@@ -15393,8 +15391,8 @@ impl AppState {
                 self.save_session()?;
                 return Ok(());
             }
-            if self.editor.dirty {
-                self.save()?;
+            if self.editor.has_dirty_buffers() {
+                self.save_all_for_project_operation("Tutorial restart")?;
                 if self.editor.dirty {
                     return Err("the focused pane could not retain its unsaved buffer".into());
                 }
@@ -19626,7 +19624,7 @@ impl AppState {
         }
     }
 
-    fn save_all_before_project_history_change(
+    fn save_all_for_project_operation(
         &mut self,
         operation: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -20170,8 +20168,8 @@ impl AppState {
                 progress.track
             });
         if let Some(progress) = progress {
-            if self.editor.dirty {
-                self.save()?;
+            if self.editor.has_dirty_buffers() {
+                self.save_all_for_project_operation("Leaving the tutorial")?;
             }
             let original = PathBuf::from(progress.return_project);
             if self.app.project_root().canonicalize()? != original.canonicalize()? {
@@ -20200,9 +20198,9 @@ impl AppState {
         demo_path: PathBuf,
         preferences_path: PathBuf,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
+        if self.editor.has_dirty_buffers() {
             return Err(
-                "save or resolve the current manuscript buffer before starting the tutorial".into(),
+                "save or resolve all manuscript buffers before starting the tutorial".into(),
             );
         }
         if self.active_challenge.is_some() {
@@ -21233,8 +21231,8 @@ impl AppState {
             return Some("Restore the scene before changing its manuscript data");
         }
         match spec.action {
-            CommandAction::NewProject if self.editor.dirty => {
-                Some("Save the manuscript buffer before creating a project")
+            CommandAction::NewProject if self.editor.has_dirty_buffers() => {
+                Some("Save all manuscript buffers before creating a project")
             }
             CommandAction::NewProject if self.active_challenge.is_some() => {
                 Some("Finish or quit the writing challenge before creating a project")
@@ -27045,7 +27043,7 @@ impl AppState {
                 if enabled { "enabled" } else { "disabled" }
             );
         } else if let Some(label) = cmd.strip_prefix("git-snapshot ") {
-            self.save_all_before_project_history_change("Git snapshot")?;
+            self.save_all_for_project_operation("Git snapshot")?;
             self.message = match self.app.git_snapshot(label)? {
                 Some(commit) => format!("Project snapshot created: {commit}"),
                 None => "No project changes; snapshot not created".into(),
@@ -27089,7 +27087,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-back-up REMOTE BRANCH".into());
             }
-            self.save_all_before_project_history_change("Git backup")?;
+            self.save_all_for_project_operation("Git backup")?;
             let commit = self.app.back_up_git_branch(remote, branch)?;
             self.message = format!("Backed up {branch} to {remote} at {commit}");
         } else if let Some(args) = cmd.strip_prefix("git-retrieve ") {
@@ -27099,7 +27097,7 @@ impl AppState {
             if parts.next().is_some() {
                 return Err("use git-retrieve REMOTE BRANCH".into());
             }
-            self.save_all_before_project_history_change("Remote retrieval")?;
+            self.save_all_for_project_operation("Remote retrieval")?;
             let commit = self.app.retrieve_git_branch(remote, branch)?;
             if let Some(scene) = self.focused_scene_id()
                 && self
@@ -27153,7 +27151,7 @@ impl AppState {
             if parts.next() != Some("--confirm") || parts.next().is_some() {
                 return Err("review git-restore-preview first, then pass --confirm".into());
             }
-            self.save_all_before_project_history_change("Full project restore")?;
+            self.save_all_for_project_operation("Full project restore")?;
             let current_preview = self.app.preview_git_restore(commit)?;
             let mut token_hasher = std::collections::hash_map::DefaultHasher::new();
             use std::hash::{Hash, Hasher};
@@ -27222,7 +27220,7 @@ impl AppState {
                     .ok_or("use git-restore-scene COMMIT SCENE-UUID")?
                     .parse()?,
             );
-            self.save_all_before_project_history_change("Scene restore")?;
+            self.save_all_for_project_operation("Scene restore")?;
             self.app.restore_scene_from_git(commit, scene)?;
             if self.focused_scene_id() == Some(scene) {
                 self.refresh_saved_scene_buffer(scene)?;
@@ -27244,7 +27242,7 @@ impl AppState {
                 .next()
                 .ok_or("use git-restore-scene-archived COMMIT SCENE-UUID")?;
             let scene = story_core::SceneId(parts.next().ok_or("missing scene UUID")?.parse()?);
-            self.save_all_before_project_history_change("Archived scene recovery")?;
+            self.save_all_for_project_operation("Archived scene recovery")?;
             self.app.restore_archived_scene_from_git(commit, scene)?;
             if self.focused_scene_id() == Some(scene) {
                 self.refresh_saved_scene_buffer(scene)?;
@@ -27281,7 +27279,7 @@ impl AppState {
                 .next()
                 .ok_or("missing destination position")?
                 .parse::<u32>()?;
-            self.save_all_before_project_history_change("Deleted scene recovery")?;
+            self.save_all_for_project_operation("Deleted scene recovery")?;
             let restored = self
                 .app
                 .restore_deleted_scene_as_new(commit, scene, chapter, position)?;
@@ -47835,6 +47833,56 @@ mod tests {
     }
 
     #[test]
+    fn new_project_preflight_checks_hidden_dirty_document_buffers() {
+        let root = tempfile::tempdir().unwrap();
+        let current_path = root.path().join("Current");
+        let mut current = WriterApp::create_project(&current_path, "Current").unwrap();
+        let chapter = current.create_chapter(None, "Chapter", 0).unwrap();
+        let first = current.create_scene(chapter, "First", 0).unwrap();
+        let second = current.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(current, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        let first_buffer = state
+            .editor
+            .get_buffer_mut(&format!("scene:{first}"))
+            .unwrap();
+        first_buffer.replace_lines(vec!["Unsaved first-scene text".to_owned()]);
+        first_buffer.dirty = true;
+        state.editor.activate(format!("scene:{second}"));
+        state
+            .start_file_browser(FileBrowserPurpose::NewProject)
+            .unwrap();
+        {
+            let browser = state.file_browser.as_mut().unwrap();
+            browser.name = "Must Not Be Created".into();
+            browser.new_project_book_type = Some(story_core::BookType::Fiction);
+            browser.focus = 5;
+        }
+
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+
+        assert_eq!(state.app.project_root(), current_path);
+        assert!(!state.temporary_project);
+        assert!(state.file_browser.is_some());
+        assert!(state.message.contains("Save all manuscript buffers"));
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{first}"))
+                .unwrap()
+                .dirty
+        );
+    }
+
+    #[test]
     fn opening_another_project_refuses_to_discard_a_dirty_buffer() {
         let current_root = tempfile::tempdir().unwrap();
         let target_root = tempfile::tempdir().unwrap();
@@ -47853,7 +47901,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.app.get_project().unwrap().title, "Current");
-        assert!(state.message.contains("save the current manuscript buffer"));
+        assert!(state.message.contains("save all manuscript buffers"));
     }
 
     #[test]

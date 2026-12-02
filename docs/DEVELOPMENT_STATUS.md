@@ -6194,7 +6194,7 @@ unresolved hidden dirty text blocks a snapshot, and single-scene/full-project
 restores preserve unrelated scratch content. These four tests, formatting and
 warnings-denied Clippy pass. The full terminal suite at the preceding
 checkpoint passed 456/456 (249.31s). A subsequent full run at fa1f92f is
-currently executing 458 tests; its result is pending. The follow-up
+passed 458/458 (280.06s). The follow-up
 scratch-detachment change also passes the full-project restore and scene-removal
 regressions, formatting, and warnings-denied Clippy.
 
@@ -6208,4 +6208,17 @@ selected-scene text blocks restoration and that a confirmed restore updates
 only the intended scene while preserving scratch text; it and existing full
 snapshot/hunk restoration tests pass. Formatting and terminal Clippy with
 warnings denied pass. The 458-test full suite noted above does not include this
-follow-up change.
+revision restore follow-up.
+
+## 1 December 2026 — project transitions account for every dirty buffer
+
+Creating a project, taking a project backup, entering or leaving the tutorial,
+and restarting it now guard or Save All across the complete buffer registry,
+not only the legacy active buffer. The project-history Save All helper is
+shared for these transitions and refuses to proceed when hidden dirty buffers
+remain unresolved. Added a regression that keeps a dirty first-scene buffer
+hidden behind a clean active second-scene buffer and verifies new-project
+creation does not switch projects or discard the edit. The new test and
+existing project creation/switching and tutorial workflow regressions pass;
+formatting and warnings-denied Clippy pass. These changes are not covered by
+the 458-test full run at fa1f92f.
