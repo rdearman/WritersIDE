@@ -20695,11 +20695,6 @@ impl AppState {
                             .into();
                     return Ok(false);
                 };
-                if self.editor.dirty && self.focused_scene_id() != Some(target.scene.id) {
-                    self.message =
-                        "Save your current tutorial text before restoring the lesson".into();
-                    return Ok(false);
-                }
                 if self.focused_scene_id() != Some(target.scene.id) {
                     self.open_scene(target.scene.id)?;
                 } else {
@@ -62909,6 +62904,53 @@ mod tests {
         state.run_find_panel_search().unwrap();
         assert_eq!(state.search_locations.len(), 1);
         assert_eq!(state.search_locations[0].0, second);
+    }
+
+    #[test]
+    fn tutorial_restores_target_scene_without_discarding_other_dirty_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "Saved lesson text.")
+                .unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Unsaved tutorial edit".into()]);
+        state.editor.dirty = true;
+
+        assert!(
+            state
+                .restore_tutorial_context(Some("write"), Some(&second.to_string()))
+                .unwrap()
+        );
+
+        assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{first}"))
+                .unwrap()
+                .join("\n"),
+            "Unsaved tutorial edit"
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{first}"))
+                .unwrap()
+                .dirty
+        );
+        assert_eq!(
+            state.app.load_scene_text(first).unwrap().0,
+            "Saved lesson text."
+        );
     }
 
     #[test]

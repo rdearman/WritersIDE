@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## #79 tutorial navigation preserves dirty scene buffers
+
+Restoring a tutorial writing lesson no longer blocks on a dirty different
+scene. The target lesson opens while the previous scene's keyed buffer remains
+dirty and its on-disk text is unchanged. The focused regression, warnings-
+denied Clippy, formatting, and diff checks passed; the earlier full-suite run
+predates this change, so complete regression verification remains pending.
+
 ## #79 grammar safety checks the target scene buffers
 
 Both Review-menu Grammar Check and scoped command routes now check keyed scene
