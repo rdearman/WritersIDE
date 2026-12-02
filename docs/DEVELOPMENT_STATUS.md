@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 Unicode review reads document buffers by identity
+
+Current-document and whole-manuscript Unicode inspection now read the focused
+scene or content-unit buffer by stable identity, including unsaved edits; they
+no longer read potentially unrelated text from the active-buffer compatibility
+facade. Existing external-file inspection remains read-only and continues to
+prefer the separately identified external snapshot. The regression deliberately
+keeps an unrelated scratch buffer active while checking the focused dirty scene
+through both scopes. The focused test passed, as did warnings-denied Clippy,
+formatting, and `git diff --check`. Production PTYs were not rerun.
+
 ## #79 snippet commands follow buffer identity
 
 Snippet preview and insertion now read and update the focused registered

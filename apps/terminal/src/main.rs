@@ -16066,12 +16066,17 @@ impl AppState {
                 let record = self.app.get_scene(scene)?;
                 let language = record.scene.effective_language_code(&project).to_owned();
                 let external = external_versions.get(&("scene".to_owned(), scene.to_string()));
+                let source_text = if let Some(external) = external {
+                    external.text.clone()
+                } else if let Some(buffer) = self.editor.get_buffer(&format!("scene:{scene}")) {
+                    buffer.lines().join("\n")
+                } else {
+                    self.app.load_scene_text(scene)?.0
+                };
                 UnicodeReviewDocument {
                     title: record.scene.title,
                     language,
-                    source_text: external
-                        .map(|version| version.text.clone())
-                        .unwrap_or_else(|| self.editor.join("\n")),
+                    source_text,
                     scene_id: Some(scene),
                     content_unit_id: None,
                 }
@@ -16079,14 +16084,20 @@ impl AppState {
                 let record = self.app.get_content_unit(unit)?;
                 let external =
                     external_versions.get(&("content-unit".to_owned(), unit.to_string()));
+                let source_text = if let Some(external) = external {
+                    external.text.clone()
+                } else if let Some(buffer) = self.editor.get_buffer(&format!("content-unit:{unit}"))
+                {
+                    buffer.lines().join("\n")
+                } else {
+                    self.app.load_content_unit_text(unit)?.0
+                };
                 UnicodeReviewDocument {
                     title: record.title,
                     language: record
                         .language_code
                         .unwrap_or_else(|| project.language_code.clone()),
-                    source_text: external
-                        .map(|version| version.text.clone())
-                        .unwrap_or_else(|| self.editor.join("\n")),
+                    source_text,
                     scene_id: None,
                     content_unit_id: Some(unit),
                 }
@@ -16154,7 +16165,10 @@ impl AppState {
             let source_text = if external.is_some() {
                 saved
             } else if self.focused_scene_id() == Some(scene.id) {
-                self.editor.join("\n")
+                self.editor
+                    .get_buffer(&format!("scene:{}", scene.id))
+                    .map(|buffer| buffer.lines().join("\n"))
+                    .unwrap_or(saved)
             } else {
                 saved
             };
@@ -16185,7 +16199,10 @@ impl AppState {
             let source_text = if external.is_some() {
                 saved
             } else if self.focused_content_unit_id() == Some(record.id) {
-                self.editor.join("\n")
+                self.editor
+                    .get_buffer(&format!("content-unit:{}", record.id))
+                    .map(|buffer| buffer.lines().join("\n"))
+                    .unwrap_or(saved)
             } else {
                 saved
             };
@@ -54812,6 +54829,40 @@ mod tests {
             .unwrap();
         assert_eq!(manuscript.len(), 2);
         assert_eq!(unicode_findings(&manuscript).len(), 2);
+
+        state.open_scene(first_scene).unwrap();
+        let scene_buffer_id = format!("scene:{first_scene}");
+        let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        scene_buffer.replace_lines(vec!["Unsaved\u{200B}focused prose.".into()]);
+        scene_buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unicode-review", vec!["Unrelated".into()]);
+        state.editor.activate("scratch-buffer:unicode-review");
+
+        let current = state
+            .unicode_inspection_documents(UnicodeInspectionScope::CurrentDocument)
+            .unwrap();
+        assert_eq!(current[0].source_text, "Unsaved\u{200B}focused prose.");
+        let manuscript = state
+            .unicode_inspection_documents(UnicodeInspectionScope::EntireManuscript)
+            .unwrap();
+        assert_eq!(
+            manuscript
+                .iter()
+                .find(|document| document.scene_id == Some(first_scene))
+                .unwrap()
+                .source_text,
+            "Unsaved\u{200B}focused prose."
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unicode-review")
+                .unwrap()
+                .lines(),
+            ["Unrelated"]
+        );
     }
 
     #[test]
