@@ -17850,11 +17850,6 @@ impl AppState {
         if dialog.restoring {
             self.app.restore_reading_document(dialog.id)?;
         } else {
-            if self.editor.dirty {
-                self.message =
-                    "Save or cancel the active manuscript edit before removing a reference".into();
-                return Ok(());
-            }
             self.app.remove_reading_document(dialog.id)?;
             if self.reading_document == Some(dialog.id) {
                 self.reading_document = None;
@@ -68517,12 +68512,22 @@ mod tests {
         fs::write(&source, "The observatory opens at midnight.").unwrap();
         let parsed = story_reading::import_reference(&source).unwrap();
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved manuscript text.")
+            .unwrap();
         let reading = app
             .import_reading_document(&parsed, source.to_str().unwrap())
             .unwrap();
         let copied_path = project.join(app.get_reading_document(reading).unwrap().relative_path);
         let original_bytes = fs::read(&source).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Unsaved manuscript edit".into()]);
+        state.editor.dirty = true;
         state.workspace = Workspace::Reading;
         state.selected = 0;
         state.reading_document = Some(reading);
@@ -68564,6 +68569,25 @@ mod tests {
         assert_eq!(state.app.list_removed_reading_documents().unwrap().len(), 1);
         assert!(copied_path.exists());
         assert_eq!(fs::read(&source).unwrap(), original_bytes);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "Unsaved manuscript edit"
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Saved manuscript text."
+        );
 
         state.open_menu_category(research_menu);
         state.menu.as_mut().unwrap().selected = state

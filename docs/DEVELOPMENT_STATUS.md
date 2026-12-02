@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## #79 reference-library changes preserve unsaved manuscript buffers
+
+Removing a reference no longer blocks on a dirty editor buffer because the
+library operation does not modify manuscript text. The menu-path regression
+now removes and restores a reference while scene prose is dirty, verifying
+that the prose stays in memory and unchanged on disk. The focused test,
+warnings-denied Clippy, formatting, and `git diff --check` passed; the full
+terminal regression suite is running separately.
+
 ## #79 single-pane focus resolves through registered identity
 
 The no-layout single-pane focus route now resolves the sole pane through its
