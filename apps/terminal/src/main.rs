@@ -15141,7 +15141,11 @@ impl AppState {
     }
     fn revision_scene_buffer_is_dirty(&self) -> bool {
         self.revision_scene
-            .and_then(|scene| self.editor.get_buffer(&format!("scene:{scene}")))
+            .is_some_and(|scene| self.scene_buffer_is_dirty(scene))
+    }
+    fn scene_buffer_is_dirty(&self, scene: SceneId) -> bool {
+        self.editor
+            .get_buffer(&format!("scene:{scene}"))
             .is_some_and(|buffer| buffer.dirty)
     }
     fn content_unit_buffer_is_dirty(&self, id: story_core::ContentUnitId) -> bool {
@@ -22069,13 +22073,13 @@ impl AppState {
                     }
                     if spec.id == "proofread.grammar-check" {
                         self.menu = None;
-                        if self.editor.dirty {
-                            return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
-                        }
                         let scene = self
                             .focused_scene_id()
                             .or_else(|| self.active_scene())
                             .ok_or("select a scene first")?;
+                        if self.scene_buffer_is_dirty(scene) {
+                            return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
+                        }
                         self.queue_manual_grammar_check(scene)?;
                         let title = self.app.get_scene(scene)?.scene.title;
                         self.message = format!(
@@ -70873,6 +70877,50 @@ mod tests {
             assert!(!rendered.contains("macro-record NAME"), "{width}x{height}");
         }
         assert!(state.app.get_scene(scene).is_ok());
+    }
+
+    #[test]
+    fn grammar_check_refuses_dirty_target_scene_when_buffer_facade_differs() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        app.set_project_language("en-GB").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "They are ready.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor.replace_active(vec!["They is ready.".into()]);
+        state.editor.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        let review_menu = MENU_CATEGORIES
+            .iter()
+            .position(|name| *name == "Review")
+            .unwrap();
+        state.open_menu_category(review_menu);
+        state.menu.as_mut().unwrap().selected = state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "proofread.grammar-check")
+            .unwrap();
+        let error = state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap_err();
+
+        assert!(error.to_string().contains("save the manuscript"));
+        assert!(state.grammar_worker.is_none());
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty
+        );
     }
 
     #[test]

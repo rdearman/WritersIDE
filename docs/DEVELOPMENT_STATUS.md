@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 grammar safety checks the target scene buffer
+
+The Review-menu Grammar Check guard now checks the keyed buffer for the scene
+it will analyze, not the active-buffer compatibility facade. Regression
+coverage gives the target scene unsaved edits while activating an unrelated
+clean scratch buffer and verifies that the check is still refused. Focused
+test, warnings-denied Clippy, formatting, and diff checks passed. The complete
+suite already running during this change does not include it; full regression
+verification remains pending.
+
 ## #79 reference-library changes preserve unsaved manuscript buffers
 
 Removing a reference no longer blocks on a dirty editor buffer because the
