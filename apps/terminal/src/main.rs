@@ -695,6 +695,10 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
 #[derive(Clone, Debug)]
 struct ActiveWritingChallenge {
     id: String,
+    buffer_id: String,
+    previous_buffer_id: String,
+    previous_pane_id: u64,
+    previous_pane_title: String,
     initial_words: u32,
     target_words: u32,
     duration_seconds: u32,
@@ -702,11 +706,8 @@ struct ActiveWritingChallenge {
     mode: String,
     last_activity: Instant,
     kamikaze_idle_seconds: u64,
-    previous_editor: Vec<String>,
     previous_cursor: (usize, usize),
-    previous_dirty: bool,
     previous_scene: Option<SceneId>,
-    previous_hash: String,
     previous_selection: Option<(usize, usize)>,
     previous_workspace: Workspace,
     grace_pauses_remaining: u8,
@@ -6341,6 +6342,7 @@ fn is_editable_buffer_key(key: &str) -> bool {
         || key.starts_with("content-unit:")
         || key.starts_with("assembly-draft:")
         || key.starts_with("scratch-buffer:")
+        || key.starts_with("challenge:")
 }
 
 fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
@@ -10046,7 +10048,37 @@ impl AppState {
         // Cursor, scroll and selection are owned directly by the focused pane.
         // Persist only document identity and pane-level workspace metadata.
         let focused_id = self.pane_states.focused_id;
-        let focused_scene = self.focused_scene_id();
+        let focused_scene = self
+            .active_challenge
+            .as_ref()
+            .and_then(|challenge| challenge.previous_scene)
+            .or_else(|| self.focused_scene_id());
+        let session_workspace = self
+            .active_challenge
+            .as_ref()
+            .map_or(self.workspace, |challenge| challenge.previous_workspace);
+        let editing_content_unit = self
+            .active_challenge
+            .as_ref()
+            .and_then(|challenge| {
+                challenge
+                    .previous_buffer_id
+                    .strip_prefix("content-unit:")
+                    .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+                    .map(story_core::ContentUnitId)
+            })
+            .or_else(|| self.focused_content_unit_id());
+        let session_assembly_draft = self
+            .active_challenge
+            .as_ref()
+            .and_then(|challenge| {
+                challenge
+                    .previous_buffer_id
+                    .strip_prefix("assembly-draft:")
+                    .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+                    .map(story_core::AssemblyDraftId)
+            })
+            .or_else(|| self.focused_assembly_draft_id());
         let selected = self.selected;
         if self.workspace == Workspace::Editor
             && let Some(pane) = self.pane_states.get_mut(focused_id)
@@ -10089,10 +10121,10 @@ impl AppState {
             infer_narrowed_node(&self.scenes, &all_scenes, &self.app)?.map(|node| node.to_string())
         };
         let snapshot = SessionSnapshot {
-            workspace: self.workspace.title().to_owned(),
+            workspace: session_workspace.title().to_owned(),
             selected_scene: self.active_scene().map(|id| id.to_string()),
-            editing_scene: self.focused_scene_id().map(|id| id.to_string()),
-            editing_content_unit: self.focused_content_unit_id().map(|id| id.to_string()),
+            editing_scene: focused_scene.map(|id| id.to_string()),
+            editing_content_unit: editing_content_unit.map(|id| id.to_string()),
             primary_pane_scene: None,
             primary_pane_content_unit: None,
             primary_pane_cursor: (0, 0),
@@ -10112,7 +10144,7 @@ impl AppState {
             editor_focus_mode: self.editor_focus_mode,
             horizontal_split_ratio: self.horizontal_split_ratio,
             vertical_split_ratio: self.vertical_split_ratio,
-            assembly_draft: self.focused_assembly_draft_id().map(|id| id.to_string()),
+            assembly_draft: session_assembly_draft.map(|id| id.to_string()),
             planning_board_id: self.planning_board_id.map(|id| id.to_string()),
             planning_board_view: self.planning_board_view.clone(),
             collapsed_outline_nodes: self
@@ -10144,12 +10176,24 @@ impl AppState {
                 .iter()
                 .map(|pane| {
                     let focused = pane.pane_id == self.pane_states.focused_id;
+                    let challenge_context = self
+                        .active_challenge
+                        .as_ref()
+                        .filter(|challenge| challenge.previous_pane_id == pane.pane_id);
+                    let source_key = challenge_context.map_or_else(
+                        || pane.source_key.clone(),
+                        |challenge| challenge.previous_buffer_id.clone(),
+                    );
+                    let scene_id = challenge_context
+                        .and_then(|challenge| challenge.previous_scene)
+                        .or(pane.scene_id);
                     PaneViewSnapshot {
                         pane_id: pane.pane_id,
                         layout_id: pane.layout_id,
-                        source_key: pane.source_key.clone(),
-                        scene_id: pane.scene_id.map(|id| id.to_string()),
-                        workspace: pane.workspace,
+                        source_key,
+                        scene_id: scene_id.map(|id| id.to_string()),
+                        workspace: challenge_context
+                            .map_or(pane.workspace, |challenge| challenge.previous_workspace),
                         selected: if focused {
                             self.selected
                         } else {
@@ -10160,13 +10204,21 @@ impl AppState {
                         } else {
                             pane.selection_key.clone()
                         },
-                        cursor: if focused { self.cursor } else { pane.cursor },
+                        cursor: challenge_context.map_or_else(
+                            || if focused { self.cursor } else { pane.cursor },
+                            |challenge| challenge.previous_cursor,
+                        ),
                         scroll: if focused { self.scroll } else { pane.scroll },
-                        editor_selection: if focused {
-                            self.editor_selection
-                        } else {
-                            pane.editor_selection
-                        },
+                        editor_selection: challenge_context.map_or_else(
+                            || {
+                                if focused {
+                                    self.editor_selection
+                                } else {
+                                    pane.editor_selection
+                                }
+                            },
+                            |challenge| challenge.previous_selection,
+                        ),
                         narrowed_passage: if focused {
                             self.narrowed_passage
                         } else {
@@ -13905,7 +13957,13 @@ impl AppState {
         Ok(total.min(u64::from(u32::MAX)) as u32)
     }
     fn count_words_for_project(&self, text: &str) -> u32 {
-        self.count_words_for_scene(text, self.focused_scene_id())
+        self.count_words_for_scene(
+            text,
+            self.active_challenge
+                .as_ref()
+                .and_then(|challenge| challenge.previous_scene)
+                .or_else(|| self.focused_scene_id()),
+        )
     }
     fn count_words_for_scene(&self, text: &str, scene_id: Option<SceneId>) -> u32 {
         story_core::count_words_with_policy(text, self.word_count_policy_for_scene(scene_id))
@@ -14899,6 +14957,7 @@ impl AppState {
         }
     }
 
+    #[cfg(test)]
     fn set_focused_scene_identity(&mut self, scene_id: SceneId) {
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.workspace = Workspace::Editor;
@@ -14996,6 +15055,7 @@ impl AppState {
                         || identity.starts_with("scene:")
                         || identity.starts_with("content-unit:")
                         || identity.starts_with("scratch-buffer:")
+                        || identity.starts_with("challenge:")
                 })
     }
     fn focused_external_text_pane(&self) -> Option<&PaneState> {
@@ -15257,6 +15317,9 @@ impl AppState {
         &mut self,
         orientation: pane_layout::Orientation,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err("finish the active writing challenge before splitting a pane".into());
+        }
         if let Some(restored) = self.restore_pane_layout.take() {
             self.pane_layout = Some(restored);
         }
@@ -15409,6 +15472,9 @@ impl AppState {
         Ok(())
     }
     fn close_focused_window(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err("finish the active writing challenge before closing a pane".into());
+        }
         let Some(mut layout) = self.pane_layout.clone() else {
             let closing = self.pane_states.focused_id;
             if self.pane_states.panes.len() <= 1 {
@@ -16816,6 +16882,10 @@ impl AppState {
             .get(previous_pane)
             .and_then(|pane| pane.layout_id)
             .unwrap_or(previous_pane);
+        if self.active_challenge.is_some() && previous_layout_id != pane_id {
+            self.message = "Finish the active writing challenge before changing panes".into();
+            return false;
+        }
         if previous_layout_id != pane_id {
             let selection_key =
                 is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
@@ -18920,6 +18990,9 @@ impl AppState {
         self.open_content_unit(body)
     }
     fn open_scene(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err("finish the active writing challenge before opening another scene".into());
+        }
         let buffer_key = format!("scene:{id}");
         let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
         let pane_keeps_view_state = self
@@ -19311,6 +19384,12 @@ impl AppState {
         &mut self,
         id: story_core::ContentUnitId,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err(
+                "finish the active writing challenge before opening other manuscript content"
+                    .into(),
+            );
+        }
         let buffer_key = format!("content-unit:{id}");
         let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
         let focused_identity = focused_layout_pane
@@ -19409,6 +19488,9 @@ impl AppState {
         &mut self,
         id: story_core::AssemblyDraftId,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err("finish the active writing challenge before opening an assembly".into());
+        }
         if self.editor.dirty {
             self.message = "Save the current editor buffer before opening an assembly".into();
             return Ok(());
@@ -19730,7 +19812,11 @@ impl AppState {
         let draft = ChallengeDraftFile {
             version: 1,
             challenge_id: challenge.id.clone(),
-            text: self.editor.join("\n"),
+            text: self
+                .editor
+                .get_buffer(&challenge.buffer_id)
+                .ok_or("challenge buffer is not loaded")?
+                .join("\n"),
             target_words: challenge.target_words,
             mode: challenge.mode.clone(),
             duration_seconds: challenge.duration_seconds,
@@ -19750,6 +19836,10 @@ impl AppState {
         Ok(())
     }
     fn switch(&mut self, w: Workspace) {
+        if self.active_challenge.is_some() && w != Workspace::Editor {
+            self.message = "Finish the active writing challenge before changing workspace".into();
+            return;
+        }
         if self.workspace != w {
             let previous = self.workspace;
             if w == Workspace::Outline
@@ -22787,6 +22877,9 @@ impl AppState {
         &mut self,
         workspace: Workspace,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err("finish the active writing challenge before changing views".into());
+        }
         if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
@@ -24272,11 +24365,21 @@ impl AppState {
             if self.active_challenge.is_some() {
                 return Err("finish the current challenge before starting another".into());
             }
-            if self.editor.dirty {
+            if self.focused_pane_buffer_is_dirty() {
                 return Err(
                     "save existing manuscript edits before starting an isolated challenge".into(),
                 );
             }
+            let previous_buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("challenge needs a registered editor buffer")?
+                .to_owned();
+            let previous_pane_id = self.focused_pane_id();
+            let previous_pane_title = self
+                .pane_states
+                .get(previous_pane_id)
+                .map(|pane| pane.title.clone())
+                .ok_or("challenge pane is not registered")?;
             let challenge_config = load_challenge_config(self.app.project_root())?;
             if let Some(scene) = destination_scene {
                 self.app.load_scene_text(scene)?;
@@ -24289,19 +24392,29 @@ impl AppState {
                 self.app
                     .create_snapshot(scene, &format!("Before {} word challenge", target))?;
             }
-            let id = self.app.start_writing_challenge(target, seconds, &mode)?;
-            let previous_editor = self.editor.to_vec();
-            self.editor.replace_active(vec![String::new()]);
             let previous_cursor = self.cursor;
-            let previous_dirty = self.editor.dirty;
             let previous_scene = self.focused_scene_id();
-            let previous_hash = self.editor.saved_hash.clone();
             let previous_selection = self.editor_selection;
             let previous_workspace = self.workspace;
+            let id = self.app.start_writing_challenge(target, seconds, &mode)?;
+            let buffer_id = format!("challenge:{id}");
+            self.editor
+                .seed_loaded_buffer(buffer_id.clone(), vec![String::new()]);
+            self.editor.activate(buffer_id.clone());
+            self.set_focused_pane_source_key(buffer_id.clone());
+            if let Some(pane) = self.pane_states.get_mut(previous_pane_id) {
+                pane.workspace = Workspace::Editor;
+                pane.scene_id = None;
+                pane.title = "Writing Challenge".into();
+            }
             let initial_words = 0;
             let now = Instant::now();
             self.active_challenge = Some(ActiveWritingChallenge {
                 id,
+                buffer_id,
+                previous_buffer_id,
+                previous_pane_id,
+                previous_pane_title,
                 initial_words,
                 target_words: target,
                 duration_seconds: seconds,
@@ -24309,11 +24422,8 @@ impl AppState {
                 mode: mode.clone(),
                 last_activity: now,
                 kamikaze_idle_seconds: challenge_config.kamikaze_idle_seconds,
-                previous_editor,
                 previous_cursor,
-                previous_dirty,
                 previous_scene,
-                previous_hash,
                 previous_selection,
                 previous_workspace,
                 grace_pauses_remaining: challenge_config.grace_pauses,
@@ -29589,7 +29699,12 @@ impl AppState {
             .active_challenge
             .clone()
             .ok_or("no active writing challenge")?;
-        let current = self.count_words_for_project(&self.editor.join("\n"));
+        let challenge_text = self
+            .editor
+            .get_buffer(&challenge.buffer_id)
+            .ok_or("challenge buffer is not loaded")?
+            .join("\n");
+        let current = self.count_words_for_project(&challenge_text);
         let written = current.saturating_sub(challenge.initial_words);
         self.persist_challenge_draft()?;
         let outcome = if written >= challenge.target_words {
@@ -29606,17 +29721,20 @@ impl AppState {
             challenge.destination_scene,
         )?;
         self.active_challenge = None;
-        self.editor.replace_active(challenge.previous_editor);
-        self.cursor = challenge.previous_cursor;
-        self.editor.dirty = challenge.previous_dirty;
-        if let Some(scene) = challenge.previous_scene {
-            self.set_focused_scene_identity(scene);
+        self.editor.activate(challenge.previous_buffer_id.clone());
+        self.editor
+            .remove_buffer(&challenge.buffer_id)
+            .ok_or("challenge buffer could not be retired")?;
+        if let Some(pane) = self.pane_states.get_mut(challenge.previous_pane_id) {
+            pane.source_key = challenge.previous_buffer_id;
+            pane.scene_id = challenge.previous_scene;
+            pane.workspace = challenge.previous_workspace;
+            pane.title = challenge.previous_pane_title;
         }
-        self.editor.saved_hash = challenge.previous_hash;
+        self.pane_states.focused_id = challenge.previous_pane_id;
+        self.cursor = challenge.previous_cursor;
         self.editor_selection = challenge.previous_selection;
         self.workspace = challenge.previous_workspace;
-        self.editor.undo_stack.clear();
-        self.editor.redo_stack.clear();
         let success = outcome == "success";
         let seconds_remaining = challenge
             .deadline
@@ -29760,7 +29878,7 @@ impl AppState {
         if self.workspace != Workspace::Editor
             || self.mode.is_some()
             || self.menu.is_some()
-            || !self.pane_states.focused_is_root()
+            || self.pane_states.focused_id != challenge.previous_pane_id
         {
             self.active_challenge
                 .as_mut()
@@ -29803,11 +29921,11 @@ impl AppState {
             return Ok(false);
         }
         let before = self.editor.join("\n");
-        let after = remove_last_words(
-            &before,
-            deleted,
-            self.word_count_policy_for_scene(self.focused_scene_id()),
-        );
+        let scene_id = self
+            .active_challenge
+            .as_ref()
+            .and_then(|challenge| challenge.previous_scene);
+        let after = remove_last_words(&before, deleted, self.word_count_policy_for_scene(scene_id));
         if after != before {
             let before_count = self.count_words_for_project(&before);
             let after_count = self.count_words_for_project(&after);
@@ -51248,13 +51366,63 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(project, default_bindings());
         state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let challenge_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(challenge_pane));
+        state.open_scene(scene).unwrap();
+        let scene_buffer_id = format!("scene:{scene}");
+        let original_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap().clone();
         state.prompt = format!("challenge-start 10 60 steady scene={scene}");
         state.command().unwrap();
         assert_eq!(state.active_challenge.as_ref().unwrap().mode, "steady");
+        let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+        assert_eq!(
+            state.focused_registered_buffer_identity(),
+            Some(challenge_buffer_id.as_str())
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer_id).unwrap().lines(),
+            original_buffer.lines()
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer_id)
+                .unwrap()
+                .saved_hash,
+            original_buffer.saved_hash
+        );
+        state.save_session().unwrap();
+        let session: SessionSnapshot =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert_eq!(
+            session
+                .pane_view_states
+                .iter()
+                .find(|pane| pane.pane_id == challenge_pane)
+                .unwrap()
+                .source_key,
+            scene_buffer_id
+        );
+        assert!(!state.focus_manual_pane(1));
+        assert!(state.close_focused_window().is_err());
+        assert_eq!(state.focused_pane_id(), challenge_pane);
         state.editor[0] = "three four".into();
         state.prompt = "challenge-finish".into();
         state.command().unwrap();
         assert_eq!(state.editor[0], "existing manuscript prose");
+        assert!(state.editor.get_buffer(&challenge_buffer_id).is_none());
+        let restored_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
+        assert_eq!(restored_buffer.lines(), original_buffer.lines());
+        assert_eq!(restored_buffer.saved_hash, original_buffer.saved_hash);
+        assert_eq!(restored_buffer.dirty, original_buffer.dirty);
+        assert_eq!(
+            restored_buffer.undo_stack.len(),
+            original_buffer.undo_stack.len()
+        );
+        assert_eq!(state.focused_pane_id(), challenge_pane);
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             "existing manuscript prose"

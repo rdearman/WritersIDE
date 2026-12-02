@@ -1,5 +1,24 @@
 # Writer's IDE Development Status
 
+## #79 writing challenges use a separate registered buffer
+
+Starting a writing challenge now creates a stable `challenge:<id>` buffer
+instead of replacing the active manuscript buffer's text, hash, dirty flag and
+undo history. The focused pane temporarily points to the challenge buffer;
+finishing or timing out restores the previous pane/document identity and
+removes the challenge buffer. Session snapshots retain the prior document
+identity, while challenge text continues through the existing recovery-draft
+checkpoint. Pane, workspace, document-open and close transitions are blocked
+until the challenge ends.
+
+The challenge regression now starts from a non-root pane, verifies the
+manuscript buffer remains unchanged and that session state refers to the
+original document, rejects focus/close transitions during the challenge, then
+confirms finish restores the buffer and undo state. Challenge recovery and
+success/quit tests pass. The terminal suite passed 469/469 (280.69s), with
+formatting and warnings-denied Clippy passing. Human acceptance remains
+pending; #79 remains open.
+
 ## #79 closing a pane no longer saves its document buffers
 
 Closing a pane now removes only that view; it no longer runs registry-wide

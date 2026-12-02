@@ -126,6 +126,13 @@ impl DocumentBuffers {
         self.documents.get_mut(id).filter(|buffer| buffer.loaded)
     }
 
+    pub(super) fn remove_buffer(&mut self, id: &str) -> Option<DocumentBuffer> {
+        if self.active_id == id {
+            return None;
+        }
+        self.documents.remove(id)
+    }
+
     pub(super) fn dirty_manuscript_buffers(&self) -> Vec<(String, Vec<String>, String)> {
         self.documents
             .iter()
