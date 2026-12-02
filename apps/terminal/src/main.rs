@@ -31068,10 +31068,19 @@ impl AppState {
             })
     }
     fn ensure_editor_cursor_visible(&mut self) {
-        if self.workspace != Workspace::Editor || self.editor.is_empty() {
+        let buffer_id = self.editor.active_id().to_owned();
+        self.ensure_editor_cursor_visible_for_buffer(&buffer_id);
+    }
+    fn ensure_editor_cursor_visible_for_buffer(&mut self, buffer_id: &str) {
+        if self.workspace != Workspace::Editor
+            || self
+                .editor
+                .get_buffer(buffer_id)
+                .is_none_or(|buffer| buffer.is_empty())
+        {
             return;
         }
-        self.update_editor_scroll_to_cursor();
+        self.update_editor_scroll_to_cursor_for_buffer(buffer_id);
     }
     /// Keep a manuscript pane following a result while another pane retains
     /// focus (for example, when Spell Check selects an occurrence).
@@ -31081,24 +31090,39 @@ impl AppState {
         }
     }
     fn update_editor_scroll_to_cursor(&mut self) {
+        let buffer_id = self.editor.active_id().to_owned();
+        self.update_editor_scroll_to_cursor_for_buffer(&buffer_id);
+    }
+    fn update_editor_scroll_to_cursor_for_buffer(&mut self, buffer_id: &str) {
         let width = self.editor_viewport_width.max(1);
         let visible_height = self.editor_viewport_height.max(1);
-        let cursor_row = self.cursor.0.min(self.editor.len().saturating_sub(1));
-        let mut display_row = 0usize;
-        for line in self.editor.iter().take(cursor_row) {
-            let cells = 2usize.saturating_add(UnicodeWidthStr::width(line.as_str()));
-            display_row = display_row.saturating_add(cells.div_ceil(width).max(1));
-        }
-        let line = &self.editor[cursor_row];
-        let prefix: String = line.graphemes(true).take(self.cursor.1).collect();
-        let cursor_cells = 2usize.saturating_add(UnicodeWidthStr::width(prefix.as_str()));
-        display_row = display_row.saturating_add(cursor_cells / width);
+        let cursor = self.cursor;
+        let current_scroll = self.scroll;
+        let scroll = {
+            let lines = self
+                .editor
+                .get_buffer(buffer_id)
+                .expect("cursor visibility requires a loaded document buffer");
+            let cursor_row = cursor.0.min(lines.len().saturating_sub(1));
+            let mut display_row = 0usize;
+            for line in lines.iter().take(cursor_row) {
+                let cells = 2usize.saturating_add(UnicodeWidthStr::width(line.as_str()));
+                display_row = display_row.saturating_add(cells.div_ceil(width).max(1));
+            }
+            let line = &lines[cursor_row];
+            let prefix: String = line.graphemes(true).take(cursor.1).collect();
+            let cursor_cells = 2usize.saturating_add(UnicodeWidthStr::width(prefix.as_str()));
+            display_row = display_row.saturating_add(cursor_cells / width);
 
-        if display_row < self.scroll {
-            self.scroll = display_row;
-        } else if display_row >= self.scroll.saturating_add(visible_height) {
-            self.scroll = display_row.saturating_add(1).saturating_sub(visible_height);
-        }
+            if display_row < current_scroll {
+                display_row
+            } else if display_row >= current_scroll.saturating_add(visible_height) {
+                display_row.saturating_add(1).saturating_sub(visible_height)
+            } else {
+                current_scroll
+            }
+        };
+        self.scroll = scroll;
     }
     fn delete_selection(&mut self) -> bool {
         let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() else {
@@ -31483,7 +31507,7 @@ impl AppState {
         self.extra_cursors = extra_cursors;
         self.narrowed_passage = narrowed_passage;
 
-        self.ensure_editor_cursor_visible();
+        self.ensure_editor_cursor_visible_for_buffer(buffer_id);
         let cursor = self.cursor;
         let editor_selection = self.editor_selection;
         let narrowed_passage = self.narrowed_passage;
