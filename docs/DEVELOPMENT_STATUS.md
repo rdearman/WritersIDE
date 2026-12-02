@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 77 package
+
+The isolated offline release package was built from commit
+`0619ad001aac6970afde2a2579b2c149becfc2c1` and checksum-verified at
+`test-builds/alpha-uat-77-0619ad0`. Launch with
+`test-builds/alpha-uat-77-0619ad0/run.sh`. The launcher argument-forwarding
+smoke, two generated sample-project database checks, and production PTY
+chooser/open/clean-quit smoke passed. This package predates the later
+test-and-documentation-only commit `70a29f1`; it includes the custom metadata
+authoring and publication privacy changes. It is an intermediate UAT artifact,
+not evidence of Beta readiness or human acceptance; the remaining #68 and #79
+work is still open.
+
 ## #79 focused-buffer routing and shared-pane rendering checkpoint
 
 The remaining editor, navigation, and recovery paths in this increment now
