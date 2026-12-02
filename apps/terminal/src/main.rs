@@ -1382,6 +1382,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
         "window.move-reference-earlier",
         "window.move-reference-later",
         "window.close",
+        "window.close-buffer",
+        "window.close-buffer-and-pane",
         "window.only",
         "window.return-to-writing",
         "window.maximize",
@@ -2188,6 +2190,7 @@ enum CommandAction {
     WindowPrefix,
     WindowFocusNext(bool),
     WindowClose,
+    WindowCloseBuffer(bool),
     WindowOnly,
     WriteSelectedChapter,
     CreateSection,
@@ -4893,11 +4896,25 @@ fn command_registry() -> Vec<CommandSpec> {
             9,
         ),
         window_command(
+            "window.close-buffer",
+            "Close Buffer",
+            "Close the focused document buffer without closing its pane",
+            CommandAction::WindowCloseBuffer(false),
+            10,
+        ),
+        window_command(
+            "window.close-buffer-and-pane",
+            "Close Buffer and Pane",
+            "Close the focused document buffer and its pane",
+            CommandAction::WindowCloseBuffer(true),
+            11,
+        ),
+        window_command(
             "window.only",
             "Single View",
             "Keep the focused view and close the other panes",
             CommandAction::WindowOnly,
-            10,
+            12,
         ),
         legacy_command(
             "window.return-to-writing",
@@ -5881,6 +5898,7 @@ fn is_global_pane_command(command: CommandSpec) -> bool {
             | CommandAction::WindowResize(_)
             | CommandAction::WindowFocusNext(_)
             | CommandAction::WindowClose
+            | CommandAction::WindowCloseBuffer(_)
             | CommandAction::WindowOnly
     ) || command.id == "window.maximize"
 }
@@ -15716,6 +15734,131 @@ impl AppState {
         self.save_session()?;
         Ok(())
     }
+    fn begin_close_buffer(&mut self, close_pane: bool) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            self.message = "Finish the active writing challenge before closing its buffer".into();
+            return Ok(());
+        }
+        let Some(pane) = self.pane_states.get(self.pane_states.focused_id) else {
+            return Err("the focused pane is no longer registered".into());
+        };
+        if pane.workspace != Workspace::Editor {
+            self.message = "Focus an editor buffer before closing a buffer".into();
+            return Ok(());
+        }
+        let Some(buffer) = self.editor.get_buffer(&pane.source_key) else {
+            return Err("the focused editor buffer is not loaded".into());
+        };
+        if buffer.dirty {
+            let can_save = pane.source_key.starts_with("scene:")
+                || pane.source_key.starts_with("content-unit:");
+            self.mode = Some(if close_pane { 'C' } else { 'B' });
+            self.prompt = if can_save && close_pane {
+                "Save Buffer and Close Pane (s) · Discard Buffer and Close Pane (d) · Cancel (Esc)"
+                    .into()
+            } else if can_save {
+                "Save Buffer and Close (s) · Discard Buffer and Close (d) · Cancel (Esc)".into()
+            } else if close_pane {
+                "Discard Buffer and Close Pane (d) · Cancel (Esc)".into()
+            } else {
+                "Discard Buffer and Close (d) · Cancel (Esc)".into()
+            };
+            self.message =
+                "This buffer has unsaved edits. Closing it affects every pane displaying it."
+                    .into();
+            return Ok(());
+        }
+        self.finish_close_buffer(close_pane, false)
+    }
+
+    fn finish_close_buffer(
+        &mut self,
+        close_pane: bool,
+        discard_dirty: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let focused_pane_id = self.pane_states.focused_id;
+        let focused = self
+            .pane_states
+            .get(focused_pane_id)
+            .ok_or("the focused pane is no longer registered")?;
+        if focused.workspace != Workspace::Editor {
+            return Err("focus an editor buffer before closing a buffer".into());
+        }
+        let buffer_id = focused.source_key.clone();
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("the focused editor buffer is not loaded")?;
+        if buffer.dirty && !discard_dirty {
+            return Err("save or explicitly discard this buffer before closing it".into());
+        }
+        let affected_panes = self
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| pane.source_key == buffer_id)
+            .map(|pane| (pane.pane_id, pane.workspace))
+            .collect::<Vec<_>>();
+        if affected_panes.is_empty()
+            || affected_panes
+                .iter()
+                .any(|(_, workspace)| *workspace != Workspace::Editor)
+        {
+            return Err("the buffer is also attached to a non-editor view".into());
+        }
+
+        let mut focused_scratch = None;
+        for (pane_id, _) in affected_panes {
+            let scratch_id = format!("scratch-buffer:{pane_id}:{}", uuid::Uuid::new_v4());
+            let pane = self
+                .pane_states
+                .get_mut(pane_id)
+                .ok_or("a pane displaying the buffer is no longer registered")?;
+            pane.workspace = Workspace::Editor;
+            pane.source_key = scratch_id.clone();
+            pane.scene_id = None;
+            pane.title = "Scratch buffer".into();
+            pane.content.clear();
+            pane.shared_scene = false;
+            pane.ownership = PaneOwnership::Author;
+            pane.cursor = (0, 0);
+            pane.scroll = 0;
+            pane.editor_selection = None;
+            pane.narrowed_passage = None;
+            pane.extra_cursors.clear();
+            pane.selection_anchor = None;
+            pane.text_selection_anchor = None;
+            pane.selection_key = None;
+            pane.return_contexts.clear();
+            self.editor
+                .seed_loaded_buffer(scratch_id.clone(), vec![String::new()]);
+            if pane_id == focused_pane_id {
+                focused_scratch = Some(scratch_id);
+            }
+        }
+
+        let focused_scratch = focused_scratch.ok_or("the focused buffer pane was not replaced")?;
+        self.editor.activate(focused_scratch);
+        self.editor
+            .remove_buffer(&buffer_id)
+            .ok_or("the buffer could not be retired after its panes switched to scratch buffers")?;
+        self.set_focused_assembly_draft_identity(None);
+        self.cursor = (0, 0);
+        self.scroll = 0;
+        self.editor_selection = None;
+        self.narrowed_passage = None;
+        self.extra_cursors.clear();
+        self.mode = None;
+        self.prompt.clear();
+        if close_pane {
+            self.close_focused_window()?;
+        } else {
+            self.message = "Buffer closed · its panes now show independent scratch buffers".into();
+            self.save_session()?;
+        }
+        Ok(())
+    }
+
     fn keep_only_focused_window(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(layout) = self.pane_layout.as_mut() else {
             self.message = "The current view is already the only window".into();
@@ -21228,6 +21371,8 @@ impl AppState {
                 | "window.next"
                 | "window.previous"
                 | "window.close"
+                | "window.close-buffer"
+                | "window.close-buffer-and-pane"
                 | "window.only" => true,
                 "window.move-reference-earlier" | "window.move-reference-later" => {
                     editor && multiple_references
@@ -21341,9 +21486,19 @@ impl AppState {
             | "window.list-buffers"
             | "window.next-buffer"
             | "window.previous-buffer"
+            | "window.close-buffer"
+            | "window.close-buffer-and-pane"
                 if self.active_challenge.is_some() =>
             {
                 return Some("Finish the active writing challenge first");
+            }
+            "window.close-buffer" | "window.close-buffer-and-pane"
+                if self
+                    .pane_states
+                    .get(self.pane_states.focused_id)
+                    .is_none_or(|pane| pane.workspace != Workspace::Editor) =>
+            {
+                return Some("Focus an editor buffer before closing a buffer");
             }
             "window.next-buffer" | "window.previous-buffer"
                 if self.editor.loaded_buffer_ids().len() < 2 =>
@@ -23662,6 +23817,7 @@ impl AppState {
             CommandAction::WindowResize(grow) => self.resize_focused_window(grow)?,
             CommandAction::WindowFocusNext(reverse) => self.focus_window_next(reverse)?,
             CommandAction::WindowClose => self.close_focused_window()?,
+            CommandAction::WindowCloseBuffer(close_pane) => self.begin_close_buffer(close_pane)?,
             CommandAction::WindowOnly => self.keep_only_focused_window()?,
             CommandAction::WriteSelectedChapter => self.write_selected_chapter()?,
             CommandAction::CreateSection => {
@@ -37535,6 +37691,11 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
             "Quit choices: Save and Quit, Quit Without Saving, or Esc to continue editing"
                 .to_owned(),
         );
+    } else if matches!(state.mode, Some('B' | 'C')) {
+        lines.push(
+            "Buffer close choices: save an attached manuscript buffer, explicitly discard, or Esc to keep the current buffer and all its views"
+                .to_owned(),
+        );
     } else if matches!(state.mode, Some('R' | 'K')) {
         lines.push("Conflict choices: review both versions, save a recovery copy, use the saved copy, or explicitly keep your changes".to_owned());
     }
@@ -46341,6 +46502,49 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.message = format!("Could not safely keep your changes: {error}");
                     }
                 },
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if matches!(s.mode, Some('B' | 'C')) {
+            let close_pane = s.mode == Some('C');
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message =
+                        "Buffer close cancelled; its content and panes remain unchanged".into();
+                }
+                KeyCode::Char('d' | 'D') => {
+                    s.finish_close_buffer(close_pane, true)?;
+                }
+                KeyCode::Char('s' | 'S') => {
+                    let buffer_id = s
+                        .pane_states
+                        .get(s.pane_states.focused_id)
+                        .map(|pane| pane.source_key.clone())
+                        .ok_or("the focused pane is no longer registered")?;
+                    if !buffer_id.starts_with("scene:") && !buffer_id.starts_with("content-unit:") {
+                        s.message = "This buffer cannot be saved as a manuscript document here. Save it through its own workflow, or explicitly discard it.".into();
+                        return Ok(false);
+                    }
+                    if let Err(error) = s.save() {
+                        s.message =
+                            format!("Buffer remains open and unsaved; save failed: {error}");
+                        return Ok(false);
+                    }
+                    if s.editor
+                        .get_buffer(&buffer_id)
+                        .is_some_and(|buffer| buffer.dirty)
+                    {
+                        s.message = format!(
+                            "Buffer remains open because it is still unsaved. {}",
+                            s.message
+                        );
+                        return Ok(false);
+                    }
+                    s.finish_close_buffer(close_pane, false)?;
+                }
                 _ => {}
             }
             return Ok(false);
@@ -56600,6 +56804,107 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_dirty_buffer_requires_confirmation_and_replaces_every_shared_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Close Buffer"), "Close Buffer")
+                .unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved prose.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let first_pane_id = state.pane_states.focused_id;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane_id = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first_pane_id)
+            .unwrap()
+            .pane_id;
+        let second = state.pane_states.get_mut(second_pane_id).unwrap();
+        second.workspace = Workspace::Editor;
+        second.source_key = buffer_id.clone();
+        second.scene_id = Some(scene);
+        second.title = "Scene".into();
+        state.focus_manual_pane(second_pane_id);
+        let buffer = state.editor.get_buffer_mut(&buffer_id).unwrap();
+        buffer.replace_lines(vec!["Unsaved prose.".into()]);
+        buffer.dirty = true;
+
+        state
+            .dispatch_registered_command_id("window.close-buffer")
+            .unwrap();
+        assert_eq!(state.mode, Some('B'));
+        assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state.pane_states.get(second_pane_id).unwrap().source_key,
+            buffer_id
+        );
+        assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Saved prose.");
+
+        state
+            .dispatch_registered_command_id("window.close-buffer")
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.editor.get_buffer(&buffer_id).is_none());
+        for pane_id in [first_pane_id, second_pane_id] {
+            let pane = state.pane_states.get(pane_id).unwrap();
+            assert!(pane.source_key.starts_with("scratch-buffer:"));
+            assert_eq!(pane.workspace, Workspace::Editor);
+        }
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Saved prose.");
+    }
+
+    #[test]
+    fn closing_buffer_and_pane_retires_the_buffer_without_saving_the_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Close Both"), "Close Both").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved prose.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        state
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .unwrap()
+            .replace_lines(vec!["Unsaved prose.".into()]);
+        state.editor.get_buffer_mut(&buffer_id).unwrap().dirty = true;
+
+        state
+            .dispatch_registered_command_id("window.close-buffer-and-pane")
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        assert!(state.editor.get_buffer(&buffer_id).is_none());
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Saved prose.");
+    }
+
+    #[test]
     fn switched_transient_buffer_text_survives_session_restoration() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Transient Buffer Session");
@@ -66561,6 +66866,8 @@ mod tests {
                             | "window.next"
                             | "window.previous"
                             | "window.close"
+                            | "window.close-buffer"
+                            | "window.close-buffer-and-pane"
                             | "window.only"
                             | "window.maximize"
                             | "window.save-layout"
@@ -74989,6 +75296,8 @@ mod tests {
             "window.split-side-by-side",
             "window.split-top-bottom",
             "window.close",
+            "window.close-buffer",
+            "window.close-buffer-and-pane",
             "window.only",
             "window.next",
             "window.previous",
@@ -75002,6 +75311,14 @@ mod tests {
             assert!(
                 state.command_disabled_reason(command).is_some(),
                 "{id} remains visible but explains why it is unavailable"
+            );
+        }
+        for id in ["window.close-buffer", "window.close-buffer-and-pane"] {
+            assert!(
+                state
+                    .command_disabled_reason(command_by_id(id).unwrap())
+                    .is_none(),
+                "{id} should be available for the focused manuscript buffer"
             );
         }
 

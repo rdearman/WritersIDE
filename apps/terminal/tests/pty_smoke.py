@@ -1456,6 +1456,68 @@ def main():
             os.write(master, b"\x1c2")
             if not wait_for_screen_fragments((b"Pane 2", b"Outline"), timeout=3.0):
                 raise AssertionError("opening external text in Pane 1 displaced Pane 2's Outline")
+
+            os.write(master, b"\x1c1")
+            if not wait_for_pane_fragments(
+                1, ("Copied from the external reference",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Pane 1 did not retain the external buffer before close; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Scratch buffer", timeout=3.0):
+                raise AssertionError(
+                    "Close Buffer did not replace the external-text view with scratch; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(2, ("Outline",), timeout=3.0):
+                raise AssertionError("closing Pane 1's buffer changed the independent Outline pane")
+
+            os.write(master, b"UNSAVED-CLOSE")
+            if not wait_for_pane_fragments(1, ("UNSAVED-CLOSE",), timeout=2.0):
+                raise AssertionError("the scratch buffer did not accept test prose")
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Discard Buffer and Close", b"Cancel (Esc)"), view_menu, timeout=3.0
+            ):
+                raise AssertionError("closing a dirty buffer did not request an explicit choice")
+            os.write(master, b"\x1b")
+            if not wait_for_pane_fragments(1, ("UNSAVED-CLOSE",), timeout=3.0):
+                raise AssertionError("cancelling buffer close lost the dirty scratch text")
+
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Discard Buffer and Close", b"Cancel (Esc)"), view_menu, timeout=3.0
+            ):
+                raise AssertionError("dirty buffer close did not request confirmation before discard")
+            os.write(master, b"d")
+            discard_deadline = time.monotonic() + 3.0
+            while time.monotonic() < discard_deadline:
+                region = current_pane_text(1)
+                if region is not None and "UNSAVED-CLOSE" not in region:
+                    break
+                read_for(0.1)
+            else:
+                raise AssertionError("explicit discard did not close the dirty buffer")
+
+            view_menu = open_global_menu_category("View")
+            select_visible_menu_item("Close Buffer and Pane")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Close Buffer and Pane did not preserve the other Outline view")
+            if any(
+                "Scratch buffer" in row
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                raise AssertionError("Close Buffer and Pane left its pane visible")
+
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -6159,7 +6221,10 @@ def main():
                 raise AssertionError("Ctrl+Shift+Insert did not open the New Section title field")
             os.write(master, b"Part One\r")
             if not wait_for_screen_fragments((b"Part One",), section_start, timeout=3.0):
-                raise AssertionError("Ctrl+Shift+Insert did not create a section")
+                raise AssertionError(
+                    "Ctrl+Shift+Insert did not create a section; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             open_outline_menu()
             select_visible_menu_item("Open Item")
             os.write(master, b"\r")

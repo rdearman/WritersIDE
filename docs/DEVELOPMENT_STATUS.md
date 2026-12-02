@@ -1,20 +1,37 @@
 # Writer's IDE Development Status
 
+## #79 buffer-close lifecycle and full terminal regression checkpoint
+
+The View menu now offers Close Buffer and Close Buffer and Pane alongside
+Close Pane. Closing a buffer replaces every editor view displaying it with an
+independent scratch buffer; closing a pane alone leaves its document buffer
+loaded and unsaved. Dirty manuscript buffers offer save, explicit discard, or
+cancel; transient buffers require explicit discard or cancellation. The
+production PTY workflow covers read-only buffer closure, dirty-buffer cancel
+and discard, and closing a buffer with its pane.
+
+The complete `cargo test -p writers-ide-terminal` run passed: 504 unit tests,
+3 author-workflow tests, and 101 production PTYs; 1 protected PTY was ignored.
+Warnings-denied Clippy, formatting, and `git diff --check` passed. A post-run
+process check found no lingering terminal test instances.
+
+The architecture migration remains incomplete: document compatibility
+facades, primary/secondary routing, full shared-buffer view independence,
+structured Outline metadata editing, and human acceptance are still open. No
+new UAT package was produced.
+
 ## #79 loaded-buffer switching and full terminal regression checkpoint
 
 The author interface now provides Switch Buffer, List Buffers, Next Buffer,
 and Previous Buffer for loaded documents. Choosing an existing buffer reuses
 the focused pane without creating another pane or saving its previous buffer;
 dirty text remains available by document identity, and transient editor text is
-included in session restoration. Buffer lifecycle is not complete: Close
-Buffer, Close Buffer and Pane, and the remaining compatibility-path removal
-are still outstanding.
+included in session restoration.
 
-The complete `cargo test -p writers-ide-terminal` run passed: 502 unit tests,
-3 author-workflow tests, and 101 production PTYs; 1 protected PTY was ignored.
-Warnings-denied Clippy, formatting, and `git diff --check` passed. The
-`story-core` suite passed (38 tests) with warnings-denied Clippy, and the
-manuscript-regression Python tests passed (25 tests). A release-build PTY
+That checkpoint passed 502 unit tests, 3 author-workflow tests, and 101
+production PTYs; 1 protected PTY was ignored. The `story-core` suite passed
+(38 tests) with warnings-denied Clippy, and the manuscript-regression Python
+tests passed (25 tests). A release-build PTY
 measurement on a synthetic 100,013-byte scene recorded editing median/p95/max
 of 22.9/27.1/29.3 ms and navigation event-to-render of 25.7/31.9/51.9 ms
 (60 samples each). Both measured p95 values are below 50 ms and maxima below

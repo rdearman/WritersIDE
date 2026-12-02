@@ -9,7 +9,7 @@ issue is the source for full acceptance text and later amendments.
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
 |---|---|---|---|
-| P0 | [#79](https://github.com/rdearman/WritersIDE/issues/79) | Complete equal-pane architecture. Remove primary/secondary compatibility routing and duplicated editor ownership; every displayed working view must be registered, numbered, independently focusable, and share one geometry for rendering and mouse focus. Focus changes must not save, reload, copy, or swap document state. | Switch/List/Next/Previous Buffer are exposed and covered by production PTYs; dirty buffer content remains available when a pane switches buffers. Release PTY baseline on a 100,013-byte synthetic scene: editing p95 27.1 ms, navigation p95 31.9 ms, max 51.9 ms. Still outstanding: Close Buffer lifecycle, AppState editor cache, pane-1 and primary/secondary compatibility routes, shared-buffer multi-view acceptance, metadata form, and human verification of Ctrl+Backslash+Tab on target terminals. |
+| P0 | [#79](https://github.com/rdearman/WritersIDE/issues/79) | Complete equal-pane architecture. Remove primary/secondary compatibility routing and duplicated editor ownership; every displayed working view must be registered, numbered, independently focusable, and share one geometry for rendering and mouse focus. Focus changes must not save, reload, copy, or swap document state. | Switch/List/Next/Previous Buffer plus Close Buffer and Close Buffer and Pane are exposed and covered by production PTYs. Closing a pane alone keeps its buffer open; explicit buffer close safely replaces all views. Release PTY baseline on a 100,013-byte synthetic scene: editing p95 27.1 ms, navigation p95 31.9 ms, max 51.9 ms. Still outstanding: AppState editor cache and active-buffer facade, pane-1 and primary/secondary compatibility routes, full shared-buffer multi-view acceptance, structured metadata form, and human verification of Ctrl+Backslash+Tab on target terminals. |
 | P0 | [#44](https://github.com/rdearman/WritersIDE/issues/44) | Human release gate: coherent author workflows, regression evidence, known limitations and author acceptance. | Automated checks do not close this issue. Keep open pending author-led acceptance. |
 | P0 | [#53](https://github.com/rdearman/WritersIDE/issues/53) | Reliable Scrivener import through the normal UI; preserve hierarchy, identities, prose, metadata, assets and source inclusion semantics; open an immediately editable project. | Backend and selected production PTY import paths exist. Retest representative nested/private source projects and complete import→edit→save→reopen→compile. Historical EPUB differences remain unresolved and are not authoritative for current source text. |
 | P0 | [#55](https://github.com/rdearman/WritersIDE/issues/55), [#20](https://github.com/rdearman/WritersIDE/issues/20), [#68](https://github.com/rdearman/WritersIDE/issues/68) | One usable hierarchical manuscript outliner for chapters, sections, scenes and direct prose. Preserve inclusion, metadata, ordering, identity, branch operations and recovery. | Core hierarchy and authoring operations are implemented with partial PTY coverage. Verify all node types and transitions, empty structural nodes, branch moves/deletion/recovery, persistence and included-content output. |
@@ -59,19 +59,20 @@ have been exercised.
 
 ## Current verified checkpoint and next actions
 
-- The complete terminal suite passed on the current working tree: 502 unit
+- The complete terminal suite passed on the current working tree: 504 unit
   tests, 3 author-workflow tests, 101 production PTYs, and 1 protected ignored
-  PTY. Warnings-denied Clippy, formatting, diff checks, and 25 manuscript-
-  regression Python tests passed.
+  PTY. Warnings-denied Clippy, formatting, and diff checks passed. The
+  `story-core` suite passed (38 tests); 25 manuscript-regression Python tests
+  passed at the preceding checkpoint.
 - Release PTY measurement on a synthetic 100,013-byte scene recorded editing
   median/p95/max 22.9/27.1/29.3 ms and navigation event-to-render
   25.7/31.9/51.9 ms (60 samples each). This meets the measurement targets but
   does not replace sustained real-terminal UAT.
 - No new UAT package has been produced; Alpha UAT 76 remains the previous
   candidate. Existing packages and private manuscript data remain untouched.
-- Continue #79 with Close Buffer and Close Buffer and Pane, shared-buffer
-  multi-view semantics, and removal of active-buffer, positional, and
-  primary/secondary compatibility paths. The structured Outline form and
-  human verification of pane-prefix input remain acceptance blockers.
+- Continue #79 with shared-buffer multi-view semantics and removal of the
+  active-buffer, positional, and primary/secondary compatibility paths. The
+  structured Outline form and human verification of pane-prefix input remain
+  acceptance blockers.
 - GitHub CLI authentication is currently available. Keep #79 and human
   acceptance gates open until their full criteria are independently verified.
