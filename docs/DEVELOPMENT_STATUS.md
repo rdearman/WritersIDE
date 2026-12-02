@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 session restore resolves document lines by identity
+
+Session restoration and Save As cursor clamping now read lines from the
+registered focused buffer. Recovery of externally changed documents replaces
+the identified scratch buffer directly instead of mutating the active-buffer
+facade. Focused session-restoration and Save As tests passed, followed by the
+full terminal suite (507 unit, 3 author-workflow, 101 production PTYs; 1
+protected PTY ignored), warnings-denied Clippy, and diff checks. No WIDE
+terminal test process remained afterward.
+
 ## #79 spelling and viewport reads remain buffer-identity routed
 
 Spell Check now reads text from the focused registered manuscript buffer.

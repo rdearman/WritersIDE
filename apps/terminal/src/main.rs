@@ -10451,14 +10451,23 @@ impl AppState {
                     stale_reference = true;
                     active_document_needs_external_review = true;
                     self.clear_focused_manuscript_identity();
-                    self.editor.replace_active(vec![String::new()]);
+                    let buffer_id = self
+                        .focused_registered_buffer_identity()
+                        .ok_or("recovery scratch buffer is unavailable")?
+                        .to_owned();
+                    self.editor
+                        .get_buffer_mut(&buffer_id)
+                        .ok_or("recovery scratch buffer is not loaded")?
+                        .replace_lines(vec![String::new()]);
                 } else {
                     self.open_scene(scene_id)?;
-                    self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
-                    self.cursor.1 = snapshot
-                        .cursor
-                        .1
-                        .min(grapheme_count(&self.editor[self.cursor.0]));
+                    let lines = self
+                        .focused_registered_buffer()
+                        .ok_or("restored scene buffer is not loaded")?
+                        .lines()
+                        .to_vec();
+                    self.cursor.0 = snapshot.cursor.0.min(lines.len().saturating_sub(1));
+                    self.cursor.1 = snapshot.cursor.1.min(grapheme_count(&lines[self.cursor.0]));
                 }
             } else {
                 stale_reference = true;
@@ -10477,14 +10486,23 @@ impl AppState {
                 stale_reference = true;
                 active_document_needs_external_review = true;
                 self.clear_focused_manuscript_identity();
-                self.editor.replace_active(vec![String::new()]);
+                let buffer_id = self
+                    .focused_registered_buffer_identity()
+                    .ok_or("recovery scratch buffer is unavailable")?
+                    .to_owned();
+                self.editor
+                    .get_buffer_mut(&buffer_id)
+                    .ok_or("recovery scratch buffer is not loaded")?
+                    .replace_lines(vec![String::new()]);
             } else if self.app.get_content_unit(content_id).is_ok() {
                 self.open_content_unit(content_id)?;
-                self.cursor.0 = snapshot.cursor.0.min(self.editor.len().saturating_sub(1));
-                self.cursor.1 = snapshot
-                    .cursor
-                    .1
-                    .min(grapheme_count(&self.editor[self.cursor.0]));
+                let lines = self
+                    .focused_registered_buffer()
+                    .ok_or("restored content buffer is not loaded")?
+                    .lines()
+                    .to_vec();
+                self.cursor.0 = snapshot.cursor.0.min(lines.len().saturating_sub(1));
+                self.cursor.1 = snapshot.cursor.1.min(grapheme_count(&lines[self.cursor.0]));
             } else {
                 stale_reference = true;
                 self.clear_focused_manuscript_identity();
@@ -12066,10 +12084,13 @@ impl AppState {
         } else {
             self.switch(resume_workspace);
         }
-        self.cursor.0 = resume_cursor.0.min(self.editor.len().saturating_sub(1));
-        self.cursor.1 = resume_cursor
-            .1
-            .min(grapheme_count(&self.editor[self.cursor.0]));
+        let lines = self
+            .focused_registered_buffer()
+            .ok_or("saved project did not restore its focused editor buffer")?
+            .lines()
+            .to_vec();
+        self.cursor.0 = resume_cursor.0.min(lines.len().saturating_sub(1));
+        self.cursor.1 = resume_cursor.1.min(grapheme_count(&lines[self.cursor.0]));
         self.message = format!("Saved project at {}", destination.display());
         if is_staged_project(&source)
             && let Err(error) = fs::remove_dir_all(&source)
