@@ -1621,6 +1621,8 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         &story_core::FieldValue::Text("Keep the reunion joyful".into()),
     )
     .unwrap();
+    let main_plotline = app.create_plotline("Main plot").unwrap();
+    let subplot = app.create_plotline("Mara's subplot").unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -1643,6 +1645,18 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
     let record = reopened.get_scene(scene).unwrap();
     assert!(record.scene.goal.is_empty());
     assert!(record.scene.synopsis.is_empty());
+    let linked_plotlines = reopened.scene_plotline_links(scene).unwrap();
+    assert_eq!(linked_plotlines.len(), 2);
+    assert!(
+        linked_plotlines
+            .iter()
+            .any(|link| link.plotline_id == main_plotline)
+    );
+    assert!(
+        linked_plotlines
+            .iter()
+            .any(|link| link.plotline_id == subplot)
+    );
     assert!(record.scene.purpose.is_empty());
     assert_eq!(
         reopened

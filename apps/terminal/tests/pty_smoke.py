@@ -6012,7 +6012,22 @@ def main():
                     "Edit Metadata did not expose custom field creation; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            for _ in range(9):
+            for _ in range(8):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Plotlines", b"Main plot", b"Mara's subplot"), menu_start, timeout=3.0):
+                raise AssertionError("scene metadata did not expose the author-facing plotline associations")
+            os.write(master, b" ")
+            os.write(master, b"\x1b[B ")
+            read_for(0.2)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved 2 plotline associations",), menu_start, timeout=3.0):
+                raise AssertionError("plotline association changes were not saved")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(10):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
@@ -6027,7 +6042,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
-            for _ in range(10):
+            for _ in range(11):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")

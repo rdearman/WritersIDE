@@ -90,15 +90,27 @@ Normal Markdown and plain-text compilation now have a regression proving
 custom scene values and field names, including private author notes, stay out
 of publication output while scene prose is retained.
 
-Verification passed: changed-crate tests (79 story-app, 113 story-storage, 510
-terminal unit, 3 author workflows, and 101 production PTYs; 1 protected-corpus
-PTY ignored because its private fixture was unavailable), warnings-denied
-Clippy, formatting, PTY-harness syntax and `git diff --check`. No WIDE test
-process remained.
+Scene plotline associations are now editable from the same metadata action:
+authors can toggle multiple named plotlines, save the set together, or cancel
+without changing saved relationships. Existing roles and word-share values
+are retained for selected links; new links use the existing `advances` role.
+If a change would invalidate author-defined word-share totals, the save is
+rejected and the chooser stays open rather than silently changing attribution.
+The metadata detail does not add database queries to the render path. A
+production PTY exercises two associations and verifies they persist after
+project reopen; the unit regression covers cancellation, storage, and
+author-share validation.
+
+The plotline increment passed its focused metadata unit test, production PTY,
+warnings-denied Clippy, formatting, PTY-harness syntax, and `git diff --check`.
+The last complete terminal suite passed 510 unit tests, 3 author workflows,
+and 101 production PTYs; 1 protected-corpus PTY was ignored because its
+private fixture was unavailable. The full suite has not been rerun for this
+increment.
 
 This is a partial #68 implementation, not completion: editing field
 definitions (required/default values, rename/delete and choice lifecycle),
-character participation/arc and plotline associations, chronology, a dedicated
+character participation/arc associations, chronology, a dedicated
 private-notes workflow, chapter/document metadata, configurable columns/views,
 sorting/filtering and human UAT remain outstanding.
 

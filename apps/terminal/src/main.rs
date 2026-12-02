@@ -441,6 +441,14 @@ struct PendingCustomFieldDefinition {
     stage: CustomFieldDefinitionStage,
 }
 
+#[derive(Clone, Debug)]
+struct PendingScenePlotlineEdit {
+    scene_id: SceneId,
+    choices: Vec<(story_core::PlotlineId, String)>,
+    original_links: Vec<story_core::ScenePlotline>,
+    selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
+}
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
@@ -459,6 +467,7 @@ struct AppState {
     message: String,
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
+    pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
@@ -9241,6 +9250,7 @@ impl AppState {
             message,
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
@@ -23257,6 +23267,7 @@ impl AppState {
             "POV character".into(),
             "Start location".into(),
             "End location".into(),
+            "Plotline associations…".into(),
         ];
         lines.extend(custom_fields);
         lines.push("Add Custom Field…".into());
@@ -23266,6 +23277,133 @@ impl AppState {
             scroll: 0,
         });
         self.message = "Choose a metadata field · ↑/↓ select · Enter edit · Esc cancel".into();
+    }
+
+    fn open_scene_plotline_association_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(scene_id) = selected_scene_for_workspace(self) else {
+            self.message = "Select a scene in the Outline before editing its metadata".into();
+            return Ok(());
+        };
+        let choices = self
+            .app
+            .list_plotlines()?
+            .into_iter()
+            .map(|plotline| (plotline.id, plotline.name))
+            .collect::<Vec<_>>();
+        let original_links = self.app.scene_plotline_links(scene_id)?;
+        let selected_plotline_ids = original_links
+            .iter()
+            .map(|link| link.plotline_id)
+            .collect::<BTreeSet<_>>();
+        let lines = if choices.is_empty() {
+            vec!["No plotlines are defined in this project.".into()]
+        } else {
+            choices
+                .iter()
+                .map(|(id, name)| {
+                    format!(
+                        "[{}] {name}",
+                        if selected_plotline_ids.contains(id) {
+                            "x"
+                        } else {
+                            " "
+                        }
+                    )
+                })
+                .collect()
+        };
+        self.pending_scene_plotline_edit = Some(PendingScenePlotlineEdit {
+            scene_id,
+            choices,
+            original_links,
+            selected_plotline_ids,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Edit Scene Plotlines".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = if self
+            .pending_scene_plotline_edit
+            .as_ref()
+            .is_some_and(|edit| !edit.choices.is_empty())
+        {
+            "Space toggles a plotline · Enter saves all associations · Esc cancels".into()
+        } else {
+            "No plotline associations to edit · Esc returns to metadata".into()
+        };
+        Ok(())
+    }
+
+    fn toggle_pending_scene_plotline(&mut self, selected: usize) {
+        let Some(edit) = self.pending_scene_plotline_edit.as_mut() else {
+            self.message = "Plotline editor expired · no associations changed".into();
+            return;
+        };
+        let Some((plotline_id, _)) = edit.choices.get(selected) else {
+            self.message = "No plotline is selected".into();
+            return;
+        };
+        if !edit.selected_plotline_ids.remove(plotline_id) {
+            edit.selected_plotline_ids.insert(*plotline_id);
+        }
+        let is_selected = edit.selected_plotline_ids.contains(plotline_id);
+        if let Some(panel) = self.help_panel.as_mut()
+            && let Some((_, name)) = edit.choices.get(selected)
+            && let Some(line) = panel.lines.get_mut(selected)
+        {
+            *line = format!("[{}] {name}", if is_selected { "x" } else { " " });
+        }
+    }
+
+    fn save_pending_scene_plotlines(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(edit) = self.pending_scene_plotline_edit.as_ref() else {
+            self.message = "Plotline editor expired · no associations changed".into();
+            return Ok(());
+        };
+        let links = edit
+            .choices
+            .iter()
+            .filter(|(id, _)| edit.selected_plotline_ids.contains(id))
+            .map(|(id, _)| {
+                edit.original_links
+                    .iter()
+                    .find(|link| link.plotline_id == *id)
+                    .cloned()
+                    .unwrap_or_else(|| story_core::ScenePlotline {
+                        plotline_id: *id,
+                        role: "advances".into(),
+                        share_basis_points: None,
+                    })
+            })
+            .collect::<Vec<_>>();
+        let scene_id = edit.scene_id;
+        let attribution_policy = if edit
+            .original_links
+            .iter()
+            .any(|link| link.share_basis_points.is_some())
+        {
+            story_core::WordAttributionPolicy::AuthorShares
+        } else {
+            story_core::WordAttributionPolicy::Overlap
+        };
+        if let Err(error) = self
+            .app
+            .set_scene_plotlines(scene_id, &links, attribution_policy)
+        {
+            self.message = format!("Plotline associations were not saved: {error}");
+            return Ok(());
+        }
+        self.pending_scene_plotline_edit = None;
+        self.help_panel = None;
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        self.message = format!(
+            "Saved {} plotline association{}",
+            links.len(),
+            if links.len() == 1 { "" } else { "s" }
+        );
+        Ok(())
     }
 
     fn start_scene_planning_edit(&mut self, mode: char, field: &str) {
@@ -38603,6 +38741,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let tutorial = panel.title.starts_with("Tutorial ·");
     let scrivener_layout_chooser = panel.title == "Choose Scrivener Layout";
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
+    let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
     let width = if tutorial {
         area.width.saturating_sub(2).clamp(1, 78)
     } else {
@@ -38668,7 +38807,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 }
             })
             .collect::<Text>()
-    } else if scrivener_layout_chooser || scene_planning_field_chooser {
+    } else if scrivener_layout_chooser || scene_planning_field_chooser || scene_plotline_chooser {
         panel
             .lines
             .iter()
@@ -38705,6 +38844,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     " Choose Scrivener Layout · ↑/↓ select · Enter continue · Esc cancel ".into()
                 } else if scene_planning_field_chooser {
                     " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
+                } else if scene_plotline_chooser {
+                    " Edit Plotlines · ↑/↓ move · Space toggle · Enter save · Esc cancel ".into()
                 } else {
                     format!(" {} · Esc closes ", panel.title)
                 })
@@ -46510,6 +46651,34 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if panel_title == Some("Edit Scene Plotlines") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.pending_scene_plotline_edit = None;
+                    s.help_panel = None;
+                    s.message = "Plotline association edit cancelled · scene unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                (panel.scroll + count - 1) % count
+                            } else {
+                                (panel.scroll + 1) % count
+                            };
+                        }
+                    }
+                }
+                KeyCode::Char(' ') => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.toggle_pending_scene_plotline(selected);
+                }
+                KeyCode::Enter => s.save_pending_scene_plotlines()?,
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Edit Scene Metadata") {
             match k.code {
                 KeyCode::Esc => {
@@ -46538,7 +46707,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .as_ref()
                         .map(|panel| panel.scroll)
                         .unwrap_or_default();
-                    if selected_index >= 8 {
+                    if selected_index >= 9 {
                         let Some(scene_id) = selected_scene_for_workspace(s) else {
                             s.help_panel = None;
                             s.message =
@@ -46546,7 +46715,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             return Ok(false);
                         };
                         let fields = s.app.scene_custom_field_values(scene_id)?;
-                        let field_index = selected_index - 8;
+                        let field_index = selected_index - 9;
                         if field_index == fields.len() {
                             s.help_panel = None;
                             s.open_scene_custom_field_type_picker(scene_id);
@@ -46582,6 +46751,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         "End location" => {
                             s.help_panel = None;
                             s.open_scene_metadata_entity_picker("end_location")?;
+                            return Ok(false);
+                        }
+                        "Plotline associations…" => {
+                            s.help_panel = None;
+                            s.open_scene_plotline_association_picker()?;
                             return Ok(false);
                         }
                         _ => ('Y', "synopsis"),
@@ -49321,6 +49495,8 @@ mod tests {
         let second = app.create_scene(chapter, "Second", 1).unwrap();
         let pov_character = app.create_character("Mara").unwrap();
         let harbour = app.create_location("Harbour").unwrap();
+        let main_plot = app.create_plotline("The Main Plot").unwrap();
+        let subplot = app.create_plotline("Mara's Subplot").unwrap();
         let mut second_record = app.get_scene(second).unwrap().scene;
         second_record.synopsis = "Mara finds the station empty".into();
         second_record.purpose = "Introduce the missing informant".into();
@@ -49656,9 +49832,119 @@ mod tests {
             state.app.get_scene(second).unwrap().scene.end_location,
             None
         );
-
         state.dispatch_registered_command_id("scene.field").unwrap();
         for _ in 0..8 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Edit Scene Plotlines"
+        );
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().lines,
+            ["[ ] Mara's Subplot", "[ ] The Main Plot"]
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let links = state.app.scene_plotline_links(second).unwrap();
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| link.plotline_id)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([main_plot, subplot])
+        );
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..8 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state
+                .app
+                .scene_plotline_links(second)
+                .unwrap()
+                .iter()
+                .map(|link| link.plotline_id)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([main_plot, subplot]),
+            "cancelling plotline selection must preserve saved associations"
+        );
+
+        let mut shared_links = state.app.scene_plotline_links(second).unwrap();
+        for link in &mut shared_links {
+            link.share_basis_points = Some(5_000);
+        }
+        state
+            .app
+            .set_scene_plotlines(
+                second,
+                &shared_links,
+                story_core::WordAttributionPolicy::AuthorShares,
+            )
+            .unwrap();
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..8 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .message
+                .contains("Plotline associations were not saved")
+        );
+        assert_eq!(state.app.scene_plotline_links(second).unwrap().len(), 2);
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Edit Scene Plotlines"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..9 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49693,7 +49979,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..8 {
+        for _ in 0..9 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49720,7 +50006,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..8 {
+        for _ in 0..9 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49748,7 +50034,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..10 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49777,7 +50063,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..10 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49820,7 +50106,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..10 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49847,7 +50133,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..10 {
+        for _ in 0..11 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49889,7 +50175,7 @@ mod tests {
         );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..11 {
+        for _ in 0..12 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -49921,7 +50207,7 @@ mod tests {
         assert_eq!(choice_field.enum_values, ["Setup", "Resolution"]);
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..12 {
+        for _ in 0..13 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -59367,6 +59653,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -66598,6 +66885,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -66778,6 +67066,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67067,6 +67356,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67251,6 +67541,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67590,6 +67881,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -67773,6 +68065,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -69780,6 +70073,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -70181,6 +70475,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -72024,6 +72319,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -72218,6 +72514,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -72464,6 +72761,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_plotline_edit: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
