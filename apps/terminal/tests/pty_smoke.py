@@ -196,6 +196,7 @@ def main():
     split_workspace_switch = modes == ["split-workspace-switch"]
     pane_buffer_workflow = modes == ["pane-buffer-workflow"]
     pane_close_unsaved = modes == ["pane-close-unsaved"]
+    challenge_buffer = modes == ["challenge-buffer"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     temporary_project_open_confirmation = modes == ["temporary-project-open-confirmation"]
@@ -312,6 +313,7 @@ def main():
         or seed_session
         or pane_buffer_workflow
         or pane_close_unsaved
+        or challenge_buffer
         or external_in_pane_one
         or shared_buffer_peer_edit
         or editor_scenes_pane_focus
@@ -3651,6 +3653,58 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after saving the reopened scene")
             print("PTY dirty-pane close passed: closing a view retained its unsaved document buffer.")
+            return
+
+        if challenge_buffer:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("View menu could not open the manuscript Outline")
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable in the unified Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"FIRST-PROSE-ANCHOR",), timeout=4.0):
+                raise AssertionError("Scene One did not open in the manuscript editor")
+
+            challenge_start = len(output)
+            os.write(master, b"\x10")
+            if not wait_for_screen_fragments((b"Search commands",), challenge_start, timeout=3.0):
+                raise AssertionError("command palette did not open for the writing challenge")
+            os.write(master, b"challenge-start 10 60 steady\r")
+            if not wait_for_screen_fragments(
+                (b"Isolated steady draft",), challenge_start, timeout=4.0
+            ):
+                raise AssertionError(
+                    "writing challenge did not start through the command palette; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"CHALLENGE-DRAFT-ONLY")
+            if not wait_for_screen_fragments(
+                (b"CHALLENGE-DRAFT-ONLY",), challenge_start, timeout=3.0
+            ):
+                raise AssertionError("challenge text was not entered in the active challenge buffer")
+
+            os.write(master, b"\x10challenge-finish\r")
+            if not wait_for_screen_fragments(
+                (b"YOU HAVE FAILED", b"FIRST-PROSE-ANCHOR"),
+                challenge_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "finishing the challenge did not restore the manuscript pane; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after finishing the challenge")
+            print("PTY challenge-buffer workflow passed: isolated challenge text and manuscript view were preserved.")
             return
 
         if split_independent_scenes:

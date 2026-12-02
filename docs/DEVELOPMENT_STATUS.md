@@ -17,7 +17,10 @@ original document, rejects focus/close transitions during the challenge, then
 confirms finish restores the buffer and undo state. Challenge recovery and
 success/quit tests pass. The terminal suite passed 469/469 (280.69s), with
 formatting and warnings-denied Clippy passing. Human acceptance remains
-pending; #79 remains open.
+pending; #79 remains open. A production PTY regression also starts a challenge
+through the command palette, edits and finishes its separate buffer, then
+verifies after project reopen that the original scene is unchanged and the
+challenge draft remains recoverable (1 passed, 14.22s).
 
 ## #79 cleanup and Outline bootstrap use registered pane identities
 

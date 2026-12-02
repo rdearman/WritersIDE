@@ -3746,6 +3746,51 @@ fn closing_a_dirty_pane_keeps_its_document_buffer_available_in_the_production_pt
 
 #[cfg(target_os = "linux")]
 #[test]
+fn writing_challenge_uses_a_separate_buffer_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Challenge Buffer");
+    let mut app = WriterApp::create_project(&project, "Challenge Buffer").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let original = "FIRST-PROSE-ANCHOR";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), original).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("challenge-buffer")
+        .output()
+        .expect("run the challenge-buffer workflow through the production PTY");
+    assert!(
+        result.status.success(),
+        "challenge-buffer PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, original);
+    let challenges = reopened.list_writing_challenges().unwrap();
+    assert_eq!(challenges.len(), 1);
+    let draft_path = project
+        .join(".writers-ide/recovery")
+        .join(format!("challenge-{}.json", challenges[0].id));
+    let draft: serde_json::Value = serde_json::from_slice(&std::fs::read(draft_path).unwrap())
+        .expect("the challenge draft remains a valid recovery record");
+    assert_eq!(draft["text"], "CHALLENGE-DRAFT-ONLY");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
