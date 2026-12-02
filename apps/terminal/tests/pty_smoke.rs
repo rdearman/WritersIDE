@@ -1655,6 +1655,14 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
             "Keep the reunion joyful".into()
         ))
     );
+    let author_field = reopened
+        .list_custom_field_definitions()
+        .unwrap()
+        .into_iter()
+        .find(|definition| definition.name == "Author Mood")
+        .expect("the author-created custom field persists");
+    assert_eq!(author_field.field_type, story_core::FieldType::Text);
+    assert!(!author_field.required);
 }
 
 #[cfg(target_os = "linux")]

@@ -425,6 +425,22 @@ impl BulkItemKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CustomFieldDefinitionStage {
+    Name,
+    EnumValues,
+    ReferenceKind,
+}
+
+struct PendingCustomFieldDefinition {
+    scene_id: SceneId,
+    field_type: Option<story_core::FieldType>,
+    name: Option<String>,
+    enum_values: Vec<String>,
+    reference_kind: Option<String>,
+    stage: CustomFieldDefinitionStage,
+}
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
@@ -443,6 +459,7 @@ struct AppState {
     message: String,
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
+    pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
     command_palette: Option<CommandPaletteState>,
@@ -9224,6 +9241,7 @@ impl AppState {
             message,
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
                 .ok()
@@ -23241,6 +23259,7 @@ impl AppState {
             "End location".into(),
         ];
         lines.extend(custom_fields);
+        lines.push("Add Custom Field…".into());
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Metadata".into(),
             lines,
@@ -23518,6 +23537,208 @@ impl AppState {
             "Edit {} · {instructions}{enum_options} · Enter saves · Esc cancels",
             definition.name,
         );
+        Ok(())
+    }
+
+    fn open_scene_custom_field_type_picker(&mut self, scene_id: SceneId) {
+        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
+            scene_id,
+            field_type: None,
+            name: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+            stage: CustomFieldDefinitionStage::Name,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Choose Custom Metadata Type".into(),
+            lines: vec![
+                "Text".into(),
+                "Long text".into(),
+                "Whole number".into(),
+                "Decimal number".into(),
+                "Yes or no".into(),
+                "Date and time".into(),
+                "Choice".into(),
+                "Single linked record".into(),
+                "Multiple linked records".into(),
+            ],
+            scroll: 0,
+        });
+        self.message = "Choose a field type · ↑/↓ select · Enter continue · Esc cancel".into();
+    }
+
+    fn select_scene_custom_field_type(&mut self, selected: usize) {
+        const FIELD_TYPES: [story_core::FieldType; 9] = [
+            story_core::FieldType::Text,
+            story_core::FieldType::LongText,
+            story_core::FieldType::Integer,
+            story_core::FieldType::Decimal,
+            story_core::FieldType::Boolean,
+            story_core::FieldType::DateTime,
+            story_core::FieldType::Enum,
+            story_core::FieldType::EntityRef,
+            story_core::FieldType::EntityRefs,
+        ];
+        let Some(field_type) = FIELD_TYPES.get(selected).copied() else {
+            self.pending_custom_field_definition = None;
+            self.message = "No custom metadata field type selected · unchanged".into();
+            return;
+        };
+        let Some(pending) = self.pending_custom_field_definition.as_mut() else {
+            self.message = "Custom metadata creation expired · no field added".into();
+            return;
+        };
+        pending.field_type = Some(field_type);
+        self.mode = Some('D');
+        self.prompt.clear();
+        self.message = "Name the new optional custom field · Enter continues · Esc cancels".into();
+    }
+
+    fn open_scene_custom_field_reference_kind_picker(&mut self) {
+        let Some(pending) = self.pending_custom_field_definition.as_mut() else {
+            self.message = "Custom metadata creation expired · no field added".into();
+            return;
+        };
+        pending.stage = CustomFieldDefinitionStage::ReferenceKind;
+        self.help_panel = Some(HelpPanel {
+            title: "Choose Custom Metadata Reference Type".into(),
+            lines: vec![
+                "Character".into(),
+                "Location".into(),
+                "Plotline".into(),
+                "Event".into(),
+                "Scene".into(),
+            ],
+            scroll: 0,
+        });
+        self.message =
+            "Choose the linked record type · ↑/↓ select · Enter create · Esc cancel".into();
+    }
+
+    fn select_scene_custom_field_reference_kind(
+        &mut self,
+        selected: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(reference_kind) = ["character", "location", "plotline", "event", "scene"]
+            .get(selected)
+            .copied()
+        else {
+            self.pending_custom_field_definition = None;
+            self.message = "No linked-record type selected · field not added".into();
+            return Ok(());
+        };
+        let Some(pending) = self.pending_custom_field_definition.as_mut() else {
+            self.message = "Custom metadata creation expired · no field added".into();
+            return Ok(());
+        };
+        pending.reference_kind = Some(reference_kind.into());
+        self.finish_scene_custom_field_definition()
+    }
+
+    fn finish_scene_custom_field_definition(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pending) = self.pending_custom_field_definition.as_ref() else {
+            self.mode = None;
+            self.message = "Custom metadata creation expired · no field added".into();
+            return Ok(());
+        };
+        let (scene_id, definition) = (
+            pending.scene_id,
+            story_core::CustomFieldDefinition {
+                id: story_core::FieldId::new(),
+                name: pending.name.clone().unwrap_or_default(),
+                field_type: pending.field_type.unwrap_or(story_core::FieldType::Text),
+                required: false,
+                default_value: None,
+                enum_values: pending.enum_values.clone(),
+                reference_kind: pending.reference_kind.clone(),
+            },
+        );
+        if let Err(error) = self.app.define_custom_field(&definition) {
+            if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                pending.stage = CustomFieldDefinitionStage::Name;
+            }
+            self.mode = Some('D');
+            self.prompt = definition.name;
+            self.help_panel = None;
+            self.message =
+                format!("Custom metadata field was not added: {error} · revise its name");
+            return Ok(());
+        }
+        self.pending_custom_field_definition = None;
+        self.mode = None;
+        self.prompt.clear();
+        self.help_panel = None;
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        self.message = format!(
+            "Added optional {} field ‘{}’",
+            custom_field_type_label(definition.field_type),
+            definition.name
+        );
+        Ok(())
+    }
+
+    fn handle_scene_custom_field_definition_input(
+        &mut self,
+        input: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pending) = self.pending_custom_field_definition.as_ref() else {
+            self.mode = None;
+            self.message = "Custom metadata creation expired · no field added".into();
+            return Ok(());
+        };
+        match pending.stage {
+            CustomFieldDefinitionStage::Name => {
+                let name = input.trim();
+                if name.is_empty() {
+                    self.mode = Some('D');
+                    self.message = "Field name cannot be empty · enter a name or press Esc".into();
+                    return Ok(());
+                }
+                let field_type = pending.field_type.unwrap_or(story_core::FieldType::Text);
+                if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                    pending.name = Some(name.to_owned());
+                }
+                match field_type {
+                    story_core::FieldType::Enum => {
+                        if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                            pending.stage = CustomFieldDefinitionStage::EnumValues;
+                        }
+                        self.mode = Some('D');
+                        self.message =
+                            "Enter the choice values separated by semicolons · Enter continues"
+                                .into();
+                    }
+                    story_core::FieldType::EntityRef | story_core::FieldType::EntityRefs => {
+                        self.mode = None;
+                        self.open_scene_custom_field_reference_kind_picker();
+                    }
+                    _ => self.finish_scene_custom_field_definition()?,
+                }
+            }
+            CustomFieldDefinitionStage::EnumValues => {
+                let values = input
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                if values.is_empty() {
+                    self.mode = Some('D');
+                    self.message =
+                        "A choice field needs at least one value separated by semicolons".into();
+                    return Ok(());
+                }
+                if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                    pending.enum_values = values;
+                }
+                self.finish_scene_custom_field_definition()?;
+            }
+            CustomFieldDefinitionStage::ReferenceKind => {
+                self.mode = None;
+                self.message = "Choose a linked-record type or press Esc to cancel".into();
+            }
+        }
         Ok(())
     }
 
@@ -24466,6 +24687,9 @@ impl AppState {
         }
         if mode == Some('Z') {
             return self.apply_selected_spelling_replacement(&cmd);
+        }
+        if mode == Some('D') {
+            return self.handle_scene_custom_field_definition_input(&cmd);
         }
         if mode == Some('E') {
             let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
@@ -34696,6 +34920,20 @@ fn custom_field_display_value(
         }
     }
     .to_owned()
+}
+
+fn custom_field_type_label(field_type: story_core::FieldType) -> &'static str {
+    match field_type {
+        story_core::FieldType::Text => "text",
+        story_core::FieldType::LongText => "long text",
+        story_core::FieldType::Integer => "whole number",
+        story_core::FieldType::Decimal => "decimal",
+        story_core::FieldType::Boolean => "yes/no",
+        story_core::FieldType::DateTime => "date/time",
+        story_core::FieldType::Enum => "choice",
+        story_core::FieldType::EntityRef => "single linked-record",
+        story_core::FieldType::EntityRefs => "multiple linked-record",
+    }
 }
 
 fn custom_field_prompt_value(
@@ -46199,6 +46437,40 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if matches!(
             panel_title,
+            Some("Choose Custom Metadata Type" | "Choose Custom Metadata Reference Type")
+        ) {
+            let picker = panel_title.unwrap_or_default().to_owned();
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.pending_custom_field_definition = None;
+                    s.message = "Custom metadata field creation cancelled · unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        panel.scroll = if k.code == KeyCode::Up {
+                            (panel.scroll + count - 1) % count
+                        } else {
+                            (panel.scroll + 1) % count
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.help_panel = None;
+                    if picker == "Choose Custom Metadata Type" {
+                        s.select_scene_custom_field_type(selected);
+                    } else {
+                        s.select_scene_custom_field_reference_kind(selected)?;
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if matches!(
+            panel_title,
             Some("Choose POV Character" | "Choose Start Location" | "Choose End Location")
         ) {
             let picker = panel_title.unwrap_or_default().to_owned();
@@ -46263,6 +46535,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         };
                         let fields = s.app.scene_custom_field_values(scene_id)?;
                         let field_index = selected_index - 8;
+                        if field_index == fields.len() {
+                            s.help_panel = None;
+                            s.open_scene_custom_field_type_picker(scene_id);
+                            return Ok(false);
+                        }
                         let Some((definition, _)) = fields.get(field_index) else {
                             s.help_panel = None;
                             s.message =
@@ -46747,7 +47024,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     } else {
         "navigation"
     };
-    if !matches!(s.mode, Some('q' | 'R' | 'K' | 'X' | 'E'))
+    if !matches!(s.mode, Some('q' | 'R' | 'K' | 'X' | 'D' | 'E'))
         && s.handle_context_command_key(k, context)?
     {
         return Ok(false);
@@ -46838,6 +47115,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.prompt.clear();
             s.pending_scene_custom_field = None;
             s.message = "Custom metadata unchanged".into();
+            return Ok(false);
+        }
+        if s.mode == Some('D') && k.code == KeyCode::Esc {
+            s.mode = None;
+            s.prompt.clear();
+            s.pending_custom_field_definition = None;
+            s.message = "Custom metadata field creation cancelled · unchanged".into();
             return Ok(false);
         }
         if s.mode == Some('M') {
@@ -49549,6 +49833,118 @@ mod tests {
                 .1,
             None
         );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..10 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose Custom Metadata Type"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('D'));
+        state.prompt = "Author Mood".into();
+        state.command().unwrap();
+        let added = state
+            .app
+            .list_custom_field_definitions()
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.name == "Author Mood")
+            .unwrap();
+        assert_eq!(added.field_type, story_core::FieldType::Text);
+        assert!(!added.required);
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == added.id)
+                .unwrap()
+                .1,
+            None
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..11 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        for _ in 0..6 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.prompt = "Beat".into();
+        state.command().unwrap();
+        assert_eq!(state.mode, Some('D'));
+        state.prompt = "Setup;Resolution".into();
+        state.command().unwrap();
+        let choice_field = state
+            .app
+            .list_custom_field_definitions()
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.name == "Beat")
+            .unwrap();
+        assert_eq!(choice_field.field_type, story_core::FieldType::Enum);
+        assert_eq!(choice_field.enum_values, ["Setup", "Resolution"]);
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..12 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        for _ in 0..7 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.prompt = "Lead".into();
+        state.command().unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose Custom Metadata Reference Type"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let linked_field = state
+            .app
+            .list_custom_field_definitions()
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.name == "Lead")
+            .unwrap();
+        assert_eq!(linked_field.field_type, story_core::FieldType::EntityRef);
+        assert_eq!(linked_field.reference_kind.as_deref(), Some("character"));
 
         state.command_bindings.push((
             KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
@@ -58959,6 +59355,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66189,6 +66586,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66368,6 +66766,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66656,6 +67055,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66839,6 +67239,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -67177,6 +67578,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -67359,6 +67761,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -69365,6 +69768,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -69765,6 +70169,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -71607,6 +72012,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -71800,6 +72206,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -72045,6 +72452,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,

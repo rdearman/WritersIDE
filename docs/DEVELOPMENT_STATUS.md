@@ -49,15 +49,25 @@ cannot be cleared. Clearing uses one storage transaction for value and
 relationship rows. The regression covers editing, empty/clear, zero, invalid
 input, cancellation and persistence after reopen.
 
+Authors can also add optional scene fields from the same Outline metadata
+workflow. The type chooser supports text, long text, integer, decimal,
+yes/no, date/time, choice, and single/multiple linked records. Choice values
+are entered as semicolon-separated options; linked-record fields choose a
+supported entity type. Regression coverage exercises text, enum and linked
+field creation, and a production PTY creates a field through the visible
+Outline menu and verifies it after reopening the project.
+
 Verification passed: changed-crate tests (79 story-app, 113 story-storage, 510
 terminal unit, 3 author workflows, and 101 production PTYs; 1 protected-corpus
 PTY ignored because its private fixture was unavailable), warnings-denied
-Clippy, formatting and `git diff --check`. No WIDE test process remained.
+Clippy, formatting, PTY-harness syntax and `git diff --check`. No WIDE test
+process remained.
 
-This is a partial #68 implementation, not completion: defining/configuring
-custom fields through the author UI, character participation/arc and plotline
-associations, chronology, private notes, chapter/document metadata,
-configurable columns/views, sorting/filtering and human UAT remain outstanding.
+This is a partial #68 implementation, not completion: editing field
+definitions (required/default values, rename/delete and choice lifecycle),
+character participation/arc and plotline associations, chronology, private
+notes, chapter/document metadata, configurable columns/views, sorting/filtering
+and human UAT remain outstanding.
 
 ## #79 challenge penalties follow the challenge buffer identity
 
