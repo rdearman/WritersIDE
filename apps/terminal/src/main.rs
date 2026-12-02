@@ -6339,6 +6339,7 @@ fn is_editable_buffer_key(key: &str) -> bool {
     key == "manuscript-editor"
         || key.starts_with("scene:")
         || key.starts_with("content-unit:")
+        || key.starts_with("assembly-draft:")
         || key.starts_with("scratch-buffer:")
 }
 
@@ -60202,6 +60203,19 @@ mod tests {
         let draft = app.create_assembly_draft(assembly).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let panes = state.pane_layout.as_ref().unwrap().panes();
+        let manuscript_pane = panes[0];
+        let assembly_pane = panes[1];
+        assert!(state.focus_manual_pane(assembly_pane));
         let scene_buffer = format!("scene:{scene}");
         let assembly_buffer = format!("assembly-draft:{}", draft.id);
         let saved_hash = state
@@ -60230,6 +60244,10 @@ mod tests {
                 .join("\n")
                 .contains("The cat waits.")
         );
+        assert!(state.focus_manual_pane(manuscript_pane));
+        assert_eq!(state.editor.active_id(), scene_buffer);
+        assert!(state.focus_manual_pane(assembly_pane));
+        assert_eq!(state.editor.active_id(), assembly_buffer);
 
         state.save_session().unwrap();
         state.open_scene(scene).unwrap();

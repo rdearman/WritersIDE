@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 assembly draft pane focus activates its document buffer
+
+Assembly drafts are now classified as editable buffer identities during
+focused-pane synchronization. Moving focus away from an assembly-draft pane
+and back therefore reactivates its own document buffer instead of leaving the
+last manuscript buffer active. The assembly isolation regression now checks
+this focus cycle in addition to save/restore and unsaved draft retention.
+
+Verification: assembly focus-cycle/session regression and reference-focus
+cycling pass; warnings-denied Clippy and formatting pass. Human acceptance
+remains pending.
+
 ## #79 assembly draft session restore reactivates its keyed buffer
 
 Session restoration now reloads an assembly draft into its own stable
