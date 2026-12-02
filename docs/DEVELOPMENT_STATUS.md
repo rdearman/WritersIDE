@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 background grammar results respect target-buffer dirtiness
+
+Background grammar results are now discarded whenever their target scene
+buffer is dirty, even if another buffer is active in the compatibility facade.
+This prevents findings calculated from saved disk text from being presented
+against unsaved in-memory prose. A regression injects a valid-generation result
+while the target scene has unsaved edits and an unrelated scratch buffer is
+active, then verifies that no review pane is opened and the dirty scene remains
+untouched. The focused test passed, along with warnings-denied Clippy,
+formatting, and `git diff --check`. Production PTYs were not rerun.
+
 ## #79 Unicode review reads document buffers by identity
 
 Current-document and whole-manuscript Unicode inspection now read the focused

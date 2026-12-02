@@ -8827,7 +8827,11 @@ impl AppState {
             {
                 continue;
             }
-            if self.focused_scene_id() == Some(result.scene_id) && self.editor.dirty {
+            if self
+                .editor
+                .get_buffer(&format!("scene:{}", result.scene_id))
+                .is_some_and(|buffer| buffer.dirty)
+            {
                 continue;
             }
             let Ok((_, current_hash)) = self.app.load_scene_text(result.scene_id) else {
@@ -70777,6 +70781,63 @@ mod tests {
             .unwrap();
         state.poll_background_grammar().unwrap();
         assert_eq!(state.pane_states.additional().len(), 1);
+    }
+
+    #[test]
+    fn background_grammar_results_ignore_dirty_target_buffer_when_facade_differs() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, source_hash) = app.load_scene_text(scene).unwrap();
+        let source_hash = app
+            .save_scene_text(scene, Some(&source_hash), "They is ready.")
+            .unwrap();
+        let project_root = project_path.canonicalize().unwrap();
+        let project_root_text = project_root.to_string_lossy().into_owned();
+        let project_scene_key = format!("{project_root_text}:{scene}");
+        let generations = Arc::new(Mutex::new(BTreeMap::new()));
+        let generation = next_grammar_job_generation(&generations, &project_scene_key).unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer_id = format!("scene:{scene}");
+        let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        scene_buffer.replace_lines(vec!["They are ready.".into()]);
+        scene_buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:grammar", vec!["Unrelated".into()]);
+        state.editor.activate("scratch-buffer:grammar");
+
+        let (job_sender, _job_receiver) = mpsc::channel();
+        let (result_sender, result_receiver) = mpsc::channel();
+        state.grammar_worker = Some(GrammarBackgroundWorker {
+            sender: job_sender,
+            receiver: result_receiver,
+            generations: Arc::clone(&generations),
+        });
+        result_sender
+            .send(GrammarBackgroundResult {
+                scene_id: scene,
+                scene_title: "Scene".into(),
+                project_root: project_root_text,
+                source_hash,
+                generation,
+                result: Ok(story_analysis::GrammarCheckReport {
+                    findings: Vec::new(),
+                    unsupported_languages: Vec::new(),
+                }),
+                notes: Vec::new(),
+            })
+            .unwrap();
+
+        state.poll_background_grammar().unwrap();
+
+        assert!(state.pane_states.additional().is_empty());
+        assert!(state.editor.get_buffer(&scene_buffer_id).unwrap().dirty);
+        assert_eq!(state.editor.active_id(), "scratch-buffer:grammar");
     }
 
     #[test]
