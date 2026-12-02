@@ -442,6 +442,7 @@ struct AppState {
     hidden_command_prefix_len: Option<usize>,
     message: String,
     help_panel: Option<HelpPanel>,
+    pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
     command_palette: Option<CommandPaletteState>,
@@ -9222,6 +9223,7 @@ impl AppState {
             hidden_command_prefix_len: None,
             message,
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
                 .ok()
@@ -23214,22 +23216,34 @@ impl AppState {
     }
 
     fn open_scene_planning_field_picker(&mut self) {
-        if selected_scene_for_workspace(self).is_none() {
+        let Some(scene_id) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before editing its metadata".into();
             return;
-        }
+        };
+        let custom_fields = match self.app.scene_custom_field_values(scene_id) {
+            Ok(fields) => fields
+                .into_iter()
+                .map(|(definition, _)| format!("Custom · {}", definition.name))
+                .collect::<Vec<_>>(),
+            Err(error) => {
+                self.message = format!("Scene metadata could not be loaded: {error}");
+                return;
+            }
+        };
+        let mut lines = vec![
+            "Synopsis".into(),
+            "Purpose".into(),
+            "Goal".into(),
+            "Outcome".into(),
+            "Target words".into(),
+            "POV character".into(),
+            "Start location".into(),
+            "End location".into(),
+        ];
+        lines.extend(custom_fields);
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Metadata".into(),
-            lines: vec![
-                "Synopsis".into(),
-                "Purpose".into(),
-                "Goal".into(),
-                "Outcome".into(),
-                "Target words".into(),
-                "POV character".into(),
-                "Start location".into(),
-                "End location".into(),
-            ],
+            lines,
             scroll: 0,
         });
         self.message = "Choose a metadata field · ↑/↓ select · Enter edit · Esc cancel".into();
@@ -23374,6 +23388,136 @@ impl AppState {
         self.refresh()?;
         self.select_scene_in_current_outliner(scene_id);
         self.message = format!("Scene {label} set to {value}");
+        Ok(())
+    }
+
+    fn open_scene_custom_field_actions(
+        &mut self,
+        scene_id: SceneId,
+        field: story_core::FieldId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (definition, _) = self
+            .app
+            .scene_custom_field_values(scene_id)?
+            .into_iter()
+            .find(|(definition, _)| definition.id == field)
+            .ok_or("selected custom metadata field is no longer available")?;
+        self.pending_scene_custom_field = Some((scene_id, field));
+        let mut lines = vec!["Edit value".into()];
+        if !definition.required
+            && matches!(
+                definition.field_type,
+                story_core::FieldType::Text
+                    | story_core::FieldType::LongText
+                    | story_core::FieldType::EntityRefs
+            )
+        {
+            lines.push("Set an empty value".into());
+        }
+        if !definition.required {
+            lines.push("Clear value".into());
+        }
+        let options = lines.join(" · ");
+        self.help_panel = Some(HelpPanel {
+            title: "Edit Custom Metadata Value".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = format!("{} · {options}", definition.name);
+        Ok(())
+    }
+
+    fn handle_scene_custom_field_action(
+        &mut self,
+        selected: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
+            self.message = "Custom metadata selection expired · no value changed".into();
+            return Ok(());
+        };
+        let (definition, _) = self
+            .app
+            .scene_custom_field_values(scene_id)?
+            .into_iter()
+            .find(|(definition, _)| definition.id == field_id)
+            .ok_or("selected custom metadata field is no longer available")?;
+        if selected == 0 {
+            return self.start_scene_custom_field_edit(scene_id, definition);
+        }
+        if definition.required && selected > 0 {
+            self.message = format!("{} is required · value unchanged", definition.name);
+            return Ok(());
+        }
+        let is_empty_value = !definition.required
+            && matches!(
+                definition.field_type,
+                story_core::FieldType::Text
+                    | story_core::FieldType::LongText
+                    | story_core::FieldType::EntityRefs
+            );
+        if selected == 1 && is_empty_value {
+            let value = match definition.field_type {
+                story_core::FieldType::Text | story_core::FieldType::LongText => {
+                    story_core::FieldValue::Text(String::new())
+                }
+                story_core::FieldType::EntityRefs => story_core::FieldValue::EntityRefs(Vec::new()),
+                _ => unreachable!(),
+            };
+            self.app.set_custom_field(scene_id, field_id, &value)?;
+            self.pending_scene_custom_field = None;
+            self.help_panel = None;
+            self.refresh()?;
+            self.select_scene_in_current_outliner(scene_id);
+            self.message = format!("{} set to an empty value", definition.name);
+            return Ok(());
+        }
+        self.app.clear_custom_field(scene_id, field_id)?;
+        self.pending_scene_custom_field = None;
+        self.help_panel = None;
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        self.message = format!("{} value cleared", definition.name);
+        Ok(())
+    }
+
+    fn start_scene_custom_field_edit(
+        &mut self,
+        scene_id: SceneId,
+        definition: story_core::CustomFieldDefinition,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let value = self
+            .app
+            .scene_custom_field_values(scene_id)?
+            .into_iter()
+            .find(|(field, _)| field.id == definition.id)
+            .and_then(|(_, value)| value);
+        self.pending_scene_custom_field = Some((scene_id, definition.id));
+        self.help_panel = None;
+        self.mode = Some('E');
+        self.prompt = custom_field_prompt_value(self, &definition, value.clone());
+        let instructions = match definition.field_type {
+            story_core::FieldType::Integer => "enter a whole number",
+            story_core::FieldType::Decimal => "enter a finite decimal number",
+            story_core::FieldType::Boolean => "enter yes or no",
+            story_core::FieldType::DateTime => "enter an RFC 3339 date and time",
+            story_core::FieldType::Enum => "replace with one of the listed choices",
+            story_core::FieldType::EntityRef => "enter the exact linked-record name, not an ID",
+            story_core::FieldType::EntityRefs => {
+                "enter linked-record names separated by semicolons, not IDs"
+            }
+            story_core::FieldType::Text | story_core::FieldType::LongText => {
+                "Enter saves · blank is an empty value"
+            }
+        };
+        let enum_options = if definition.field_type == story_core::FieldType::Enum {
+            format!(" · choices: {}", definition.enum_values.join(", "))
+        } else {
+            String::new()
+        };
+        self.message = format!(
+            "Edit {} · {instructions}{enum_options} · Enter saves · Esc cancels",
+            definition.name,
+        );
         Ok(())
     }
 
@@ -24322,6 +24466,53 @@ impl AppState {
         }
         if mode == Some('Z') {
             return self.apply_selected_spelling_replacement(&cmd);
+        }
+        if mode == Some('E') {
+            let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
+                self.message = "Custom metadata editor expired · no value changed".into();
+                return Ok(());
+            };
+            let definition = match self.app.scene_custom_field_values(scene_id).map(|fields| {
+                fields
+                    .into_iter()
+                    .find(|(definition, _)| definition.id == field_id)
+                    .map(|(definition, _)| definition)
+            }) {
+                Ok(Some(definition)) => definition,
+                Ok(None) => {
+                    self.pending_scene_custom_field = None;
+                    self.message =
+                        "Custom metadata field is no longer available · no value changed".into();
+                    return Ok(());
+                }
+                Err(error) => {
+                    self.pending_scene_custom_field = None;
+                    self.message = format!("Custom metadata was not saved: {error}");
+                    return Ok(());
+                }
+            };
+            let value = match custom_field_value_from_input(self, &definition, &cmd) {
+                Ok(value) => value,
+                Err(error) => {
+                    self.pending_scene_custom_field = Some((scene_id, field_id));
+                    self.mode = Some('E');
+                    self.prompt = cmd;
+                    self.message = format!("{} · correct the value and press Enter", error);
+                    return Ok(());
+                }
+            };
+            if let Err(error) = self.app.set_custom_field(scene_id, field_id, &value) {
+                self.pending_scene_custom_field = Some((scene_id, field_id));
+                self.mode = Some('E');
+                self.prompt = cmd;
+                self.message = format!("Value was not saved: {error} · correct it and retry");
+                return Ok(());
+            }
+            self.pending_scene_custom_field = None;
+            self.refresh()?;
+            self.select_scene_in_current_outliner(scene_id);
+            self.message = format!("{} saved", definition.name);
+            return Ok(());
         }
         if mode == Some('H') {
             if cmd.is_empty() {
@@ -34505,6 +34696,151 @@ fn custom_field_display_value(
         }
     }
     .to_owned()
+}
+
+fn custom_field_prompt_value(
+    state: &AppState,
+    definition: &story_core::CustomFieldDefinition,
+    value: Option<story_core::FieldValue>,
+) -> String {
+    use story_core::FieldValue;
+
+    match value {
+        None => String::new(),
+        Some(FieldValue::Text(value)) => value,
+        Some(FieldValue::Integer(value)) => value.to_string(),
+        Some(
+            FieldValue::Decimal(value) | FieldValue::DateTime(value) | FieldValue::Enum(value),
+        ) => value,
+        Some(FieldValue::Boolean(value)) => value.to_string(),
+        Some(FieldValue::EntityRef(id)) => custom_entity_display_name(
+            state,
+            definition.reference_kind.as_deref().unwrap_or_default(),
+            &id,
+        ),
+        Some(FieldValue::EntityRefs(ids)) => {
+            let kind = definition.reference_kind.as_deref().unwrap_or_default();
+            ids.iter()
+                .map(|id| custom_entity_display_name(state, kind, id))
+                .collect::<Vec<_>>()
+                .join("; ")
+        }
+    }
+}
+
+fn custom_field_value_from_input(
+    state: &AppState,
+    definition: &story_core::CustomFieldDefinition,
+    input: &str,
+) -> Result<story_core::FieldValue, Box<dyn std::error::Error>> {
+    use story_core::{FieldType, FieldValue};
+
+    let value = match definition.field_type {
+        FieldType::Text | FieldType::LongText => FieldValue::Text(input.to_owned()),
+        FieldType::Integer => FieldValue::Integer(
+            input
+                .parse()
+                .map_err(|_| format!("{} must be a whole number", definition.name))?,
+        ),
+        FieldType::Decimal => FieldValue::Decimal(input.to_owned()),
+        FieldType::Boolean => {
+            let value = match input.trim().to_ascii_lowercase().as_str() {
+                "true" | "yes" | "y" => true,
+                "false" | "no" | "n" => false,
+                _ => return Err(format!("{} must be yes or no", definition.name).into()),
+            };
+            FieldValue::Boolean(value)
+        }
+        FieldType::DateTime => FieldValue::DateTime(input.to_owned()),
+        FieldType::Enum => FieldValue::Enum(input.to_owned()),
+        FieldType::EntityRef => FieldValue::EntityRef(resolve_custom_metadata_entity_id(
+            state,
+            definition.reference_kind.as_deref().unwrap_or_default(),
+            input.trim(),
+        )?),
+        FieldType::EntityRefs => {
+            let names = input
+                .split(';')
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            let mut ids = Vec::new();
+            for name in names {
+                let id = resolve_custom_metadata_entity_id(
+                    state,
+                    definition.reference_kind.as_deref().unwrap_or_default(),
+                    name,
+                )?;
+                if ids.contains(&id) {
+                    return Err(
+                        format!("{} contains a duplicate linked record", definition.name).into(),
+                    );
+                }
+                ids.push(id);
+            }
+            FieldValue::EntityRefs(ids)
+        }
+    };
+    if definition.required
+        && (matches!(&value, FieldValue::Text(text) if text.is_empty())
+            || matches!(&value, FieldValue::EntityRefs(ids) if ids.is_empty()))
+    {
+        return Err(format!("{} is required", definition.name).into());
+    }
+    definition
+        .validate(&value)
+        .map_err(|error| error.to_string())?;
+    Ok(value)
+}
+
+fn resolve_custom_metadata_entity_id(
+    state: &AppState,
+    kind: &str,
+    name: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let candidates = match kind {
+        "character" => state
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|record| (record.name, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "location" => state
+            .app
+            .list_locations()?
+            .into_iter()
+            .map(|record| (record.name, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "plotline" => state
+            .app
+            .list_plotlines()?
+            .into_iter()
+            .map(|record| (record.name, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "event" => state
+            .app
+            .list_events()?
+            .into_iter()
+            .map(|record| (record.title, record.id.to_string()))
+            .collect::<Vec<_>>(),
+        "scene" => state
+            .app
+            .list_scenes(false)?
+            .into_iter()
+            .map(|record| (record.scene.title, record.scene.id.to_string()))
+            .collect::<Vec<_>>(),
+        _ => return Err(format!("unsupported linked-record type: {kind}").into()),
+    };
+    let mut matches = candidates
+        .into_iter()
+        .filter(|(candidate, _)| candidate == name)
+        .map(|(_, id)| id);
+    let Some(id) = matches.next() else {
+        return Err(format!("no {kind} named ‘{name}’ exists").into());
+    };
+    if matches.next().is_some() {
+        return Err(format!("more than one {kind} is named ‘{name}’").into());
+    }
+    Ok(id)
 }
 
 fn custom_entity_display_name(state: &AppState, kind: &str, id: &str) -> String {
@@ -45835,6 +46171,32 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if panel_title == Some("Edit Custom Metadata Value") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.pending_scene_custom_field = None;
+                    s.message = "Custom metadata unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        panel.scroll = if k.code == KeyCode::Up {
+                            (panel.scroll + count - 1) % count
+                        } else {
+                            (panel.scroll + 1) % count
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.help_panel = None;
+                    s.handle_scene_custom_field_action(selected)?;
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if matches!(
             panel_title,
             Some("Choose POV Character" | "Choose Start Location" | "Choose End Location")
@@ -45887,6 +46249,32 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .and_then(|panel| panel.lines.get(panel.scroll))
                         .map(String::as_str)
                         .unwrap_or("Synopsis");
+                    let selected_index = s
+                        .help_panel
+                        .as_ref()
+                        .map(|panel| panel.scroll)
+                        .unwrap_or_default();
+                    if selected_index >= 8 {
+                        let Some(scene_id) = selected_scene_for_workspace(s) else {
+                            s.help_panel = None;
+                            s.message =
+                                "Select a scene in the Outline first · metadata unchanged".into();
+                            return Ok(false);
+                        };
+                        let fields = s.app.scene_custom_field_values(scene_id)?;
+                        let field_index = selected_index - 8;
+                        let Some((definition, _)) = fields.get(field_index) else {
+                            s.help_panel = None;
+                            s.message =
+                                "That custom metadata field is no longer available · unchanged"
+                                    .into();
+                            return Ok(false);
+                        };
+                        let field_id = definition.id;
+                        s.help_panel = None;
+                        s.open_scene_custom_field_actions(scene_id, field_id)?;
+                        return Ok(false);
+                    }
                     let (mode, field) = match selected {
                         "Purpose" => ('A', "purpose"),
                         "Goal" => ('B', "goal"),
@@ -46359,7 +46747,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     } else {
         "navigation"
     };
-    if !matches!(s.mode, Some('q' | 'R' | 'K' | 'X')) && s.handle_context_command_key(k, context)? {
+    if !matches!(s.mode, Some('q' | 'R' | 'K' | 'X' | 'E'))
+        && s.handle_context_command_key(k, context)?
+    {
         return Ok(false);
     }
     if s.find_panel.is_some() {
@@ -46441,6 +46831,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 _ => {}
             }
+            return Ok(false);
+        }
+        if s.mode == Some('E') && k.code == KeyCode::Esc {
+            s.mode = None;
+            s.prompt.clear();
+            s.pending_scene_custom_field = None;
+            s.message = "Custom metadata unchanged".into();
             return Ok(false);
         }
         if s.mode == Some('M') {
@@ -48651,6 +49048,17 @@ mod tests {
             &story_core::FieldValue::Text("Make the reunion joyful".into()),
         )
         .unwrap();
+        let integer_field = story_core::FieldId::new();
+        app.define_custom_field(&story_core::CustomFieldDefinition {
+            id: integer_field,
+            name: "Zed score".into(),
+            field_type: story_core::FieldType::Integer,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
         state.workspace = Workspace::Outline;
@@ -48950,6 +49358,195 @@ mod tests {
         .unwrap();
         assert_eq!(
             state.app.get_scene(second).unwrap().scene.end_location,
+            None
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..8 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Edit Custom Metadata Value"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('E'));
+        state.prompt = "A revised emotional beat".into();
+        state.command().unwrap();
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == custom_field)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Text(
+                "A revised emotional beat".into()
+            ))
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..8 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == custom_field)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Text(String::new()))
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..8 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == custom_field)
+                .unwrap()
+                .1,
+            None
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..9 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('E'));
+        state.prompt = "0".into();
+        state.command().unwrap();
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == integer_field)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Integer(0))
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..9 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.prompt = "not a number".into();
+        state.command().unwrap();
+        assert_eq!(state.mode, Some('E'));
+        assert!(state.message.contains("whole number"));
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == integer_field)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Integer(0))
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.pending_scene_custom_field, None);
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == integer_field)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Integer(0))
+        );
+
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        for _ in 0..9 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == integer_field)
+                .unwrap()
+                .1,
             None
         );
 
@@ -58361,6 +58958,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -65590,6 +66188,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -65768,6 +66367,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66055,6 +66655,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66237,6 +66838,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66574,6 +67176,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -66755,6 +67358,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -68760,6 +69364,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -69159,6 +69764,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -71000,6 +71606,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -71192,6 +71799,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
@@ -71436,6 +72044,7 @@ mod tests {
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
+            pending_scene_custom_field: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,

@@ -38,13 +38,26 @@ use author-facing names and can be cleared without exposing UUIDs. Word targets
 preserve unset versus zero, reject negative or non-numeric input without
 mutating metadata, and can be cleared explicitly. The regression covers the
 menu route, command-palette route, persistence, validation, and clearing.
-Focused metadata and command-palette tests, strict Clippy, formatting and diff
-checks pass.
 
-This is a partial #68 implementation, not completion: editable custom typed
-fields, character participation/arc and plotline associations, chronology,
-private notes, chapter/document metadata, configurable columns/views,
-sorting/filtering and human UAT remain outstanding.
+Existing project-defined typed fields are now included in the scene metadata
+picker. Authors can edit text, long text, integer, decimal, boolean, date/time,
+enum and entity-reference values; entity references resolve author-visible
+names rather than UUIDs. Optional text/reference values distinguish unset,
+empty and cleared states, while integer zero and false remain explicit values.
+Invalid input and Escape leave the persisted value unchanged; required fields
+cannot be cleared. Clearing uses one storage transaction for value and
+relationship rows. The regression covers editing, empty/clear, zero, invalid
+input, cancellation and persistence after reopen.
+
+Verification passed: changed-crate tests (79 story-app, 113 story-storage, 510
+terminal unit, 3 author workflows, and 101 production PTYs; 1 protected-corpus
+PTY ignored because its private fixture was unavailable), warnings-denied
+Clippy, formatting and `git diff --check`. No WIDE test process remained.
+
+This is a partial #68 implementation, not completion: defining/configuring
+custom fields through the author UI, character participation/arc and plotline
+associations, chronology, private notes, chapter/document metadata,
+configurable columns/views, sorting/filtering and human UAT remain outstanding.
 
 ## #79 challenge penalties follow the challenge buffer identity
 

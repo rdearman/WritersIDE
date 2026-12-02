@@ -12097,6 +12097,36 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
+    pub fn clear_custom_field(&mut self, scene: SceneId, field: FieldId) -> Result<()> {
+        self.get_scene(scene)?;
+        let required: bool = self
+            .conn
+            .query_row(
+                "SELECT required FROM custom_field_definition WHERE id=?1",
+                [field.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if required {
+            return Err(StorageError::Invalid(
+                "required custom metadata cannot be cleared".into(),
+            ));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM custom_field_entity_ref WHERE scene_id=?1 AND field_id=?2",
+            params![scene.to_string(), field.to_string()],
+        )?;
+        tx.execute(
+            "DELETE FROM custom_field_value WHERE scene_id=?1 AND field_id=?2",
+            params![scene.to_string(), field.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn filter_scenes_by_custom_field(
         &self,
         field: FieldId,
@@ -15739,9 +15769,24 @@ mod tests {
         ] {
             store.set_custom_field(scene, ids[name], &value).unwrap();
         }
+        let required = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: required,
+                name: "Required".into(),
+                field_type: FieldType::Text,
+                required: true,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            })
+            .unwrap();
+        store
+            .set_custom_field(scene, required, &FieldValue::Text("keep".into()))
+            .unwrap();
         drop(store);
 
-        let reopened = ProjectStore::open(&project).unwrap();
+        let mut reopened = ProjectStore::open(&project).unwrap();
         let values = reopened
             .scene_custom_field_values(scene)
             .unwrap()
@@ -15752,6 +15797,30 @@ mod tests {
         assert_eq!(values["Empty text"], Some(FieldValue::Text(String::new())));
         assert_eq!(values["Integer"], Some(FieldValue::Integer(0)));
         assert_eq!(values["Boolean"], Some(FieldValue::Boolean(false)));
+        assert!(reopened.clear_custom_field(scene, required).is_err());
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == required)
+                .unwrap()
+                .1,
+            Some(FieldValue::Text("keep".into()))
+        );
+        reopened
+            .clear_custom_field(scene, ids["Empty text"])
+            .unwrap();
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == ids["Empty text"])
+                .unwrap()
+                .1,
+            None
+        );
     }
 
     #[test]
