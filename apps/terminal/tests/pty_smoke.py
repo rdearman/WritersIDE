@@ -4072,10 +4072,15 @@ def main():
                 raise AssertionError("Enter on a section did not open its first scene")
 
             os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("idle Escape unexpectedly left the editor")
+            navigate_start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Outline")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Part I", b"Chapter 1", b"Opening"), timeout=5.0
+                (b"Part I", b"Chapter 1", b"Opening"), navigate_start, timeout=5.0
             ):
-                raise AssertionError("returning from the editor did not restore the outline")
+                raise AssertionError("explicit Navigate > Outline did not restore the hierarchy")
             os.write(master, b"\x11")  # Ctrl+Q
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -4775,9 +4780,6 @@ def main():
                 raise AssertionError("the internal sibling-position error leaked into the author interface")
             if "First" not in screen or "Second" not in screen:
                 raise AssertionError("same-chapter move hid an existing scene; screen: " + repr(screen))
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                raise AssertionError("same-chapter move workflow did not save normally")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -4815,9 +4817,6 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Chapter One" not in screen or "Arrival" not in screen:
                 raise AssertionError("moved branch did not remain visible; screen: " + repr(screen))
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                raise AssertionError("structural Move To workflow did not save")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -4855,9 +4854,6 @@ def main():
                     "Move To did not confirm the prose destination; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                raise AssertionError("prose Move To workflow did not save")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

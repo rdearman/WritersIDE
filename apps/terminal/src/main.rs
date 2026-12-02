@@ -10476,7 +10476,10 @@ impl AppState {
             .map(SceneId)
             && self.editor.get_buffer(&restored_source).is_none()
         {
-            if self.app.get_scene(scene_id).is_ok() {
+            if externally_changed_documents.contains(&("scene".into(), scene_id.to_string())) {
+                stale_reference = true;
+                active_document_needs_external_review = true;
+            } else if self.app.get_scene(scene_id).is_ok() {
                 let (text, _) = self.app.load_scene_text(scene_id)?;
                 self.editor.seed_loaded_buffer(
                     restored_source.clone(),
@@ -10492,7 +10495,12 @@ impl AppState {
             .map(story_core::ContentUnitId)
             && self.editor.get_buffer(&restored_source).is_none()
         {
-            if self.app.get_content_unit(content_id).is_ok() {
+            if externally_changed_documents
+                .contains(&("content-unit".into(), content_id.to_string()))
+            {
+                stale_reference = true;
+                active_document_needs_external_review = true;
+            } else if self.app.get_content_unit(content_id).is_ok() {
                 let (text, _) = self.app.load_content_unit_text(content_id)?;
                 self.editor.seed_loaded_buffer(
                     restored_source.clone(),
@@ -11290,6 +11298,10 @@ impl AppState {
                     .into();
         }
         if active_document_needs_external_review {
+            self.workspace = Workspace::Outline;
+            if let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id) {
+                pane.workspace = Workspace::Outline;
+            }
             self.message = "The last active manuscript document has external changes. Opened the outline without adopting either version; use Tools > Inspect Unicode for read-only review, then resolve the document conflict before editing or compiling.".into();
         }
         Ok(())

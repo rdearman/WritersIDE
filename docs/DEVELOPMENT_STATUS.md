@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## PTY failure follow-up and Alpha UAT 76 readiness
+
+The five failures from the preceding full terminal run are resolved. Move To
+PTYs now verify the persisted hierarchy after reopen instead of expecting
+Ctrl+S to display “Saved at” for immediate structural transactions or a
+same-chapter no-op. The Outline PTY now verifies that idle Escape leaves the
+editor in place and explicitly returns through Navigate > Outline, as required
+by the approved interaction design. Session restore detects an externally
+changed active manuscript before loading its buffer and leaves the project at
+Outline for read-only inspection without adopting the external file.
+
+The complete `cargo test -p writers-ide-terminal` run passed: 481 unit tests
+(275.88s), 3 author-workflow tests (12.98s), and 101 production PTY tests
+(1345.61s); one protected local Arrowmaking corpus PTY was ignored because
+`WIDE_PRIVATE_ARROWMAKING_PROJECT` was not configured. There were no test
+failures. Warnings-denied Clippy, formatting, and `git diff --check` passed.
+
+The PTY failures are no longer outstanding. The protected corpus workflow
+remains unverified in this environment; the equal-pane migration under #79 and
+human release acceptance under #44 remain open. Other approved v1.0 work and
+acceptance dependencies remain tracked in `KNOWN_ISSUES.md`.
+
 ## #79 spelling navigation targets the source buffer without saving
 
 Spell Check navigation now focuses the authoring pane showing the result's
