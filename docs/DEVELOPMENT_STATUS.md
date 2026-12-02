@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 opening references no longer saves the replaced pane's buffer
+
+Opening a read-only external reference in a focused author pane no longer
+autosaves the pane's previous manuscript buffer. Its text and dirty state stay
+registered for later reopening. Scratch-pane reuse now checks the scratch
+buffer's own dirty flag and content rather than the active-buffer facade; a
+dirty empty scratch remains visible even if another clean buffer is active.
+The regression covers both cases alongside the existing populated-scratch
+behavior. The focused test passed with warnings-denied Clippy, formatting, and
+`git diff --check`; production PTYs were not rerun.
+
 ## #79 compile diagnostics navigate by source-buffer identity
 
 Compile navigation no longer blocks on an unrelated dirty active buffer.

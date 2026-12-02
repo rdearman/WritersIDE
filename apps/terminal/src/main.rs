@@ -17385,22 +17385,14 @@ impl AppState {
                         // empty; otherwise create a pane so the author's text
                         // remains available independently of pane presentation.
                         && (!pane.source_key.starts_with("scratch-buffer:")
-                            || (!self.editor.dirty
-                                && self
-                                    .editor
-                                    .get_buffer(&pane.source_key)
-                                    .is_none_or(|buffer| buffer.join("\n").is_empty()))))
+                            || self
+                                .editor
+                                .get_buffer(&pane.source_key)
+                                .is_none_or(|buffer| {
+                                    !buffer.dirty && buffer.join("\n").is_empty()
+                                })))
             })
         {
-            if self.editor.dirty {
-                let _ = self.save();
-                if self.editor.dirty {
-                    self.message =
-                        "The focused pane has unsaved changes; save them before changing its view"
-                            .into();
-                    return;
-                }
-            }
             let cursor = if shared_scene { self.cursor } else { (0, 0) };
             let selected = self.selected;
             if let Some(pane) = self.pane_states.get_mut(focused) {
@@ -72527,6 +72519,86 @@ mod tests {
                 .iter()
                 .any(|pane| pane.source_key == format!("external-text:{}", source.display()))
         );
+
+        let (mut empty_dirty_state, scratch_id) = make_state("DirtyEmptyScratch");
+        let scratch_key = empty_dirty_state
+            .pane_states
+            .get(scratch_id)
+            .unwrap()
+            .source_key
+            .clone();
+        let scratch = empty_dirty_state
+            .editor
+            .get_buffer_mut(&scratch_key)
+            .unwrap();
+        scratch.replace_lines(vec![String::new()]);
+        scratch.dirty = true;
+        empty_dirty_state.editor.activate(format!(
+            "scene:{}",
+            empty_dirty_state
+                .pane_states
+                .get(1)
+                .unwrap()
+                .scene_id
+                .unwrap()
+        ));
+        empty_dirty_state.open_external_text_file(&source).unwrap();
+        assert_eq!(
+            empty_dirty_state
+                .pane_states
+                .get(scratch_id)
+                .unwrap()
+                .source_key,
+            scratch_key
+        );
+        assert!(
+            empty_dirty_state
+                .editor
+                .get_buffer(&scratch_key)
+                .unwrap()
+                .dirty
+        );
+        assert_eq!(empty_dirty_state.pane_states.additional().len(), 2);
+
+        let (mut dirty_scene_state, _) = make_state("DirtyScene");
+        let scene = dirty_scene_state
+            .pane_states
+            .get(1)
+            .unwrap()
+            .scene_id
+            .unwrap();
+        assert!(dirty_scene_state.focus_manual_pane(1));
+        let scene_buffer_id = format!("scene:{scene}");
+        let scene_buffer = dirty_scene_state
+            .editor
+            .get_buffer_mut(&scene_buffer_id)
+            .unwrap();
+        scene_buffer.replace_lines(vec!["Unsaved scene text".into()]);
+        scene_buffer.dirty = true;
+        dirty_scene_state.open_external_text_file(&source).unwrap();
+        assert_eq!(dirty_scene_state.app.load_scene_text(scene).unwrap().0, "");
+        assert_eq!(
+            dirty_scene_state
+                .editor
+                .get_buffer(&scene_buffer_id)
+                .unwrap()
+                .lines(),
+            ["Unsaved scene text"]
+        );
+        assert!(
+            dirty_scene_state
+                .editor
+                .get_buffer(&scene_buffer_id)
+                .unwrap()
+                .dirty
+        );
+        assert_eq!(
+            dirty_scene_state.pane_states.get(1).unwrap().source_key,
+            format!("external-text:{}", source.display())
+        );
+        assert!(dirty_scene_state.focus_manual_pane(1));
+        dirty_scene_state.open_scene(scene).unwrap();
+        assert_eq!(dirty_scene_state.editor.join("\n"), "Unsaved scene text");
         let external = populated_state
             .pane_states
             .additional()
