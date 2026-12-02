@@ -16897,19 +16897,22 @@ impl AppState {
         let Some(scene) = self.focused_scene_id() else {
             return Ok(());
         };
-        let indices = self
+        let pane_ids = self
             .pane_states
-            .additional()
+            .panes
             .iter()
-            .enumerate()
-            .filter_map(|(index, pane)| pane.follow_context.then_some(index))
+            .filter(|pane| pane.follow_context)
+            .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
-        if indices.is_empty() {
+        if pane_ids.is_empty() {
             return Ok(());
         }
         let row = self.app.get_scene(scene)?;
-        for index in indices {
-            let pane = &mut self.pane_states.additional_mut()[index];
+        for pane_id in pane_ids {
+            let pane = self
+                .pane_states
+                .get_mut(pane_id)
+                .ok_or("following pane disappeared during scene-card refresh")?;
             pane.source_key = format!("scene-card:{scene}");
             pane.scene_id = Some(scene);
             pane.title = row.scene.title.clone();
@@ -56183,6 +56186,60 @@ mod tests {
                 .content
                 .contains("Scene: Arrival")
         );
+    }
+
+    #[test]
+    fn following_scene_card_refreshes_when_its_registered_pane_becomes_root() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Opening", 0).unwrap();
+        let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state.open_scene(first).unwrap();
+        let row = state.app.get_scene(first).unwrap();
+        let title = row.scene.title.clone();
+        let content = format_scene_card(&state.app, &row);
+        state.open_temporary_activity_buffer(
+            "scene-card",
+            format!("scene-card:{first}"),
+            Some(first),
+            title,
+            content,
+        );
+        let card_pane_id = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key == format!("scene-card:{first}"))
+            .unwrap()
+            .pane_id;
+        state
+            .pane_states
+            .get_mut(card_pane_id)
+            .unwrap()
+            .follow_context = true;
+        let card_index = state
+            .pane_states
+            .panes
+            .iter()
+            .position(|pane| pane.pane_id == card_pane_id)
+            .unwrap();
+        state.pane_states.panes.swap(0, card_index);
+
+        state.focus_editor_pane();
+        state.open_scene(second).unwrap();
+
+        let card = state.pane_states.get(card_pane_id).unwrap();
+        assert_eq!(card.scene_id, Some(second));
+        assert_eq!(card.source_key, format!("scene-card:{second}"));
+        assert!(card.content.contains("Scene: Arrival"));
     }
 
     #[test]

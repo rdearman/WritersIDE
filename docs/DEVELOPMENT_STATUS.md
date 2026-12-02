@@ -52,6 +52,19 @@ still present and remain migration work.
 Verification: focused root-index, focus-other and reorder/close regressions
 pass; warnings-denied Clippy, formatting and diff checks pass.
 
+## #79 following scene cards refresh across the full pane registry
+
+Context-following scene cards are now refreshed by collecting and re-resolving
+stable pane IDs across the homogeneous registry rather than indexing only
+`additional_mut()`. This prevents a followed card from becoming stale when
+pane collection order changes and that pane occupies the former root slot.
+The regression promotes a followed card pane to the first registry position,
+changes the manuscript scene, and verifies the card's scene ID, source and
+content all update.
+
+Verification: new root-reordered regression and existing follow/pin/session
+test pass; warnings-denied Clippy, formatting and diff checks pass.
+
 ## #79 session restoration now selects the saved root by stable identity
 
 New-format restoration no longer treats pane ID 1 as the root pane. It
