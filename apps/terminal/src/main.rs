@@ -8891,7 +8891,7 @@ impl AppState {
             if let Some(pane) = self.focused_registered_pane_mut() {
                 pane.proofreading = Some(review);
             }
-            self.focus_secondary_pane();
+            self.focus_other_pane();
             self.message = if count == 0 {
                 format!(
                     "Background grammar check complete · {} · no findings",
@@ -14975,33 +14975,28 @@ impl AppState {
             self.focus_manual_pane(target);
         }
     }
-    fn focus_secondary_pane(&mut self) {
+    fn focus_other_pane(&mut self) {
+        if !self.focused_pane_is_editable_manuscript_buffer() {
+            return;
+        }
         let focused_id = self.pane_states.focused_id;
-        let target = if focused_id != 1 {
-            self.pane_states.get(focused_id)
-        } else {
-            self.pane_states
-                .selected_additional_id
-                .and_then(|pane_id| self.pane_states.get(pane_id))
-                .or_else(|| self.pane_states.panes.iter().find(|pane| pane.pane_id != 1))
-        };
-        if let Some((identity, pane_id)) =
-            target.map(|pane| (pane.pane_id, pane.layout_id.unwrap_or(pane.pane_id)))
+        let target_id = self
+            .pane_states
+            .selected_additional_id
+            .filter(|pane_id| *pane_id != focused_id)
+            .filter(|pane_id| self.pane_states.get(*pane_id).is_some())
+            .or_else(|| {
+                self.pane_states
+                    .panes
+                    .iter()
+                    .find(|pane| pane.pane_id != focused_id)
+                    .map(|pane| pane.pane_id)
+            });
+        if let Some(target_id) = target_id
+            && let Some(target) = self.pane_states.get(target_id)
         {
-            if self
-                .pane_layout
-                .as_ref()
-                .is_some_and(|layout| layout.panes().contains(&pane_id))
-            {
-                let _ = self.focus_manual_pane(pane_id);
-                return;
-            }
-            self.pane_states.focused_id = identity;
-            if let Some(layout) = self.pane_layout.as_mut()
-                && layout.panes().contains(&pane_id)
-            {
-                let _ = layout.focus(pane_id);
-            }
+            let layout_id = target.layout_id.unwrap_or(target.pane_id);
+            self.focus_manual_pane(layout_id);
         }
     }
     fn sync_focused_window(&mut self, pane_id: u64) {
@@ -15796,7 +15791,7 @@ impl AppState {
                 preview: None,
             });
         }
-        self.focus_secondary_pane();
+        self.focus_other_pane();
         let count = self
             .focused_registered_pane()
             .and_then(|pane| pane.unicode.as_ref())
@@ -16890,7 +16885,7 @@ impl AppState {
         if let Some(pane) = self.focused_registered_pane_mut() {
             pane.follow_context = true;
         }
-        self.focus_secondary_pane();
+        self.focus_other_pane();
         Ok(())
     }
     fn refresh_following_scene_cards(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -17232,7 +17227,7 @@ impl AppState {
             "Compile Results".into(),
             compile_results_reference_text(&self.app, "")?,
         );
-        self.focus_secondary_pane();
+        self.focus_other_pane();
         Ok(())
     }
     fn navigate_compile_result_source_at_scroll(
@@ -21641,7 +21636,7 @@ impl AppState {
                                 choosing_suggestion: false,
                             });
                         }
-                        self.focus_secondary_pane();
+                        self.focus_other_pane();
                         self.message = format!(
                             "Spell Check complete · {title} · {candidate_count} candidate word(s) · {} occurrence(s) · manuscript unchanged",
                             self.focused_registered_pane()
@@ -25353,7 +25348,7 @@ impl AppState {
                 "Diagnostic Suppressions".into(),
                 content,
             );
-            self.focus_secondary_pane();
+            self.focus_other_pane();
         } else if let Some(arguments) = cmd.strip_prefix("compile-suppress ") {
             let mut parts = arguments.splitn(3, ' ');
             let index: usize = parts
@@ -25397,7 +25392,7 @@ impl AppState {
                 },
                 compile_results_reference_text(&self.app, filter)?,
             );
-            self.focus_secondary_pane();
+            self.focus_other_pane();
         } else if let Some(arguments) = cmd.strip_prefix("compile-config ") {
             let mut parts = arguments.split_whitespace();
             let action = parts
@@ -27551,7 +27546,7 @@ impl AppState {
                 "Outline".into(),
                 outline_reference_text(&self.app)?,
             );
-            self.focus_secondary_pane();
+            self.focus_other_pane();
             self.record_tutorial_action("reference-open");
         } else if cmd == "reference-timeline" {
             self.open_reference_buffer(
@@ -27560,7 +27555,7 @@ impl AppState {
                 "Story Timeline".into(),
                 timeline_reference_text(&self.app),
             );
-            self.focus_secondary_pane();
+            self.focus_other_pane();
         } else if cmd == "reference-diagnostics" {
             self.open_reference_buffer(
                 "diagnostics:project".into(),
@@ -27568,7 +27563,7 @@ impl AppState {
                 "Compile Diagnostics".into(),
                 compile_diagnostics_reference_text(&self.app)?,
             );
-            self.focus_secondary_pane();
+            self.focus_other_pane();
         } else if cmd == "compile-next" {
             self.navigate_compile_diagnostic(true)?;
         } else if cmd == "compile-previous" {
@@ -27615,7 +27610,7 @@ impl AppState {
                 format!("Search: {terms}"),
                 search_reference_text(&self.app, terms)?,
             );
-            self.focus_secondary_pane();
+            self.focus_other_pane();
         } else if cmd == "reference-follow-card" {
             self.follow_active_scene_card()?;
             self.message =
@@ -27951,7 +27946,7 @@ impl AppState {
                     "Grammar Settings".into(),
                     content,
                 );
-                self.focus_secondary_pane();
+                self.focus_other_pane();
                 return Ok(());
             };
             let category = category.to_owned();
@@ -28160,7 +28155,7 @@ impl AppState {
             if let Some(pane) = self.focused_registered_pane_mut() {
                 pane.proofreading = Some(review);
             }
-            self.focus_secondary_pane();
+            self.focus_other_pane();
             self.message = format!(
                 "Grammar check complete · {finding_count} finding(s) · A applies a suggestion, I ignores once · manuscript unchanged"
             );
@@ -28281,7 +28276,7 @@ impl AppState {
                         selected_synonym: 0,
                     });
                 }
-                self.focus_secondary_pane();
+                self.focus_other_pane();
             } else {
                 self.workspace = Workspace::Reading;
                 self.reading_document = None;
@@ -44479,7 +44474,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 format!("Save Conflict · {}", s.selected_scene()),
                                 content,
                             );
-                            s.focus_secondary_pane();
+                            s.focus_other_pane();
                             s.mode = None;
                             s.message = "Reviewing both copies. The manuscript remains unsaved; return here to choose an action.".into();
                         }
@@ -46049,7 +46044,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     ),
                     reference.content,
                 );
-                s.focus_secondary_pane();
+                s.focus_other_pane();
             } else {
                 s.message = "No series reference selected".into();
             }
@@ -52604,7 +52599,7 @@ mod tests {
             selected_suggestion: 0,
             choosing_suggestion: true,
         });
-        state.focus_secondary_pane();
+        state.focus_other_pane();
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         assert_eq!(
             state
@@ -52664,7 +52659,7 @@ mod tests {
             selected_suggestion: 0,
             choosing_suggestion: false,
         });
-        state.focus_secondary_pane();
+        state.focus_other_pane();
 
         handle(
             &mut state,
@@ -52855,7 +52850,7 @@ mod tests {
         .unwrap();
         assert!(state.pane_states.focused_id == 1);
         assert_eq!(state.selected_text().as_deref(), Some("\u{00A0}"));
-        state.focus_secondary_pane();
+        state.focus_other_pane();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
@@ -53066,7 +53061,7 @@ mod tests {
             synonyms: vec!["hue".into(), "pigment".into()],
             selected_synonym: 0,
         });
-        state.focus_secondary_pane();
+        state.focus_other_pane();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE),
@@ -56155,7 +56150,7 @@ mod tests {
                 .content
                 .contains("Scene: Arrival")
         );
-        state.focus_secondary_pane();
+        state.focus_other_pane();
         state
             .execute_legacy_palette_command("reference-pin")
             .unwrap();
@@ -56409,7 +56404,7 @@ mod tests {
         assert!(!focused.contains("REFERENCEHIDDEN"));
         assert!(focused.contains("File"), "{focused:?}");
 
-        state.focus_secondary_pane();
+        state.focus_other_pane();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let maximized = terminal
             .backend()
@@ -57066,7 +57061,7 @@ mod tests {
     }
 
     #[test]
-    fn secondary_focus_resolves_the_registered_pane_by_stable_identity() {
+    fn focus_other_pane_resolves_registered_views_without_reserved_pane_ids() {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -57079,17 +57074,24 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let secondary_id = state.pane_layout.as_ref().unwrap().panes()[1];
-        let secondary = state.pane_states.get_mut(secondary_id).unwrap();
+        let mut layout = state.pane_layout.take().unwrap();
+        layout.remap_panes(&[(1, 7), (2, 8)]).unwrap();
+        let root = state.pane_states.get_mut(1).unwrap();
+        root.pane_id = 17;
+        root.layout_id = Some(7);
+        root.workspace = Workspace::Editor;
+        state.pane_states.focused_id = 17;
+        state.workspace = Workspace::Editor;
+        let secondary = state.pane_states.get_mut(2).unwrap();
         secondary.pane_id = 23;
-        state.focus_secondary_pane();
+        secondary.layout_id = Some(8);
+        layout.focus(7).unwrap();
+        state.pane_layout = Some(layout);
+        state.focus_other_pane();
 
         assert_eq!(state.pane_states.focused_id, 23);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), secondary_id);
-        assert_eq!(
-            state.pane_states.for_layout(secondary_id).unwrap().pane_id,
-            23
-        );
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 8);
+        assert_eq!(state.pane_states.for_layout(8).unwrap().pane_id, 23);
     }
 
     #[test]
@@ -63061,7 +63063,7 @@ mod tests {
                 "Reference Test".into(),
                 "Reference text remains together on resize.".into(),
             );
-            state.focus_secondary_pane();
+            state.focus_other_pane();
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
             let reference_screen = terminal
                 .backend()
@@ -69910,7 +69912,7 @@ mod tests {
             "External · reference.txt · read-only".into(),
             "REFERENCE TEXT".into(),
         );
-        state.focus_secondary_pane();
+        state.focus_other_pane();
 
         let select_all = command_by_id("edit.select-all").unwrap();
         let copy = command_by_id("edit.copy-selection").unwrap();

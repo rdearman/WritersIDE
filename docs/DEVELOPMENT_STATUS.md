@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## #79 focus-other routing no longer identifies panes by number
+
+Renamed the old `focus_secondary_pane` route to `focus_other_pane` and removed
+its pane-ID-1/`additional()` selection logic. It now leaves reference/tool
+panes focused after they open and, when invoked from an editable manuscript
+buffer, resolves the preferred other pane by stable registry identity. The
+regression remaps the manuscript root to ID 17 and the peer to ID 23 and
+verifies focus reaches the peer without reserved IDs.
+
+Verification: 448/449 terminal unit tests passed in the full run; the sole
+failure was the new test fixture lacking Editor workspace context, corrected
+and re-run successfully. The focused case passes, all 3 author workflows pass,
+and production PTYs for three-pane authoring (77.61s), independent
+manuscript/reference focus (31.16s), and search-to-outline (15.92s) pass.
+Warnings-denied Clippy, formatting and diff checks pass. No human acceptance
+is claimed.
+
 ## #79 session restoration now selects the saved root by stable identity
 
 New-format restoration no longer treats pane ID 1 as the root pane. It
