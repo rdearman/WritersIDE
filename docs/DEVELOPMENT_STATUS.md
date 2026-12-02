@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## #79 destructive macro previews retain buffer identity
+
+Named edit-macro preview and repeated destructive execution now capture the
+focused buffer identity, use that buffer's text/dirty state, and expire if the
+author changes the pane to another buffer before confirming. Regressions verify
+that a stale active-buffer facade leaves dirty scratch text untouched and that
+a preview cannot be applied after its pane changes documents. Focused macro
+tests, warnings-denied Clippy, formatting, and `git diff --check` passed.
+
 ## #79 multi-cursor commands target the focused buffer
 
 Multi-cursor insertion and multi-selection replacement now read, preview, and

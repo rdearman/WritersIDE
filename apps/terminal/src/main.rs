@@ -1751,6 +1751,7 @@ struct LastYank {
 struct MacroPreview {
     name: String,
     repetitions: usize,
+    buffer_id: String,
     source: String,
     proposed: String,
 }
@@ -24946,11 +24947,21 @@ impl AppState {
             let (name, repetitions) = parse_macro_run_arguments(arguments)?;
             let operations = self.macros.get(name).ok_or("unknown saved macro")?;
             let repeated = repeated_macro_operations(operations, repetitions)?;
-            let source = self.editor.join("\n");
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("focused document buffer is unavailable")?
+                .to_owned();
+            let source = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is unavailable")?
+                .lines()
+                .join("\n");
             let output = self.preview_edit_macro(&repeated)?;
             self.macro_preview = Some(MacroPreview {
                 name: name.to_owned(),
                 repetitions,
+                buffer_id,
                 source: source.clone(),
                 proposed: output.clone(),
             });
@@ -24963,11 +24974,21 @@ impl AppState {
             let (name, repetitions) = parse_macro_run_arguments(arguments)?;
             let operations = self.macros.get(name).ok_or("unknown saved macro")?.clone();
             let repeated = repeated_macro_operations(&operations, repetitions)?;
-            let source = self.editor.join("\n");
+            let buffer_id = self
+                .focused_registered_buffer_identity()
+                .ok_or("focused document buffer is unavailable")?
+                .to_owned();
+            let source = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused document buffer is unavailable")?
+                .lines()
+                .join("\n");
             let needs_preview = repetitions > 1 && repeated.iter().any(is_destructive_macro_op);
             let preview_is_current = self.macro_preview.as_ref().is_some_and(|preview| {
                 preview.name == name
                     && preview.repetitions == repetitions
+                    && preview.buffer_id == buffer_id
                     && preview.source == source
                     && self
                         .preview_edit_macro(&repeated)
@@ -24978,6 +24999,7 @@ impl AppState {
                 self.macro_preview = Some(MacroPreview {
                     name: name.to_owned(),
                     repetitions,
+                    buffer_id: buffer_id.clone(),
                     source: source.clone(),
                     proposed: output.clone(),
                 });
@@ -24989,9 +25011,17 @@ impl AppState {
             } else {
                 self.macro_preview = None;
                 let snapshot = if needs_preview {
-                    if self.editor.dirty {
+                    if self
+                        .editor
+                        .get_buffer(&buffer_id)
+                        .is_some_and(|buffer| buffer.dirty)
+                    {
                         self.save()?;
-                        if self.editor.dirty {
+                        if self
+                            .editor
+                            .get_buffer(&buffer_id)
+                            .is_some_and(|buffer| buffer.dirty)
+                        {
                             return Err("repeated destructive macro cancelled because the manuscript could not be saved safely".into());
                         }
                     }
@@ -45101,6 +45131,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if let Some(preview) = s.macro_preview.clone() {
         match k.code {
             KeyCode::Enter => {
+                if s.focused_registered_buffer_identity() != Some(preview.buffer_id.as_str()) {
+                    s.macro_preview = None;
+                    s.message =
+                        "Macro preview expired because the focused document buffer changed".into();
+                    return Ok(false);
+                }
                 s.execute_legacy_palette_command(&format!(
                     "macro-run {} {}",
                     preview.name, preview.repetitions
@@ -52637,6 +52673,72 @@ mod tests {
             parse_macro_run_arguments("trim 101"),
             Err("use macro-run NAME [REPETITIONS], with repetitions from 1 to 100".into())
         );
+    }
+
+    #[test]
+    fn destructive_macro_preview_is_bound_to_its_document_buffer() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Macro"), "Macro").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "word").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let scratch_id = "scratch-buffer:unrelated";
+        state
+            .editor
+            .seed_loaded_buffer(scratch_id, vec!["word".into()]);
+        state.editor.get_buffer_mut(scratch_id).unwrap().dirty = true;
+        state.editor.activate(scratch_id);
+        state
+            .macros
+            .insert("trim".into(), vec![story_core::EditMacroOp::Backspace]);
+
+        state.prompt = "macro-run trim 2".into();
+        state.command().unwrap();
+        let preview = state.macro_preview.as_ref().unwrap();
+        assert_eq!(preview.buffer_id, buffer_id);
+        assert_eq!(preview.proposed, "wo");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.editor.get_buffer(&buffer_id).unwrap().lines(), ["wo"]);
+        assert_eq!(
+            state.editor.get_buffer(scratch_id).unwrap().lines(),
+            ["word"]
+        );
+        assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
+        assert_eq!(state.editor.active_id(), scratch_id);
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().lines(),
+            ["word"]
+        );
+
+        state.prompt = "macro-run trim 2".into();
+        state.command().unwrap();
+        state.set_focused_pane_source_key(scratch_id);
+        state.editor.activate(scratch_id);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.macro_preview.is_none());
+        assert!(state.message.contains("preview expired"));
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().lines(),
+            ["word"]
+        );
+        assert_eq!(
+            state.editor.get_buffer(scratch_id).unwrap().lines(),
+            ["word"]
+        );
+        assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
     }
 
     #[test]
