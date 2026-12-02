@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## #79 basic text editing resolves the focused document buffer
+
+Backspace, forward delete, line splitting, paste, selection reads, selection
+deletion, and multi-cursor backspace now use the focused pane's registered
+buffer identity. Their dirty-state updates and narrowed-passage adjustments
+apply to that same buffer; cut rollback also removes undo state from the target
+document rather than whichever buffer the compatibility facade marks active.
+
+A stale-active-ID regression exercises all of these edits while an unrelated
+scratch buffer is active, and verifies that scratch text and dirty state remain
+unchanged. The full terminal unit suite passed (472/472, 253.31s); the
+production mouse-selection/paste PTY passed (1/1, 2.38s). Warnings-denied
+Clippy, formatting, and `git diff --check` passed. Broader PTY regression status
+remains the historical non-clean run recorded below.
+
 ## #79 spelling navigation targets the manuscript pane by identity
 
 Spell Check navigation now focuses an authoring pane before opening the result
