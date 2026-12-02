@@ -19304,13 +19304,6 @@ impl AppState {
             self.message = "Choose a manuscript scene, or Esc to cancel".into();
             return Ok(());
         };
-        if self.focused_scene_id() != Some(scene) && self.editor.dirty {
-            self.save()?;
-            if self.editor.dirty {
-                self.message = "Save the current scene before opening another one".into();
-                return Ok(());
-            }
-        }
         self.scene_open_picker = None;
         self.open_scene(scene)?;
         self.message = format!("Opened in the focused pane: {}", self.selected_scene());
@@ -19374,10 +19367,6 @@ impl AppState {
             self.message = "Select a chapter in Outline to write its prose".into();
             return Ok(());
         };
-        if self.editor.dirty {
-            self.message = "Save the open document before switching to chapter prose".into();
-            return Ok(());
-        }
         let existing = self
             .app
             .list_content_units(false)?
@@ -23060,14 +23049,6 @@ impl AppState {
         if workspace == self.workspace && workspace != Workspace::Editor {
             self.message = format!("{} is already open in this pane", workspace.title());
             return Ok(());
-        }
-        if self.workspace == Workspace::Editor && self.editor.dirty {
-            self.save()?;
-            if self.editor.dirty {
-                return Err(
-                    "the current manuscript could not be saved; this pane was not changed".into(),
-                );
-            }
         }
         let focused_id = self.pane_states.focused_id;
         let scene = self
@@ -59928,6 +59909,110 @@ mod tests {
             state.app.load_scene_text(second).unwrap().0,
             "Unsaved text survives pane close"
         );
+    }
+
+    #[test]
+    fn scene_navigation_and_view_switches_keep_unsaved_buffers_independent() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        let first_buffer_id = format!("scene:{first}");
+        let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
+        first_buffer.replace_lines(vec!["Unsaved first scene".into()]);
+        first_buffer.dirty = true;
+
+        state.scene_open_picker = Some(SceneOpenPicker {
+            scenes: vec![(first, "First".into()), (second, "Second".into())],
+            selected: 1,
+        });
+        state.finish_scene_open_picker().unwrap();
+        assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "");
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+
+        let second_buffer_id = format!("scene:{second}");
+        let second_buffer = state.editor.get_buffer_mut(&second_buffer_id).unwrap();
+        second_buffer.replace_lines(vec!["Unsaved second scene".into()]);
+        second_buffer.dirty = true;
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
+        assert!(state.editor.get_buffer(&second_buffer_id).unwrap().dirty);
+        state
+            .switch_view_in_focused_window(Workspace::Editor)
+            .unwrap();
+        assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(
+            state.editor.get_buffer(&second_buffer_id).unwrap().lines(),
+            ["Unsaved second scene"]
+        );
+        assert!(state.editor.get_buffer(&second_buffer_id).unwrap().dirty);
+
+        state.open_scene(first).unwrap();
+        assert_eq!(state.editor.join("\n"), "Unsaved first scene");
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+    }
+
+    #[test]
+    fn writing_selected_chapter_keeps_the_previous_dirty_document_cached() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project_with_type(
+            directory.path().join("Nonfiction"),
+            "Nonfiction",
+            story_core::BookType::Nonfiction,
+        )
+        .unwrap();
+        let first_chapter = app.create_chapter(None, "First", 0).unwrap();
+        let second_chapter = app.create_chapter(None, "Second", 1).unwrap();
+        let first_body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "First prose",
+                Some(first_chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let second_body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Second prose",
+                Some(second_chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_content_unit(first_body).unwrap();
+        let first_buffer_id = format!("content-unit:{first_body}");
+        let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
+        first_buffer.replace_lines(vec!["Unsaved chapter prose".into()]);
+        first_buffer.dirty = true;
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == second_chapter))
+            .unwrap();
+
+        state.write_selected_chapter().unwrap();
+
+        assert_eq!(state.focused_content_unit_id(), Some(second_body));
+        assert_eq!(state.app.load_content_unit_text(first_body).unwrap().0, "");
+        assert_eq!(
+            state.editor.get_buffer(&first_buffer_id).unwrap().lines(),
+            ["Unsaved chapter prose"]
+        );
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+        state.open_content_unit(first_body).unwrap();
+        assert_eq!(state.editor.join("\n"), "Unsaved chapter prose");
+        assert!(state.editor.dirty);
     }
 
     #[test]

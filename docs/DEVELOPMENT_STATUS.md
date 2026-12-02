@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 scene and workspace navigation preserve dirty buffers
+
+Opening another scene from the focused-pane picker, switching a pane between
+the editor and other workspaces, and opening another chapter's prose no longer
+save or block on the previous document's dirty state. Document buffers remain
+cached by stable identity and return intact when reopened. Regressions switch
+between two unsaved scenes and between two unsaved non-fiction chapter
+documents, verifying the database remains unchanged and both buffers can be
+reopened. Both focused tests passed, with warnings-denied Clippy, formatting,
+and `git diff --check`; production PTYs were not rerun.
+
 ## #79 pane retirement no longer saves the buffer registry
 
 Temporary-pane cleanup no longer calls Save All before retiring application
