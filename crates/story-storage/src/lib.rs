@@ -11924,6 +11924,22 @@ impl ProjectStore {
         }
         Ok(())
     }
+    pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StorageError::Invalid(
+                "custom field name cannot be empty".into(),
+            ));
+        }
+        let updated = self.conn.execute(
+            "UPDATE custom_field_definition SET name=?1 WHERE id=?2",
+            params![name, field.to_string()],
+        )?;
+        if updated == 0 {
+            return Err(StorageError::NotFound(field.to_string()));
+        }
+        Ok(())
+    }
     pub fn list_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind FROM custom_field_definition ORDER BY name,id",

@@ -1672,6 +1672,13 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
             .any(|(_, name, role)| name == "Mira" && role == "minor")
     );
     assert!(record.scene.purpose.is_empty());
+    let renamed_field = reopened
+        .list_custom_field_definitions()
+        .unwrap()
+        .into_iter()
+        .find(|definition| definition.id == field)
+        .expect("the renamed field retains its stable identity");
+    assert_eq!(renamed_field.name, "Reunion beat");
     assert_eq!(
         reopened
             .scene_custom_field_values(scene)

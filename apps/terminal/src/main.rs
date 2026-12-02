@@ -430,10 +430,12 @@ enum CustomFieldDefinitionStage {
     Name,
     EnumValues,
     ReferenceKind,
+    Rename,
 }
 
 struct PendingCustomFieldDefinition {
     scene_id: SceneId,
+    field_id: Option<story_core::FieldId>,
     field_type: Option<story_core::FieldType>,
     name: Option<String>,
     enum_values: Vec<String>,
@@ -23443,7 +23445,7 @@ impl AppState {
             choices
                 .iter()
                 .zip(&roles)
-                .map(|((_, name), role)| format!("[{}] {name}", participation_role_marker(*role)))
+                .map(|((_, name), role)| format!("[{}] {name}", participation_role_label(*role)))
                 .collect()
         };
         self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
@@ -23491,7 +23493,7 @@ impl AppState {
             && let Some((_, name)) = edit.choices.get(selected)
             && let Some(line) = panel.lines.get_mut(selected)
         {
-            *line = format!("[{}] {name}", participation_role_marker(*role));
+            *line = format!("[{}] {name}", participation_role_label(*role));
         }
     }
 
@@ -23514,7 +23516,7 @@ impl AppState {
         if let Some(panel) = self.help_panel.as_mut()
             && let Some(line) = panel.lines.get_mut(selected)
         {
-            *line = format!("[{}] {name}", participation_role_marker(*role));
+            *line = format!("[{}] {name}", participation_role_label(*role));
         }
     }
 
@@ -23714,6 +23716,7 @@ impl AppState {
         if !definition.required {
             lines.push("Clear value".into());
         }
+        lines.push("Rename field…".into());
         let options = lines.join(" · ");
         self.help_panel = Some(HelpPanel {
             title: "Edit Custom Metadata Value".into(),
@@ -23741,10 +23744,6 @@ impl AppState {
         if selected == 0 {
             return self.start_scene_custom_field_edit(scene_id, definition);
         }
-        if definition.required && selected > 0 {
-            self.message = format!("{} is required · value unchanged", definition.name);
-            return Ok(());
-        }
         let is_empty_value = !definition.required
             && matches!(
                 definition.field_type,
@@ -23752,6 +23751,21 @@ impl AppState {
                     | story_core::FieldType::LongText
                     | story_core::FieldType::EntityRefs
             );
+        let rename_index = if definition.required {
+            1
+        } else if is_empty_value {
+            3
+        } else {
+            2
+        };
+        if selected == rename_index {
+            self.start_scene_custom_field_rename(scene_id, definition);
+            return Ok(());
+        }
+        if definition.required && selected > 0 {
+            self.message = format!("{} is required · value unchanged", definition.name);
+            return Ok(());
+        }
         if selected == 1 && is_empty_value {
             let value = match definition.field_type {
                 story_core::FieldType::Text | story_core::FieldType::LongText => {
@@ -23818,9 +23832,32 @@ impl AppState {
         Ok(())
     }
 
+    fn start_scene_custom_field_rename(
+        &mut self,
+        scene_id: SceneId,
+        definition: story_core::CustomFieldDefinition,
+    ) {
+        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
+            scene_id,
+            field_id: Some(definition.id),
+            field_type: Some(definition.field_type),
+            name: Some(definition.name.clone()),
+            enum_values: definition.enum_values,
+            reference_kind: definition.reference_kind,
+            stage: CustomFieldDefinitionStage::Rename,
+        });
+        self.help_panel = None;
+        self.mode = Some('D');
+        self.prompt = definition.name;
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = "Rename custom field · edit text · Enter saves · Esc cancels".into();
+    }
+
     fn open_scene_custom_field_type_picker(&mut self, scene_id: SceneId) {
         self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
             scene_id,
+            field_id: None,
             field_type: None,
             name: None,
             enum_values: Vec::new(),
@@ -24015,6 +24052,38 @@ impl AppState {
             CustomFieldDefinitionStage::ReferenceKind => {
                 self.mode = None;
                 self.message = "Choose a linked-record type or press Esc to cancel".into();
+            }
+            CustomFieldDefinitionStage::Rename => {
+                let name = input.trim();
+                if name.is_empty() {
+                    self.mode = Some('D');
+                    self.message = "Field name cannot be empty · enter a name or press Esc".into();
+                    return Ok(());
+                }
+                let (scene_id, field_id) = {
+                    let pending = self
+                        .pending_custom_field_definition
+                        .as_ref()
+                        .ok_or("custom field rename expired")?;
+                    (
+                        pending.scene_id,
+                        pending.field_id.ok_or("custom field identity is missing")?,
+                    )
+                };
+                if let Err(error) = self.app.rename_custom_field(field_id, name) {
+                    self.mode = Some('D');
+                    self.prompt = name.to_owned();
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.prompt_selection_anchor = None;
+                    self.message = format!("Custom field was not renamed: {error}");
+                    return Ok(());
+                }
+                self.pending_custom_field_definition = None;
+                self.mode = None;
+                self.prompt.clear();
+                self.refresh()?;
+                self.select_scene_in_current_outliner(scene_id);
+                self.message = format!("Renamed custom field to ‘{name}’");
             }
         }
         Ok(())
@@ -45243,7 +45312,7 @@ fn character_matrix_rows(s: &AppState) -> Vec<String> {
         let cells = characters
             .iter()
             .map(|(id, _)| match by_id.get(id.as_str()) {
-                Some(story_core::ParticipationRole::Pov) => "P",
+                Some(story_core::ParticipationRole::Pov) => "POV",
                 Some(story_core::ParticipationRole::Major) => "●",
                 Some(story_core::ParticipationRole::Minor) => "○",
                 Some(story_core::ParticipationRole::OffCamera) => "o",
@@ -45358,14 +45427,14 @@ fn parse_participation_role(
         _ => return Err(format!("unknown participation role: {value}").into()),
     })
 }
-fn participation_role_marker(role: Option<story_core::ParticipationRole>) -> &'static str {
+fn participation_role_label(role: Option<story_core::ParticipationRole>) -> &'static str {
     match role {
-        None => " ",
+        None => "Unassigned",
         Some(story_core::ParticipationRole::Pov) => "P",
-        Some(story_core::ParticipationRole::Major) => "M",
-        Some(story_core::ParticipationRole::Minor) => "m",
-        Some(story_core::ParticipationRole::OffCamera) => "o",
-        Some(story_core::ParticipationRole::Mentioned) => "?",
+        Some(story_core::ParticipationRole::Major) => "Major",
+        Some(story_core::ParticipationRole::Minor) => "Minor",
+        Some(story_core::ParticipationRole::OffCamera) => "Off-camera",
+        Some(story_core::ParticipationRole::Mentioned) => "Mentioned",
     }
 }
 fn parse_terminal_link_kind(
@@ -47499,10 +47568,18 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if s.mode == Some('D') && k.code == KeyCode::Esc {
+            let renaming = s
+                .pending_custom_field_definition
+                .as_ref()
+                .is_some_and(|pending| pending.stage == CustomFieldDefinitionStage::Rename);
             s.mode = None;
             s.prompt.clear();
             s.pending_custom_field_definition = None;
-            s.message = "Custom metadata field creation cancelled · unchanged".into();
+            s.message = if renaming {
+                "Custom field rename cancelled · unchanged".into()
+            } else {
+                "Custom metadata field creation cancelled · unchanged".into()
+            };
             return Ok(false);
         }
         if s.mode == Some('M') {

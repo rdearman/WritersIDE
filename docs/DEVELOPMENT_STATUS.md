@@ -110,14 +110,21 @@ storage/app regression covers replacement, removal, duplicate IDs, multiple
 POVs, rollback and persistence semantics. The production PTY assigns two
 different roles and verifies them after reopening the project.
 
-The character increment passed its storage/app regression and production PTY.
+Authors can also rename an existing custom field from its value-actions menu.
+The rename is keyed by stable field identity, preserves every scene value and
+rejects blank or duplicate names. A storage/app regression verifies value
+preservation and reopen behavior; the production PTY renames a field through
+the Outline and confirms the same field ID and value remain intact.
+
+The character and field-rename increments passed their focused storage/app
+regressions and production PTY.
 The last complete terminal suite passed 510 unit tests, 3 author workflows,
 and 101 production PTYs; 1 protected-corpus PTY was ignored because its
 private fixture was unavailable. The full suite has not been rerun for these
 metadata increments.
 
 This is a partial #68 implementation, not completion: editing field
-definitions (required/default values, rename/delete and choice lifecycle),
+definitions (required/default values, delete and choice lifecycle),
 character arc associations, chronology, a dedicated
 private-notes workflow, chapter/document metadata, configurable columns/views,
 sorting/filtering and human UAT remain outstanding.

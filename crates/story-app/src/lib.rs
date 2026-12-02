@@ -6606,6 +6606,9 @@ impl WriterApp {
     pub fn define_custom_field(&mut self, def: &CustomFieldDefinition) -> Result<()> {
         Ok(self.store.define_custom_field(def)?)
     }
+    pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
+        Ok(self.store.rename_custom_field(field, name)?)
+    }
     pub fn list_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
         Ok(self.store.list_custom_field_definitions()?)
     }
@@ -8619,6 +8622,77 @@ unexpected_prose = "must not be silently discarded"
                 .unwrap()
                 .iter()
                 .any(|item| item.scene.id == restored)
+        );
+    }
+
+    #[test]
+    fn custom_field_rename_preserves_values_and_rejects_invalid_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let first = story_core::FieldId::new();
+        let second = story_core::FieldId::new();
+        for (id, name) in [(first, "Beat"), (second, "Note")] {
+            app.define_custom_field(&story_core::CustomFieldDefinition {
+                id,
+                name: name.into(),
+                field_type: story_core::FieldType::Text,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            })
+            .unwrap();
+        }
+        app.set_custom_field(
+            scene,
+            first,
+            &story_core::FieldValue::Text("The promise".into()),
+        )
+        .unwrap();
+
+        app.rename_custom_field(first, "Turning point").unwrap();
+        assert!(app.rename_custom_field(first, "").is_err());
+        assert!(app.rename_custom_field(first, "Note").is_err());
+
+        let definitions = app.list_custom_field_definitions().unwrap();
+        assert!(
+            definitions
+                .iter()
+                .any(|definition| definition.id == first && definition.name == "Turning point")
+        );
+        assert!(
+            definitions
+                .iter()
+                .any(|definition| definition.id == second && definition.name == "Note")
+        );
+        assert_eq!(
+            app.scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == first)
+                .and_then(|(_, value)| value),
+            Some(story_core::FieldValue::Text("The promise".into()))
+        );
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert!(
+            reopened
+                .list_custom_field_definitions()
+                .unwrap()
+                .iter()
+                .any(|definition| definition.id == first && definition.name == "Turning point")
+        );
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == first)
+                .and_then(|(_, value)| value),
+            Some(story_core::FieldValue::Text("The promise".into()))
         );
     }
 

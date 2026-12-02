@@ -6036,9 +6036,28 @@ def main():
             os.write(master, b" ")
             os.write(master, b"\x1b[Brr")
             read_for(0.2)
+            if not wait_for_screen_fragments((b"[Major] Mara", b"[Minor] Mira"), menu_start, timeout=3.0):
+                raise AssertionError("scene character roles were not visible while editing")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Saved 2 character participations",), menu_start, timeout=3.0):
                 raise AssertionError("character participation roles were not saved")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(10):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            for _ in range(3):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Rename custom field",), menu_start, timeout=3.0):
+                raise AssertionError("custom field actions did not expose safe renaming")
+            os.write(master, b"\x7f" * len("Emotional beat"))
+            os.write(master, b"Reunion beat\r")
+            if not wait_for_screen_fragments((b"Renamed custom field", b"Reunion beat"), menu_start, timeout=3.0):
+                raise AssertionError("custom field rename did not complete")
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
