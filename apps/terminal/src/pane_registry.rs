@@ -317,7 +317,8 @@ impl PaneStates {
     }
 
     pub(super) fn focused_additional_index(&self) -> usize {
-        let target = if self.focused_id != 1 {
+        let root_id = self.panes.first().map_or(1, |pane| pane.pane_id);
+        let target = if self.focused_id != root_id {
             self.focused_id
         } else {
             self.selected_additional_id
@@ -414,6 +415,27 @@ mod tests {
                 .join("\n"),
             "Recovered notes"
         );
+    }
+
+    #[test]
+    fn focused_peer_index_uses_registered_root_identity() {
+        let mut panes = PaneStates::default();
+        panes.panes[0].pane_id = 17;
+        panes.panes[0].layout_id = Some(7);
+        panes.focused_id = 17;
+        let mut first_peer = PaneState::primary();
+        first_peer.pane_id = 23;
+        first_peer.layout_id = Some(8);
+        let mut selected_peer = PaneState::primary();
+        selected_peer.pane_id = 31;
+        selected_peer.layout_id = Some(9);
+        panes.push(first_peer);
+        panes.push(selected_peer);
+        panes.selected_additional_id = Some(31);
+
+        assert_eq!(panes.focused_additional_index(), 1);
+        panes.focused_id = 23;
+        assert_eq!(panes.focused_additional_index(), 0);
     }
 
     #[test]

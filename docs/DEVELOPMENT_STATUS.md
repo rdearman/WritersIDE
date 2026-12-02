@@ -27,6 +27,18 @@ smoke, chooser/resume/clean-exit production PTY, and package checksum checks
 passed. The 72 MB package contains synthetic projects only; human acceptance
 remains pending and it does not establish Beta 1 readiness.
 
+## #79 peer-index selection respects the registered root
+
+The legacy peer-index helper no longer decides that every pane whose ID is
+not 1 is a peer. It now compares the focused pane with the first registered
+pane's stable identity, so a remapped root with ID 17 still selects the
+remembered peer ID 31 rather than treating the root itself as the focused
+peer. This is a compatibility-path correction only; positional peer slices
+and their helper names remain for subsequent migration.
+
+Verification: focused registry regression passes; warnings-denied Clippy,
+formatting and diff checks pass.
+
 ## #79 session restoration now selects the saved root by stable identity
 
 New-format restoration no longer treats pane ID 1 as the root pane. It
