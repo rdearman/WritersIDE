@@ -32449,7 +32449,11 @@ impl AppState {
         );
     }
     fn visible_editor_line_count(&self) -> usize {
-        let text = self.editor.join("\n");
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return 0;
+        };
+        let lines = buffer.lines();
+        let text = lines.join("\n");
         self.narrowed_passage
             .filter(|(start, end)| {
                 start <= end
@@ -32457,7 +32461,7 @@ impl AppState {
                     && text.is_char_boundary(*start)
                     && text.is_char_boundary(*end)
             })
-            .map_or(self.editor.len(), |(start, end)| {
+            .map_or(lines.len(), |(start, end)| {
                 text[start..end].split('\n').count()
             })
     }
@@ -32567,10 +32571,10 @@ impl AppState {
         true
     }
     fn move_cursor(&mut self, row: usize, col: usize, selecting: bool) {
-        let lines = self
-            .focused_registered_buffer()
-            .map(|buffer| buffer.lines().to_vec())
-            .unwrap_or_else(|| self.editor.lines().to_vec());
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return;
+        };
+        let lines = buffer.lines().to_vec();
         if lines.is_empty() {
             return;
         }
@@ -32591,18 +32595,20 @@ impl AppState {
     }
     fn move_editor_cursors(&mut self, motion: CursorMotion, selecting: bool) {
         self.last_yank = None;
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return;
+        };
+        let lines = buffer.lines();
         let move_position = |(row, column): (usize, usize)| -> (usize, usize) {
             match motion {
                 CursorMotion::Left if column > 0 => (row, column - 1),
-                CursorMotion::Left if row > 0 => (row - 1, grapheme_count(&self.editor[row - 1])),
-                CursorMotion::Right if column < grapheme_count(&self.editor[row]) => {
-                    (row, column + 1)
-                }
-                CursorMotion::Right if row + 1 < self.editor.len() => (row + 1, 0),
+                CursorMotion::Left if row > 0 => (row - 1, grapheme_count(&lines[row - 1])),
+                CursorMotion::Right if column < grapheme_count(&lines[row]) => (row, column + 1),
+                CursorMotion::Right if row + 1 < lines.len() => (row + 1, 0),
                 CursorMotion::Up => (row.saturating_sub(1), column),
-                CursorMotion::Down => ((row + 1).min(self.editor.len() - 1), column),
+                CursorMotion::Down => ((row + 1).min(lines.len() - 1), column),
                 CursorMotion::Home => (row, 0),
-                CursorMotion::End => (row, grapheme_count(&self.editor[row])),
+                CursorMotion::End => (row, grapheme_count(&lines[row])),
                 _ => (row, column),
             }
         };
@@ -32633,7 +32639,8 @@ impl AppState {
         projection: &story_document::RenderedProjection,
         cursor: (usize, usize),
     ) -> Option<usize> {
-        let source_offset = editor_position_byte(&self.editor, cursor.0, cursor.1);
+        let buffer = self.focused_registered_buffer()?;
+        let source_offset = editor_position_byte(buffer.lines(), cursor.0, cursor.1);
         let display_offset =
             projection.source_to_display(source_offset, story_document::ProjectionBias::After)?;
         projection.display_to_source(display_offset, story_document::ProjectionBias::Before)
@@ -32643,7 +32650,16 @@ impl AppState {
         if !self.renders_manuscript_markdown()
             || self.editor_selection.is_some()
             || !self.extra_cursors.is_empty()
-            || self.editor.get(self.cursor.0).is_none_or(String::is_empty)
+        {
+            return;
+        }
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return;
+        };
+        if buffer
+            .lines()
+            .get(self.cursor.0)
+            .is_none_or(String::is_empty)
         {
             return;
         }
@@ -32651,7 +32667,7 @@ impl AppState {
         // source and rendered cursor columns are identical. Avoid reparsing
         // the entire manuscript on every ordinary character; only build the
         // projection when this line can actually hide or transform syntax.
-        let line = &self.editor[self.cursor.0];
+        let line = &buffer.lines()[self.cursor.0];
         let trimmed = line.trim_start();
         let structural_marker = trimmed.starts_with('#')
             || trimmed.starts_with('>')
@@ -32671,14 +32687,15 @@ impl AppState {
         {
             return;
         }
-        let source = self.editor.join("\n");
+        let source = buffer.lines().join("\n");
         let projection = story_document::SemanticDocument::parse(source).rendered_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             return;
         }
         if let Some(source_offset) =
             self.rendered_source_offset_for_cursor(&projection, self.cursor)
-            && let Some(cursor) = editor_position_from_byte(&self.editor.join("\n"), source_offset)
+            && let Some(cursor) =
+                editor_position_from_byte(&buffer.lines().join("\n"), source_offset)
         {
             self.cursor = cursor;
         }
@@ -32691,7 +32708,10 @@ impl AppState {
         {
             return false;
         }
-        let source = self.editor.join("\n");
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return false;
+        };
+        let source = buffer.lines().join("\n");
         let projection = story_document::SemanticDocument::parse(source).rendered_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             return false;
@@ -32736,8 +32756,11 @@ impl AppState {
             self.move_editor_cursors(motion, selecting);
             return;
         }
-        let source = self.editor.join("\n");
-        let projection = story_document::SemanticDocument::parse(source).rendered_projection();
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return;
+        };
+        let source = buffer.lines().join("\n");
+        let projection = story_document::SemanticDocument::parse(&source).rendered_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             self.move_editor_cursors(motion, selecting);
             return;
@@ -32777,7 +32800,7 @@ impl AppState {
         let target_source = projection
             .display_to_source(target_display, story_document::ProjectionBias::Before)
             .unwrap_or(source_offset);
-        if let Some(target) = editor_position_from_byte(&self.editor.join("\n"), target_source) {
+        if let Some(target) = editor_position_from_byte(&source, target_source) {
             self.last_yank = None;
             self.move_cursor(target.0, target.1, selecting);
         }
@@ -54252,6 +54275,37 @@ mod tests {
         );
         assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
         assert_eq!(state.editor.active_id(), scratch_id);
+    }
+
+    #[test]
+    fn cursor_navigation_uses_focused_buffer_when_facade_is_stale() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "one two").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let scratch_id = "scratch-buffer:unrelated";
+        state
+            .editor
+            .seed_loaded_buffer(scratch_id, vec!["Scratch remains.".into()]);
+        state.editor.activate(scratch_id);
+        state.cursor = (0, 7);
+
+        state.move_editor_cursors(CursorMotion::Right, false);
+
+        assert_eq!(state.cursor, (0, 7));
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            ["one two"]
+        );
     }
 
     #[test]

@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 pane-local editor cursor routing checkpoint
+
+Editor line counts, cursor movement, and semantic-render cursor mapping now
+read from the focused pane's registered document buffer rather than the
+active-buffer compatibility facade. A focused regression makes the facade
+point to a longer unrelated scratch buffer and confirms right-arrow remains at
+the end of the actual scene. Full terminal regression passed: 505 unit tests,
+3 author-workflow tests, and 101 production PTYs; 1 protected PTY was ignored.
+The added stale-facade cursor regression passed separately, along with
+warnings-denied Clippy, formatting, and diff checks. No terminal test process
+was left running. Other active-buffer and pane compatibility paths remain.
+
 ## #79 buffer-close lifecycle and full terminal regression checkpoint
 
 The View menu now offers Close Buffer and Close Buffer and Pane alongside
