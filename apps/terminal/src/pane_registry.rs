@@ -135,6 +135,14 @@ impl DocumentBuffers {
             .collect()
     }
 
+    pub(super) fn dirty_buffer_ids(&self) -> Vec<String> {
+        self.documents
+            .iter()
+            .filter(|(_, buffer)| buffer.dirty)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     pub(super) fn has_dirty_manuscript_buffers(&self) -> bool {
         self.documents.iter().any(|(id, buffer)| {
             buffer.dirty && (id.starts_with("scene:") || id.starts_with("content-unit:"))

@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## #79 assembly drafts receive independent document buffers
+
+Opening an assembly draft previously replaced whichever buffer happened to be
+active, then relabeled the pane as an assembly draft. Opening a draft while a
+clean manuscript scene was active could therefore replace that scene's cached
+text with assembly markup without marking it dirty; reopening and saving the
+scene could overwrite the manuscript. Assembly drafts now use
+`assembly-draft:<id>` buffers, preserve already-dirty draft text across
+switches, and report hidden dirty drafts as unsaved in Save All rather than
+returning a success-shaped confirmation. Content-unit loading also initializes
+text, saved hash, dirty state and history through its `content-unit:<id>` key.
+
+Verification: a new regression covers scene preservation, unsaved assembly
+draft retention and Save All failure reporting; existing assembly search,
+direct-prose pane restore, dirty-scene switching and reference restoration
+tests pass. Warnings-denied Clippy and formatting pass. Human acceptance
+remains pending.
+
 ## #79 scene loading replaces text through the scene buffer identity
 
 `open_scene` now reads the active/cached scene using its `scene:<id>` key and

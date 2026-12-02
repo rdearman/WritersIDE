@@ -19254,9 +19254,13 @@ impl AppState {
             .pane_states
             .get(focused_identity)
             .is_some_and(|pane| pane.source_key == buffer_key);
-        self.editor.activate(buffer_key);
+        self.editor.activate(buffer_key.clone());
         let (text, hash) = if same_live_document {
-            (self.editor.join("\n"), self.editor.saved_hash.clone())
+            let buffer = self
+                .editor
+                .get_buffer(&buffer_key)
+                .expect("active content-unit buffer must remain loaded");
+            (buffer.join("\n"), buffer.saved_hash.clone())
         } else if let Some(buffer) = cached.as_ref() {
             (buffer.join("\n"), buffer.saved_hash.clone())
         } else {
@@ -19264,19 +19268,22 @@ impl AppState {
         };
         let title = self.app.get_content_unit(id)?.title;
         if !same_live_document && cached.is_none() {
-            self.editor
-                .replace_active(text.split('\n').map(str::to_owned).collect());
-            if self.editor.is_empty() {
-                self.editor.push(String::new());
-            }
+            self.editor.seed_loaded_buffer(
+                buffer_key.clone(),
+                text.split('\n').map(str::to_owned).collect(),
+            );
             self.cursor = (0, 0);
-            self.editor.saved_hash = hash;
+            let buffer = self
+                .editor
+                .get_buffer_mut(&buffer_key)
+                .expect("loaded content-unit buffer must remain registered");
+            buffer.saved_hash = hash;
+            buffer.dirty = false;
+            buffer.undo_stack.clear();
+            buffer.redo_stack.clear();
             self.set_focused_assembly_draft_identity(None);
             self.narrowed_passage = None;
-            self.editor.undo_stack.clear();
-            self.editor.redo_stack.clear();
             self.editor_selection = None;
-            self.editor.dirty = false;
             self.scroll = 0;
         } else if !same_live_document && !already_shown_in_pane {
             self.cursor = (0, 0);
@@ -19331,15 +19338,22 @@ impl AppState {
             return Ok(());
         }
         let draft = self.app.load_assembly_draft(id)?;
-        self.editor.replace_active(
-            format_assembly_draft(&draft)
+        let buffer_key = format!("assembly-draft:{id}");
+        if !self
+            .editor
+            .get_buffer(&buffer_key)
+            .is_some_and(|buffer| buffer.dirty)
+        {
+            let mut lines = format_assembly_draft(&draft)
                 .lines()
                 .map(str::to_owned)
-                .collect(),
-        );
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+                .collect::<Vec<_>>();
+            if lines.is_empty() {
+                lines.push(String::new());
+            }
+            self.editor.seed_loaded_buffer(buffer_key.clone(), lines);
         }
+        self.editor.activate(buffer_key);
         self.cursor = (0, 0);
         self.scroll = 0;
         self.set_focused_assembly_draft_identity(Some(id));
@@ -19348,7 +19362,6 @@ impl AppState {
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.title = title.clone();
         }
-        self.editor.dirty = false;
         self.workspace = Workspace::Editor;
         self.message = format!("Editing {title} · save to update its included scenes");
         Ok(())
@@ -19502,6 +19515,17 @@ impl AppState {
                 Err(error) => failures.push(format!("{buffer_id}: {error}")),
             }
         }
+        let dirty_assembly_drafts = self
+            .editor
+            .dirty_buffer_ids()
+            .iter()
+            .filter(|buffer_id| buffer_id.starts_with("assembly-draft:"))
+            .count();
+        if dirty_assembly_drafts > 0 {
+            failures.push(format!(
+                "{dirty_assembly_drafts} assembly draft(s) remain unsaved; open each draft and use Save to commit its changes"
+            ));
+        }
         if saved_any {
             self.record_tutorial_action("save");
         }
@@ -19511,7 +19535,7 @@ impl AppState {
         } else {
             let details = failures.join("; ");
             self.message = format!(
-                "Save All saved available documents; {} document(s) still need conflict resolution: {details}",
+                "Save All saved available documents; {} document(s) still need attention or conflict resolution: {details}",
                 failures.len()
             );
             Err(io::Error::other(self.message.clone()).into())
@@ -60155,6 +60179,64 @@ mod tests {
         state.run_find_panel_search().unwrap();
         assert_eq!(state.search_locations.len(), 1);
         assert_eq!(state.search_locations[0].0, second);
+    }
+
+    #[test]
+    fn assembly_draft_uses_its_own_buffer_and_preserves_unsaved_text() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The cat waits.")
+            .unwrap();
+        let assembly = app.create_assembly("Reading order").unwrap();
+        app.add_assembly_scene(assembly, scene, 0).unwrap();
+        let draft = app.create_assembly_draft(assembly).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        let assembly_buffer = format!("assembly-draft:{}", draft.id);
+        let saved_hash = state
+            .editor
+            .get_buffer(&scene_buffer)
+            .unwrap()
+            .saved_hash
+            .clone();
+
+        state.open_assembly_draft(draft.id).unwrap();
+        assert_eq!(state.editor.active_id(), assembly_buffer);
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().join("\n"),
+            "The cat waits."
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().saved_hash,
+            saved_hash
+        );
+        assert!(!state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+        assert!(
+            state
+                .editor
+                .get_buffer(&assembly_buffer)
+                .unwrap()
+                .join("\n")
+                .contains("The cat waits.")
+        );
+
+        state
+            .editor
+            .replace_active(vec!["Unsaved assembly edit".into()]);
+        state.editor.dirty = true;
+        state.open_scene(scene).unwrap();
+        assert_eq!(state.editor.join("\n"), "The cat waits.");
+        assert!(state.save_all_dirty_buffers().is_err());
+        assert!(state.message.contains("assembly draft"));
+        assert!(state.editor.get_buffer(&assembly_buffer).unwrap().dirty);
+        state.open_assembly_draft(draft.id).unwrap();
+        assert_eq!(state.editor.active_id(), assembly_buffer);
+        assert_eq!(state.editor.join("\n"), "Unsaved assembly edit");
+        assert!(state.editor.dirty);
     }
 
     #[test]
