@@ -23425,7 +23425,7 @@ impl AppState {
             .app
             .scene_character_analytics(scene_id)?
             .into_iter()
-            .map(|(_, name, role)| Ok((name, parse_participation_role(&role)?)))
+            .map(|(id, _, role)| Ok((id, parse_participation_role(&role)?)))
             .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
         let choices = self
             .app
@@ -23435,7 +23435,7 @@ impl AppState {
             .collect::<Vec<_>>();
         let roles = choices
             .iter()
-            .map(|(_, name)| existing.get(name).copied())
+            .map(|(id, _)| existing.get(&id.to_string()).copied())
             .collect::<Vec<_>>();
         let lines = if choices.is_empty() {
             vec!["No characters are defined in this project.".into()]
