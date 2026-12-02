@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 Find navigation preserves the source buffer
+
+Find no longer blocks on or saves a dirty source document before navigating to
+a match in another scene. The source remains cached by scene identity, and
+the target scene opens independently. A regression starts with unsaved source
+prose and an unrelated active scratch facade, then finds a match in another
+scene and confirms the source is still dirty and disk content unchanged. The
+focused test passed, along with warnings-denied Clippy, formatting, and
+`git diff --check`; production PTYs were not rerun.
+
 ## PTY multiplexer tests clean up child processes and sessions
 
 The Screen/tmux pane-prefix PTY harness now tears down its isolated

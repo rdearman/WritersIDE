@@ -17730,11 +17730,6 @@ impl AppState {
                 % self.search_locations.len()
         };
         let (scene, start, end) = self.search_locations[index];
-        if self.focused_scene_id() != Some(scene) && self.focused_pane_buffer_is_dirty() {
-            self.message =
-                "Save the dirty scene before navigating to a match in another scene".into();
-            return Ok(());
-        }
         self.search_location_index = index;
         let buffer_key = format!("scene:{scene}");
         if self.focused_scene_id() != Some(scene) || self.editor.get_buffer(&buffer_key).is_none() {
@@ -29663,20 +29658,13 @@ impl AppState {
                 }
             }
             self.search_location_index = self.search_locations.len().saturating_sub(1);
-            if let Some((scene, title, _)) = found.first() {
-                if self.editor.dirty && self.focused_scene_id() != Some(*scene) {
-                    self.message = format!(
-                        "{} matches found; save the current scene before navigating to {title}",
-                        self.search_locations.len()
-                    );
-                } else {
-                    self.navigate_search_match(true)?;
-                    self.message = format!(
-                        "{} match(es) in {} scene(s); F3/Shift-F3 navigates · first in {title}",
-                        self.search_locations.len(),
-                        found.len()
-                    );
-                }
+            if let Some((_, title, _)) = found.first() {
+                self.navigate_search_match(true)?;
+                self.message = format!(
+                    "{} match(es) in {} scene(s); F3/Shift-F3 navigates · first in {title}",
+                    self.search_locations.len(),
+                    found.len()
+                );
             } else {
                 self.message = "No matches".into();
             }
@@ -61416,6 +61404,47 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.search_location_index, 0);
+    }
+
+    #[test]
+    fn find_navigation_keeps_dirty_source_buffer_cached() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "Original source")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&second_hash), "Target phrase")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        let first_buffer_id = format!("scene:{first}");
+        let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
+        first_buffer.replace_lines(vec!["Unsaved source".into()]);
+        first_buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:search", vec!["Unrelated".into()]);
+        state.editor.activate("scratch-buffer:search");
+        state.mode = Some(':');
+        state.prompt = "find normal all Target".into();
+
+        state.command().unwrap();
+
+        assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(
+            state.app.load_scene_text(first).unwrap().0,
+            "Original source"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&first_buffer_id).unwrap().lines(),
+            ["Unsaved source"]
+        );
+        assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+        assert_eq!(state.search_locations.len(), 1);
     }
 
     #[test]
