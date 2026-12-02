@@ -11571,11 +11571,6 @@ impl AppState {
     }
 
     fn open_series_book(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_buffers() {
-            return Err(
-                "save the current manuscript buffer before opening another series book".into(),
-            );
-        }
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
         }
@@ -11589,6 +11584,7 @@ impl AppState {
             return Ok(());
         }
 
+        self.save_all_before_transition("Opening another series book")?;
         self.switch_to_project(path, format!("Opened series book: {}", book.title))
     }
     fn open_recent_project_picker(&mut self) {
@@ -13813,11 +13809,6 @@ impl AppState {
         folder_name: &str,
         title: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            return Err(
-                "save the current manuscript buffer before creating or opening another book".into(),
-            );
-        }
         if self.active_challenge.is_some() {
             return Err(
                 "finish or quit the active writing challenge before creating a book".into(),
@@ -13829,6 +13820,7 @@ impl AppState {
         if destination.exists() {
             return Err("book folder already exists in this series".into());
         }
+        self.save_all_before_transition("Creating and opening another book")?;
         let mut series = story_series::SeriesStore::open(&series_root)?;
         let app = WriterApp::create_project(&destination, title)?;
         let project_id = app.get_project()?.id;
@@ -49718,8 +49710,15 @@ mod tests {
             story_series::SeriesStore::create(&series_root, "The North Books").unwrap();
         let first_path = series_root.join("Book One");
         let second_path = series_root.join("Book Two");
-        let first = WriterApp::create_project(&first_path, "Book One").unwrap();
+        let mut first = WriterApp::create_project(&first_path, "Book One").unwrap();
         let first_id = first.get_project().unwrap().id;
+        let chapter = first.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = first.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, saved_hash) = first.load_scene_text(scene).unwrap();
+        first
+            .save_scene_text(scene, Some(&saved_hash), "Saved first-book prose.")
+            .unwrap();
+        let saved_hash = first.load_scene_text(scene).unwrap().1;
         drop(first);
         let second = WriterApp::create_project(&second_path, "Book Two").unwrap();
         let second_id = second.get_project().unwrap().id;
@@ -49734,6 +49733,21 @@ mod tests {
 
         let first = WriterApp::open_project(&first_path).unwrap();
         let mut state = AppState::new(first, default_bindings());
+        state.set_focused_scene_identity(scene);
+        let scene_buffer = format!("scene:{scene}");
+        state.editor.seed_loaded_buffer(
+            scene_buffer.clone(),
+            vec!["Unsaved first-book prose.".into()],
+        );
+        {
+            let buffer = state.editor.get_buffer_mut(&scene_buffer).unwrap();
+            buffer.saved_hash = saved_hash;
+            buffer.dirty = true;
+        }
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Unrelated".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state.workspace = Workspace::Series;
         let rows = workspace_items(&state);
         assert_eq!(rows.len(), 2);
@@ -49749,6 +49763,84 @@ mod tests {
         .unwrap();
         assert_eq!(state.app.get_project().unwrap().id, second_id);
         assert!(state.message.contains("Book Two"));
+        assert_eq!(
+            WriterApp::open_project(&first_path)
+                .unwrap()
+                .load_scene_text(scene)
+                .unwrap()
+                .0,
+            "Unsaved first-book prose."
+        );
+    }
+
+    #[test]
+    fn creating_series_book_saves_registered_documents_before_side_effects() {
+        let root = tempfile::tempdir().unwrap();
+        let project_path = root.path().join("Book One");
+        let series_root = root.path().join("Series");
+        let series = story_series::SeriesStore::create(&series_root, "Series").unwrap();
+        let mut app = WriterApp::create_project(&project_path, "Book One").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved prose.")
+            .unwrap();
+        let saved_hash = app.load_scene_text(scene).unwrap().1;
+        let project_id = app.get_project().unwrap().id;
+        let mut state = AppState::new(app, default_bindings());
+        state.selected_series_root = Some(series.root().to_owned());
+        state.set_focused_scene_identity(scene);
+
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer(scene_buffer.clone(), vec!["Edited prose.".into()]);
+        {
+            let buffer = state.editor.get_buffer_mut(&scene_buffer).unwrap();
+            buffer.saved_hash = saved_hash;
+            buffer.dirty = true;
+        }
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unattached", vec!["Temporary text.".into()]);
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:unattached")
+            .unwrap()
+            .dirty = true;
+        state.editor.activate("scratch-buffer:unattached");
+
+        assert!(
+            state
+                .create_series_book("Book Two", "Book Two")
+                .unwrap_err()
+                .to_string()
+                .contains("scratch buffer(s) remain unsaved")
+        );
+        assert!(!series_root.join("Book Two").exists());
+        assert_eq!(state.app.get_project().unwrap().id, project_id);
+        assert_eq!(
+            WriterApp::open_project(&project_path)
+                .unwrap()
+                .load_scene_text(scene)
+                .unwrap()
+                .0,
+            "Edited prose."
+        );
+        let scratch = state
+            .editor
+            .get_buffer("scratch-buffer:unattached")
+            .unwrap();
+        assert!(scratch.dirty);
+        assert_eq!(scratch.join("\n"), "Temporary text.");
+
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:unattached")
+            .unwrap()
+            .dirty = false;
+        state.create_series_book("Book Two", "Book Two").unwrap();
+        assert_eq!(state.app.project_root(), series_root.join("Book Two"));
     }
 
     #[test]

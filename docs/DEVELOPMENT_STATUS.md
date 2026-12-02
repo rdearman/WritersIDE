@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## #79 series book transitions Save All before switching projects
+
+Opening another series book and creating a new series book now use the shared
+registry-wide Save All preflight. Dirty manuscript buffers are persisted by
+stable ID even when the active-buffer facade points at unrelated scratch text.
+Unresolved dirty scratch or unattached buffers block the transition before a
+new book folder is created; the author’s text remains available.
+
+The series-open regression confirms a dirty scene is saved before switching
+books. The create regression confirms a hidden dirty scene is saved, unresolved
+scratch content blocks creation without creating a book, and creation succeeds
+after the scratch buffer is resolved. The full terminal unit suite passed
+465/465 (285.31s); focused series tests, formatting, and warnings-denied Clippy
+pass.
+
 ## #79 content-unit archive preserves keyed text and detaches every view
 
 Archiving a prose document now checks its `content-unit:<id>` buffer rather
