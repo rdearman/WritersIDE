@@ -27871,8 +27871,12 @@ impl AppState {
                 .selection_bounds()
                 .ok_or("select manuscript text first")?;
             let quote = self.selected_text().ok_or("select manuscript text first")?;
-            let start = editor_position_byte(&self.editor, start_row, start_col);
-            let end = editor_position_byte(&self.editor, end_row, end_col);
+            let editor_lines = self
+                .focused_registered_buffer()
+                .ok_or("the focused document buffer is unavailable")?
+                .lines();
+            let start = editor_position_byte(editor_lines, start_row, start_col);
+            let end = editor_position_byte(editor_lines, end_row, end_col);
             let id = self.app.create_personal_comment(
                 scene,
                 start as u64,
@@ -29530,8 +29534,12 @@ impl AppState {
             let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() else {
                 return Err("select a passage first, then use narrow-passage".into());
             };
-            let start = editor_position_byte(&self.editor, start_row, start_col);
-            let end = editor_position_byte(&self.editor, end_row, end_col);
+            let editor_lines = self
+                .focused_registered_buffer()
+                .ok_or("the focused document buffer is unavailable")?
+                .lines();
+            let start = editor_position_byte(editor_lines, start_row, start_col);
+            let end = editor_position_byte(editor_lines, end_row, end_col);
             if start >= end {
                 return Err("the selected passage is empty".into());
             }
@@ -37518,7 +37526,10 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         .get_project()
                         .map(|project| project.word_count_policy)
                         .unwrap_or_default();
-                    challenge_footer(challenge, &s.editor, policy)
+                    let Some(buffer) = s.editor.get_buffer(&challenge.buffer_id) else {
+                        return "Challenge draft unavailable".into();
+                    };
+                    challenge_footer(challenge, buffer.lines(), policy)
                 })
                 .unwrap_or_default();
             let challenge = if challenge.is_empty() {

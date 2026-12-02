@@ -1,9 +1,10 @@
 //! Pane identity, pane-local view state, and document buffer registry.
 //!
 //! Workspace selection is owned by each registered pane. The terminal's
-//! focused-pane dereference exposes that view to existing command handlers;
-//! `AppState` does not keep a second active-workspace field. Some older
-//! primary/additional consumers remain and are tracked in DEVELOPMENT_STATUS.
+//! production command handlers resolve buffer identity explicitly. A
+//! test-only active-buffer facade remains for compatibility regressions.
+//! Some older primary/additional consumers remain and are tracked in
+//! DEVELOPMENT_STATUS.
 
 use super::*;
 
@@ -12,6 +13,7 @@ use super::*;
 /// buffer without moving its text out of or into a pane.
 #[derive(Clone, Debug)]
 pub(super) struct DocumentBuffers {
+    #[cfg(test)]
     active_id: String,
     documents: BTreeMap<String, DocumentBuffer>,
     render_cache_order: VecDeque<String>,
@@ -41,6 +43,7 @@ impl Default for DocumentBuffers {
             ..DocumentBuffer::default()
         };
         Self {
+            #[cfg(test)]
             active_id: "manuscript-editor".into(),
             documents: BTreeMap::from([("manuscript-editor".into(), initial)]),
             render_cache_order: VecDeque::new(),
@@ -48,6 +51,7 @@ impl Default for DocumentBuffers {
     }
 }
 
+#[cfg(test)]
 impl From<Vec<String>> for DocumentBuffers {
     fn from(lines: Vec<String>) -> Self {
         let mut buffers = Self::default();
@@ -137,9 +141,13 @@ impl DocumentBuffers {
     }
 
     pub(super) fn activate(&mut self, id: impl Into<String>) {
-        self.active_id = id.into();
-        let buffer = self.documents.entry(self.active_id.clone()).or_default();
-        if self.active_id.starts_with("scratch-buffer:") {
+        let id = id.into();
+        #[cfg(test)]
+        {
+            self.active_id = id.clone();
+        }
+        let buffer = self.documents.entry(id.clone()).or_default();
+        if id.starts_with("scratch-buffer:") {
             buffer.loaded = true;
         }
     }
@@ -156,6 +164,7 @@ impl DocumentBuffers {
         buffer.redo_stack.clear();
     }
 
+    #[cfg(test)]
     pub(super) fn replace_active(&mut self, lines: Vec<String>) {
         let buffer = self
             .documents
@@ -200,6 +209,7 @@ impl DocumentBuffers {
     }
 
     pub(super) fn remove_buffer(&mut self, id: &str) -> Option<DocumentBuffer> {
+        #[cfg(test)]
         if self.active_id == id {
             return None;
         }
@@ -249,6 +259,7 @@ impl DocumentBuffers {
     }
 }
 
+#[cfg(test)]
 impl std::ops::Deref for DocumentBuffers {
     type Target = DocumentBuffer;
 
@@ -259,6 +270,7 @@ impl std::ops::Deref for DocumentBuffers {
     }
 }
 
+#[cfg(test)]
 impl std::ops::DerefMut for DocumentBuffers {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.documents
@@ -267,6 +279,7 @@ impl std::ops::DerefMut for DocumentBuffers {
     }
 }
 
+#[cfg(test)]
 impl<T, const N: usize> PartialEq<[T; N]> for DocumentBuffers
 where
     String: PartialEq<T>,
@@ -276,6 +289,7 @@ where
     }
 }
 
+#[cfg(test)]
 impl<T> PartialEq<Vec<T>> for DocumentBuffers
 where
     String: PartialEq<T>,
@@ -285,6 +299,7 @@ where
     }
 }
 
+#[cfg(test)]
 impl DocumentBuffers {
     fn lines_eq<T>(&self, other: &[T]) -> bool
     where

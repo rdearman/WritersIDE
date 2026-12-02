@@ -10,14 +10,20 @@ and Save All/quit checks no longer trust the active-buffer compatibility
 facade. The focused delete-word regression exercises the registered command
 action with an unrelated scratch buffer active.
 
+The production build no longer contains the global active-buffer dereference
+facade: `DocumentBuffers.active_id` and its `Deref`/`DerefMut` compatibility
+implementations are test-only, retained so regressions can deliberately make
+the old facade stale. Selected-text byte offsets now read the focused pane's
+registered buffer, and the challenge footer reads the challenge's buffer ID.
+
 The complete terminal suite passed: 510 unit tests, 3 author-workflow tests,
 and 101 production PTYs; 1 protected-corpus PTY was ignored because its
 private fixture was unavailable. Focused buffer regressions, warnings-denied
-Clippy, formatting, and `git diff --check` passed. No WIDE terminal test
-process remained. The #79 migration is incomplete: the active-buffer facade
-and primary/secondary compatibility paths remain, and full shared-buffer
-multi-view behavior still requires human acceptance. No UAT package was
-produced.
+Clippy, production `cargo check`, formatting, and `git diff --check` passed. No
+WIDE terminal test process remained. The #79 migration is incomplete:
+primary/secondary compatibility paths and pane-1 assumptions remain, and full
+shared-buffer multi-view behavior still requires human acceptance. No UAT
+package was produced.
 
 ## Ctrl+Backspace dispatches the registered delete-word action
 
