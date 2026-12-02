@@ -15235,18 +15235,41 @@ impl AppState {
         if self.pane_layout.is_some() {
             return Ok(());
         }
-        if !self.pane_states.additional().is_empty() {
+        if self.pane_states.panes.len() > 1 {
             return self.ensure_manual_pane_layout();
         }
+        let Some(root_pane) = self.pane_states.panes.first() else {
+            return Err("cannot add an Outline pane without a registered editor pane".into());
+        };
+        let root_identity = root_pane.pane_id;
+        let root_layout_id = root_pane.layout_id.unwrap_or(root_identity);
 
         let mut layout = pane_layout::PaneLayout::default();
-        let pane_id = layout.split_before_focused(
+        let generated_pane_id = layout.split_before_focused(
             pane_layout::Orientation::Vertical,
             3_500,
             bounds,
             18,
             6,
         )?;
+        let occupied = self
+            .pane_states
+            .panes
+            .iter()
+            .flat_map(|pane| [Some(pane.pane_id), pane.layout_id])
+            .flatten()
+            .collect::<BTreeSet<_>>();
+        let mut pane_id = generated_pane_id;
+        while occupied.contains(&pane_id) {
+            pane_id = pane_id
+                .checked_add(1)
+                .ok_or("pane identifiers are exhausted")?;
+        }
+        layout.remap_panes(&[(1, root_layout_id), (generated_pane_id, pane_id)])?;
+        self.pane_states
+            .get_mut(root_identity)
+            .ok_or("the editor pane disappeared while adding the Outline pane")?
+            .layout_id = Some(root_layout_id);
 
         let selected_key = self
             .focused_scene_id()
@@ -15280,7 +15303,6 @@ impl AppState {
             })
             .unwrap_or(0);
 
-        let pane_index = self.pane_states.panes.len().saturating_sub(1);
         self.pane_states.push(PaneState {
             pane_id,
             layout_id: Some(pane_id),
@@ -15306,8 +15328,7 @@ impl AppState {
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
         });
-        let _ = self.pane_states.select_additional_index(pane_index);
-        self.pane_states.pane_one_mut().layout_id = Some(1);
+        self.pane_states.selected_additional_id = Some(pane_id);
         self.pane_layout = Some(layout);
         Ok(())
     }
@@ -57244,6 +57265,38 @@ mod tests {
         assert_eq!(state.pane_states.focused_id, 23);
         assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(7));
         assert_eq!(state.pane_states.get(23).unwrap().layout_id, Some(9));
+    }
+
+    #[test]
+    fn editor_outline_bootstrap_preserves_nonprimary_root_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        let root = state.pane_states.get_mut(1).unwrap();
+        root.pane_id = 17;
+        root.layout_id = Some(2);
+        root.workspace = Workspace::Editor;
+        state.pane_states.focused_id = 17;
+
+        state.ensure_editor_outline_pane(state.pane_bounds).unwrap();
+
+        let layout = state.pane_layout.as_ref().unwrap();
+        assert_eq!(layout.panes().len(), 2);
+        assert!(layout.panes().contains(&2));
+        assert!(layout.panes().contains(&3));
+        assert_eq!(layout.focused(), 2);
+        assert_eq!(state.pane_states.focused_id, 17);
+        assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(2));
+        let outline = state.pane_states.get(3).unwrap();
+        assert_eq!(outline.workspace, Workspace::Outline);
+        assert_eq!(outline.layout_id, Some(3));
+        assert!(state.pane_states.get(1).is_none());
     }
 
     #[test]

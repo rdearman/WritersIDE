@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## #79 editor Outline bootstrap preserves the existing pane
+
+The editor-side Outline bootstrap now keeps the registered editor pane's
+stable/layout identity when creating the first split. It remaps the generated
+layout tree, allocates a collision-free identity for the new Outline pane, and
+retains focus on the original editor without using `pane_one_mut()` or
+positional `additional()` state. Regression coverage uses stable pane ID 17
+with layout ID 2, forcing the allocator to avoid a collision with the generated
+split leaf.
+
+Validation: terminal unit suite 449/449 (0 ignored, 255.94s), production
+three-pane authoring PTY pass (77.85s), focused outline/promotion regressions,
+formatting, warnings-denied Clippy and diff checks pass. Legacy session
+decoding and other compatibility accessors remain; #79 and human acceptance
+are still open.
+
 ## #79 legacy pane promotion uses stable registry identities
 
 `ensure_manual_pane_layout` now seeds layout construction from the first
@@ -13,9 +29,9 @@ focused view.
 
 Validation: pane-focused tests 39/39; complete terminal suite 448/448
 (254.28s); production three-pane authoring PTY pass (78.14s); formatting,
-warnings-denied Clippy and diff checks pass. The separate editor-outline
-bootstrap and legacy session decoder still contain primary-pane assumptions;
-#79 and human acceptance remain open.
+warnings-denied Clippy and diff checks pass. The later editor-outline
+bootstrap checkpoint removes its primary-pane assumption; the legacy session
+decoder and other compatibility paths remain open under #79.
 
 ## #79 editor focus follows active buffer identity
 
