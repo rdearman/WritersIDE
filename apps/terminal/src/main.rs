@@ -19661,10 +19661,6 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish the active writing challenge before opening an assembly".into());
         }
-        if self.editor.dirty {
-            self.message = "Save the current editor buffer before opening an assembly".into();
-            return Ok(());
-        }
         let draft = self.app.load_assembly_draft(id)?;
         let buffer_key = format!("assembly-draft:{id}");
         if !self
@@ -62916,6 +62912,42 @@ mod tests {
         state.run_find_panel_search().unwrap();
         assert_eq!(state.search_locations.len(), 1);
         assert_eq!(state.search_locations[0].0, second);
+    }
+
+    #[test]
+    fn opening_assembly_preserves_dirty_manuscript_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved manuscript text.")
+            .unwrap();
+        let assembly = app.create_assembly("Reading order").unwrap();
+        app.add_assembly_scene(assembly, scene, 0).unwrap();
+        let draft = app.create_assembly_draft(assembly).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .replace_active(vec!["Unsaved manuscript edit".into()]);
+        state.editor.dirty = true;
+
+        state.open_assembly_draft(draft.id).unwrap();
+
+        let manuscript = state.editor.get_buffer(&scene_buffer).unwrap();
+        assert_eq!(manuscript.join("\n"), "Unsaved manuscript edit");
+        assert!(manuscript.dirty);
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Saved manuscript text."
+        );
+
+        state.open_scene(scene).unwrap();
+        assert_eq!(state.editor.join("\n"), "Unsaved manuscript edit");
+        assert!(state.editor.dirty);
     }
 
     #[test]

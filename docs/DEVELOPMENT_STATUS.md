@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 opening an assembly preserves the current manuscript buffer
+
+Opening an assembly draft no longer requires saving the focused manuscript
+buffer first. The manuscript's dirty text stays in its registered document
+buffer and is available when reopened; the assembly retains its own keyed
+buffer. A focused regression verifies both in-memory preservation and that
+opening the draft did not write the unsaved manuscript text to disk. The focused
+test, warnings-denied Clippy, formatting, and `git diff --check` passed;
+production PTYs were not rerun.
+
 ## #79 opening references no longer saves the replaced pane's buffer
 
 Opening a read-only external reference in a focused author pane no longer
