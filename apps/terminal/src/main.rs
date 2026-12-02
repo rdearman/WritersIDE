@@ -14866,8 +14866,8 @@ impl AppState {
         Ok(self.app.load_scene_text(scene)?)
     }
     /// Retire only application-owned panes whose activity has ended. Author
-    /// panes are never candidates, and a dirty active buffer must be saved
-    /// before its temporary pane can be removed.
+    /// panes are never candidates, and dirty manuscript buffers remain
+    /// registered independently of their temporary pane.
     fn retire_temporary_panes_except(
         &mut self,
         keep_activity: Option<&str>,
@@ -14889,21 +14889,19 @@ impl AppState {
         if retiring.is_empty() {
             return Ok(());
         }
-        if self.editor.has_dirty_manuscript_buffers() {
-            self.save_all_dirty_buffers()?;
-        }
-        // An unsaved scratch or non-manuscript buffer stays visible; ending a
-        // tool activity must never turn pane cleanup into a destructive close.
+        // Scratch and other non-manuscript buffers have no backing document
+        // loader, so keep their pane visible rather than strand unsaved text.
         retiring.retain(|pane_id| {
             let Some(pane) = self.pane_states.get(*pane_id) else {
                 return false;
             };
-            let buffer_dirty = self
-                .editor
-                .get_buffer(&pane.source_key)
-                .is_some_and(|buffer| buffer.dirty);
-            let focused_dirty = self.pane_states.focused_id == *pane_id && self.editor.dirty;
-            !buffer_dirty && !focused_dirty
+            let buffer = self.editor.get_buffer(&pane.source_key);
+            let dirty_unbacked_buffer = buffer.is_some_and(|buffer| {
+                buffer.dirty
+                    && !pane.source_key.starts_with("scene:")
+                    && !pane.source_key.starts_with("content-unit:")
+            });
+            !dirty_unbacked_buffer
         });
         if retiring.is_empty() {
             return Ok(());
@@ -55713,6 +55711,57 @@ mod tests {
             "scratch-buffer:1"
         );
         assert_eq!(state.editor.join("\n"), "Unsaved notes");
+        assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn retiring_a_temporary_pane_keeps_dirty_document_buffer_without_saving_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "temporary-scene-view".into(),
+        };
+        let scene_buffer_id = format!("scene:{scene}");
+        let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();
+        scene_buffer.replace_lines(vec!["Unsaved prose".into()]);
+        scene_buffer.dirty = true;
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Scratch".into()]);
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:unrelated")
+            .unwrap()
+            .dirty = true;
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.retire_temporary_panes_except(None).unwrap();
+
+        assert_eq!(state.pane_states.panes.len(), 1);
+        assert_eq!(
+            state.pane_states.get(1).unwrap().ownership,
+            PaneOwnership::Author
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer_id).unwrap().lines(),
+            ["Unsaved prose"]
+        );
+        assert!(state.editor.get_buffer(&scene_buffer_id).unwrap().dirty);
+        assert!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .dirty
+        );
+
+        state.open_scene(scene).unwrap();
+        assert_eq!(state.editor.join("\n"), "Unsaved prose");
         assert!(state.editor.dirty);
     }
 

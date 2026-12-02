@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 pane retirement no longer saves the buffer registry
+
+Temporary-pane cleanup no longer calls Save All before retiring application
+panes. Dirty scene and content-unit buffers remain in the document registry and
+can be reopened from another pane without writing them to storage; dirty
+scratch/non-manuscript buffers keep their pane visible because they have no
+backing document loader. The regression keeps both a dirty scene and unrelated
+dirty scratch buffer while retiring the scene pane, then confirms storage is
+unchanged and the dirty scene reopens from cache. The existing scratch-retention
+regression also passed, along with warnings-denied Clippy, formatting, and
+`git diff --check`. Production PTYs were not rerun.
+
 ## #79 background grammar results respect target-buffer dirtiness
 
 Background grammar results are now discarded whenever their target scene
