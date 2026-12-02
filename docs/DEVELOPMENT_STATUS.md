@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## #79 single-pane focus resolves through registered identity
+
+The no-layout single-pane focus route now resolves the sole pane through its
+focused registry identity instead of indexing the first pane positionally.
+The existing regression covers a registered root whose stable pane ID is not
+1. Its focused test, warnings-denied Clippy, formatting, and `git diff --check`
+passed; production PTYs were not rerun.
+
 ## #79 outline navigation preserves dirty scene buffers
 
 Opening an outline container no longer blocks on the active editor's dirty

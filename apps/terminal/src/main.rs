@@ -15552,9 +15552,10 @@ impl AppState {
     }
     fn focus_window_number(&mut self, number: u8) -> Result<(), Box<dyn std::error::Error>> {
         if number == 1 && self.pane_layout.is_none() && self.pane_states.panes.len() == 1 {
-            let pane_id = self.pane_states.panes[0]
-                .layout_id
-                .unwrap_or(self.pane_states.panes[0].pane_id);
+            let pane_id = self
+                .focused_registered_pane()
+                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+                .unwrap_or(self.pane_states.focused_id);
             self.focus_manual_pane(pane_id);
             self.message = "Focused pane 1 · manuscript".into();
             return Ok(());
