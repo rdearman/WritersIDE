@@ -6119,3 +6119,16 @@ new PTY passes (1/1, 6.88s); Python syntax compilation, formatting, terminal
 Clippy with warnings denied, and diff checks pass. This adds coverage for the
 pane-neutral routing already included in Alpha UAT 72; no production behavior
 changed in this checkpoint.
+
+## 1 December 2026 — save dirty-state checks use explicit buffer identity
+
+The save and Save All paths now query dirty state through the active or focused
+buffer's stable ID instead of the `DocumentBuffers` active-buffer dereference
+facade. Challenge checkpointing clears the dirty flag on the resolved buffer
+explicitly and reports a missing buffer rather than mutating fallback state.
+The unattached-buffer save guard, stale-save conflict, independent multi-buffer
+save, and Save All conflict-preservation regressions pass (4/4); terminal
+Clippy with warnings denied and formatting checks pass. The previously running
+full terminal suite completed at the preceding assembly-draft checkpoint with
+454 passed, 0 failed (249.14s). This increment does not remove the remaining
+active-buffer facade usages; #79 and human acceptance remain open.

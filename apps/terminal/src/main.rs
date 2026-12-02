@@ -19377,7 +19377,11 @@ impl AppState {
     fn save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some() {
             self.persist_challenge_draft()?;
-            self.editor.dirty = false;
+            let buffer_id = self.editor.active_id().to_owned();
+            self.editor
+                .get_buffer_mut(&buffer_id)
+                .ok_or("challenge buffer is not loaded")?
+                .dirty = false;
             self.message =
                 "Challenge draft checkpointed separately; it has not changed manuscript prose"
                     .into();
@@ -19438,7 +19442,12 @@ impl AppState {
             return Ok(());
         }
         let (focused_scene, focused_content_unit) = self.focused_manuscript_document_ids();
-        if self.editor.dirty && focused_scene.is_none() && focused_content_unit.is_none() {
+        let active_buffer_id = self.editor.active_id().to_owned();
+        let active_buffer_dirty = self
+            .editor
+            .get_buffer(&active_buffer_id)
+            .is_some_and(|buffer| buffer.dirty);
+        if active_buffer_dirty && focused_scene.is_none() && focused_content_unit.is_none() {
             return Err(io::Error::other(
                 "This edited buffer is not attached to a manuscript document. Its text remains open and unsaved; open or create a document before saving.",
             )
@@ -19473,7 +19482,11 @@ impl AppState {
                 Err(error) => self.message = format!("Save conflict/error: {error}"),
             }
         }
-        if !self.editor.dirty {
+        if !self
+            .editor
+            .get_buffer(&active_buffer_id)
+            .is_some_and(|buffer| buffer.dirty)
+        {
             self.refresh()?;
         }
         Ok(())
@@ -19516,7 +19529,12 @@ impl AppState {
     fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some()
             || self.focused_assembly_draft_id().is_some()
-            || (self.focused_pane_is_scratch_buffer() && self.editor.dirty)
+            || (self.focused_pane_is_scratch_buffer()
+                && self.focused_registered_pane().is_some_and(|pane| {
+                    self.editor
+                        .get_buffer(&pane.source_key)
+                        .is_some_and(|buffer| buffer.dirty)
+                }))
         {
             self.save()?;
         }
