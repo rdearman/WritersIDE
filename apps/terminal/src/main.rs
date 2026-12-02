@@ -14544,7 +14544,16 @@ impl AppState {
             return Err("enter a search pattern first".into());
         }
         self.remember_find_panel_query()?;
-        let source = self.editor.join("\n");
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("open a loaded manuscript buffer first")?
+            .to_owned();
+        let source = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("open a loaded manuscript buffer first")?
+            .lines()
+            .join("\n");
         let options = story_core::FindOptions {
             mode: panel.mode,
             case_sensitive: panel.case_sensitive,
@@ -14567,7 +14576,14 @@ impl AppState {
             self.message = "No match in the current scene".into();
             return Ok(());
         }
-        let cursor = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let cursor = editor_position_byte(
+            self.editor
+                .get_buffer(&buffer_id)
+                .expect("focused manuscript buffer remains loaded")
+                .lines(),
+            self.cursor.0,
+            self.cursor.1,
+        );
         let index = matches
             .iter()
             .position(|matched| matched.start >= cursor)
@@ -14597,15 +14613,18 @@ impl AppState {
             .checked_add(inserted_length)
             .ok_or("replacement cursor position overflowed")?;
         self.push_undo();
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
-        self.cursor =
-            editor_position_from_byte(&self.editor.join("\n"), cursor_byte).unwrap_or((0, 0));
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .expect("focused manuscript buffer remains loaded");
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.cursor = editor_position_from_byte(&updated, cursor_byte).unwrap_or((0, 0));
         self.editor_selection = None;
-        self.editor.dirty = true;
         self.search_locations.clear();
         self.search_result_rows.clear();
         self.message = format!("Replaced the next match in scene {scene}; Ctrl-S to save");
@@ -14617,7 +14636,16 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.focused_scene_id()
             .ok_or("open a manuscript scene first")?;
-        let source = self.editor.join("\n");
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("open a loaded manuscript buffer first")?
+            .to_owned();
+        let source = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("open a loaded manuscript buffer first")?
+            .lines()
+            .join("\n");
         let options = story_core::FindOptions {
             mode: story_core::FindMode::Regex,
             case_sensitive: substitution.case_sensitive,
@@ -14655,15 +14683,18 @@ impl AppState {
             &selected,
         )?;
         self.push_undo();
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
-        self.cursor =
-            editor_position_from_byte(&self.editor.join("\n"), first_start).unwrap_or((0, 0));
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .expect("focused manuscript buffer remains loaded");
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.cursor = editor_position_from_byte(&updated, first_start).unwrap_or((0, 0));
         self.editor_selection = None;
-        self.editor.dirty = true;
         self.search_locations.clear();
         self.search_result_rows.clear();
         self.message = format!(
@@ -60802,11 +60833,32 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state.mode = Some(':');
         state.prompt = ":%s/^CH/Ch/g".into();
         state.command().unwrap();
-        assert_eq!(state.editor.join("\n"), "Ch12\nCh34\nxCH56");
-        assert!(state.editor.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "Ch12\nCh34\nxCH56"
+        );
+        assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .lines(),
+            ["Other text"]
+        );
         assert!(state.message.contains("all matches per line"));
     }
 
@@ -62460,6 +62512,11 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), "cat cat").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
         state.cursor = (0, 0);
         state.find_panel = Some(FindPanel {
             replacing: true,
@@ -62478,11 +62535,35 @@ mod tests {
             history_draft: None,
         });
         state.replace_next_in_current_scene().unwrap();
-        assert_eq!(state.editor.join("\n"), "fox cat");
-        assert!(state.editor.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "fox cat"
+        );
+        assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:unrelated")
+                .unwrap()
+                .lines(),
+            ["Other text"]
+        );
         state.undo_edit();
-        assert_eq!(state.editor.join("\n"), "cat cat");
-        assert!(state.editor.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_buffer)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "cat cat"
+        );
+        assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
     }
 
     #[test]

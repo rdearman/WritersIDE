@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## #79 Find and Ex substitution target the focused buffer
+
+Single-scene Find/Replace and Ex-style substitutions now derive matches,
+cursor positions, replacement text, dirty state, and undo from the focused
+registered document instead of the active-buffer facade. Existing regressions
+now deliberately leave an unrelated scratch buffer active and verify that
+replacement and undo affect only the manuscript scene.
+
+The full terminal unit suite passed (479/479, 284.55s); warnings-denied
+Clippy, formatting, and `git diff --check` passed.
+
 ## #79 expansion, macros, and paste validation use buffer identity
 
 Text expansion now inspects and replaces the focused document buffer, including
