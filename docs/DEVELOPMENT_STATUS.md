@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## #79 editor focus follows active buffer identity
+
+The `focus_primary_pane`/`focus_main_editor` routing has been replaced by
+`focus_editor_pane` across its call sites. It resolves the registered pane
+whose source key matches the active document buffer, independent of workspace
+or pane number, then uses normal focus synchronization. This preserves
+compile-diagnostic navigation from a non-Editor workspace and routes the
+editor to the pane that owns the active manuscript. The unused read-only
+`PaneStates::pane_one()` accessor was also removed; mutable legacy use remains.
+
+The first full run exposed a compile-diagnostic regression where the default
+pane was not in the Editor workspace; matching the active buffer key directly
+fixed it. Final terminal unit suite: 447/447 (242.83s); production three-pane
+authoring PTY: pass (78.26s); focused stable-ID routing regression, formatting,
+warnings-denied Clippy and diff checks pass. Other primary/secondary routes and
+the active-buffer compatibility facade remain; no human UAT was performed.
+
 ## Alpha 73 isolated UAT package
 
 `test-builds/alpha-uat-73-a899e29/` was built by `tools/package_uat.sh` from

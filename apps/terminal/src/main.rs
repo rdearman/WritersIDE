@@ -8992,7 +8992,7 @@ impl AppState {
             if action == "reference-open" {
                 // Leave the writing pane focused so the next tutorial task is
                 // an explicit move into the reference pane.
-                self.focus_primary_pane();
+                self.focus_editor_pane();
             }
             if self
                 .help_panel
@@ -15104,26 +15104,21 @@ impl AppState {
         }
         self.selected_text()
     }
-    fn focus_primary_pane(&mut self) {
-        if self
-            .pane_layout
-            .as_ref()
-            .is_some_and(|layout| layout.focused() != 1)
-        {
-            let _ = self.focus_manual_pane(1);
-            return;
-        }
-        self.pane_states.focused_id = 1;
-        let (pane_workspace, source_key) = {
-            let pane = self.pane_states.pane_one();
-            (pane.workspace, pane.source_key.clone())
-        };
-        if pane_workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
-            self.editor.activate(source_key);
-        }
-        self.pane_states.pane_one_mut().layout_id = Some(1);
-        if let Some(layout) = self.pane_layout.as_mut() {
-            let _ = layout.focus(1);
+    fn focus_editor_pane(&mut self) {
+        let active_buffer = self.editor.active_id();
+        let target = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key == active_buffer)
+            .or_else(|| {
+                self.pane_states.panes.iter().find(|pane| {
+                    pane.workspace == Workspace::Editor && is_editable_buffer_key(&pane.source_key)
+                })
+            })
+            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+        if let Some(target) = target {
+            self.focus_manual_pane(target);
         }
     }
     fn focus_secondary_pane(&mut self) {
@@ -16203,7 +16198,7 @@ impl AppState {
             self.message = "Unicode result no longer points to a valid text boundary".into();
             return Ok(());
         };
-        self.focus_primary_pane();
+        self.focus_editor_pane();
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
@@ -16608,7 +16603,7 @@ impl AppState {
         self.editor_selection = None;
         self.editor.dirty = true;
         self.update_narrowed_passage(&current);
-        self.focus_main_editor();
+        self.focus_editor_pane();
         self.message = format!(
             "Changed '{}' to '{}' · Undo available · save to keep the correction",
             occurrence.word, replacement
@@ -16654,7 +16649,7 @@ impl AppState {
         self.editor_selection = None;
         self.editor.dirty = true;
         self.update_narrowed_passage(&current);
-        self.focus_main_editor();
+        self.focus_editor_pane();
         self.message = format!("Replaced selected text with ‘{replacement}’ · Undo available");
         Ok(())
     }
@@ -16753,7 +16748,7 @@ impl AppState {
             finding.status = ProofreadingActionStatus::Accepted;
         }
         self.refresh_proofreading_pane();
-        self.focus_main_editor();
+        self.focus_editor_pane();
         self.message = "Suggestion applied · Ctrl+Z undoes it; Ctrl+S saves the undo".into();
         Ok(())
     }
@@ -16779,17 +16774,6 @@ impl AppState {
     }
     fn focused_pane_is_manuscript_editor(&self) -> bool {
         self.focused_pane_is_editable_manuscript_buffer()
-    }
-    fn focus_main_editor(&mut self) {
-        if self
-            .pane_layout
-            .as_ref()
-            .is_some_and(|layout| layout.focused() != 1)
-        {
-            self.focus_primary_pane();
-            return;
-        }
-        self.focus_primary_pane();
     }
     fn toggle_reference_focus(&mut self) {
         if let Some(layout) = self.pane_layout.as_ref() {
@@ -17407,7 +17391,7 @@ impl AppState {
             // manuscript pane before opening its source so the target buffer
             // and selection are installed in the pane that will receive
             // editing focus.
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.open_scene(scene)?;
             if self.focused_scene_id() == Some(scene) {
                 self.message = format!("Opened Compile source scene {scene}");
@@ -17419,7 +17403,7 @@ impl AppState {
         }
         let content = story_core::ContentUnitId(id);
         if self.app.get_content_unit(content).is_ok() {
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.open_content_unit(content)?;
             self.message = format!("Opened Compile source chapter content {content}");
             if let Some(range) = source_range {
@@ -17466,7 +17450,7 @@ impl AppState {
         let source_range = diagnostic.source_range;
         let scene = SceneId(uuid);
         if self.app.get_scene(scene).is_ok() {
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.open_scene(scene)?;
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
@@ -17476,7 +17460,7 @@ impl AppState {
         }
         let content = story_core::ContentUnitId(uuid);
         if self.app.get_content_unit(content).is_ok() {
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.open_content_unit(content)?;
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
@@ -20348,7 +20332,7 @@ impl AppState {
                         outline_reference_text(&self.app)?,
                     );
                 }
-                self.focus_primary_pane();
+                self.focus_editor_pane();
             }
             _ => {}
         }
@@ -25793,7 +25777,7 @@ impl AppState {
                     "Editorial conflict review".into(),
                     content,
                 );
-                self.focus_primary_pane();
+                self.focus_editor_pane();
                 format!(
                     "{} conflict(s) shown beside the canonical scene; prose unchanged",
                     result.conflicts.len()
@@ -27528,7 +27512,7 @@ impl AppState {
             let row = self.app.get_scene(id)?;
             let (content, _) = self.app.load_scene_text(id)?;
             self.open_reference_buffer(format!("scene:{id}"), Some(id), row.scene.title, content);
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
                 self.pane_states.focused_additional_index() + 1,
@@ -27544,7 +27528,7 @@ impl AppState {
                 .ok_or("research reference not found")?;
             let content = self.app.load_research_text(id)?;
             self.open_reference_buffer(format!("research:{id}"), None, row.title, content);
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Reference buffer {} of {} opened · :reference-next/prev switches buffers",
                 self.pane_states.focused_additional_index() + 1,
@@ -27559,7 +27543,7 @@ impl AppState {
                 character.preferred_name.clone(),
                 format_character_reference(&character),
             );
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Character reference opened in buffer {} of {}",
                 self.pane_states.focused_additional_index() + 1,
@@ -27574,7 +27558,7 @@ impl AppState {
                 location.name.clone(),
                 format_location_reference(&location),
             );
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Location reference opened in buffer {} of {}",
                 self.pane_states.focused_additional_index() + 1,
@@ -27594,7 +27578,7 @@ impl AppState {
                 row.name.clone(),
                 format!("Plotline: {}\nScenes: {}", row.name, row.scene_count),
             );
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Plotline reference opened in buffer {}",
                 self.pane_states.focused_additional_index() + 1
@@ -27658,7 +27642,7 @@ impl AppState {
                     if locations.is_empty() { "none" } else { &locations }
                 ),
             );
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Event reference opened in buffer {}",
                 self.pane_states.focused_additional_index() + 1
@@ -27677,7 +27661,7 @@ impl AppState {
                 row.name.clone(),
                 format!("Object: {}\n{}", row.name, row.description),
             );
-            self.focus_primary_pane();
+            self.focus_editor_pane();
             self.message = format!(
                 "Object reference opened in buffer {}",
                 self.pane_states.focused_additional_index() + 1
@@ -27770,7 +27754,7 @@ impl AppState {
         } else if cmd == "reference-toggle" {
             self.secondary_panes_hidden = !self.secondary_panes_hidden;
             if self.secondary_panes_hidden {
-                self.focus_main_editor();
+                self.focus_editor_pane();
             }
             self.message = if self.secondary_panes_hidden {
                 "Reference panes hidden; buffers remain open"
@@ -37155,7 +37139,7 @@ fn handle_external_reference_key(
         if state.pane_layout.is_some() {
             state.focus_window_next(true)?;
         } else {
-            state.focus_main_editor();
+            state.focus_editor_pane();
         }
         return Ok(());
     }
@@ -54095,7 +54079,7 @@ mod tests {
         let mut restored = AppState::new(reopened, default_bindings());
         restored.restore_session().unwrap();
         assert_eq!(
-            restored.pane_states.pane_one().source_key,
+            restored.pane_states.get(1).unwrap().source_key,
             format!("content-unit:{first}")
         );
         assert_eq!(
@@ -56284,7 +56268,7 @@ mod tests {
                 .contains(&pov.to_string())
         );
 
-        state.focus_primary_pane();
+        state.focus_editor_pane();
         state.open_scene(second).unwrap();
         assert_eq!(state.pane_states.additional().len(), 1);
         assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
@@ -56297,7 +56281,7 @@ mod tests {
         state
             .execute_legacy_palette_command("reference-pin")
             .unwrap();
-        state.focus_primary_pane();
+        state.focus_editor_pane();
         state.open_scene(first).unwrap();
         assert!(!state.pane_states.additional()[0].follow_context);
         assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
@@ -56345,7 +56329,7 @@ mod tests {
         .unwrap();
         assert_eq!(state.editor.join("\n"), "aXbcdef");
         let secondary_cursor = state.cursor;
-        state.focus_main_editor();
+        state.focus_editor_pane();
         assert_eq!(state.cursor, (0, 6));
         assert_eq!(state.pane_states.additional()[0].cursor, secondary_cursor);
         assert!(
@@ -56370,7 +56354,7 @@ mod tests {
         assert!(reopened.pane_states.focused_id != 1);
         assert_eq!(reopened.cursor, secondary_cursor);
         assert_eq!(reopened.pane_states.additional()[0].cursor, (0, 2));
-        reopened.focus_main_editor();
+        reopened.focus_editor_pane();
         assert_eq!(reopened.cursor, (0, 6));
         assert_eq!(reopened.editor.join("\n"), "aXbcdef");
     }
@@ -56744,7 +56728,7 @@ mod tests {
             "Pinned second reference".into(),
             "Second heading\nSECONDREFERENCE".into(),
         );
-        state.focus_primary_pane();
+        state.focus_editor_pane();
         state.pane_states.additional_mut()[0].scroll = 1;
         state.pane_states.additional_mut()[1].scroll = 1;
         let _ = state.pane_states.select_additional_index(1);
@@ -56784,7 +56768,7 @@ mod tests {
         let backend = ratatui::backend::TestBackend::new(120, 30);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         state.width = 120;
-        state.focus_primary_pane();
+        state.focus_editor_pane();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let restored = terminal
             .backend()
@@ -57107,6 +57091,11 @@ mod tests {
         state.pane_layout = Some(layout);
         state.sync_focused_window(outline_layout_id);
 
+        state.focus_editor_pane();
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(state.pane_states.focused_id, 17);
+        assert!(state.focus_manual_pane(outline_layout_id));
+
         state
             .execute_legacy_palette_command("reference-return")
             .unwrap();
@@ -57356,7 +57345,7 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.pane_states.pane_one().scene_id, Some(first));
+        assert_eq!(reopened.pane_states.get(1).unwrap().scene_id, Some(first));
         assert_eq!(reopened.focused_scene_id(), Some(second));
         assert!(reopened.pane_states.focused_id != 1);
         assert_eq!(
@@ -62031,7 +62020,7 @@ mod tests {
         assert!(review.contains("In-memory copy"));
         assert!(state.editor.dirty);
 
-        state.focus_primary_pane();
+        state.focus_editor_pane();
         state
             .dispatch_registered_command_id("edit.resolve-save-conflict")
             .unwrap();
@@ -63149,7 +63138,7 @@ mod tests {
                 "{width}x{height}: {reference_screen:?}"
             );
 
-            state.focus_primary_pane();
+            state.focus_editor_pane();
             state.workspace = Workspace::Reading;
             state.reading_text = "Library-only text appears in its own reading pane.".into();
             state.message.clear();
@@ -70005,7 +69994,7 @@ mod tests {
         assert_eq!(state.clipboard, "REFERENCE TEXT");
         assert!(state.message.contains("Copied 14 characters"));
 
-        state.focus_main_editor();
+        state.focus_editor_pane();
         state.cursor = (0, 4);
         state
             .dispatch_registered_command_id("edit.paste-clipboard")
