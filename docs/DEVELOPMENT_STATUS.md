@@ -6168,3 +6168,14 @@ scratch text and verify that the intended manuscript buffer changes without
 altering scratch content. Both tests, formatting, and terminal Clippy with
 warnings denied pass. The compatibility facade remains; #79 and human
 acceptance are still open.
+
+## 1 December 2026 — snapshot restores refresh scene buffers by identity
+
+Whole-snapshot and selected-line restoration now reload saved prose, hash, and
+clean state into the matching `scene:<id>` buffer rather than changing the
+legacy active buffer's metadata while leaving its text untouched. Buffers not
+currently loaded are not fabricated or replaced. A regression exercises both
+restore commands while the active facade points at unrelated scratch text,
+including a stale scene view, and verifies persisted and in-memory prose,
+hashes, dirty state, and scratch content. It and the existing revision-hunk
+workflow pass; formatting and terminal Clippy with warnings denied pass.

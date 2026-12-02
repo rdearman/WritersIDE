@@ -27334,9 +27334,10 @@ impl AppState {
                 .ok_or("select a scene first")?;
             let id = story_core::SnapshotId(rest.parse()?);
             let (_, hash) = self.app.load_scene_text(scene)?;
-            let new = self.app.restore_snapshot(scene, id, &hash)?;
-            self.editor.saved_hash = new;
-            self.editor.dirty = false;
+            self.app.restore_snapshot(scene, id, &hash)?;
+            if self.editor.get_buffer(&format!("scene:{scene}")).is_some() {
+                self.refresh_saved_scene_buffer(scene)?;
+            }
             self.message = "Snapshot restored; prior text was snapshotted".into();
         } else if let Some(rest) = cmd.strip_prefix("restore-lines ") {
             let (id,ranges)=rest.split_once(' ').ok_or("use restore-lines <snapshot> <current-start>:<current-end> <snapshot-start>:<snapshot-end>")?;
@@ -27357,7 +27358,7 @@ impl AppState {
                 .ok_or("select a scene first")?;
             let id = story_core::SnapshotId(id.parse()?);
             let (_, hash) = self.app.load_scene_text(scene)?;
-            self.editor.saved_hash = self.app.restore_snapshot_lines(
+            self.app.restore_snapshot_lines(
                 scene,
                 id,
                 &hash,
@@ -27368,7 +27369,9 @@ impl AppState {
                     snapshot_end: se.parse()?,
                 },
             )?;
-            self.editor.dirty = false;
+            if self.editor.get_buffer(&format!("scene:{scene}")).is_some() {
+                self.refresh_saved_scene_buffer(scene)?;
+            }
             self.message = "Selected lines restored; prior text was snapshotted".into();
         } else if cmd == "annotations" {
             let id = self
@@ -53542,6 +53545,79 @@ mod tests {
         );
         assert!(state.message.contains("accepted"));
         assert_eq!(fs::read(docx).unwrap(), source);
+    }
+
+    #[test]
+    fn snapshot_restore_refreshes_the_scene_buffer_not_the_active_facade() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "before\nmiddle\nend")
+            .unwrap();
+        let snapshot = app.create_snapshot(scene, "Before changes").unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "current\nmiddle\nend")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer_id = format!("scene:{scene}");
+        let unrelated_buffer_id = "scratch-buffer:902";
+        state.editor.seed_loaded_buffer(
+            unrelated_buffer_id,
+            vec!["unrelated scratch text".to_owned()],
+        );
+        state.editor.activate(unrelated_buffer_id);
+        state.mode = Some(':');
+        state.prompt = format!("restore {snapshot}");
+
+        state.command().unwrap();
+
+        let (restored_text, restored_hash) = state.app.load_scene_text(scene).unwrap();
+        assert_eq!(restored_text, "before\nmiddle\nend");
+        let scene_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
+        assert_eq!(scene_buffer.join("\n"), restored_text);
+        assert_eq!(scene_buffer.saved_hash, restored_hash);
+        assert!(!scene_buffer.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
+        );
+
+        state
+            .app
+            .save_scene_text(scene, Some(&restored_hash), "later\nmiddle\nend")
+            .unwrap();
+        state
+            .editor
+            .get_buffer_mut(&scene_buffer_id)
+            .unwrap()
+            .replace_lines(vec!["stale pane text".to_owned()]);
+        state.editor.activate(unrelated_buffer_id);
+        state.mode = Some(':');
+        state.prompt = format!("restore-lines {snapshot} 0:1 0:1");
+
+        state.command().unwrap();
+
+        let (restored_text, restored_hash) = state.app.load_scene_text(scene).unwrap();
+        assert_eq!(restored_text, "before\nmiddle\nend");
+        let scene_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
+        assert_eq!(scene_buffer.join("\n"), restored_text);
+        assert_eq!(scene_buffer.saved_hash, restored_hash);
+        assert!(!scene_buffer.dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["unrelated scratch text"]
+        );
     }
 
     #[test]
