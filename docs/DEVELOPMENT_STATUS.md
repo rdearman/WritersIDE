@@ -17,6 +17,16 @@ manuscript/reference focus (31.16s), and search-to-outline (15.92s) pass.
 Warnings-denied Clippy, formatting and diff checks pass. No human acceptance
 is claimed.
 
+## Alpha 75 isolated UAT package
+
+`test-builds/alpha-uat-75-558469e/` was atomically packaged from committed
+source `558469e64504553b9fcc5a8a7b4a7ea0db3d1f99` using
+`tools/package_uat.sh`. The clean offline release build, fresh synthetic
+project generation and SQLite integrity checks, launcher argument-forwarding
+smoke, chooser/resume/clean-exit production PTY, and package checksum checks
+passed. The 72 MB package contains synthetic projects only; human acceptance
+remains pending and it does not establish Beta 1 readiness.
+
 ## #79 session restoration now selects the saved root by stable identity
 
 New-format restoration no longer treats pane ID 1 as the root pane. It
