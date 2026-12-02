@@ -8916,6 +8916,45 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
+    fn custom_scene_metadata_stays_private_when_manuscript_is_compiled() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Novel"), "A Novel").unwrap();
+        let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let field = story_core::FieldId::new();
+        app.define_custom_field(&CustomFieldDefinition {
+            id: field,
+            name: "Private author notes".into(),
+            field_type: FieldType::LongText,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        app.set_custom_field(
+            scene,
+            field,
+            &FieldValue::Text("Do not reveal the surprise ending".into()),
+        )
+        .unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The visitor entered quietly.")
+            .unwrap();
+
+        for format in [
+            story_document::CompileFormat::Markdown,
+            story_document::CompileFormat::PlainText,
+        ] {
+            let artifact = app.compile_artifact(format, false).unwrap();
+            let output = String::from_utf8(artifact.bytes).unwrap();
+            assert!(output.contains("The visitor entered quietly."));
+            assert!(!output.contains("Private author notes"));
+            assert!(!output.contains("Do not reveal the surprise ending"));
+        }
+    }
+
+    #[test]
     fn generated_epub_text_is_scanned_after_xml_entity_decoding_with_language_context() {
         use std::io::Write;
 

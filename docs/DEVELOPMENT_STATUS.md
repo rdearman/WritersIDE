@@ -64,6 +64,9 @@ are entered as semicolon-separated options; linked-record fields choose a
 supported entity type. Regression coverage exercises text, enum and linked
 field creation, and a production PTY creates a field through the visible
 Outline menu and verifies it after reopening the project.
+Normal Markdown and plain-text compilation now have a regression proving
+custom scene values and field names, including private author notes, stay out
+of publication output while scene prose is retained.
 
 Verification passed: changed-crate tests (79 story-app, 113 story-storage, 510
 terminal unit, 3 author workflows, and 101 production PTYs; 1 protected-corpus
@@ -73,9 +76,9 @@ process remained.
 
 This is a partial #68 implementation, not completion: editing field
 definitions (required/default values, rename/delete and choice lifecycle),
-character participation/arc and plotline associations, chronology, private
-notes, chapter/document metadata, configurable columns/views, sorting/filtering
-and human UAT remain outstanding.
+character participation/arc and plotline associations, chronology, a dedicated
+private-notes workflow, chapter/document metadata, configurable columns/views,
+sorting/filtering and human UAT remain outstanding.
 
 ## #79 challenge penalties follow the challenge buffer identity
 
