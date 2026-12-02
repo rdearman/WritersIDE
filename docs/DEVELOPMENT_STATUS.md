@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## #79 challenge penalties follow the challenge buffer identity
+
+Kamikaze idle penalties now read, replace, dirty, and reset undo/redo on the
+active challenge's registered buffer ID instead of the active-buffer
+compatibility facade. Its regression makes that facade point to unrelated
+scratch text and confirms only the challenge draft changes. The focused test
+and full terminal suite passed (507 unit, 3 author-workflow, 101 production
+PTYs; 1 protected PTY ignored), as did warnings-denied Clippy and diff checks.
+No WIDE terminal debug processes remained.
+
 ## #79 session restore resolves document lines by identity
 
 Session restoration and Save As cursor clamping now read lines from the

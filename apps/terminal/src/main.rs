@@ -30696,6 +30696,7 @@ impl AppState {
         let Some(challenge) = self.active_challenge.as_ref() else {
             return Ok(false);
         };
+        let challenge_buffer_id = challenge.buffer_id.clone();
         let now = Instant::now();
         if now >= challenge.deadline {
             self.finish_active_challenge("timeout")?;
@@ -30746,7 +30747,12 @@ impl AppState {
             self.message = "Kamikaze is armed; the isolated draft is empty".into();
             return Ok(false);
         }
-        let before = self.editor.join("\n");
+        let before = self
+            .editor
+            .get_buffer(&challenge_buffer_id)
+            .ok_or("challenge buffer is not loaded")?
+            .lines()
+            .join("\n");
         let scene_id = self
             .active_challenge
             .as_ref()
@@ -30760,24 +30766,29 @@ impl AppState {
                 .as_mut()
                 .expect("challenge remains active")
                 .words_deleted = previous_deleted.saturating_add(removed);
-            self.editor
-                .replace_active(after.lines().map(str::to_owned).collect());
-            if self.editor.is_empty() {
-                self.editor.push(String::new());
+            let mut lines = after.lines().map(str::to_owned).collect::<Vec<_>>();
+            if lines.is_empty() {
+                lines.push(String::new());
             }
-            self.cursor =
-                editor_position_from_byte(&self.editor.join("\n"), self.editor.join("\n").len())
-                    .unwrap_or((0, 0));
-            self.editor.dirty = true;
-            self.editor.undo_stack.clear();
-            self.editor.redo_stack.clear();
+            self.cursor = editor_position_from_byte(&after, after.len()).unwrap_or((0, 0));
+            let buffer = self
+                .editor
+                .get_buffer_mut(&challenge_buffer_id)
+                .ok_or("challenge buffer is not loaded")?;
+            buffer.replace_lines(lines);
+            buffer.dirty = true;
+            buffer.undo_stack.clear();
+            buffer.redo_stack.clear();
             self.message = format!(
                 "Kamikaze removed {deleted} word(s) after {idle_seconds}s idle. Penalties cannot be undone during the challenge."
             );
         } else {
             self.message = "Kamikaze is armed; the isolated draft is empty".into();
         }
-        Ok(self.editor.dirty)
+        Ok(self
+            .editor
+            .get_buffer(&challenge_buffer_id)
+            .is_some_and(|buffer| buffer.dirty))
     }
     fn pause_challenge_inactivity(&mut self) {
         if let Some(challenge) = &mut self.active_challenge {
@@ -53041,7 +53052,17 @@ mod tests {
         );
         state.prompt = "challenge-start 10 60 kamikaze".into();
         state.command().unwrap();
-        state.editor.replace_active(vec!["one two three".into()]);
+        let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+        state
+            .editor
+            .get_buffer_mut(&challenge_buffer_id)
+            .unwrap()
+            .replace_lines(vec!["one two three".into()]);
+        let unrelated_buffer_id = "scratch-buffer:unrelated";
+        state
+            .editor
+            .seed_loaded_buffer(unrelated_buffer_id, vec!["Unrelated text.".into()]);
+        state.editor.activate(unrelated_buffer_id);
         state.cursor = (0, 13);
         for remaining in [1, 0] {
             state.active_challenge.as_mut().unwrap().last_activity =
@@ -53055,20 +53076,56 @@ mod tests {
                     .grace_pauses_remaining,
                 remaining
             );
-            assert_eq!(state.editor[0], "one two three");
+            assert_eq!(
+                state
+                    .editor
+                    .get_buffer(&challenge_buffer_id)
+                    .unwrap()
+                    .lines(),
+                ["one two three"]
+            );
         }
         state.active_challenge.as_mut().unwrap().last_activity =
             Instant::now() - Duration::from_secs(3);
         assert!(state.tick_challenge().unwrap());
-        assert_eq!(state.editor[0], "one two ");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&challenge_buffer_id)
+                .unwrap()
+                .lines(),
+            ["one two "]
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(unrelated_buffer_id)
+                .unwrap()
+                .lines(),
+            ["Unrelated text."]
+        );
         assert!(state.message.contains("after 2s"));
         state.undo_edit();
-        assert_eq!(state.editor[0], "one two ");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&challenge_buffer_id)
+                .unwrap()
+                .lines(),
+            ["one two "]
+        );
 
         state.active_challenge.as_mut().unwrap().last_activity =
             Instant::now() - Duration::from_secs(3);
         state.tick_challenge().unwrap();
-        assert_eq!(state.editor[0], "");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&challenge_buffer_id)
+                .unwrap()
+                .lines(),
+            [""]
+        );
         assert_eq!(state.active_challenge.as_ref().unwrap().words_deleted, 3);
 
         let footer = challenge_footer(
