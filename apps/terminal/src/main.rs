@@ -17644,7 +17644,12 @@ impl AppState {
         Ok(true)
     }
     fn select_compile_source_range(&mut self, range: story_document::SourceRange) {
-        let text = self.editor.join("\n");
+        let Some(buffer) = self.focused_registered_buffer() else {
+            self.message
+                .push_str(" · focused source buffer is unavailable");
+            return;
+        };
+        let text = buffer.lines().join("\n");
         if range.start > range.end || range.end > text.len() {
             self.message.push_str(" · source range is no longer valid");
             return;
@@ -17666,11 +17671,6 @@ impl AppState {
         &mut self,
         diagnostic: story_document::CompileDiagnostic,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.dirty {
-            self.message =
-                "Save the dirty editor buffer before navigating to Compile diagnostics".into();
-            return Ok(());
-        }
         let Some(source) = diagnostic.source_entity_id else {
             self.message = format!("{} has no canonical source entity", diagnostic.code);
             return Ok(());
@@ -17679,8 +17679,18 @@ impl AppState {
         let source_range = diagnostic.source_range;
         let scene = SceneId(uuid);
         if self.app.get_scene(scene).is_ok() {
+            let dirty = self
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .is_some_and(|buffer| buffer.dirty);
             self.focus_editor_pane();
             self.open_scene(scene)?;
+            if dirty {
+                self.message =
+                    "Opened Compile source scene; its unsaved edits may invalidate this diagnostic location"
+                        .into();
+                return Ok(());
+            }
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
             }
@@ -17689,8 +17699,18 @@ impl AppState {
         }
         let content = story_core::ContentUnitId(uuid);
         if self.app.get_content_unit(content).is_ok() {
+            let dirty = self
+                .editor
+                .get_buffer(&format!("content-unit:{content}"))
+                .is_some_and(|buffer| buffer.dirty);
             self.focus_editor_pane();
             self.open_content_unit(content)?;
+            if dirty {
+                self.message =
+                    "Opened Compile source chapter content; its unsaved edits may invalidate this diagnostic location"
+                        .into();
+                return Ok(());
+            }
             if let Some(range) = source_range {
                 self.select_compile_source_range(range);
             }
@@ -60203,10 +60223,57 @@ mod tests {
         assert_eq!(state.workspace, Workspace::Editor);
         assert!(state.pane_states.focused_id == 1);
         assert_eq!(state.selected_text().as_deref(), Some("TODO"));
+
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:compile-unrelated", vec!["Unrelated".into()]);
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:compile-unrelated")
+            .unwrap()
+            .dirty = true;
+        state.editor.activate("scratch-buffer:compile-unrelated");
+        state
+            .execute_legacy_palette_command("compile-jump 1")
+            .unwrap();
+        assert_eq!(state.selected_text().as_deref(), Some("TODO"));
+        assert!(
+            state
+                .editor
+                .get_buffer("scratch-buffer:compile-unrelated")
+                .unwrap()
+                .dirty
+        );
+
+        let scene_buffer = state
+            .editor
+            .get_buffer_mut(&format!("scene:{scene}"))
+            .unwrap();
+        scene_buffer.replace_lines(vec!["Edited after Compile".into()]);
+        scene_buffer.dirty = true;
+        state.editor_selection = None;
         assert!(
             state
                 .execute_legacy_palette_command("compile-jump 99")
                 .is_err()
+        );
+        state
+            .execute_legacy_palette_command("compile-jump 1")
+            .unwrap();
+        assert!(state.message.contains("unsaved edits may invalidate"));
+        assert!(state.editor_selection.is_none());
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            ["Edited after Compile"]
+        );
+        assert!(state.editor.dirty);
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "TODO: finish this scene."
         );
     }
 

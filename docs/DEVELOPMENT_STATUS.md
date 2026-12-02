@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## #79 compile diagnostics navigate by source-buffer identity
+
+Compile navigation no longer blocks on an unrelated dirty active buffer.
+It opens the diagnostic's source document from its stable identity; if that
+specific scene or chapter-content buffer is dirty, it preserves the edits and
+avoids applying a potentially stale source range. Source-range selection now
+reads the focused registered buffer explicitly. Regression coverage verifies
+navigation with a dirty unrelated scratch facade and confirms dirty target
+prose remains unchanged on disk with stale highlighting withheld. The focused
+test passed with warnings-denied Clippy, formatting, and `git diff --check`.
+Production PTYs were not rerun.
+
 ## #79 Find navigation preserves the source buffer
 
 Find no longer blocks on or saves a dirty source document before navigating to
