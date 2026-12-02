@@ -29807,35 +29807,52 @@ impl AppState {
         &mut self,
         operations: &[story_core::EditMacroOp],
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("focused document buffer is unavailable")?
+            .to_owned();
+        let source = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?
+            .lines()
+            .join("\n");
         let selection = self.macro_selection();
         self.push_undo();
-        let (updated, selection) =
-            story_core::run_edit_macro(&self.editor.join("\n"), selection, operations)?;
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let (updated, selection) = story_core::run_edit_macro(&source, selection, operations)?;
+        let mut lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if lines.is_empty() {
+            lines.push(String::new());
         }
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
         if let Some((row, column)) = editor_position_from_byte(&updated, selection.end) {
             self.cursor = (row, column);
         }
-        self.editor.dirty = true;
         Ok(())
     }
     fn macro_selection(&self) -> std::ops::Range<usize> {
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return 0..0;
+        };
+        let lines = buffer.lines();
         self.editor_selection
             .map(|anchor| {
-                let a = editor_position_byte(&self.editor, anchor.0, anchor.1);
-                let b = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+                let a = editor_position_byte(lines, anchor.0, anchor.1);
+                let b = editor_position_byte(lines, self.cursor.0, self.cursor.1);
                 a.min(b)..a.max(b)
             })
             .unwrap_or_else(|| {
-                let start = editor_position_byte(&self.editor, self.cursor.0, 0);
+                let start = editor_position_byte(lines, self.cursor.0, 0);
                 start
                     ..editor_position_byte(
-                        &self.editor,
+                        lines,
                         self.cursor.0,
-                        grapheme_count(&self.editor[self.cursor.0]),
+                        grapheme_count(&lines[self.cursor.0]),
                     )
             })
     }
@@ -29843,11 +29860,12 @@ impl AppState {
         &self,
         operations: &[story_core::EditMacroOp],
     ) -> Result<String, Box<dyn std::error::Error>> {
-        let (updated, _) = story_core::run_edit_macro(
-            &self.editor.join("\n"),
-            self.macro_selection(),
-            operations,
-        )?;
+        let source = self
+            .focused_registered_buffer()
+            .ok_or("focused document buffer is unavailable")?
+            .lines()
+            .join("\n");
+        let (updated, _) = story_core::run_edit_macro(&source, self.macro_selection(), operations)?;
         Ok(updated)
     }
     fn record_macro_op(&mut self, operation: story_core::EditMacroOp) {
@@ -30020,7 +30038,14 @@ impl AppState {
         {
             return false;
         }
-        let Some(line) = self.editor.get(self.cursor.0) else {
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            return false;
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            return false;
+        };
+        let lines = buffer.lines();
+        let Some(line) = lines.get(self.cursor.0) else {
             return false;
         };
         let line_cursor = grapheme_byte(line, self.cursor.1);
@@ -30033,7 +30058,7 @@ impl AppState {
         let enter_boundary =
             trigger == "enter" && delimiter == "\n" && self.cursor.1 == 0 && self.cursor.0 > 0;
         let candidate_text = if enter_boundary {
-            self.editor[self.cursor.0 - 1].as_str()
+            lines[self.cursor.0 - 1].as_str()
         } else {
             before_line
         };
@@ -30069,7 +30094,7 @@ impl AppState {
         else {
             return false;
         };
-        let cursor = editor_position_byte(&self.editor, self.cursor.0, self.cursor.1);
+        let cursor = editor_position_byte(lines, self.cursor.0, self.cursor.1);
         let token_end = cursor - trigger_bytes;
         let start = token_end - abbreviation.len();
         if self
@@ -30086,25 +30111,28 @@ impl AppState {
                 return false;
             }
         }
-        let original = self.editor.join("\n");
+        let original = lines.join("\n");
         if record_undo {
             self.push_undo();
         }
         let before = original.clone();
         let mut updated = original;
         updated.replace_range(start..token_end, &replacement);
-        self.editor
-            .replace_active(updated.split('\n').map(str::to_owned).collect());
-        if self.editor.is_empty() {
-            self.editor.push(String::new());
+        let mut updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        if updated_lines.is_empty() {
+            updated_lines.push(String::new());
         }
+        let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) else {
+            return false;
+        };
+        buffer.replace_lines(updated_lines);
+        buffer.dirty = true;
         if let Some((row, column)) =
             editor_position_from_byte(&updated, cursor - abbreviation.len() + replacement.len())
         {
             self.cursor = (row, column);
         }
-        self.editor.dirty = true;
-        self.update_narrowed_passage(&before);
+        self.update_narrowed_passage_with_text(&before, &updated);
         true
     }
     fn insert_text_at_cursor(&mut self, insertion: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -60210,6 +60238,67 @@ mod tests {
                 .lines()
                 .join("\n"),
             "**alpha**! beta"
+        );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn text_expansion_uses_focused_buffer_when_active_identity_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "%D%").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .text_expansion
+            .mappings
+            .insert("%D%".into(), "expanded".into());
+        state.cursor = (0, 3);
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+
+        state.insert(' ');
+
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().lines(),
+            ["expanded "]
+        );
+        let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
+        assert_eq!(unrelated.lines(), ["Other text"]);
+        assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn edit_macro_preview_and_apply_use_focused_buffer_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "alpha").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer = format!("scene:{scene}");
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["Other text".into()]);
+        state.editor.activate("scratch-buffer:unrelated");
+        let operations = [story_core::EditMacroOp::UppercaseSelection];
+
+        assert_eq!(state.preview_edit_macro(&operations).unwrap(), "ALPHA");
+        state.apply_edit_macro(&operations).unwrap();
+
+        assert_eq!(
+            state.editor.get_buffer(&scene_buffer).unwrap().lines(),
+            ["ALPHA"]
         );
         let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
         assert_eq!(unrelated.lines(), ["Other text"]);

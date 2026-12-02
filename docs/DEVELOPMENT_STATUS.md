@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## #79 expansion, macros, and paste validation use buffer identity
+
+Text expansion now inspects and replaces the focused document buffer, including
+space/Enter-triggered authoring paths. Edit-macro preview and application,
+command insertion, and inline formatting likewise use explicit document
+identity. Yank-pop is bound to the exact buffer it modified, and pending
+Unicode-paste review is invalidated when focus changes to another buffer.
+
+Stale-active-ID regressions cover expansion, macro preview/application,
+formatting, yank-pop isolation, and Unicode-review expiry. The terminal unit
+suite passed (479/479, 263.58s); warnings-denied Clippy, formatting, and
+`git diff --check` passed. Production clipboard/format PTY checks from the
+preceding increment remain passing.
+
 ## #79 temporary edit workflows retain document-buffer identity
 
 Inline formatting and command-driven text insertion now mutate the focused
