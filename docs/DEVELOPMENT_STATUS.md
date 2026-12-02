@@ -16,6 +16,18 @@ formatting, warnings-denied Clippy and diff checks pass. Legacy session
 decoding and other compatibility accessors remain; #79 and human acceptance
 are still open.
 
+## Alpha 74 isolated UAT package
+
+`test-builds/alpha-uat-74-ce028a5/` was atomically packaged from committed
+source `ce028a5cdb8a117aa71aad24b1a276ce2835b62b` using
+`tools/package_uat.sh`. The clean offline workspace release build passed; two
+synthetic projects were generated with the bundled production CLI and their
+SQLite integrity checks passed. Launcher argument-forwarding and chooser,
+project-resume and clean-exit PTY smokes passed. The 72 MB package contains
+only synthetic fixtures; private manuscripts and regression publications
+were not included. `SHA256SUMS` was generated and verified. Alpha 74 is a
+UAT candidate, not evidence of human acceptance or Beta 1 readiness.
+
 ## #79 legacy pane promotion uses stable registry identities
 
 `ensure_manual_pane_layout` now seeds layout construction from the first
