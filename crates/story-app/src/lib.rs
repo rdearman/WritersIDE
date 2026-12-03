@@ -6810,6 +6810,11 @@ impl WriterApp {
         Ok(self.store.load_assembly_draft(id)?)
     }
 
+    pub fn save_assembly_draft(&mut self, id: AssemblyDraftId) -> Result<()> {
+        self.store.save_assembly_draft(id)?;
+        Ok(())
+    }
+
     pub fn list_assembly_drafts(&self) -> Result<Vec<AssemblyDraft>> {
         Ok(self.store.list_assembly_drafts()?)
     }

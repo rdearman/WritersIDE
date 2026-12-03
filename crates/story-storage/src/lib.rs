@@ -8128,7 +8128,15 @@ impl ProjectStore {
     /// A restart may leave some scene files committed and others pending; the persisted draft
     /// lets this operation safely resume by recognizing either the original or proposed hash.
     pub fn commit_assembly_draft(&mut self, id: AssemblyDraftId) -> Result<()> {
-        let draft = self.load_assembly_draft(id)?;
+        self.commit_assembly_draft_impl(id, false)
+    }
+
+    pub fn save_assembly_draft(&mut self, id: AssemblyDraftId) -> Result<()> {
+        self.commit_assembly_draft_impl(id, true)
+    }
+
+    fn commit_assembly_draft_impl(&mut self, id: AssemblyDraftId, retain: bool) -> Result<()> {
+        let mut draft = self.load_assembly_draft(id)?;
         let mut current = Vec::with_capacity(draft.items.len());
         for item in &draft.items {
             let (_, hash) = self.load_text(item.scene_id)?;
@@ -8146,9 +8154,16 @@ impl ProjectStore {
                 self.save_text(item.scene_id, Some(&hash), &item.text)?;
             }
         }
-        let path = self.assembly_draft_path(id)?;
-        fs::remove_file(&path)?;
-        sync_dir(path.parent().unwrap())?;
+        if retain {
+            for item in &mut draft.items {
+                item.expected_hash = hash_bytes(item.text.as_bytes());
+            }
+            self.persist_assembly_draft(&draft)?;
+        } else {
+            let path = self.assembly_draft_path(id)?;
+            fs::remove_file(&path)?;
+            sync_dir(path.parent().unwrap())?;
+        }
         Ok(())
     }
 
@@ -13900,6 +13915,10 @@ fn sync_dir(p: &Path) -> Result<()> {
     Ok(())
 }
 fn deterministic_sql_dump(conn: &Connection) -> Result<String> {
+    sql_dump(conn, false)
+}
+
+fn sql_dump(conn: &Connection, include_history: bool) -> Result<String> {
     let mut schema = Vec::<(String, String, String)>::new();
     {
         let mut query=conn.prepare("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 WHEN 'trigger' THEN 3 ELSE 4 END,name")?;
@@ -13934,7 +13953,9 @@ fn deterministic_sql_dump(conn: &Connection) -> Result<String> {
     let mut data_tables = schema
         .iter()
         .filter(|(kind, name, _)| {
-            kind == "table" && !virtual_tables.contains(name) && !excluded_snapshot_table(name)
+            kind == "table"
+                && !virtual_tables.contains(name)
+                && (!excluded_snapshot_table(name) || (include_history && name == "scene_snapshot"))
         })
         .collect::<Vec<_>>();
     // Some integrity triggers validate parent kinds even while foreign keys are

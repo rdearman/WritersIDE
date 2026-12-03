@@ -56,9 +56,37 @@ impl ProjectStore {
     pub fn save_project_state(&mut self) -> Result<()> {
         self.validate()?;
         let config_revision = self.explicit_config_revision()?;
-        let previous = self
-            .explicit_manifest()?
-            .map(|manifest| manifest.generation);
+        let prior = self.explicit_manifest()?;
+        let previous = prior.as_ref().map(|manifest| manifest.generation);
+        if let Some(prior) = &prior
+            && !self.project_has_unsaved_changes()?
+        {
+            let current = self.explicit_owned_files()?;
+            let mut unchanged = current.len() == prior.files.len();
+            for path in &current {
+                unchanged &= prior.files.get(path)
+                    == Some(&sha256_bytes(&fs::read(self.safe_path(Path::new(path))?)?));
+            }
+            if unchanged {
+                let base = self.safe_path(Path::new(&format!(
+                    ".writers-ide/explicit/{}",
+                    prior.generation
+                )))?;
+                for (path, expected) in &prior.files {
+                    if sha256_bytes(&fs::read(base.join(path))?) != *expected {
+                        return Err(StorageError::RecoveryConflict(
+                            "explicit save file checksum mismatch".into(),
+                        ));
+                    }
+                }
+                if sha256_bytes(&fs::read(base.join("story.db"))?) != prior.database_file_hash {
+                    return Err(StorageError::RecoveryConflict(
+                        "explicit database checksum mismatch".into(),
+                    ));
+                }
+                return Ok(());
+            }
+        }
         let generations = self.safe_path(Path::new(".writers-ide/explicit"))?;
         if generations.is_dir() {
             for entry in fs::read_dir(&generations)? {
@@ -77,6 +105,7 @@ impl ProjectStore {
         let directory = self.safe_path(Path::new(&relative))?;
         fs::create_dir_all(&directory)?;
         let mut files = BTreeMap::new();
+        let mut directories = BTreeSet::new();
         for path in self.explicit_owned_files()? {
             let source = self.safe_path(Path::new(&path))?;
             let target = directory.join(&path);
@@ -86,21 +115,46 @@ impl ProjectStore {
                     .ok_or_else(|| StorageError::Invalid("save parent missing".into()))?,
             )?;
             let bytes = fs::read(source)?;
-            write_synced(&target, &bytes)?;
-            sync_dir(target.parent().unwrap())?;
-            files.insert(path, sha256_bytes(&bytes));
+            let hash = sha256_bytes(&bytes);
+            if let Some(prior) = &prior
+                && prior.files.get(&path) == Some(&hash)
+            {
+                // Only immutable snapshot files share inodes, never writable
+                // manuscript files that external editors can change in place.
+                let immutable = self.safe_path(Path::new(&format!(
+                    ".writers-ide/explicit/{}/{}",
+                    prior.generation, path
+                )))?;
+                if sha256_bytes(&fs::read(&immutable)?) != hash {
+                    return Err(StorageError::RecoveryConflict(
+                        "previous explicit save file checksum mismatch".into(),
+                    ));
+                }
+                fs::hard_link(immutable, &target)?;
+            } else {
+                write_synced(&target, &bytes)?;
+            }
+            let mut parent = target.parent();
+            while let Some(path) = parent.filter(|path| path.starts_with(&directory)) {
+                directories.insert(path.to_owned());
+                parent = path.parent();
+            }
+            files.insert(path, hash);
+        }
+        for directory in directories.iter().rev() {
+            sync_dir(directory)?;
         }
         let mut database = Connection::open(directory.join("story.db"))?;
         Backup::new(&self.conn, &mut database)?.run_to_completion(
             128,
-            std::time::Duration::from_millis(5),
+            std::time::Duration::ZERO,
             None,
         )?;
         database
             .close()
             .map_err(|(_, error)| StorageError::Sql(error))?;
         File::open(directory.join("story.db"))?.sync_all()?;
-        let sql = deterministic_sql_dump(&self.conn)?;
+        let sql = sql_dump(&self.conn, true)?;
         let manifest = ExplicitSave {
             version: 1,
             generation,
@@ -136,7 +190,7 @@ impl ProjectStore {
         })?;
         let current = self.explicit_config_files()?;
         let mut dirty =
-            sha256_bytes(deterministic_sql_dump(&self.conn)?.as_bytes()) != manifest.database_hash;
+            sha256_bytes(sql_dump(&self.conn, true)?.as_bytes()) != manifest.database_hash;
         let saved_configs = manifest
             .files
             .keys()
@@ -223,15 +277,19 @@ impl ProjectStore {
                     paths.push(path);
                 }
             }
-            let dictionaries = directory.join("dictionaries");
-            if dictionaries.is_dir() {
-                for entry in fs::read_dir(dictionaries)? {
+            for child in ["dictionaries", "assembly-drafts"] {
+                let path = directory.join(child);
+                if !path.is_dir() {
+                    continue;
+                }
+                for entry in fs::read_dir(path)? {
                     let entry = entry?;
-                    if entry.file_type()?.is_file() {
-                        paths.push(format!(
-                            ".writers-ide/dictionaries/{}",
-                            entry.file_name().to_string_lossy()
-                        ));
+                    let relative = format!(
+                        ".writers-ide/{child}/{}",
+                        entry.file_name().to_string_lossy()
+                    );
+                    if entry.file_type()?.is_file() && explicit_config(&relative) {
+                        paths.push(relative);
                     }
                 }
             }
@@ -272,12 +330,14 @@ impl ProjectStore {
                         | "templates"
                         | ".writers-ide"
                         | ".writers-ide/dictionaries"
+                        | ".writers-ide/assembly-drafts"
                 ) || [
                     "manuscript/",
                     "research/",
                     "attachments/",
                     "templates/",
                     ".writers-ide/dictionaries/",
+                    ".writers-ide/assembly-drafts/",
                 ]
                 .iter()
                 .any(|prefix| name.starts_with(prefix));
@@ -312,6 +372,7 @@ pub(super) fn explicit_config(path: &str) -> bool {
             | ".writers-ide/chronology.toml"
             | ".writers-ide/window-layouts.json"
     ) || path.starts_with(".writers-ide/dictionaries/")
+        || (path.starts_with(".writers-ide/assembly-drafts/") && path.ends_with(".json"))
 }
 
 #[cfg(test)]
@@ -357,8 +418,16 @@ mod tests {
         let mut store = ProjectStore::create(directory.path().join("project"), "Baseline").unwrap();
         let scene = store.create_unplaced_scene("Scene").unwrap();
         store.save_project_state().unwrap();
+        store.create_unplaced_scene("Another scene").unwrap();
+        store.save_project_state().unwrap();
         let baseline = fs::read(store.root.join(".writers-ide/explicit-save.json")).unwrap();
         let path = store.root.join(store.content_path(scene).unwrap());
+        let manifest = store.explicit_manifest().unwrap().unwrap();
+        let immutable = store
+            .root
+            .join(format!(".writers-ide/explicit/{}", manifest.generation))
+            .join(store.content_path(scene).unwrap());
+        let immutable_before = fs::read(&immutable).unwrap();
         fs::write(&path, "External author version").unwrap();
         assert!(store.save_project_state().is_err());
         assert!(store.discard_project_changes().is_err());
@@ -367,6 +436,7 @@ mod tests {
             fs::read(store.root.join(".writers-ide/explicit-save.json")).unwrap(),
             baseline
         );
+        assert_eq!(fs::read(immutable).unwrap(), immutable_before);
     }
 
     #[test]
@@ -385,6 +455,7 @@ mod tests {
         store.discard_project_changes().unwrap();
         assert_eq!(fs::read_to_string(config).unwrap(), "version = 1\n");
         for _ in 0..4 {
+            store.create_unplaced_scene("Working scene").unwrap();
             store.save_project_state().unwrap();
         }
         assert!(
@@ -411,5 +482,20 @@ mod tests {
         .unwrap();
         assert!(store.discard_project_changes().is_err());
         assert_eq!(store.get_project().unwrap().title, "Baseline");
+    }
+
+    #[test]
+    fn snapshot_history_changes_remain_unsaved_after_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        let scene = store.create_unplaced_scene("Scene").unwrap();
+        store.save_project_state().unwrap();
+        store.create_snapshot(scene, "Working revision").unwrap();
+        drop(store);
+        let mut store = ProjectStore::open(root).unwrap();
+        assert!(store.project_has_unsaved_changes().unwrap());
+        store.discard_project_changes().unwrap();
+        assert!(store.list_snapshots(scene).unwrap().is_empty());
     }
 }
