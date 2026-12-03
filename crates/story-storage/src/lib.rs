@@ -2344,7 +2344,7 @@ impl ProjectStore {
             let archive_file = archive.finish()?;
             archive_file.sync_all()?;
             verify_backup_archive(&stage.join("archive.zip"))?;
-            fs::rename(stage.join("archive.zip"), destination)?;
+            publish_backup_archive(&stage.join("archive.zip"), destination)?;
             sync_dir(parent)?;
             Ok(())
         })();
@@ -13612,6 +13612,15 @@ fn copy_synced(source: &Path, destination: &Path) -> Result<()> {
     write_synced(destination, &bytes)?;
     Ok(())
 }
+fn publish_backup_archive(source: &Path, destination: &Path) -> Result<()> {
+    match fs::hard_link(source, destination) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(
+            StorageError::Invalid("backup destination already exists".into()),
+        ),
+        Err(error) => Err(error.into()),
+    }
+}
 fn prepare_backup_destination(root: &Path, destination: &Path) -> Result<()> {
     if destination.file_name().is_none() {
         return Err(StorageError::Invalid("invalid backup destination".into()));
@@ -18422,6 +18431,26 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+    }
+
+    #[test]
+    fn backup_archive_publication_does_not_replace_a_concurrent_destination() {
+        let directory = tempdir().unwrap();
+        let project_path = directory.path().join("Book");
+        let _project = ProjectStore::create(&project_path, "Book").unwrap();
+        let destination = directory.path().join("backup.zip");
+        let staged = directory.path().join("staged.zip");
+        fs::write(&staged, b"verified archive").unwrap();
+        prepare_backup_destination(&project_path, &destination).unwrap();
+        fs::write(&destination, b"existing data").unwrap();
+
+        assert!(publish_backup_archive(&staged, &destination).is_err());
+        assert_eq!(fs::read(&destination).unwrap(), b"existing data");
+        assert_eq!(fs::read(&staged).unwrap(), b"verified archive");
+
+        let unused = directory.path().join("other.zip");
+        publish_backup_archive(&staged, &unused).unwrap();
+        assert_eq!(fs::read(&unused).unwrap(), b"verified archive");
     }
 
     #[test]

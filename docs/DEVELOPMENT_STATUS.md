@@ -34,8 +34,11 @@ original content. Unsupported filesystem entries are still rejected.
 Backup destinations are checked using the canonical parent directory and
 reject existing entries, including dangling symlinks, preventing a project
 alias from placing a backup inside the source tree. Focused storage tests
-cover those cases and ordinary archive restoration. Scheduled backups and the
-other #70 lifecycle requirements remain open.
+cover those cases and ordinary archive restoration. Archive publication now
+uses an atomic no-clobber hard link, so a destination created during archive
+generation is not overwritten; unsupported filesystems report an error.
+Directory-copy publication still needs equivalent race-free no-clobber handling.
+Scheduled backups and the other #70 lifecycle requirements remain open.
 
 ## Alpha UAT 77 package
 
