@@ -2399,6 +2399,7 @@ impl ProjectStore {
             })?)?;
             let archive_file = archive.finish()?;
             archive_file.sync_all()?;
+            verify_backup_archive(&stage.join("archive.zip"))?;
             fs::rename(stage.join("archive.zip"), destination)?;
             sync_dir(parent)?;
             Ok(())
@@ -13422,6 +13423,84 @@ fn collect_project_directories(
     Ok(())
 }
 
+fn verify_backup_archive(path: &Path) -> Result<()> {
+    let file = File::open(path)?;
+    let mut archive = zip::ZipArchive::new(file)?;
+    let manifest = {
+        let mut file = archive.by_name("manifest.json")?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        serde_json::from_slice::<BackupManifest>(&bytes)
+            .map_err(|error| StorageError::Invalid(format!("invalid backup manifest: {error}")))?
+    };
+    if manifest.format_version != 2 {
+        return Err(StorageError::Invalid(
+            "unsupported project backup format version".into(),
+        ));
+    }
+
+    let expected_files = manifest
+        .files
+        .keys()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    let expected_directories = manifest
+        .directories
+        .iter()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    if expected_directories.len() != manifest.directories.len() {
+        return Err(StorageError::Invalid(
+            "project backup manifest contains duplicate directories".into(),
+        ));
+    }
+    if archive.len() != expected_files.len() + expected_directories.len() + 1 {
+        return Err(StorageError::Invalid(
+            "backup manifest contents do not match the archive".into(),
+        ));
+    }
+    let mut actual_files = std::collections::BTreeSet::new();
+    let mut actual_directories = std::collections::BTreeSet::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let name = entry.name().to_owned();
+        if name == "manifest.json" && !entry.is_dir() {
+            continue;
+        }
+        if entry.is_dir() {
+            actual_directories.insert(name.trim_end_matches('/').to_owned());
+            continue;
+        }
+        let mut hasher = Sha256::new();
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            let count = entry.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            hasher.update(&buffer[..count]);
+        }
+        let Some(expected_hash) = manifest.files.get(&name) else {
+            return Err(StorageError::Invalid(format!(
+                "backup archive contains unlisted file {name}"
+            )));
+        };
+        let actual_hash = format!("{:x}", hasher.finalize());
+        if &actual_hash != expected_hash {
+            return Err(StorageError::Invalid(format!(
+                "backup archive file failed integrity verification: {name}"
+            )));
+        }
+        actual_files.insert(name);
+    }
+    if actual_files != expected_files || actual_directories != expected_directories {
+        return Err(StorageError::Invalid(
+            "backup manifest contents do not match the archive".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn is_transient_project_backup_path(path: &Path) -> bool {
     [
         ".writers-ide/wide-project.lock",
@@ -18386,6 +18465,35 @@ mod tests {
         assert!(!restored.join(".writers-ide/discard-on-exit").exists());
         let reopened = ProjectStore::open(&restored).unwrap();
         reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn backup_archive_verification_rejects_file_hash_mismatch() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("corrupted.wide.zip");
+        let manifest = BackupManifest {
+            format_version: 2,
+            project_id: "project-id".into(),
+            files: std::collections::BTreeMap::from([(
+                "project.toml".into(),
+                hash_bytes(b"expected project configuration"),
+            )]),
+            directories: Vec::new(),
+        };
+        let mut archive = zip::ZipWriter::new(File::create(&path).unwrap());
+        let options =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        archive.start_file("project.toml", options).unwrap();
+        archive
+            .write_all(b"corrupted project configuration")
+            .unwrap();
+        archive.start_file("manifest.json", options).unwrap();
+        archive
+            .write_all(&serde_json::to_vec(&manifest).unwrap())
+            .unwrap();
+        archive.finish().unwrap();
+
+        assert!(verify_backup_archive(&path).is_err());
     }
 
     #[cfg(unix)]

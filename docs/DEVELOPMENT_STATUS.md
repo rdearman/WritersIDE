@@ -2878,20 +2878,24 @@ Up Project and through Search All Commands. The shared file browser starts in
 the user's home folder with a sensible `.wide.zip` filename. Creating the
 archive first saves pending manuscript text, then uses the existing SQLite
 online-backup, project-tree copy, SHA-256 manifest, same-filesystem staging and
-atomic publication path. Existing archive files are never
-overwritten; failures leave the browser open with an actionable message.
+atomic publication path. Before publishing, the staged ZIP is reopened and its
+entry set and each file hash are verified using bounded-memory streaming.
+Existing archive files are never overwritten; failures leave the browser open
+with an actionable message.
 
 A production PTY regression exercised the visible File menu, created the
 archive, restored it into a separate directory, reopened and validated the
 project, checked manuscript text and attachment bytes, and confirmed the
 source attachment was unchanged. Archive creation now preserves author
 configuration and recovery data while omitting the writer lock, generated
-processing outputs/cache, and temporary-project lifecycle markers; a storage
-regression restores the archive and confirms those boundaries. This improves
+processing outputs/cache, and temporary-project lifecycle markers; storage
+regressions verify both those boundaries and rejection of archive contents
+that disagree with the manifest. This improves
 the manual-backup foundation in #70, not its entire contract. Rolling
 schedules, preference controls, retention, backup destination policy,
 close/exit prompts, failure retry and SSH/SIGHUP recovery remain outstanding.
-Human UAT remains required.
+All 118 storage tests, the production File-menu backup/restore PTY, and
+warnings-denied workspace Clippy passed. Human UAT remains required.
 
 ## Revision snapshot author workflow — 27 November 2026
 
