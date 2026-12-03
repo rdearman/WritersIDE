@@ -169,6 +169,7 @@ def main():
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
     revision_snapshot = modes == ["revision-snapshot"]
     revision_document = modes == ["revision-document"]
+    revision_unsaved = modes == ["revision-unsaved"]
     backup_archive = modes == ["backup-archive"]
     authoring_audit = modes == ["authoring-audit"]
     cross_document_clipboard = modes == ["cross-document-clipboard"]
@@ -2751,10 +2752,15 @@ def main():
             print("PTY whole-project backup passed: File > Back Up Project creates a verified archive.")
             return
 
-        if revision_snapshot or revision_document:
+        if revision_snapshot or revision_document or revision_unsaved:
             os.write(master, b"\x1b")  # dismiss first-run help if present
             if not wait_for_screen_fragments((b"The original passage stays.",), timeout=3.0):
                 raise AssertionError("the test manuscript did not open in the writing workspace")
+
+            if revision_unsaved:
+                os.write(master, b"Draft ")
+                if not wait_for_screen_fragments((b"Draft The original passage stays.",), timeout=3.0):
+                    raise AssertionError("the unsaved draft was not visible in the editor")
 
             snapshot_start = len(output)
             os.write(master, b"\x10")  # wait for the palette before sending its query
@@ -2766,6 +2772,22 @@ def main():
                     "the author-facing command palette did not confirm the named snapshot; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+
+            if revision_unsaved:
+                os.write(master, b"\x13")  # save only after the snapshot
+                if not wait_for_screen_fragments((b"[SAVED]",), snapshot_start, timeout=4.0):
+                    raise AssertionError("the draft did not save after snapshot creation")
+                os.write(master, b"\x11")
+                quit_deadline = time.monotonic() + 8.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("the unsaved snapshot workflow did not exit cleanly")
+                print("PTY unsaved draft snapshot passed.")
+                return
 
             for character in "A later discovery.\n":
                 os.write(master, character.encode("utf-8"))

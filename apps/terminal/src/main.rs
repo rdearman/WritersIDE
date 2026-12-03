@@ -29483,8 +29483,14 @@ impl AppState {
                 .focused_scene_id()
                 .or(self.active_scene())
                 .ok_or("select a scene first")?;
-            let id = self.app.create_snapshot(scene, label)?;
-            self.message = format!("Snapshot created: {id}");
+            let label = label.trim();
+            if label.is_empty() {
+                return Err("enter a name for the snapshot".into());
+            }
+            let (text, expected_hash) = self.find_scope_text(scene, "open")?;
+            self.app
+                .create_snapshot_from_text(scene, label, &text, &expected_hash)?;
+            self.message = format!("Snapshot created: {label}");
         } else if cmd == "history" {
             let scene = self
                 .focused_scene_id()
@@ -58904,6 +58910,51 @@ mod tests {
         );
         assert!(state.message.contains("accepted"));
         assert_eq!(fs::read(docx).unwrap(), source);
+    }
+
+    #[test]
+    fn snapshot_command_captures_unsaved_scene_and_rejects_stale_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "saved").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer = state
+            .editor
+            .get_buffer_mut(&format!("scene:{scene}"))
+            .unwrap();
+        buffer.replace_lines(vec!["draft".into(), "".into(), "".into()]);
+        buffer.dirty = true;
+        state.mode = Some(':');
+        state.prompt = "snapshot Working draft".into();
+        state.command().unwrap();
+        assert_eq!(state.message, "Snapshot created: Working draft");
+        let snapshots = state.app.list_snapshots(scene).unwrap();
+        assert_eq!(
+            state.app.load_snapshot(snapshots[0].id).unwrap().1,
+            "draft\n\n"
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "saved");
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty
+        );
+
+        let (_, hash) = state.app.load_scene_text(scene).unwrap();
+        state
+            .app
+            .save_scene_text(scene, Some(&hash), "newer")
+            .unwrap();
+        state.mode = Some(':');
+        state.prompt = "snapshot Stale".into();
+        assert!(state.command().is_err());
+        assert_eq!(state.app.list_snapshots(scene).unwrap().len(), 1);
     }
 
     #[test]

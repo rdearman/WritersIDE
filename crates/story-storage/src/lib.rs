@@ -4926,6 +4926,30 @@ impl ProjectStore {
     }
     pub fn create_snapshot(&mut self, scene: SceneId, label: &str) -> Result<SnapshotId> {
         let (text, hash) = self.load_text(scene)?;
+        self.write_snapshot(scene, label, &text, &hash)
+    }
+    pub fn create_snapshot_from_text(
+        &mut self,
+        scene: SceneId,
+        label: &str,
+        text: &str,
+        expected_hash: &str,
+    ) -> Result<SnapshotId> {
+        let (_, current_hash) = self.load_text(scene)?;
+        if current_hash != expected_hash {
+            return Err(StorageError::Conflict(format!(
+                "saved scene changed since the editor loaded it: {scene}"
+            )));
+        }
+        self.write_snapshot(scene, label, text, &hash_bytes(text.as_bytes()))
+    }
+    fn write_snapshot(
+        &mut self,
+        scene: SceneId,
+        label: &str,
+        text: &str,
+        hash: &str,
+    ) -> Result<SnapshotId> {
         let id = SnapshotId::new();
         let relative = format!(".writers-ide/snapshots/{scene}/{id}.md");
         let target = self.safe_path(Path::new(&relative))?;
@@ -18232,6 +18256,32 @@ mod tests {
                 .iter()
                 .any(|passage| passage.source == EntityRef::Reading(reading_id))
         );
+    }
+
+    #[test]
+    fn snapshot_from_draft_preserves_text_and_rejects_stale_base() {
+        let d = tempdir().unwrap();
+        let project = d.path().join("N");
+        let mut st = ProjectStore::create(&project, "Novel").unwrap();
+        let chapter = st.create_node(None, NodeKind::Chapter, "Ch", 0).unwrap();
+        let scene = st.create_scene(chapter, 0, "Scene").unwrap();
+        let (_, hash) = st.load_text(scene).unwrap();
+        st.save_text(scene, Some(&hash), "saved").unwrap();
+        let (_, hash) = st.load_text(scene).unwrap();
+        let snapshot = st
+            .create_snapshot_from_text(scene, "Draft", "unsaved\n\n", &hash)
+            .unwrap();
+        assert_eq!(st.load_text(scene).unwrap().0, "saved");
+        st.save_text(scene, Some(&hash), "newer saved text")
+            .unwrap();
+        assert!(
+            st.create_snapshot_from_text(scene, "Stale", "old draft", &hash)
+                .is_err()
+        );
+        assert_eq!(st.list_snapshots(scene).unwrap().len(), 1);
+        drop(st);
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(reopened.load_snapshot(snapshot).unwrap().1, "unsaved\n\n");
     }
 
     #[test]

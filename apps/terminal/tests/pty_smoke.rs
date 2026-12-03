@@ -1476,6 +1476,51 @@ fn mouse_drag_selects_manuscript_text_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn named_snapshot_captures_unsaved_text_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Unsaved Revision Project");
+    let mut app = WriterApp::create_project(&project, "Unsaved Revision").unwrap();
+    let chapter = app.create_chapter(None, "The Arrival", 0).unwrap();
+    let scene = app.create_scene(chapter, "A Discovery", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The original passage stays.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("revision-unsaved")
+        .output()
+        .expect("run unsaved snapshot workflow through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "unsaved snapshot PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let snapshot = reopened
+        .list_snapshots(scene)
+        .unwrap()
+        .into_iter()
+        .find(|snapshot| snapshot.label == "Before revision test")
+        .unwrap();
+    assert_eq!(
+        reopened.load_snapshot(snapshot.id).unwrap().1,
+        "Draft The original passage stays."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn named_snapshot_compare_and_selective_restore_work_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

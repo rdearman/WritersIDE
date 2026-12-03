@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## Unsaved scene snapshots
+
+Named scene snapshots now capture the current open draft without silently
+saving it, including trailing blank lines. Snapshot creation rejects a stale
+or externally modified saved base. The confirmation shows the snapshot name.
+Storage and terminal tests cover persistence, conflicts and unsaved buffers;
+a production PTY creates a snapshot before saving and verifies it after
+reopening. Snapshot policies, other document types and human UAT remain open.
+
 ## Shared semantic pane rendering
 
 Inactive manuscript panes now use the same semantic text and styling renderer

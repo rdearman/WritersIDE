@@ -4968,6 +4968,17 @@ impl WriterApp {
     pub fn create_snapshot(&mut self, scene: SceneId, label: &str) -> Result<SnapshotId> {
         Ok(self.store.create_snapshot(scene, label)?)
     }
+    pub fn create_snapshot_from_text(
+        &mut self,
+        scene: SceneId,
+        label: &str,
+        text: &str,
+        expected_hash: &str,
+    ) -> Result<SnapshotId> {
+        Ok(self
+            .store
+            .create_snapshot_from_text(scene, label, text, expected_hash)?)
+    }
     pub fn list_snapshots(&self, scene: SceneId) -> Result<Vec<story_storage::SnapshotRecord>> {
         Ok(self.store.list_snapshots(scene)?)
     }
