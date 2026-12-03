@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## Current checkpoint — full terminal regression restored — 2 December 2026
+
+The test-only active-buffer compatibility facade now follows the focused
+registered document when tests open scenes or direct prose, change pane
+identity, or retire a buffer. This fixes stale-facade assumptions in legacy
+regressions without adding an active-buffer facade to the production binary.
+The complete terminal suite passed: 510 unit tests, 3 author-workflow tests,
+and 101 production PTYs; 1 protected-corpus PTY was ignored because its
+private fixture was unavailable. Warnings-denied terminal Clippy, formatting,
+and `git diff --check` passed. Human UAT and the remaining #79 architecture
+work remain open.
+
 ## Alpha UAT 77 package
 
 The isolated offline release package was built from commit
@@ -53,8 +65,8 @@ in Pane 2 while Pane 1 is an Outline and Pane 3 contains a separate manuscript.
 Enter opens the selected scene in focused Pane 1; Pane 2's unsaved scratch text
 and Pane 3's document remain intact. The test explicitly discards its temporary
 scratch buffer, restores the normal editor views, then completes its existing
-save/reopen and multi-buffer workflow. The focused three-pane PTY passed; the
-complete terminal suite has not been rerun for this added regression.
+save/reopen and multi-buffer workflow. The focused three-pane PTY and the
+complete terminal suite passed after this regression was added.
 
 ## Ctrl+Backspace dispatches the registered delete-word action
 

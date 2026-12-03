@@ -15198,8 +15198,13 @@ impl AppState {
     }
 
     fn set_focused_pane_source_key(&mut self, source_key: impl Into<String>) {
+        let source_key = source_key.into();
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
-            pane.source_key = source_key.into();
+            pane.source_key = source_key.clone();
+        }
+        #[cfg(test)]
+        if is_editable_buffer_key(&source_key) {
+            self.editor.activate(source_key);
         }
     }
 
@@ -15221,10 +15226,11 @@ impl AppState {
         self.editor.ensure_buffer(buffer_id.clone());
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.workspace = Workspace::Editor;
-            pane.source_key = buffer_id;
+            pane.source_key = buffer_id.clone();
             pane.scene_id = Some(scene_id);
             pane.shared_scene = true;
         }
+        self.editor.activate(buffer_id);
     }
 
     fn clear_focused_manuscript_identity(&mut self) {
@@ -15241,7 +15247,9 @@ impl AppState {
         if let Some(buffer_id) = buffer_id {
             self.editor
                 .seed_loaded_buffer(buffer_id.clone(), vec![String::new()]);
-            self.editor.ensure_buffer(buffer_id);
+            self.editor.ensure_buffer(buffer_id.clone());
+            #[cfg(test)]
+            self.editor.activate(buffer_id);
             self.cursor = (0, 0);
             self.editor_selection = None;
         }
@@ -15257,6 +15265,14 @@ impl AppState {
             } else if pane.source_key.starts_with("assembly-draft:") {
                 pane.source_key = "empty-editor".into();
             }
+        }
+        #[cfg(test)]
+        if let Some(source_key) = self
+            .focused_registered_pane()
+            .map(|pane| pane.source_key.clone())
+            .filter(|source_key| is_editable_buffer_key(source_key))
+        {
+            self.editor.activate(source_key);
         }
     }
     fn focused_manuscript_document_ids(
@@ -15432,7 +15448,9 @@ impl AppState {
                 self.pane_states.preferred_other_pane_id = Some(identity);
             }
             if workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
-                self.editor.ensure_buffer(source_key);
+                self.editor.ensure_buffer(source_key.clone());
+                #[cfg(test)]
+                self.editor.activate(source_key);
             }
         }
     }
@@ -15926,7 +15944,9 @@ impl AppState {
         }
 
         let focused_scratch = focused_scratch.ok_or("the focused buffer pane was not replaced")?;
-        self.editor.ensure_buffer(focused_scratch);
+        self.editor.ensure_buffer(focused_scratch.clone());
+        #[cfg(test)]
+        self.editor.activate(focused_scratch);
         self.editor
             .remove_buffer(&buffer_id)
             .ok_or("the buffer could not be retired after its panes switched to scratch buffers")?;
@@ -19095,7 +19115,9 @@ impl AppState {
                 self.editor
                     .seed_loaded_buffer(scratch_key.clone(), vec![String::new()]);
                 if pane_id == self.focused_pane_id() {
-                    self.editor.ensure_buffer(scratch_key);
+                    self.editor.ensure_buffer(scratch_key.clone());
+                    #[cfg(test)]
+                    self.editor.activate(scratch_key);
                 }
             }
         }
@@ -19603,6 +19625,8 @@ impl AppState {
             pane.extra_cursors = view_extra_cursors;
             self.pane_states.focused_id = focused_identity;
         }
+        #[cfg(test)]
+        self.editor.activate(buffer_key.clone());
         self.set_focused_assembly_draft_identity(None);
         self.record_tutorial_action("scene");
         for pane in &mut self.pane_states.panes {
@@ -19977,6 +20001,8 @@ impl AppState {
             pane.extra_cursors = view_extra_cursors;
         }
         self.pane_states.focused_id = focused_identity;
+        #[cfg(test)]
+        self.editor.activate(buffer_key);
         self.message = format!("{title} · direct prose");
         Ok(())
     }
@@ -31475,6 +31501,8 @@ impl AppState {
         self.active_challenge = None;
         self.editor
             .ensure_buffer(challenge.previous_buffer_id.clone());
+        #[cfg(test)]
+        self.editor.activate(challenge.previous_buffer_id.clone());
         self.editor
             .remove_buffer(&challenge.buffer_id)
             .ok_or("challenge buffer could not be retired")?;
