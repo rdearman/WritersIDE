@@ -91,7 +91,11 @@ uses an atomic no-clobber hard link, so a destination created during archive
 generation is not overwritten; unsupported filesystems report an error.
 Project-file copies, archive hashing and archive writing stream file contents
 instead of loading whole assets into memory; a multi-megabyte attachment is
-covered by the archive restore regression.
+covered by the archive restore regression. Before publishing a project copy,
+WIDE compares the copied file and directory inventory and file hashes with the
+source, detecting changed or missing assets during copying and refusing the
+copy. This is not a filesystem-wide atomic snapshot: external changes after a
+file's comparison can still race it, and additional I/O is required.
 On Linux, project-copy and archive-restore directory publication now also
 reject concurrently created destinations atomically; other platforms still
 need equivalent race-free handling. Terminal Save As now uses the same

@@ -2278,6 +2278,7 @@ impl ProjectStore {
             target_db.close().map_err(|(_, e)| StorageError::Sql(e))?;
             File::open(stage.join("story.db"))?.sync_all()?;
             copy_project_root_entries(&self.root, &stage)?;
+            verify_copied_project_files(&self.root, &stage)?;
             sync_dir(&stage)?;
             Ok(())
         })();
@@ -13866,6 +13867,39 @@ fn prepare_backup_destination(root: &Path, destination: &Path) -> Result<()> {
     }
     Ok(())
 }
+fn verify_copied_project_files(source: &Path, copy: &Path) -> Result<()> {
+    let inventory = |root: &Path| -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+        let mut files = Vec::new();
+        collect_regular_files(root, root, &mut files)?;
+        files.retain(|path| {
+            !matches!(
+                path.to_str(),
+                Some("story.db" | "story.db-wal" | "story.db-shm")
+            )
+        });
+        files.sort();
+        let mut directories = Vec::new();
+        collect_project_directories(root, root, &mut directories)?;
+        directories.sort();
+        Ok((files, directories))
+    };
+    let (source_files, source_directories) = inventory(source)?;
+    let (copied_files, copied_directories) = inventory(copy)?;
+    if source_files != copied_files || source_directories != copied_directories {
+        return Err(StorageError::Conflict(
+            "project files changed during backup; retry the backup".into(),
+        ));
+    }
+    for path in source_files {
+        if hash_file(&source.join(&path))? != hash_file(&copy.join(&path))? {
+            return Err(StorageError::Conflict(format!(
+                "project file changed during backup: {}",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
 fn copy_project_root_entries(root: &Path, destination: &Path) -> Result<()> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -19071,6 +19105,30 @@ mod tests {
         let unused = directory.path().join("other.zip");
         publish_backup_archive(&staged, &unused).unwrap();
         assert_eq!(fs::read(&unused).unwrap(), b"verified archive");
+    }
+
+    #[test]
+    fn project_copy_verification_detects_changed_assets_and_tree_entries() {
+        let directory = tempdir().unwrap();
+        let source = directory.path().join("source");
+        let copy = directory.path().join("copy");
+        fs::create_dir(&source).unwrap();
+        fs::create_dir(&copy).unwrap();
+        for root in [&source, &copy] {
+            fs::create_dir(root.join("attachments")).unwrap();
+            fs::write(root.join("attachments/image.bin"), b"original").unwrap();
+            fs::write(root.join("story.db"), b"database copy differs").unwrap();
+        }
+        fs::write(copy.join("story.db"), b"online snapshot").unwrap();
+        verify_copied_project_files(&source, &copy).unwrap();
+        fs::write(source.join("attachments/image.bin"), b"changed!").unwrap();
+        assert!(verify_copied_project_files(&source, &copy).is_err());
+        fs::write(source.join("attachments/image.bin"), b"original").unwrap();
+        fs::create_dir(source.join("attachments/new-empty")).unwrap();
+        assert!(verify_copied_project_files(&source, &copy).is_err());
+        fs::create_dir(copy.join("attachments/new-empty")).unwrap();
+        fs::write(source.join("attachments/new.txt"), b"new").unwrap();
+        assert!(verify_copied_project_files(&source, &copy).is_err());
     }
 
     #[cfg(target_os = "linux")]
