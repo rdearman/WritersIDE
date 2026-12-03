@@ -502,32 +502,9 @@ fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf
         target_db
             .close()
             .map_err(|(_, error)| StorageError::Sql(error))?;
-        for name in [
-            ".git",
-            "manuscript",
-            "research",
-            "attachments",
-            "templates",
-            "exports",
-            ".writers-ide",
-        ] {
-            let source = root.join(name);
-            if source.exists() {
-                copy_tree_sync(&source, &stage.join(name))?;
-            }
-        }
+        copy_project_root_entries(root, &stage)?;
         let mut source_files = Vec::new();
         collect_regular_files(root, root, &mut source_files)?;
-        for relative in &source_files {
-            if relative.components().count() == 1
-                && relative != Path::new("project.toml")
-                && relative != Path::new("story.db")
-                && relative != Path::new("story.db-wal")
-                && relative != Path::new("story.db-shm")
-            {
-                copy_synced(&root.join(relative), &stage.join(relative))?;
-            }
-        }
         let backup_db = Connection::open(stage.join("story.db"))?;
         let integrity: String =
             backup_db.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
@@ -2300,20 +2277,7 @@ impl ProjectStore {
             }
             target_db.close().map_err(|(_, e)| StorageError::Sql(e))?;
             File::open(stage.join("story.db"))?.sync_all()?;
-            for name in [
-                ".git",
-                "manuscript",
-                "research",
-                "attachments",
-                "templates",
-                "exports",
-                ".writers-ide",
-            ] {
-                let from = self.root.join(name);
-                if from.exists() {
-                    copy_tree_sync(&from, &stage.join(name))?;
-                }
-            }
+            copy_project_root_entries(&self.root, &stage)?;
             sync_dir(&stage)?;
             Ok(())
         })();
@@ -13650,6 +13614,31 @@ fn copy_synced(source: &Path, destination: &Path) -> Result<()> {
     write_synced(destination, &bytes)?;
     Ok(())
 }
+fn copy_project_root_entries(root: &Path, destination: &Path) -> Result<()> {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if ["project.toml", "story.db", "story.db-wal", "story.db-shm"]
+            .iter()
+            .any(|excluded| name == *excluded)
+        {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        let target = destination.join(&name);
+        if kind.is_dir() {
+            copy_tree_sync(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            copy_synced(&entry.path(), &target)?;
+        } else {
+            return Err(StorageError::Invalid(format!(
+                "backup refuses special file {}",
+                entry.path().display()
+            )));
+        }
+    }
+    Ok(())
+}
 fn copy_tree_sync(source: &Path, destination: &Path) -> Result<()> {
     fs::create_dir(destination)?;
     for entry in fs::read_dir(source)? {
@@ -14215,6 +14204,9 @@ mod tests {
         store
             .create_node(None, NodeKind::Chapter, "Chapter", 0)
             .unwrap();
+        fs::create_dir_all(project.join("author-material/empty")).unwrap();
+        fs::write(project.join("author-material/notes.txt"), "keep these").unwrap();
+        fs::write(project.join("author-notes.txt"), "also keep").unwrap();
         store
             .conn
             .execute("DELETE FROM schema_migrations WHERE version=55", [])
@@ -14234,6 +14226,15 @@ mod tests {
             .unwrap();
         assert_eq!(old_schema, 54);
         assert!(backup.join("manuscript").is_dir());
+        assert_eq!(
+            fs::read_to_string(backup.join("author-material/notes.txt")).unwrap(),
+            "keep these"
+        );
+        assert!(backup.join("author-material/empty").is_dir());
+        assert_eq!(
+            fs::read_to_string(backup.join("author-notes.txt")).unwrap(),
+            "also keep"
+        );
         assert_eq!(
             upgraded
                 .conn
@@ -18367,6 +18368,13 @@ mod tests {
         fs::create_dir_all(project_path.join("templates/empty-nested")).unwrap();
         fs::create_dir_all(project_path.join("exports")).unwrap();
         fs::create_dir_all(project_path.join("research/empty")).unwrap();
+        fs::create_dir_all(project_path.join("author-material/empty")).unwrap();
+        fs::write(
+            project_path.join("author-material/notes.txt"),
+            b"personal notes",
+        )
+        .unwrap();
+        fs::write(project_path.join("author-notes.txt"), b"root notes").unwrap();
         fs::write(
             project_path.join("attachments/source.txt"),
             b"research source",
@@ -18394,11 +18402,20 @@ mod tests {
             fs::read(relocated.join("attachments/source.txt")).unwrap(),
             b"research source"
         );
+        assert_eq!(
+            fs::read(relocated.join("author-material/notes.txt")).unwrap(),
+            b"personal notes"
+        );
+        assert_eq!(
+            fs::read(relocated.join("author-notes.txt")).unwrap(),
+            b"root notes"
+        );
         for directory in [
             "attachments",
             "templates/empty-nested",
             "exports",
             "research/empty",
+            "author-material/empty",
         ] {
             assert!(
                 relocated.join(directory).is_dir(),

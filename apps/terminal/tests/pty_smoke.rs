@@ -2097,12 +2097,15 @@ fn save_as_preserves_populated_project_trees_through_the_production_pty() {
         ),
         ("exports/previous.epub", b"previous export".as_slice()),
         ("research/notes/source.md", b"research contents".as_slice()),
+        ("author-material/notes.txt", b"author notes".as_slice()),
+        ("other-notes.txt", b"root notes".as_slice()),
     ];
     for (relative, bytes) in fixtures {
         let path = source.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
     }
+    std::fs::create_dir_all(source.join("author-material/empty")).unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -2133,6 +2136,7 @@ fn save_as_preserves_populated_project_trees_through_the_production_pty() {
         assert_eq!(std::fs::read(destination.join(relative)).unwrap(), bytes);
         assert_eq!(std::fs::read(source.join(relative)).unwrap(), bytes);
     }
+    assert!(destination.join("author-material/empty").is_dir());
     let original = WriterApp::open_project(&source).unwrap();
     original.validate_project().unwrap();
     assert_eq!(original.get_project().unwrap().id, project_id);

@@ -22,6 +22,17 @@ the bundle again after moving it to a different staging path, and resets the
 seed after the smoke before final promotion. Existing UAT bundles are not
 modified. A fresh package and human acceptance remain required.
 
+## Whole-project copy preservation
+
+Save As, project archives and pre-upgrade rollback copies previously copied
+only a fixed set of root directories, silently omitting other author-owned
+files and folders. The shared copy now includes regular root entries and
+nested directories, including empty folders; the SQLite database still uses
+the online backup API. Storage regressions cover archive restore and schema
+upgrade rollback copies, and the production Save As PTY verifies copied and
+original content. Unsupported filesystem entries are still rejected.
+Scheduled backups and the other #70 lifecycle requirements remain open.
+
 ## Alpha UAT 77 package
 
 The isolated offline release package was built from commit
