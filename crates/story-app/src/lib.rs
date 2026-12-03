@@ -6629,6 +6629,15 @@ impl WriterApp {
     pub fn list_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
         Ok(self.store.list_custom_field_definitions()?)
     }
+    pub fn list_archived_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
+        Ok(self.store.list_archived_custom_field_definitions()?)
+    }
+    pub fn archive_custom_field(&mut self, field: FieldId) -> Result<()> {
+        Ok(self.store.archive_custom_field(field)?)
+    }
+    pub fn restore_custom_field(&mut self, field: FieldId) -> Result<()> {
+        Ok(self.store.restore_custom_field(field)?)
+    }
     pub fn scene_custom_field_values(
         &self,
         scene: SceneId,

@@ -73,6 +73,7 @@ const MIGRATION_53: &str =
     include_str!("../migrations/0053_structural_kind_conversion_constraints.sql");
 const MIGRATION_54: &str = include_str!("../migrations/0054_project_scene_statuses.sql");
 const MIGRATION_55: &str = include_str!("../migrations/0055_custom_scene_statuses.sql");
+const MIGRATION_56: &str = include_str!("../migrations/0056_archived_custom_fields.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -206,14 +207,18 @@ fn validate_custom_metadata_filter(conn: &Connection, filter: &SceneQueryFilter)
         }
         _ => return Ok(()),
     };
-    let field_type: String = conn
+    let field_type: Option<String> = conn
         .query_row(
-            "SELECT field_type FROM custom_field_definition WHERE id=?1",
+            "SELECT field_type FROM custom_field_definition WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
             [field_id.to_string()],
             |row| row.get(0),
         )
-        .optional()?
-        .ok_or_else(|| StorageError::NotFound(field_id.to_string()))?;
+        .optional()?;
+    let Some(field_type) = field_type else {
+        return Err(StorageError::Invalid(
+            "saved query uses a missing or deleted custom field; restore it before running the query".into(),
+        ));
+    };
     if let Some(expected) = expected {
         let compatible = match expected {
             "text" => matches!(
@@ -1662,6 +1667,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_53}\nINSERT INTO schema_migrations(version,applied_at) VALUES(53,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_54}\nINSERT INTO schema_migrations(version,applied_at) VALUES(54,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_55}\nINSERT INTO schema_migrations(version,applied_at) VALUES(55,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         Ok(Self {
@@ -1682,7 +1688,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..55).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..56).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1728,7 +1734,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 55 {
+        if version > 56 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -1949,6 +1955,10 @@ impl ProjectStore {
         }
         if current_version == 54 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_55}\nINSERT INTO schema_migrations(version,applied_at) VALUES(55,'{}');\nCOMMIT;", now()))?;
+            current_version = 55;
+        }
+        if current_version == 55 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -2518,7 +2528,7 @@ impl ProjectStore {
                 "{bad} foreign key violations"
             )));
         }
-        let missing:i64=self.conn.query_row("SELECT count(*) FROM scene s JOIN custom_field_definition d ON d.required=1 LEFT JOIN custom_field_value v ON v.scene_id=s.id AND v.field_id=d.id WHERE v.scene_id IS NULL",[],|r|r.get(0))?;
+        let missing:i64=self.conn.query_row("SELECT count(*) FROM scene s JOIN custom_field_definition d ON d.required=1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id) LEFT JOIN custom_field_value v ON v.scene_id=s.id AND v.field_id=d.id WHERE v.scene_id IS NULL",[],|r|r.get(0))?;
         if missing > 0 {
             return Err(StorageError::Invalid(format!(
                 "{missing} required custom field values are missing"
@@ -3611,7 +3621,7 @@ impl ProjectStore {
                 None
             };
             let defaults: Vec<CustomDefaultRow> = {
-                let mut query = tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition WHERE default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL")?;
+                let mut query = tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
                 query
                     .query_map([], |row| {
                         Ok((
@@ -3923,7 +3933,7 @@ impl ProjectStore {
         }
         tx.execute("INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length) VALUES(?1,?2,?3,0)",params![id.to_string(),rel,hash])?;
         let defaults: Vec<CustomDefaultRow> = {
-            let mut q=tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition WHERE default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL")?;
+            let mut q=tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
             q.query_map([], |r| {
                 Ok((
                     r.get(0)?,
@@ -11520,6 +11530,7 @@ impl ProjectStore {
                     let (field_id, value): (FieldId, FieldValue) = serde_json::from_str(&value)
                         .map_err(|error| StorageError::Invalid(format!("invalid custom metadata query: {error}")))?;
                     let expression = QueryExpression::Filter(SceneQueryFilter::CustomMetadataEquals { field_id, value });
+                    validate_custom_metadata_expression(&self.conn, &expression)?;
                     sql.push_str(" AND ");
                     sql.push_str(&compile_query_expression(&expression, &mut values)?);
                 }
@@ -11527,6 +11538,7 @@ impl ProjectStore {
                     let (field_id, target_kind, target_id) = serde_json::from_str(&value)
                         .map_err(|error| StorageError::Invalid(format!("invalid custom entity query: {error}")))?;
                     let expression = QueryExpression::Filter(SceneQueryFilter::CustomMetadataContainsEntity { field_id, target_kind, target_id });
+                    validate_custom_metadata_expression(&self.conn, &expression)?;
                     sql.push_str(" AND ");
                     sql.push_str(&compile_query_expression(&expression, &mut values)?);
                 }
@@ -11534,6 +11546,7 @@ impl ProjectStore {
                     let field_id = FieldId(Uuid::parse_str(&value)
                         .map_err(|error| StorageError::Invalid(format!("invalid custom field id: {error}")))?);
                     let expression = QueryExpression::Filter(SceneQueryFilter::CustomMetadataExists { field_id });
+                    validate_custom_metadata_expression(&self.conn, &expression)?;
                     sql.push_str(" AND ");
                     sql.push_str(&compile_query_expression(&expression, &mut values)?);
                 }
@@ -11541,6 +11554,7 @@ impl ProjectStore {
                     let (field_id, text): (FieldId, String) = serde_json::from_str(&value)
                         .map_err(|error| StorageError::Invalid(format!("invalid custom metadata text query: {error}")))?;
                     let expression = QueryExpression::Filter(SceneQueryFilter::CustomMetadataTextContains { field_id, text });
+                    validate_custom_metadata_expression(&self.conn, &expression)?;
                     sql.push_str(" AND ");
                     sql.push_str(&compile_query_expression(&expression, &mut values)?);
                 }
@@ -11548,6 +11562,7 @@ impl ProjectStore {
                     let (field_id, comparison, value): (FieldId, MetadataComparison, FieldValue) = serde_json::from_str(&value)
                         .map_err(|error| StorageError::Invalid(format!("invalid custom metadata numeric query: {error}")))?;
                     let expression = QueryExpression::Filter(SceneQueryFilter::CustomMetadataNumberCompare { field_id, comparison, value });
+                    validate_custom_metadata_expression(&self.conn, &expression)?;
                     sql.push_str(" AND ");
                     sql.push_str(&compile_query_expression(&expression, &mut values)?);
                 }
@@ -11568,6 +11583,7 @@ impl ProjectStore {
             }
         }
         if let Some(expression) = self.get_scene_query_expression(query)? {
+            validate_custom_metadata_expression(&self.conn, &expression)?;
             let compiled = compile_query_expression(&expression, &mut values)?;
             sql.push_str(" AND ");
             sql.push_str(&compiled);
@@ -11614,9 +11630,9 @@ impl ProjectStore {
              UNION ALL SELECT 'issue',i.id,i.title||' ('||i.status||')'
                FROM scene_issue si JOIN story_issue i ON i.id=si.issue_id WHERE si.scene_id=?1
              UNION ALL SELECT 'custom-field',d.id,d.name||': '||COALESCE(v.text_value,CAST(v.integer_value AS TEXT),v.decimal_value,CAST(v.boolean_value AS TEXT),v.entity_ref,'(reference list)')
-               FROM custom_field_value v JOIN custom_field_definition d ON d.id=v.field_id WHERE v.scene_id=?1
+               FROM custom_field_value v JOIN custom_field_definition d ON d.id=v.field_id WHERE v.scene_id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)
              UNION ALL SELECT 'custom-reference',r.target_id,d.name||' references '||r.target_kind
-               FROM custom_field_entity_ref r JOIN custom_field_definition d ON d.id=r.field_id WHERE r.scene_id=?1
+               FROM custom_field_entity_ref r JOIN custom_field_definition d ON d.id=r.field_id WHERE r.scene_id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)
              ORDER BY 1,2,3",
         )?;
         let rows = statement.query_map([scene.to_string()], |row| {
@@ -11814,6 +11830,17 @@ impl ProjectStore {
         Ok(())
     }
     pub fn define_custom_field(&mut self, def: &CustomFieldDefinition) -> Result<()> {
+        let name_reserved: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM custom_field_definition d JOIN archived_custom_field a ON a.field_id=d.id WHERE d.name=?1)",
+            [&def.name],
+            |row| row.get(0),
+        )?;
+        if name_reserved {
+            return Err(StorageError::Invalid(
+                "that field name belongs to a deleted field; restore it or choose another name"
+                    .into(),
+            ));
+        }
         if def.required && def.default_value.is_none() {
             return Err(StorageError::Invalid(
                 "required fields need a default for new scenes".into(),
@@ -11902,10 +11929,22 @@ impl ProjectStore {
         Ok(())
     }
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
+        self.require_active_custom_field(field)?;
         let name = name.trim();
         if name.is_empty() {
             return Err(StorageError::Invalid(
                 "custom field name cannot be empty".into(),
+            ));
+        }
+        let name_reserved: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM custom_field_definition d JOIN archived_custom_field a ON a.field_id=d.id WHERE d.name=?1)",
+            [name],
+            |row| row.get(0),
+        )?;
+        if name_reserved {
+            return Err(StorageError::Invalid(
+                "that field name belongs to a deleted field; restore it or choose another name"
+                    .into(),
             ));
         }
         let updated = self.conn.execute(
@@ -11918,6 +11957,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn update_custom_field_required(&mut self, field: FieldId, required: bool) -> Result<()> {
+        self.require_active_custom_field(field)?;
         let transaction = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -11964,6 +12004,7 @@ impl ProjectStore {
         field: FieldId,
         default: Option<&FieldValue>,
     ) -> Result<()> {
+        self.require_active_custom_field(field)?;
         let transaction = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -12051,6 +12092,7 @@ impl ProjectStore {
         field: FieldId,
         values: &[String],
     ) -> Result<()> {
+        self.require_active_custom_field(field)?;
         let values = values
             .iter()
             .map(|value| value.trim().to_owned())
@@ -12117,11 +12159,32 @@ impl ProjectStore {
         Ok(())
     }
     pub fn list_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
+        self.list_custom_field_definitions_by_archived(false)
+    }
+    fn require_active_custom_field(&self, field: FieldId) -> Result<()> {
+        let active: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM custom_field_definition d WHERE d.id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id))",
+            [field.to_string()], |row| row.get(0),
+        )?;
+        if !active {
+            return Err(StorageError::Invalid(
+                "custom metadata field is missing or archived; restore it first".into(),
+            ));
+        }
+        Ok(())
+    }
+    pub fn list_archived_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
+        self.list_custom_field_definitions_by_archived(true)
+    }
+    fn list_custom_field_definitions_by_archived(
+        &self,
+        archived: bool,
+    ) -> Result<Vec<CustomFieldDefinition>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind FROM custom_field_definition ORDER BY name,id",
+            "SELECT id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind FROM custom_field_definition d WHERE EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)=?1 ORDER BY name,id",
         )?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map([archived], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -12176,6 +12239,92 @@ impl ProjectStore {
                 },
             )
             .collect()
+    }
+    pub fn archive_custom_field(&mut self, field: FieldId) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "INSERT INTO archived_custom_field(field_id) SELECT id FROM custom_field_definition WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
+            [field.to_string()],
+        )?;
+        if changed != 1 {
+            return Err(StorageError::Invalid(
+                "custom field does not exist or is already archived".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO archived_custom_field_scene(field_id,scene_id) SELECT ?1,id FROM scene",
+            [field.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn restore_custom_field(&mut self, field: FieldId) -> Result<()> {
+        let definition = self
+            .list_archived_custom_field_definitions()?
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if let Some(FieldValue::EntityRef(target)) = definition.default_value.as_ref() {
+            validate_entity_ref(&self.conn, definition.reference_kind.as_deref(), target)?;
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(default) = definition.default_value.as_ref() {
+            let scenes: Vec<String> = {
+                let mut stmt = tx.prepare("SELECT id FROM scene s WHERE NOT EXISTS(SELECT 1 FROM archived_custom_field_scene a WHERE a.field_id=?1 AND a.scene_id=s.id) AND NOT EXISTS(SELECT 1 FROM custom_field_value v WHERE v.field_id=?1 AND v.scene_id=s.id)")?;
+                stmt.query_map([field.to_string()], |row| row.get(0))?
+                    .collect::<std::result::Result<_, _>>()?
+            };
+            for id in scenes {
+                let (text, integer, decimal, boolean, entity) = match default {
+                    FieldValue::Text(v) | FieldValue::DateTime(v) | FieldValue::Enum(v) => {
+                        (Some(v.as_str()), None, None, None, None)
+                    }
+                    FieldValue::Integer(v) => (None, Some(*v), None, None, None),
+                    FieldValue::Decimal(v) => (None, None, Some(v.as_str()), None, None),
+                    FieldValue::Boolean(v) => (None, None, None, Some(*v), None),
+                    FieldValue::EntityRef(v) => (None, None, None, None, Some(v.as_str())),
+                    FieldValue::EntityRefs(_) => {
+                        return Err(StorageError::Invalid(
+                            "multiple entity references do not support defaults".into(),
+                        ));
+                    }
+                };
+                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![id,field.to_string(),text,integer,decimal,boolean,entity])?;
+                if let FieldValue::EntityRef(target) = default {
+                    let scene = SceneId(
+                        Uuid::parse_str(&id)
+                            .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                    );
+                    insert_ref(
+                        &tx,
+                        scene,
+                        field,
+                        0,
+                        definition.reference_kind.as_deref().ok_or_else(|| {
+                            StorageError::Invalid("missing reference kind".into())
+                        })?,
+                        target,
+                    )?;
+                }
+            }
+        } else if definition.required {
+            return Err(StorageError::Invalid(
+                "required field has no default for scenes created while it was archived".into(),
+            ));
+        }
+        if tx.execute(
+            "DELETE FROM archived_custom_field WHERE field_id=?1",
+            [field.to_string()],
+        )? != 1
+        {
+            return Err(StorageError::NotFound(field.to_string()));
+        }
+        tx.commit()?;
+        Ok(())
     }
     /// Return every project-defined scene field with an explicit `None` for
     /// unset values. Empty text, zero, false and empty reference lists remain
@@ -12256,6 +12405,7 @@ impl ProjectStore {
         field: FieldId,
         value: &FieldValue,
     ) -> Result<()> {
+        self.require_active_custom_field(field)?;
         let (ty,enum_blob,ref_kind):(String,String,Option<String>)=self.conn.query_row("SELECT field_type,enum_values,reference_kind FROM custom_field_definition WHERE id=?1",[field.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_|StorageError::NotFound(field.to_string()))?;
         let ft = parse_field_type(&ty)?;
         let options: Vec<String> = enum_blob
@@ -12326,6 +12476,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn clear_custom_field(&mut self, scene: SceneId, field: FieldId) -> Result<()> {
+        self.require_active_custom_field(field)?;
         self.get_scene(scene)?;
         let required: bool = self
             .conn
@@ -12360,6 +12511,7 @@ impl ProjectStore {
         field: FieldId,
         value: &FieldValue,
     ) -> Result<Vec<SceneId>> {
+        self.require_active_custom_field(field)?;
         let (ty,enum_blob,ref_kind):(String,String,Option<String>)=self.conn.query_row("SELECT field_type,enum_values,reference_kind FROM custom_field_definition WHERE id=?1",[field.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_|StorageError::NotFound(field.to_string()))?;
         let def = CustomFieldDefinition {
             id: field,
@@ -14254,6 +14406,19 @@ fn query_ref_ids(conn: &Connection, field: FieldId, value: &str) -> Result<Vec<S
 
 #[cfg(test)]
 mod tests {
+    fn remove_archive_schema_for_legacy_fixture(conn: &rusqlite::Connection) {
+        conn.execute_batch(
+            "DROP TRIGGER project_search_custom_field_archive;
+             DROP TRIGGER project_search_custom_field_restore;
+             DROP TRIGGER project_search_custom_field_insert;
+             DROP TRIGGER project_search_custom_field_update;
+             DROP TRIGGER project_search_custom_field_delete;
+             DROP TABLE archived_custom_field_scene;
+             DROP TABLE archived_custom_field;",
+        )
+        .unwrap();
+        conn.execute_batch(super::MIGRATION_6).unwrap();
+    }
     use super::*;
     use tempfile::tempdir;
     #[test]
@@ -14304,16 +14469,44 @@ mod tests {
         store
             .create_node(None, NodeKind::Chapter, "Chapter", 0)
             .unwrap();
+        let scene = store.create_unplaced_scene("Legacy scene").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Legacy field".into(),
+                field_type: FieldType::Text,
+                required: false,
+                default_value: None,
+                enum_values: vec![],
+                reference_kind: None,
+            })
+            .unwrap();
+        store
+            .set_custom_field(scene, field, &FieldValue::Text("legacysearchword".into()))
+            .unwrap();
         fs::create_dir_all(project.join("author-material/empty")).unwrap();
         fs::write(project.join("author-material/notes.txt"), "keep these").unwrap();
         fs::write(project.join("author-notes.txt"), "also keep").unwrap();
+        remove_archive_schema_for_legacy_fixture(&store.conn);
         store
             .conn
-            .execute("DELETE FROM schema_migrations WHERE version=55", [])
+            .execute("DELETE FROM schema_migrations WHERE version=56", [])
             .unwrap();
         drop(store);
 
         let upgraded = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            upgraded.scene_custom_field_values(scene).unwrap()[0].1,
+            Some(FieldValue::Text("legacysearchword".into()))
+        );
+        assert_eq!(
+            upgraded
+                .search_project("legacysearchword", 10)
+                .unwrap()
+                .len(),
+            1
+        );
         let backup = upgraded
             .pre_upgrade_backup_path()
             .expect("upgrade exposes its verified rollback copy");
@@ -14324,7 +14517,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(old_schema, 54);
+        assert_eq!(old_schema, 55);
         assert!(backup.join("manuscript").is_dir());
         assert_eq!(
             fs::read_to_string(backup.join("author-material/notes.txt")).unwrap(),
@@ -14343,7 +14536,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            55
+            56
         );
     }
 
@@ -14498,6 +14691,7 @@ mod tests {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
         let store = ProjectStore::create(&project, "Book").unwrap();
+        remove_archive_schema_for_legacy_fixture(&store.conn);
         store.conn.execute_batch(
             "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TABLE unplaced_scene_order; DROP TABLE diagnostic_suppression; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=40;",
        ).unwrap();
@@ -14525,7 +14719,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 55);
+        assert_eq!(version, 56);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -14584,7 +14778,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 55);
+        assert_eq!(schema_version, 56);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -16503,6 +16697,250 @@ mod tests {
     }
 
     #[test]
+    fn archived_fields_preserve_values_queries_search_and_new_scene_defaults() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Metadata");
+        let mut store = ProjectStore::create(&project, "Metadata").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let field = FieldId::new();
+        let definition = CustomFieldDefinition {
+            id: field,
+            name: "Review".into(),
+            field_type: FieldType::Text,
+            required: true,
+            default_value: Some(FieldValue::Text("defaultword".into())),
+            enum_values: vec![],
+            reference_kind: None,
+        };
+        store.define_custom_field(&definition).unwrap();
+        store
+            .set_custom_field(first, field, &FieldValue::Text("uniquearchivedword".into()))
+            .unwrap();
+        let query = SavedSceneQuery {
+            id: QueryId::new(),
+            name: "Review query".into(),
+            description: String::new(),
+            filters: vec![SceneQueryFilter::CustomMetadataTextContains {
+                field_id: field,
+                text: "uniquearchivedword".into(),
+            }],
+        };
+        store.save_scene_query(&query).unwrap();
+        store
+            .set_scene_query_expression(
+                query.id,
+                Some(&QueryExpression::Filter(
+                    SceneQueryFilter::CustomMetadataExists { field_id: field },
+                )),
+            )
+            .unwrap();
+        let expression_query = SavedSceneQuery {
+            id: QueryId::new(),
+            name: "Field expression".into(),
+            description: String::new(),
+            filters: vec![],
+        };
+        store.save_scene_query(&expression_query).unwrap();
+        store
+            .set_scene_query_expression(
+                expression_query.id,
+                Some(&QueryExpression::Not(Box::new(QueryExpression::Filter(
+                    SceneQueryFilter::CustomMetadataExists { field_id: field },
+                )))),
+            )
+            .unwrap();
+        assert_eq!(store.run_scene_query(query.id).unwrap(), vec![first]);
+        assert_eq!(
+            store
+                .search_project("uniquearchivedword", 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        store.archive_custom_field(field).unwrap();
+        assert!(store.list_custom_field_definitions().unwrap().is_empty());
+        assert!(
+            store
+                .search_project("uniquearchivedword", 10)
+                .unwrap()
+                .is_empty()
+        );
+        let (_, hash) = store.load_text(first).unwrap();
+        store
+            .save_text(first, Some(&hash), "A new scene paragraph.")
+            .unwrap();
+        store.rebuild_project_search_index().unwrap();
+        assert!(
+            store
+                .search_project("uniquearchivedword", 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            store
+                .run_scene_query(query.id)
+                .unwrap_err()
+                .to_string()
+                .contains("restore")
+        );
+        assert!(
+            store
+                .run_scene_query(expression_query.id)
+                .unwrap_err()
+                .to_string()
+                .contains("restore")
+        );
+        assert!(
+            store
+                .set_custom_field(first, field, &FieldValue::Text("lost".into()))
+                .is_err()
+        );
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        store.validate().unwrap();
+        let dump = deterministic_sql_dump(&store.conn).unwrap();
+        validate_sql_dump(&dump).unwrap();
+        let mut conflicting = definition.clone();
+        conflicting.id = FieldId::new();
+        assert!(
+            store
+                .define_custom_field(&conflicting)
+                .unwrap_err()
+                .to_string()
+                .contains("deleted field")
+        );
+        let archive = directory.path().join("metadata.zip");
+        store.backup_archive_to(&archive).unwrap();
+        let restored_project = directory.path().join("Restored");
+        ProjectStore::restore_archive_to(&archive, &restored_project).unwrap();
+        let mut restored = ProjectStore::open(&restored_project).unwrap();
+        restored.restore_custom_field(field).unwrap();
+        assert_eq!(
+            restored.scene_custom_field_values(first).unwrap()[0].1,
+            Some(FieldValue::Text("uniquearchivedword".into()))
+        );
+        assert_eq!(
+            restored.scene_custom_field_values(second).unwrap()[0].1,
+            Some(FieldValue::Text("defaultword".into()))
+        );
+        restored.validate().unwrap();
+        drop(store);
+        let mut store = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            store.list_archived_custom_field_definitions().unwrap()[0].id,
+            field
+        );
+        store.restore_custom_field(field).unwrap();
+        store.validate().unwrap();
+        assert_eq!(
+            store.scene_custom_field_values(first).unwrap()[0].1,
+            Some(FieldValue::Text("uniquearchivedword".into()))
+        );
+        assert_eq!(
+            store.scene_custom_field_values(second).unwrap()[0].1,
+            Some(FieldValue::Text("defaultword".into()))
+        );
+        assert_eq!(store.run_scene_query(query.id).unwrap(), vec![first]);
+        assert_eq!(
+            store
+                .search_project("uniquearchivedword", 10)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn archived_reference_field_restoration_is_atomic_and_preserves_links() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let character = CharacterId::new();
+        store.add_character(character, "Mara").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Assigned".into(),
+                field_type: FieldType::EntityRef,
+                required: true,
+                default_value: Some(FieldValue::EntityRef(character.to_string())),
+                enum_values: vec![],
+                reference_kind: Some("character".into()),
+            })
+            .unwrap();
+        store.archive_custom_field(field).unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        store.conn.execute_batch("CREATE TRIGGER reject_restore BEFORE INSERT ON custom_field_value WHEN NEW.scene_id IN (SELECT id FROM scene WHERE title='Second') BEGIN SELECT RAISE(ABORT, 'injected restore failure'); END;").unwrap();
+        assert!(store.restore_custom_field(field).is_err());
+        assert_eq!(
+            store
+                .list_archived_custom_field_definitions()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(store.list_custom_field_definitions().unwrap().is_empty());
+        store
+            .conn
+            .execute_batch("DROP TRIGGER reject_restore")
+            .unwrap();
+        store.restore_custom_field(field).unwrap();
+        for scene in [first, second] {
+            assert_eq!(
+                store.scene_custom_field_values(scene).unwrap()[0].1,
+                Some(FieldValue::EntityRef(character.to_string()))
+            );
+        }
+        let links: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM custom_field_entity_ref WHERE field_id=?1",
+                [field.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(links, 2);
+        store.validate().unwrap();
+    }
+
+    #[test]
+    fn archived_optional_field_preserves_unset_values_and_initializes_new_scenes() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Note".into(),
+                field_type: FieldType::Text,
+                required: false,
+                default_value: Some(FieldValue::Text("New".into())),
+                enum_values: vec![],
+                reference_kind: None,
+            })
+            .unwrap();
+        store.clear_custom_field(first, field).unwrap();
+        store.archive_custom_field(field).unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        store.restore_custom_field(field).unwrap();
+        assert_eq!(store.scene_custom_field_values(first).unwrap()[0].1, None);
+        assert_eq!(
+            store.scene_custom_field_values(second).unwrap()[0].1,
+            Some(FieldValue::Text("New".into()))
+        );
+    }
+
+    #[test]
     fn custom_field_defaults_can_change_or_be_removed_without_rewriting_scene_values() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Default Metadata");
@@ -17172,7 +17610,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 55))
+            .map(|version| assert_eq!(version, 56))
             .unwrap();
     }
 
@@ -17581,6 +18019,7 @@ mod tests {
             .unwrap();
         drop(st);
         let conn = Connection::open(project.join("story.db")).unwrap();
+        remove_archive_schema_for_legacy_fixture(&conn);
         conn.execute_batch("DROP TRIGGER structural_node_kind_conversion_guard; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TRIGGER reading_document_language_insert; DROP TRIGGER reading_document_language_update; ALTER TABLE reading_document DROP COLUMN language_code; DROP TRIGGER location_parent_insert; DROP TRIGGER location_parent_update; DROP TRIGGER project_search_location_profile_update; ALTER TABLE location DROP COLUMN description; ALTER TABLE location DROP COLUMN parent_id; DROP TRIGGER story_event_dependency_no_cycle; DROP TABLE story_event_dependency; DROP TRIGGER character_absence_conflicts_with_presence; DROP TRIGGER character_presence_conflicts_with_absence; DROP TRIGGER character_presence_update_conflicts_with_absence; DROP TABLE scene_character_absence; DROP TABLE writing_goal_snapshot; DROP TABLE writing_goal_event; DROP TABLE writing_goal; DROP TABLE saved_query_expression")
             .unwrap();
         conn.execute_batch("DROP TABLE diagnostic_suppression; DROP TABLE writing_session; DROP TABLE saved_query_assertion; DROP TABLE writing_challenge; DROP TRIGGER planning_board_connector_scope_insert; DROP TRIGGER planning_board_entity_insert; DROP TRIGGER planning_board_entity_update; DROP TABLE planning_board_connector; DROP TABLE planning_board_item; DROP TABLE planning_board; DROP TRIGGER scratchpad_scene_delete; DROP TRIGGER scratchpad_character_delete; DROP TRIGGER scratchpad_location_delete; DROP TRIGGER scratchpad_object_delete; DROP TRIGGER scratchpad_plotline_delete; DROP TRIGGER scratchpad_research_delete; DROP TABLE assembly_item; DROP TABLE manuscript_assembly; DROP TABLE personal_comment; DROP TABLE scratchpad_note; DROP TABLE detected_mention_candidate; DROP TABLE detected_mention; DROP TABLE story_object; DROP TRIGGER structural_node_kind_not_content_unit; DROP TRIGGER scene_update_id_not_content_unit; DROP TRIGGER content_unit_kind_insert; DROP TRIGGER content_unit_kind_update; DROP TRIGGER content_unit_search_insert; DROP TRIGGER content_unit_search_update; DROP TRIGGER content_unit_search_delete; DROP TRIGGER content_unit_search_text_insert; DROP TRIGGER content_unit_search_text_update; DROP TRIGGER scene_id_not_content_unit; DROP TABLE content_unit_write_conflict; DROP TABLE content_unit_write_journal; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit; ALTER TABLE project DROP COLUMN template_id; ALTER TABLE project DROP COLUMN book_type; DROP TRIGGER story_link_inclusion_documents_insert; DROP TRIGGER story_link_inclusion_documents_update; DROP TRIGGER project_search_custom_field_insert; DROP TRIGGER project_search_custom_field_update; DROP TRIGGER project_search_custom_field_delete; DROP TRIGGER project_search_content_insert; DROP TRIGGER project_search_content_update; DROP TRIGGER project_search_content_delete; DROP TRIGGER project_search_scene_insert; DROP TRIGGER project_search_scene_update; DROP TRIGGER project_search_scene_delete; DROP TRIGGER project_search_scene_text_insert; DROP TRIGGER project_search_scene_text_update; DROP TRIGGER project_search_scene_text_delete; DROP TRIGGER project_search_character_insert; DROP TRIGGER project_search_character_update; DROP TRIGGER project_search_character_delete; DROP TRIGGER project_search_character_profile_update; DROP TRIGGER project_search_character_alias_insert; DROP TRIGGER project_search_character_alias_delete; DROP TRIGGER project_search_location_insert; DROP TRIGGER project_search_location_update; DROP TRIGGER project_search_location_delete; DROP TRIGGER project_search_plotline_insert; DROP TRIGGER project_search_plotline_update; DROP TRIGGER project_search_plotline_delete; DROP TRIGGER project_search_event_insert; DROP TRIGGER project_search_event_update; DROP TRIGGER project_search_event_delete; DROP TRIGGER project_search_research_insert; DROP TRIGGER project_search_research_update; DROP TRIGGER project_search_research_delete; DROP TRIGGER project_search_issue_insert; DROP TRIGGER project_search_issue_update; DROP TRIGGER project_search_issue_delete; DROP TRIGGER project_search_reading_insert; DROP TRIGGER project_search_reading_update; DROP TRIGGER project_search_reading_delete; DROP TRIGGER project_search_knowledge_insert; DROP TRIGGER project_search_knowledge_update; DROP TRIGGER project_search_knowledge_delete; DROP TRIGGER approved_knowledge_source_insert; DROP TRIGGER approved_knowledge_source_update; DROP TABLE character_alias; ALTER TABLE character DROP COLUMN status; ALTER TABLE character DROP COLUMN external_conflict; ALTER TABLE character DROP COLUMN internal_conflict; ALTER TABLE character DROP COLUMN secrets; ALTER TABLE character DROP COLUMN motivations; ALTER TABLE character DROP COLUMN goals; ALTER TABLE character DROP COLUMN background; ALTER TABLE character DROP COLUMN description; ALTER TABLE character DROP COLUMN preferred_name; DROP TABLE approved_knowledge_claim; DROP TABLE project_search_fts; DROP TABLE project_search_content; ALTER TABLE project DROP COLUMN language_code; ALTER TABLE project DROP COLUMN word_count_policy; DROP TABLE passage_language_tag; ALTER TABLE scene DROP COLUMN word_count_policy; ALTER TABLE scene DROP COLUMN language_code; DROP TABLE location_incompatibility_rule; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>4;").unwrap();
@@ -17593,7 +18032,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 55);
+        assert_eq!(version, 56);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -17621,6 +18060,7 @@ mod tests {
         drop(store);
 
         let conn = Connection::open(project.join("story.db")).unwrap();
+        remove_archive_schema_for_legacy_fixture(&conn);
         conn.execute_batch(
             "DROP TRIGGER structural_node_kind_conversion_guard;
              ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TRIGGER reading_document_language_insert; DROP TRIGGER reading_document_language_update; ALTER TABLE reading_document DROP COLUMN language_code;
@@ -20242,6 +20682,7 @@ mod tests {
         drop(store);
 
         let connection = Connection::open(project.join("story.db")).unwrap();
+        remove_archive_schema_for_legacy_fixture(&connection);
         connection
             .execute_batch(
                 "CREATE UNIQUE INDEX content_unit_one_section_body_per_node ON content_unit(parent_node_id) WHERE kind='section_body'; DROP TABLE content_unit_exclusion; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=51;",
@@ -20277,7 +20718,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 55);
+        assert_eq!(version, 56);
     }
 
     #[test]
@@ -20863,6 +21304,7 @@ mod tests {
         drop(store);
 
         let connection = Connection::open(project.join("story.db")).unwrap();
+        remove_archive_schema_for_legacy_fixture(&connection);
         connection
             .execute(
                 "UPDATE scene SET created_at = ?1 WHERE id = ?2",
@@ -20893,6 +21335,6 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 55);
+        assert_eq!(version, 56);
     }
 }

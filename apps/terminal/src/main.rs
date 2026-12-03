@@ -23313,6 +23313,7 @@ impl AppState {
         ];
         lines.extend(custom_fields);
         lines.push("Add Custom Field…".into());
+        lines.push("Restore Deleted Custom Field…".into());
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Metadata".into(),
             lines,
@@ -23764,6 +23765,7 @@ impl AppState {
                 lines.push("Remove default".into());
             }
         }
+        lines.push("Delete field…".into());
         let options = lines.join(" · ");
         self.help_panel = Some(HelpPanel {
             title: "Edit Custom Metadata Value".into(),
@@ -23788,6 +23790,35 @@ impl AppState {
             .into_iter()
             .find(|(definition, _)| definition.id == field_id)
             .ok_or("selected custom metadata field is no longer available")?;
+        let empty_option = !definition.required
+            && matches!(
+                definition.field_type,
+                story_core::FieldType::Text
+                    | story_core::FieldType::LongText
+                    | story_core::FieldType::EntityRefs
+            );
+        let delete_index = 1
+            + usize::from(empty_option)
+            + usize::from(!definition.required)
+            + usize::from(definition.field_type == story_core::FieldType::Enum)
+            + 2
+            + usize::from(definition.field_type != story_core::FieldType::EntityRefs)
+            + usize::from(
+                definition.field_type != story_core::FieldType::EntityRefs
+                    && definition.default_value.is_some(),
+            );
+        if delete_index == selected {
+            self.help_panel = Some(HelpPanel {
+                title: "Delete Custom Field?".into(),
+                lines: vec!["Cancel".into(), "Delete field (recoverable)".into()],
+                scroll: 0,
+            });
+            self.message = format!(
+                "Delete {} from all scenes? Values can be restored · Enter chooses · Esc cancels",
+                definition.name
+            );
+            return Ok(());
+        }
         if selected == 0 {
             return self.start_scene_custom_field_edit(scene_id, definition);
         }
@@ -47020,6 +47051,68 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if matches!(
+            panel_title,
+            Some("Delete Custom Field?" | "Restore Deleted Custom Field")
+        ) {
+            let restoring = panel_title == Some("Restore Deleted Custom Field");
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.pending_scene_custom_field = None;
+                    s.message = "Custom metadata unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        panel.scroll = if k.code == KeyCode::Up {
+                            (panel.scroll + count - 1) % count
+                        } else {
+                            (panel.scroll + 1) % count
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    s.help_panel = None;
+                    if restoring {
+                        let fields = s.app.list_archived_custom_field_definitions()?;
+                        if let Some(field) = fields.get(selected) {
+                            match s.app.restore_custom_field(field.id) {
+                                Ok(()) => {
+                                    s.refresh()?;
+                                    s.message = format!("Restored custom field {}", field.name);
+                                }
+                                Err(error) => {
+                                    s.message = format!("Custom field was not restored: {error}")
+                                }
+                            }
+                        } else {
+                            s.message = "No deleted custom field selected".into();
+                        }
+                    } else if selected == 1 {
+                        if let Some((_, field)) = s.pending_scene_custom_field.take() {
+                            match s.app.archive_custom_field(field) {
+                                Ok(()) => {
+                                    s.refresh()?;
+                                    s.message =
+                                        "Custom field deleted; restore it from Edit Metadata"
+                                            .into();
+                                }
+                                Err(error) => {
+                                    s.message = format!("Custom field was not deleted: {error}")
+                                }
+                            }
+                        }
+                    } else {
+                        s.pending_scene_custom_field = None;
+                        s.message = "Custom metadata unchanged".into();
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Edit Custom Metadata Value") {
             match k.code {
                 KeyCode::Esc => {
@@ -47219,6 +47312,21 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         if field_index == fields.len() {
                             s.help_panel = None;
                             s.open_scene_custom_field_type_picker(scene_id);
+                            return Ok(false);
+                        }
+                        if field_index == fields.len() + 1 {
+                            let archived = s.app.list_archived_custom_field_definitions()?;
+                            if archived.is_empty() {
+                                s.help_panel = None;
+                                s.message = "No deleted custom fields to restore".into();
+                            } else {
+                                s.help_panel = Some(HelpPanel {
+                                    title: "Restore Deleted Custom Field".into(),
+                                    lines: archived.into_iter().map(|field| field.name).collect(),
+                                    scroll: 0,
+                                });
+                                s.message = "Choose a deleted field to restore · Enter restores · Esc cancels".into();
+                            }
                             return Ok(false);
                         }
                         let Some((definition, _)) = fields.get(field_index) else {
@@ -58323,6 +58431,50 @@ mod tests {
         state.command().unwrap();
         let query = state.app.list_saved_queries().unwrap()[0].id;
         assert_eq!(state.app.run_scene_query(query).unwrap(), vec![scene]);
+    }
+
+    #[test]
+    fn custom_reference_list_field_offers_recoverable_deletion() {
+        let root = tempfile::tempdir().unwrap();
+        let mut project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = project.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = project.create_scene(chapter, "Scene", 0).unwrap();
+        let field = story_core::FieldId::new();
+        project
+            .define_custom_field(&story_core::CustomFieldDefinition {
+                id: field,
+                name: "Participants".into(),
+                field_type: story_core::FieldType::EntityRefs,
+                required: false,
+                default_value: None,
+                enum_values: vec![],
+                reference_kind: Some("character".into()),
+            })
+            .unwrap();
+        let mut state = AppState::new(project, default_bindings());
+        state.open_scene_custom_field_actions(scene, field).unwrap();
+        let panel = state.help_panel.as_ref().unwrap();
+        let index = panel
+            .lines
+            .iter()
+            .position(|line| line == "Delete field…")
+            .unwrap();
+        state.help_panel = None;
+        state.handle_scene_custom_field_action(index).unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Delete Custom Field?"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.list_archived_custom_field_definitions().unwrap()[0].id,
+            field
+        );
     }
 
     #[test]
@@ -75722,7 +75874,10 @@ mod tests {
         let archive = directory.path().join("project.zip");
         app.backup_project_archive(&archive).unwrap();
         WriterApp::restore_project_archive(&archive, &destination).unwrap();
-        fs::remove_file(destination.join(STAGED_PROJECT_MARKER)).unwrap();
+        assert!(
+            !destination.join(STAGED_PROJECT_MARKER).exists(),
+            "archives omit the temporary-project marker"
+        );
         let intent = serde_json::to_value(StagedPromotionIntent {
             version: 1,
             destination: destination.clone(),

@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## Recoverable scene custom-field deletion
+
+The Outline metadata actions can delete a custom field after confirmation and
+restore it from Edit Metadata. Schema 56 retains its stable ID, original scene
+values and entity links. Deleted fields are excluded from active metadata,
+required-value checks and search; saved queries referring to one report that
+it must be restored. Deleted field names remain reserved until restoration.
+When restored, defaults are applied only to scenes created while it was
+deleted; previously unset values stay unset. Storage tests cover reopen,
+backup/restore, reference links, injected rollback, queries, search and
+migration; a production PTY covers cancellation, deletion and restoration.
+The full storage suite passed 126 tests and the terminal unit suite passed
+512 tests; warnings-denied Clippy and formatting passed. The interrupted
+Save As test fixture was corrected to reflect that archives now omit the
+temporary-project marker. Human acceptance and the wider #68 scope remain
+open.
+
 ## Current checkpoint — full terminal regression restored — 2 December 2026
 
 The test-only active-buffer compatibility facade now follows the focused

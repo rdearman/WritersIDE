@@ -6213,6 +6213,33 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"A Choice now requires a value",), menu_start, timeout=3.0):
                 raise AssertionError("the author-facing required-field action did not save")
+            for cancel in (True, False):
+                menu_start = open_outline_menu()
+                select_visible_menu_item("Edit Metadata…")
+                os.write(master, b"\r")
+                for _ in range(10):
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                os.write(master, b"\r")
+                os.write(master, b"\x1b[A\r")  # Last action: Delete field.
+                if not wait_for_screen_fragments((b"Delete Custom Field?", b"recoverable"), menu_start, timeout=3.0):
+                    raise AssertionError("recoverable field deletion did not offer confirmation")
+                if cancel:
+                    os.write(master, b"\x1b")
+                    if not wait_for_screen_fragments((b"Custom metadata unchanged",), menu_start, timeout=3.0):
+                        raise AssertionError("cancelling field deletion was not reported")
+                else:
+                    os.write(master, b"\x1b[B\r")
+                    if not wait_for_screen_fragments((b"Custom field deleted",), menu_start, timeout=3.0):
+                        raise AssertionError("field deletion did not complete")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r\x1b[A\r")  # Last item: Restore Deleted Custom Field.
+            if not wait_for_screen_fragments((b"Restore Deleted Custom Field", b"A Choice"), menu_start, timeout=3.0):
+                raise AssertionError("deleted field was not available for restoration")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Restored custom field A Choice",), menu_start, timeout=3.0):
+                raise AssertionError("field restoration did not complete")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
