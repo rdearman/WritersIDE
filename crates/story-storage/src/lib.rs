@@ -11940,6 +11940,76 @@ impl ProjectStore {
         }
         Ok(())
     }
+    pub fn update_custom_field_enum_values(
+        &mut self,
+        field: FieldId,
+        values: &[String],
+    ) -> Result<()> {
+        let values = values
+            .iter()
+            .map(|value| value.trim().to_owned())
+            .collect::<Vec<_>>();
+        let unique = values.iter().collect::<std::collections::BTreeSet<_>>();
+        if values.is_empty()
+            || values
+                .iter()
+                .any(|value| value.is_empty() || value.contains(['\n', '\r', ';']))
+            || unique.len() != values.len()
+        {
+            return Err(StorageError::Invalid(
+                "choice fields need unique, non-empty, single-line options".into(),
+            ));
+        }
+
+        let transaction = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (field_type, default): (String, Option<String>) = transaction
+            .query_row(
+                "SELECT field_type,default_text FROM custom_field_definition WHERE id=?1",
+                [field.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if parse_field_type(&field_type)? != FieldType::Enum {
+            return Err(StorageError::Invalid(
+                "only choice fields have editable options".into(),
+            ));
+        }
+        let allowed = values.iter().collect::<std::collections::BTreeSet<_>>();
+        if default
+            .as_ref()
+            .is_some_and(|value| !allowed.contains(&value))
+        {
+            return Err(StorageError::Invalid(
+                "a choice used as the default cannot be removed".into(),
+            ));
+        }
+        let existing_values = {
+            let mut statement = transaction.prepare(
+                "SELECT DISTINCT text_value FROM custom_field_value
+                 WHERE field_id=?1 AND text_value IS NOT NULL",
+            )?;
+            statement
+                .query_map([field.to_string()], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        if existing_values.iter().any(|value| !allowed.contains(value)) {
+            return Err(StorageError::Invalid(
+                "a choice currently used by manuscript metadata cannot be removed".into(),
+            ));
+        }
+        let updated = transaction.execute(
+            "UPDATE custom_field_definition SET enum_values=?1 WHERE id=?2",
+            params![values.join("\n"), field.to_string()],
+        )?;
+        if updated == 0 {
+            return Err(StorageError::NotFound(field.to_string()));
+        }
+        transaction.commit()?;
+        Ok(())
+    }
     pub fn list_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
         let mut stmt = self.conn.prepare(
             "SELECT id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind FROM custom_field_definition ORDER BY name,id",
@@ -15872,6 +15942,81 @@ mod tests {
                 .unwrap()
                 .1,
             None
+        );
+    }
+
+    #[test]
+    fn enum_choice_updates_preserve_used_and_default_values_atomically() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Choice Metadata");
+        let mut store = ProjectStore::create(&project, "Choice Metadata").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Status".into(),
+                field_type: FieldType::Enum,
+                required: false,
+                default_value: Some(FieldValue::Enum("Draft".into())),
+                enum_values: vec!["Draft".into(), "Final".into()],
+                reference_kind: None,
+            })
+            .unwrap();
+        store
+            .set_custom_field(scene, field, &FieldValue::Enum("Final".into()))
+            .unwrap();
+
+        store
+            .update_custom_field_enum_values(
+                field,
+                &["Draft".into(), "Final".into(), "Revised".into()],
+            )
+            .unwrap();
+        assert!(
+            store
+                .update_custom_field_enum_values(field, &["Draft".into(), "Revised".into()])
+                .is_err(),
+            "a choice currently used by a scene cannot be removed"
+        );
+        assert!(
+            store
+                .update_custom_field_enum_values(field, &["Final".into(), "Revised".into()])
+                .is_err(),
+            "a choice used as the default cannot be removed"
+        );
+        assert!(
+            store
+                .update_custom_field_enum_values(field, &["Draft".into(), "Draft".into()])
+                .is_err()
+        );
+        assert!(
+            store
+                .update_custom_field_enum_values(field, &["Draft".into(), String::new()])
+                .is_err()
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        let definition = reopened
+            .list_custom_field_definitions()
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .unwrap();
+        assert_eq!(definition.enum_values, ["Draft", "Final", "Revised"]);
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1,
+            Some(FieldValue::Enum("Final".into()))
         );
     }
 

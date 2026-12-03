@@ -1621,6 +1621,23 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         &story_core::FieldValue::Text("Keep the reunion joyful".into()),
     )
     .unwrap();
+    let choice_field = story_core::FieldId::new();
+    app.define_custom_field(&story_core::CustomFieldDefinition {
+        id: choice_field,
+        name: "A Choice".into(),
+        field_type: story_core::FieldType::Enum,
+        required: false,
+        default_value: None,
+        enum_values: vec!["Setup".into(), "Resolution".into()],
+        reference_kind: None,
+    })
+    .unwrap();
+    app.set_custom_field(
+        scene,
+        choice_field,
+        &story_core::FieldValue::Enum("Setup".into()),
+    )
+    .unwrap();
     let main_plotline = app.create_plotline("Main plot").unwrap();
     let subplot = app.create_plotline("Mara's subplot").unwrap();
     app.create_character("Mara").unwrap();
@@ -1706,6 +1723,25 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         .expect("the author-created choice field persists");
     assert_eq!(choice_field.field_type, story_core::FieldType::Enum);
     assert_eq!(choice_field.enum_values, ["Setup", "Resolution"]);
+    let choice_field = reopened
+        .list_custom_field_definitions()
+        .unwrap()
+        .into_iter()
+        .find(|definition| definition.name == "A Choice")
+        .expect("the edited choice field retains its stable identity");
+    assert_eq!(
+        choice_field.enum_values,
+        ["Setup", "Resolution", "Revision"]
+    );
+    assert_eq!(
+        reopened
+            .scene_custom_field_values(scene)
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == choice_field.id)
+            .and_then(|(_, value)| value),
+        Some(story_core::FieldValue::Enum("Setup".into()))
+    );
 }
 
 #[cfg(target_os = "linux")]

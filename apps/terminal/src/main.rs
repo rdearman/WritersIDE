@@ -429,6 +429,7 @@ impl BulkItemKind {
 enum CustomFieldDefinitionStage {
     Name,
     EnumValues,
+    EditChoices,
     ReferenceKind,
     Rename,
 }
@@ -23729,18 +23730,21 @@ impl AppState {
             .ok_or("selected custom metadata field is no longer available")?;
         self.pending_scene_custom_field = Some((scene_id, field));
         let mut lines = vec!["Edit value".into()];
-        if !definition.required
+        let is_empty_value = !definition.required
             && matches!(
                 definition.field_type,
                 story_core::FieldType::Text
                     | story_core::FieldType::LongText
                     | story_core::FieldType::EntityRefs
-            )
-        {
+            );
+        if is_empty_value {
             lines.push("Set an empty value".into());
         }
         if !definition.required {
             lines.push("Clear value".into());
+        }
+        if definition.field_type == story_core::FieldType::Enum {
+            lines.push("Edit choices…".into());
         }
         lines.push("Rename field…".into());
         let options = lines.join(" · ");
@@ -23777,14 +23781,18 @@ impl AppState {
                     | story_core::FieldType::LongText
                     | story_core::FieldType::EntityRefs
             );
-        let rename_index = if definition.required {
-            1
-        } else if is_empty_value {
-            3
-        } else {
-            2
-        };
-        if selected == rename_index {
+        let empty_value_index = is_empty_value.then_some(1);
+        let mut next_index = 1 + usize::from(is_empty_value) + usize::from(!definition.required);
+        let choices_index = (definition.field_type == story_core::FieldType::Enum).then(|| {
+            let index = next_index;
+            next_index += 1;
+            index
+        });
+        if choices_index == Some(selected) {
+            self.start_scene_custom_field_choices_edit(scene_id, definition);
+            return Ok(());
+        }
+        if selected == next_index {
             self.start_scene_custom_field_rename(scene_id, definition);
             return Ok(());
         }
@@ -23792,7 +23800,7 @@ impl AppState {
             self.message = format!("{} is required · value unchanged", definition.name);
             return Ok(());
         }
-        if selected == 1 && is_empty_value {
+        if empty_value_index == Some(selected) {
             let value = match definition.field_type {
                 story_core::FieldType::Text | story_core::FieldType::LongText => {
                     story_core::FieldValue::Text(String::new())
@@ -23878,6 +23886,31 @@ impl AppState {
         self.prompt_cursor = grapheme_count(&self.prompt);
         self.prompt_selection_anchor = None;
         self.message = "Rename custom field · edit text · Enter saves · Esc cancels".into();
+    }
+
+    fn start_scene_custom_field_choices_edit(
+        &mut self,
+        scene_id: SceneId,
+        definition: story_core::CustomFieldDefinition,
+    ) {
+        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
+            scene_id,
+            field_id: Some(definition.id),
+            field_type: Some(story_core::FieldType::Enum),
+            name: Some(definition.name.clone()),
+            enum_values: definition.enum_values.clone(),
+            reference_kind: None,
+            stage: CustomFieldDefinitionStage::EditChoices,
+        });
+        self.help_panel = None;
+        self.mode = Some('D');
+        self.prompt = definition.enum_values.join("; ");
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = format!(
+            "Edit choices for {} · separate choices with semicolons · Enter saves · Esc cancels",
+            definition.name
+        );
     }
 
     fn open_scene_custom_field_type_picker(&mut self, scene_id: SceneId) {
@@ -24074,6 +24107,37 @@ impl AppState {
                     pending.enum_values = values;
                 }
                 self.finish_scene_custom_field_definition()?;
+            }
+            CustomFieldDefinitionStage::EditChoices => {
+                let values = input
+                    .split(';')
+                    .map(str::trim)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                let (scene_id, field_id) = {
+                    let pending = self
+                        .pending_custom_field_definition
+                        .as_ref()
+                        .ok_or("custom choice editor expired")?;
+                    (
+                        pending.scene_id,
+                        pending.field_id.ok_or("custom field identity is missing")?,
+                    )
+                };
+                if let Err(error) = self.app.update_custom_field_enum_values(field_id, &values) {
+                    self.mode = Some('D');
+                    self.prompt = input.to_owned();
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.prompt_selection_anchor = None;
+                    self.message = format!("Choice values were not updated: {error}");
+                    return Ok(());
+                }
+                self.pending_custom_field_definition = None;
+                self.mode = None;
+                self.prompt.clear();
+                self.refresh()?;
+                self.select_scene_in_current_outliner(scene_id);
+                self.message = format!("Updated choices for custom field {field_id}");
             }
             CustomFieldDefinitionStage::ReferenceKind => {
                 self.mode = None;
@@ -50505,6 +50569,74 @@ mod tests {
             .unwrap();
         assert_eq!(choice_field.field_type, story_core::FieldType::Enum);
         assert_eq!(choice_field.enum_values, ["Setup", "Resolution"]);
+        state
+            .app
+            .set_custom_field(
+                second,
+                choice_field.id,
+                &story_core::FieldValue::Enum("Setup".into()),
+            )
+            .unwrap();
+        state
+            .open_scene_custom_field_actions(second, choice_field.id)
+            .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .contains(&"Edit choices…".into())
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('D'));
+        assert_eq!(state.prompt, "Setup; Resolution");
+        state.prompt = "Resolution; Revision".into();
+        state.command().unwrap();
+        assert!(state.mode.is_some());
+        assert!(state.message.contains("currently used"));
+        assert_eq!(
+            state
+                .app
+                .list_custom_field_definitions()
+                .unwrap()
+                .into_iter()
+                .find(|definition| definition.id == choice_field.id)
+                .unwrap()
+                .enum_values,
+            ["Setup", "Resolution"]
+        );
+        state.prompt = "Setup; Resolution; Revision".into();
+        state.command().unwrap();
+        assert_eq!(state.mode, None);
+        assert_eq!(
+            state
+                .app
+                .list_custom_field_definitions()
+                .unwrap()
+                .into_iter()
+                .find(|definition| definition.id == choice_field.id)
+                .unwrap()
+                .enum_values,
+            ["Setup", "Resolution", "Revision"]
+        );
+        assert_eq!(
+            state
+                .app
+                .scene_custom_field_values(second)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == choice_field.id)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Enum("Setup".into()))
+        );
 
         state.dispatch_registered_command_id("scene.field").unwrap();
         for _ in 0..14 {

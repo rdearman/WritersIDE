@@ -6092,7 +6092,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
-            for _ in range(10):
+            for _ in range(11):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
@@ -6109,7 +6109,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
-            for _ in range(11):
+            for _ in range(12):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
@@ -6124,7 +6124,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
-            for _ in range(12):
+            for _ in range(13):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
@@ -6140,6 +6140,27 @@ def main():
             os.write(master, b"Setup;Resolution\r")
             if not wait_for_screen_fragments((b"Added optional choice field", b"Narrative Beat"), menu_start, timeout=3.0):
                 raise AssertionError("choice metadata field was not created")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(10):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Custom Metadata Value", b"Edit choices"), menu_start, timeout=3.0):
+                raise AssertionError("choice field actions did not expose choice editing")
+            os.write(master, b"\x1b[B\x1b[B\r")
+            if not wait_for_screen_fragments((b"Edit choices for A Choice",), menu_start, timeout=3.0):
+                raise AssertionError("choice editing prompt did not open")
+            os.write(master, b"\x7f" * len("Setup; Resolution") + b"Resolution;Revision\r")
+            if not wait_for_screen_fragments((b"Choice values were not updated",), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "choice edit rejection was not visible: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x7f" * len("Resolution;Revision") + b"Setup;Resolution;Revision\r")
+            if not wait_for_screen_fragments((b"Updated choices for custom field",), menu_start, timeout=3.0):
+                raise AssertionError("choice editing did not save the compatible option list")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

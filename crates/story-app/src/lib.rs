@@ -6609,6 +6609,13 @@ impl WriterApp {
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
         Ok(self.store.rename_custom_field(field, name)?)
     }
+    pub fn update_custom_field_enum_values(
+        &mut self,
+        field: FieldId,
+        values: &[String],
+    ) -> Result<()> {
+        Ok(self.store.update_custom_field_enum_values(field, values)?)
+    }
     pub fn list_custom_field_definitions(&self) -> Result<Vec<CustomFieldDefinition>> {
         Ok(self.store.list_custom_field_definitions()?)
     }
