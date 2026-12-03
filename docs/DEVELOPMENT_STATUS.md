@@ -2,6 +2,13 @@
 
 ## Alpha 82 keyboard navigation investigation
 
+An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
+`92843e9`. Its launcher/startup/exit smoke and packaged pane regression passed
+both before and after relocation. This is automated evidence only: the
+reported Alpha 82 failure has not been reproduced or diagnosed, so this
+package is not presented as a resolution or ready for renewed human UAT.
+The later autosave clarification in `ff9dd0b` is not included.
+
 Human UAT was abandoned because Ctrl+Backslash then Tab reportedly stopped
 moving pane focus. This is a release blocker; its root cause is not yet
 established. The existing production PTY pane/buffer journey passed against
