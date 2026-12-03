@@ -476,6 +476,7 @@ struct AppState {
     prompt_selection_anchor: Option<usize>,
     hidden_command_prefix_len: Option<usize>,
     message: String,
+    pane_navigation_debug_lines: Vec<String>,
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
@@ -9261,6 +9262,7 @@ impl AppState {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message,
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -34848,8 +34850,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     state.scratch_guard = startup_scratch;
+    let diagnostic_path = env::var_os("WIDE_PANE_NAV_DIAGNOSTIC_LOG").map(PathBuf::from);
+    let mut pane_navigation_diagnostic = diagnostic_path
+        .map(PaneNavigationDiagnostic::open)
+        .transpose()?;
     let mut terminal = setup()?;
-    let result = run(&mut terminal, &mut state);
+    let result = run(
+        &mut terminal,
+        &mut state,
+        pane_navigation_diagnostic.as_mut(),
+    );
     restore(&mut terminal)?;
     drop(state);
     for failure in cleanup_staged_project_discards() {
@@ -34920,6 +34930,325 @@ fn run_terminal_input_diagnostic() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+struct PaneNavigationDiagnostic {
+    file: fs::File,
+    pending_prefix_deadline: Option<Instant>,
+}
+
+struct PaneNavigationDiagnosticEvent {
+    key: KeyEvent,
+    normalized_key: KeyEvent,
+    prefix_candidate: bool,
+    prefix_was_active: bool,
+    focus_before: serde_json::Value,
+    dispatch_probe: serde_json::Value,
+}
+
+impl PaneNavigationDiagnostic {
+    fn open(path: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        let file = fs::OpenOptions::new().append(true).open(path)?;
+        let mut diagnostic = Self {
+            file,
+            pending_prefix_deadline: None,
+        };
+        diagnostic.record(serde_json::json!({
+            "event": "diagnostic_started",
+            "scope": "pane-navigation-only",
+        }))?;
+        Ok(diagnostic)
+    }
+
+    fn begin_event(
+        &mut self,
+        state: &AppState,
+        key: KeyEvent,
+    ) -> Option<PaneNavigationDiagnosticEvent> {
+        let now = Instant::now();
+        if self
+            .pending_prefix_deadline
+            .is_some_and(|deadline| deadline < now)
+        {
+            self.pending_prefix_deadline = None;
+        }
+
+        let normalized_key = normalize_standard_terminal_key(state, key);
+        let prefix_candidate = is_window_prefix_key(normalized_key);
+        let prefix_was_active = state.window_prefix_active;
+        let expected_followup =
+            self.pending_prefix_deadline.is_some() && is_window_prefix_followup(normalized_key);
+        if !prefix_candidate && !prefix_was_active && !expected_followup {
+            return None;
+        }
+
+        if prefix_candidate {
+            self.pending_prefix_deadline = Some(now + Duration::from_secs(3));
+        } else if expected_followup {
+            self.pending_prefix_deadline = None;
+        }
+
+        Some(PaneNavigationDiagnosticEvent {
+            key,
+            normalized_key,
+            prefix_candidate,
+            prefix_was_active,
+            focus_before: pane_navigation_focus_identity(state),
+            dispatch_probe: pane_navigation_dispatch_probe(state, normalized_key),
+        })
+    }
+
+    fn finish_event(
+        &mut self,
+        event: PaneNavigationDiagnosticEvent,
+        state: &mut AppState,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let prefix_is_active = state.window_prefix_active;
+        let prefix_activated = !event.prefix_was_active && prefix_is_active;
+        let prefix_cancelled = event.prefix_was_active
+            && !prefix_is_active
+            && event.key.code == KeyCode::Esc
+            && event.key.modifiers.is_empty();
+        let tab_event = matches!(event.key.code, KeyCode::Tab | KeyCode::BackTab);
+        let tab_route = if !tab_event {
+            None
+        } else if event.prefix_was_active {
+            Some("global-window-prefix-handler")
+        } else {
+            Some(
+                pane_navigation_route_name(&event.dispatch_probe)
+                    .unwrap_or("modal-or-workspace-handler"),
+            )
+        };
+        let sequence_action = if event.prefix_was_active {
+            match event.key.code {
+                KeyCode::Tab => Some("focus-next"),
+                KeyCode::BackTab => Some("focus-previous"),
+                KeyCode::Esc => Some("cancel-prefix"),
+                KeyCode::Char('1'..='4') => Some("focus-number"),
+                _ => Some("other-window-prefix-command"),
+            }
+        } else {
+            None
+        };
+        let key_label = pane_navigation_debug_key_label(event.key);
+        let focus_before = pane_navigation_focus_label(&event.focus_before);
+        let focus_after_value = pane_navigation_focus_identity(state);
+        let focus_after = pane_navigation_focus_label(&focus_after_value);
+        let debug_line = if event.prefix_candidate {
+            if prefix_activated {
+                format!("Key: {key_label} | Prefix: Window | Focus: {focus_after}")
+            } else {
+                let route =
+                    pane_navigation_route_name(&event.dispatch_probe).unwrap_or("modal/workspace");
+                format!(
+                    "Key: {key_label} | Prefix: Inactive | Route: {route} | Focus: {focus_after}"
+                )
+            }
+        } else if event.key.code == KeyCode::Tab && event.prefix_was_active {
+            format!("Key: Tab | Action: NextPane | Focus: {focus_before} -> {focus_after}")
+        } else if event.key.code == KeyCode::BackTab && event.prefix_was_active {
+            format!(
+                "Key: Shift+Tab | Action: PreviousPane | Focus: {focus_before} -> {focus_after}"
+            )
+        } else {
+            let action = if prefix_cancelled {
+                "CancelPrefix".to_owned()
+            } else if event.prefix_was_active {
+                sequence_action.unwrap_or("WindowCommand").to_owned()
+            } else {
+                pane_navigation_route_name(&event.dispatch_probe)
+                    .unwrap_or("ModalOrWorkspace")
+                    .to_owned()
+            };
+            format!("Key: {key_label} | Action: {action} | Focus: {focus_before} -> {focus_after}")
+        };
+        state.pane_navigation_debug_lines.push(debug_line);
+        if state.pane_navigation_debug_lines.len() > 3 {
+            state.pane_navigation_debug_lines.remove(0);
+        }
+
+        self.record(serde_json::json!({
+            "event": "key_dispatch",
+            "crossterm_event": pane_navigation_key_event(event.key),
+            "normalized_event": pane_navigation_key_event(event.normalized_key),
+            "dispatch_probe": event.dispatch_probe,
+            "active_keybinding_context": active_keybinding_context(state),
+            "workspace": format!("{:?}", state.workspace),
+            "modal_state": pane_navigation_modal_state(state),
+            "window_prefix_candidate": event.prefix_candidate,
+            "window_prefix_active_before": event.prefix_was_active,
+            "window_prefix_active_after": prefix_is_active,
+            "window_prefix_activated": prefix_activated,
+            "window_prefix_cancelled": prefix_cancelled,
+            "window_prefix_action": sequence_action,
+            "tab_dispatch_route": tab_route,
+            "focused_pane_before": event.focus_before,
+            "focused_pane_after": focus_after_value,
+        }))?;
+        Ok(())
+    }
+
+    fn record(&mut self, mut value: serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(object) = value.as_object_mut() {
+            object.insert(
+                "timestamp_unix_ns".into(),
+                serde_json::json!(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)?
+                        .as_nanos()
+                ),
+            );
+            object.insert("source".into(), serde_json::json!("application"));
+        }
+        let mut line = serde_json::to_vec(&value)?;
+        line.push(b'\n');
+        use std::io::Write as _;
+        self.file.write_all(&line)?;
+        self.file.flush()?;
+        Ok(())
+    }
+}
+
+fn is_window_prefix_key(key: KeyEvent) -> bool {
+    (matches!(key.code, KeyCode::Char('4' | '\\')) && key.modifiers == KeyModifiers::CONTROL)
+        || (key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty())
+}
+
+fn is_window_prefix_followup(key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
+            key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT
+        }
+        KeyCode::Char(
+            '1'..='4' | 'h' | 'H' | 'v' | 'V' | 'x' | 'X' | 'm' | 'M' | 'p' | 'P' | '?',
+        ) => key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT,
+        _ => false,
+    }
+}
+
+fn pane_navigation_key_event(key: KeyEvent) -> serde_json::Value {
+    serde_json::json!({
+        "code": format!("{:?}", key.code),
+        "modifiers": format!("{:?}", key.modifiers),
+        "kind": format!("{:?}", key.kind),
+        "state": format!("{:?}", key.state),
+    })
+}
+
+fn pane_navigation_focus_identity(state: &AppState) -> serde_json::Value {
+    let layout_id = state
+        .pane_layout
+        .as_ref()
+        .map(pane_layout::PaneLayout::focused);
+    let pane = layout_id
+        .and_then(|id| state.pane_states.for_layout(id))
+        .or_else(|| state.pane_states.get(state.pane_states.focused_id));
+    serde_json::json!({
+        "pane_id": pane.map(|pane| pane.pane_id),
+        "layout_id": pane.and_then(|pane| pane.layout_id),
+    })
+}
+
+fn pane_navigation_focus_label(identity: &serde_json::Value) -> String {
+    identity
+        .get("pane_id")
+        .and_then(serde_json::Value::as_u64)
+        .map_or_else(|| "none".into(), |pane_id| pane_id.to_string())
+}
+
+fn pane_navigation_debug_key_label(key: KeyEvent) -> String {
+    if is_window_prefix_key(key) {
+        if key.modifiers == KeyModifiers::CONTROL {
+            "Ctrl+4".into()
+        } else {
+            "FS".into()
+        }
+    } else {
+        format_key_event(key)
+    }
+}
+
+fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
+    let mut active = Vec::new();
+    if state.menu.is_some() {
+        active.push("menu");
+    }
+    if state.file_browser.is_some() {
+        active.push("file-browser");
+    }
+    if state.mode.is_some() {
+        active.push("mode");
+    }
+    if state.help_panel.is_some() {
+        active.push("help-panel");
+    }
+    if state.find_panel.is_some() {
+        active.push("find-panel");
+    }
+    if state.keybinding_manager.is_some() {
+        active.push("keybinding-manager");
+    }
+    if state.editor_preferences_dialog.is_some() {
+        active.push("editor-preferences");
+    }
+    active
+}
+
+fn pane_navigation_dispatch_probe(state: &AppState, key: KeyEvent) -> serde_json::Value {
+    if state.window_prefix_active {
+        return serde_json::json!({
+            "route": "global-window-prefix-handler",
+            "command_id": null,
+        });
+    }
+    if let Some((_, command_id)) = state
+        .command_bindings
+        .iter()
+        .find(|(event, _)| same_keycode(event.code, key.code) && event.modifiers == key.modifiers)
+    {
+        return serde_json::json!({
+            "route": "global-command-binding",
+            "command_id": command_id,
+        });
+    }
+    let context = active_keybinding_context(state);
+    if let Some(binding) = state.context_command_bindings.iter().find(|binding| {
+        binding.context == context
+            && binding.sequence.first().is_some_and(|event| {
+                same_keycode(event.code, key.code) && event.modifiers == key.modifiers
+            })
+    }) {
+        return serde_json::json!({
+            "route": if binding.sequence.len() == 1 {
+                "contextual-command-binding"
+            } else {
+                "contextual-sequence-prefix"
+            },
+            "command_id": binding.command_id,
+        });
+    }
+    if let Some(command) = registered_global_command_for_key(state, key) {
+        return serde_json::json!({
+            "route": "registered-global-command",
+            "command_id": command.id,
+        });
+    }
+    serde_json::json!({
+        "route": "modal-or-workspace-handler",
+        "command_id": null,
+    })
+}
+
+fn pane_navigation_route_name(value: &serde_json::Value) -> Option<&'static str> {
+    match value.get("route")?.as_str()? {
+        "global-command-binding" | "registered-global-command" => Some("global-command-handler"),
+        "contextual-command-binding" | "contextual-sequence-prefix" => {
+            Some("contextual-command-handler")
+        }
+        "global-window-prefix-handler" => Some("global-window-prefix-handler"),
+        _ => None,
+    }
+}
+
 fn prepare_startup_project(
     explicit_path: Option<std::path::PathBuf>,
 ) -> Result<(std::path::PathBuf, Option<tempfile::TempDir>), Box<dyn std::error::Error>> {
@@ -34975,6 +35304,7 @@ fn clear_terminal_for_redraw(
 fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
+    mut pane_navigation_diagnostic: Option<&mut PaneNavigationDiagnostic>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut autosave_deadline: Option<Instant> = None;
     let mut autosave_max_deadline: Option<Instant> = None;
@@ -35029,9 +35359,17 @@ fn run(
             let terminal_event = event::read()?;
             match terminal_event {
                 Event::Key(k) => {
+                    let diagnostic_context = pane_navigation_diagnostic
+                        .as_deref_mut()
+                        .and_then(|diagnostic| diagnostic.begin_event(s, k));
                     let previous_render_context = render_context_key(s);
                     let input_started = render_trace_path.as_ref().map(|_| Instant::now());
                     let should_quit = handle_interactive_key(s, k);
+                    if let Some(context) = diagnostic_context
+                        && let Some(diagnostic) = pane_navigation_diagnostic.as_deref_mut()
+                    {
+                        diagnostic.finish_event(context, s)?;
+                    }
                     if let Some(input_started) = input_started {
                         pending_key_render =
                             Some((input_started, input_started.elapsed(), format!("{k:?}")));
@@ -38630,6 +38968,46 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.unicode_paste_review.is_some() {
         draw_unicode_paste_review_overlay(f, s);
     }
+    draw_pane_navigation_debug_overlay(f, s);
+}
+
+fn draw_pane_navigation_debug_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
+    if state.pane_navigation_debug_lines.is_empty() {
+        return;
+    }
+    let area = f.area();
+    let width = area.width.min(76);
+    let height = area.height.min(5);
+    if width < 24 || height < 3 {
+        return;
+    }
+    let overlay = Rect::new(
+        area.right().saturating_sub(width),
+        area.bottom().saturating_sub(height),
+        width,
+        height,
+    );
+    let block = Block::default()
+        .title(" Key Debug ")
+        .borders(Borders::ALL)
+        .style(Style::default().fg(Color::White).bg(Color::Black));
+    let inner = block.inner(overlay);
+    let lines = state
+        .pane_navigation_debug_lines
+        .iter()
+        .rev()
+        .take(3)
+        .rev()
+        .map(|line| truncate_display_cells(line, inner.width.saturating_sub(1) as usize))
+        .collect::<Vec<_>>()
+        .join("\n");
+    f.render_widget(Clear, overlay);
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .style(Style::default().fg(Color::White).bg(Color::Black)),
+        overlay,
+    );
 }
 
 fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
@@ -60796,6 +61174,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -68207,6 +68586,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -68389,6 +68769,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -68680,6 +69061,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -68866,6 +69248,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -69207,6 +69590,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -69392,6 +69776,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -71402,6 +71787,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -71805,6 +72191,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -73650,6 +74037,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -73846,6 +74234,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -74094,6 +74483,7 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
+            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
