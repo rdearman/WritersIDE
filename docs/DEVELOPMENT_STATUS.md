@@ -27,8 +27,10 @@ Storage and terminal tests cover persistence, conflicts and unsaved buffers;
 a production PTY creates a snapshot before saving and verifies it after
 reopening. Review > Show Revision History opens the comparison browser at the
 current scene and reports when it has no snapshots; a production PTY follows
-the menu through comparison and selective restore. Snapshot policies, other
-document types and human UAT remain open.
+the menu through comparison and selective restore. For unsaved scene edits,
+the comparison identifies itself as using the saved version and restoration
+remains blocked until saving. Snapshot policies, other document types and
+human UAT remain open.
 
 ## Shared semantic pane rendering
 

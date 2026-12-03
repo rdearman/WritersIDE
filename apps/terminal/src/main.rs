@@ -37906,7 +37906,9 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                             .map(|snapshot| snapshot.label)
                     })
                     .unwrap_or_else(|| snapshot_id.to_string());
-                let diff_title = if hunks.is_empty() {
+                let diff_title = if s.revision_scene_buffer_is_dirty() {
+                    format!("Saved version only · save draft to restore · {snapshot_label}")
+                } else if hunks.is_empty() {
                     format!("{snapshot_label} · no changes · Esc close")
                 } else {
                     format!(
@@ -49903,7 +49905,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.revision_diff = Some(snapshot.id);
                 s.revision_hunk = 0;
                 s.scroll = 0;
-                s.message = format!("Diff for {}", snapshot.label);
+                s.message = if s.revision_scene_buffer_is_dirty() {
+                    format!(
+                        "Comparison for {} uses the saved version, not unsaved edits; save the draft before restoring",
+                        snapshot.label
+                    )
+                } else {
+                    format!("Diff for {}", snapshot.label)
+                };
             }
         }
         KeyCode::Left if s.workspace == Workspace::Outline && k.modifiers.is_empty() => {
@@ -58981,12 +58990,30 @@ mod tests {
         state.command().unwrap();
         assert_eq!(state.workspace, Workspace::Revisions);
         assert_eq!(revision_items(&state)[state.revision_index].1.id, snapshot);
+        state
+            .editor
+            .get_buffer_mut(&format!("scene:{second}"))
+            .unwrap()
+            .dirty = true;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
         assert_eq!(state.revision_diff, Some(snapshot));
+        assert!(state.message.contains("saved version, not unsaved edits"));
+        assert!(state.request_revision_document_restore().is_err());
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Saved version only"), "{rendered}");
 
         state.open_scene(empty).unwrap();
         state.mode = Some(':');
