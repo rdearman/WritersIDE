@@ -29496,13 +29496,20 @@ impl AppState {
                 .focused_scene_id()
                 .or(self.active_scene())
                 .ok_or("select a scene first")?;
-            self.message = self
-                .app
-                .list_snapshots(scene)?
-                .into_iter()
-                .map(|s| format!("{} {} {}", s.id, s.created_at, s.label))
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let snapshots = self.app.list_snapshots(scene)?;
+            self.switch(Workspace::Revisions);
+            if self.workspace == Workspace::Revisions {
+                self.refresh()?;
+                self.revision_index = revision_items(self)
+                    .iter()
+                    .position(|(id, _)| *id == scene)
+                    .unwrap_or(0);
+                self.message = if snapshots.is_empty() {
+                    "No snapshots for this scene · create a named snapshot first".into()
+                } else {
+                    "Select a snapshot and press Enter to compare".into()
+                };
+            }
         } else if let Some(rest) = cmd.strip_prefix("diff ") {
             let scene = self
                 .focused_scene_id()
@@ -58955,6 +58962,37 @@ mod tests {
         state.prompt = "snapshot Stale".into();
         assert!(state.command().is_err());
         assert_eq!(state.app.list_snapshots(scene).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn history_command_opens_revision_browser_at_current_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let empty = app.create_scene(chapter, "No revisions", 2).unwrap();
+        app.create_snapshot(first, "First revision").unwrap();
+        let snapshot = app.create_snapshot(second, "Second revision").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(second).unwrap();
+        state.mode = Some(':');
+        state.prompt = "history".into();
+        state.command().unwrap();
+        assert_eq!(state.workspace, Workspace::Revisions);
+        assert_eq!(revision_items(&state)[state.revision_index].1.id, snapshot);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.revision_diff, Some(snapshot));
+
+        state.open_scene(empty).unwrap();
+        state.mode = Some(':');
+        state.prompt = "history".into();
+        state.command().unwrap();
+        assert!(state.message.contains("No snapshots for this scene"));
     }
 
     #[test]

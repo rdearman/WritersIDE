@@ -7,7 +7,10 @@ saving it, including trailing blank lines. Snapshot creation rejects a stale
 or externally modified saved base. The confirmation shows the snapshot name.
 Storage and terminal tests cover persistence, conflicts and unsaved buffers;
 a production PTY creates a snapshot before saving and verifies it after
-reopening. Snapshot policies, other document types and human UAT remain open.
+reopening. Review > Show Revision History opens the comparison browser at the
+current scene and reports when it has no snapshots; a production PTY follows
+the menu through comparison and selective restore. Snapshot policies, other
+document types and human UAT remain open.
 
 ## Shared semantic pane rendering
 

@@ -2797,7 +2797,20 @@ def main():
                 raise AssertionError("the edited manuscript did not report a successful save")
 
             revisions_start = len(output)
-            os.write(master, b"\x10Revisions\r")
+            if revision_snapshot:
+                os.write(master, b"\x1b[21~")
+                read_for(0.2)
+                for _ in range(12):
+                    if wait_for_screen_fragments(("Review · actions".encode("utf-8"),), revisions_start, timeout=0.2):
+                        break
+                    os.write(master, b"\x1b[C")
+                    read_for(0.22)
+                else:
+                    raise AssertionError("Review menu did not open")
+                select_visible_menu_item("Show Revision History")
+                os.write(master, b"\r")
+            else:
+                os.write(master, b"\x10Revisions\r")
             if not wait_for_workspace_title("Revisions", timeout=4.0):
                 raise AssertionError(
                     "the command palette did not open the revision workspace; screen: "
