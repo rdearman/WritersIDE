@@ -11,6 +11,14 @@ packaging attempt at `7c0ef7f` failed its post-relocation exit smoke while
 the serial workspace suite was running; its cause remains unconfirmed despite
 the successful retry. Human acceptance and release blockers remain open.
 
+The subsequent serial workspace run did not pass: the PTY suite reported
+97 passed, six failed and one opt-in private-corpus test ignored. Some tests
+ran while packaging and later terminal rebuilds were in progress, so this is
+not a clean single-revision acceptance run. All six failing journeys passed
+individually afterward: four had outdated PTY assertions requiring a Quit
+menu item outside the visible viewport, and two passed without a change.
+This does not replace a clean full-suite run.
+
 ## Scrivener table boundaries
 
 RTF tables separated by a paragraph or line break are no longer merged into

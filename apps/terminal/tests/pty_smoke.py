@@ -2404,7 +2404,7 @@ def main():
                 raise AssertionError("View > Show Outline Tree did not switch from the editor")
             menu_start = len(output)
             os.write(master, b"\x1f")  # Ctrl+/ control byte; Crossterm presents Ctrl+7.
-            if not wait_for_screen_fragments((b"File", b"Quit"), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments(("File · actions".encode(), b"New Project"), menu_start, timeout=3.0):
                 raise AssertionError("Ctrl+/ did not open the File menu from Outline; screen: " + repr(terminal_snapshot(output, 24, 80)))
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Menu closed",), menu_start, timeout=3.0):
@@ -3734,7 +3734,7 @@ def main():
             if not any("Resume: Help > Resume Tutorial" in row for row in rows):
                 raise AssertionError("paused tutorial footer did not show its Help resume route")
             os.write(master, b"\x1f")
-            if not wait_for_screen_fragments((b"New Project", b"Quit"), timeout=3.0):
+            if not wait_for_screen_fragments(("File · actions".encode(), b"New Project"), timeout=3.0):
                 raise AssertionError(
                     "Ctrl+/ did not open the File menu while the tutorial was active; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -7137,10 +7137,15 @@ def main():
 
             # The menu and normal quit path must still be available after the
             # unavailable navigation action.
+            menu_start = len(output)
             os.write(master, b"\x1b[21~")
-            read_for(0.3)
-            if b"Quit" not in output:
-                raise AssertionError("application stopped responding after Previous Position")
+            if not wait_for_screen_fragments(
+                (b"actions", b"Main menu"), menu_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "the menu did not reopen after Previous Position; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"\x1b")
             read_for(0.3)
             os.write(master, b"\x11")
@@ -7558,11 +7563,9 @@ def main():
         # directly.
         menu_start = len(output)
         os.write(master, b"\x1b[21~")  # xterm F10
-        if not wait_for(b"Quit", menu_start, timeout=3.0):
+        if not wait_for_screen_fragments(("File · actions".encode(), b"New Project"), menu_start, timeout=3.0):
             raise AssertionError("F10 menu did not remain responsive")
-        # Ratatui emits cursor moves between spans, so inspect two distinctive
-        # action labels instead of expecting the rendered line contiguously.
-        if b"Recent" not in output or b"Quit" not in output:
+        if not wait_for_screen_fragments((b"Recent Projects", b"Back Up Project"), menu_start, timeout=3.0):
             raise AssertionError(
                 "F10 did not render the direct File menu in the PTY; output tail: "
                 + repr(bytes(output[-2400:]))
