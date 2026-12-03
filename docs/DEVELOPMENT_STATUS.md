@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## Scrivener table boundaries
+
+RTF tables separated by a paragraph or line break are no longer merged into
+one Markdown table. A synthetic importer regression checks both distinct
+headers and the separating blank line; broader cross-format fidelity and
+human acceptance remain open.
+
 ## Unsaved scene snapshots
 
 Named scene snapshots now capture the current open draft without silently

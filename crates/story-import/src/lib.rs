@@ -3834,10 +3834,8 @@ fn rtf_gap_has_visible_text(source: &str) -> bool {
         if bytes[index] == b'\\'
             && let Some((word, end)) = rtf_control_at(bytes, index)
         {
-            // RTF control symbols (escaped punctuation, nonbreaking spaces,
-            // and hex escapes) represent visible characters. Control words
-            // between adjacent rows are formatting instructions.
-            if word.len() == 1 || word == "'" {
+            // Paragraph and line breaks separate tables even without text.
+            if word.len() == 1 || matches!(word.as_str(), "par" | "line") {
                 return true;
             }
             index = end;
@@ -4849,6 +4847,20 @@ This is an addition to the old file.}"#;
         assert!(markdown.contains("Before table."), "{markdown:?}");
         assert!(markdown.contains("After table."), "{markdown:?}");
         assert!(!markdown.contains("\\trowd"), "{markdown:?}");
+    }
+
+    #[test]
+    fn scrivener_rtf_separate_tables_keep_distinct_headers_and_paragraph_break() {
+        let source = r#"{\rtf1\ansi\trowd\cellx2000\pard\intbl First header\cell\row\pard\par\trowd\cellx2000\pard\intbl Second header\cell\row}"#;
+        let (markdown, _, _, _, unsupported_tables) = extract_rtf_markdown_with_assets(source);
+        assert_eq!(unsupported_tables, 0);
+        assert_eq!(markdown.matches("| --- |").count(), 2, "{markdown:?}");
+        let (_, after_first_header) = markdown.split_once("| --- |").unwrap();
+        assert!(after_first_header.starts_with("\n\n"), "{markdown:?}");
+        assert!(
+            markdown.contains("| First header |") && markdown.contains("| Second header |"),
+            "{markdown:?}"
+        );
     }
 
     #[test]
