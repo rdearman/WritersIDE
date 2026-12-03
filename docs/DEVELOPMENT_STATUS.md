@@ -36,6 +36,17 @@ The package has a known first-Save defect for temporary projects: archive
 filtering removes the staging marker that project promotion still expects.
 The intermittent earlier startup failures remain unexplained.
 
+## Alpha UAT 79 package
+
+The isolated release package from commit
+`6be7c12bcdc20e05d87f9c1fb0bdaac80e0ebef4` is checksum-verified at
+`test-builds/alpha-uat-79-6be7c12`; launch with
+`test-builds/alpha-uat-79-6be7c12/run.sh`. Launcher and sample-project PTY
+smokes passed before and after relocation. The packaged terminal also passed
+a synthetic temporary-project creation, first Save and reopen/continue PTY.
+It fixes UAT 78's first-Save defect, but predates the backup privacy warning
+in `926099d`. Human acceptance and the broader Beta backlog remain open.
+
 ## Whole-project copy preservation
 
 Save As, project archives and pre-upgrade rollback copies previously copied
