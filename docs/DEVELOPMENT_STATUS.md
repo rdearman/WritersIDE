@@ -23,8 +23,10 @@ This does not replace a clean full-suite run.
 
 RTF tables separated by a paragraph or line break are no longer merged into
 one Markdown table. A synthetic importer regression checks both distinct
-headers and the separating blank line; broader cross-format fidelity and
-human acceptance remain open.
+headers and the separating blank line. A synthetic Scrivener project also
+retains both tables through import, reopen and Pandoc HTML output, with its
+source unchanged. Broader cross-format fidelity and human acceptance remain
+open.
 
 ## Unsaved scene snapshots
 

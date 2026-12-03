@@ -2,6 +2,76 @@ use sha2::Digest;
 use std::{fs, process::Command};
 
 #[test]
+fn scrivener_separate_rtf_tables_survive_import_reopen_and_html_compile() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("Tables.scriv");
+    let scene_dir = source.join("Files/Data/scene-1");
+    fs::create_dir_all(&scene_dir).unwrap();
+    fs::write(
+        source.join("Tables.scrivx"),
+        r#"<ScrivenerProject Version="2.0"><Binder>
+          <BinderItem UUID="chapter-1" Type="Folder"><Title>Chapter</Title><Children>
+            <BinderItem UUID="scene-1" Type="Text"><Title>Tables</Title><Children/></BinderItem>
+          </Children></BinderItem>
+        </Binder></ScrivenerProject>"#,
+    )
+    .unwrap();
+    let rtf = r#"{\rtf1\ansi\trowd\cellx2000\pard\intbl First header\cell\row\pard\par\trowd\cellx2000\pard\intbl Second header\cell\row}"#;
+    fs::write(scene_dir.join("content.rtf"), rtf).unwrap();
+    let inventory = story_import::inspect_scrivener_project(&source).unwrap();
+    let fingerprint = inventory.source_fingerprint.clone();
+    let mut plan = story_import::ScrivenerImportPlan::proposed(&inventory);
+    let chapter = plan
+        .decisions
+        .iter_mut()
+        .find(|decision| decision.source_document_id == "chapter-1")
+        .unwrap();
+    chapter.destination_kind = story_import::ScrivenerDestinationKind::Chapter;
+    let scene = plan
+        .decisions
+        .iter_mut()
+        .find(|decision| decision.source_document_id == "scene-1")
+        .unwrap();
+    scene.destination_kind = story_import::ScrivenerDestinationKind::Scene;
+    let destination = temp.path().join("Imported");
+    let mut app = story_app::WriterApp::create_project(&destination, "Imported").unwrap();
+    let (_, scenes) = app
+        .import_scrivener_inventory(
+            &inventory,
+            &plan,
+            story_import::ScrivenerImportMode::Editable,
+        )
+        .unwrap();
+    assert_eq!(scenes.len(), 1);
+    drop(app);
+    let reopened = story_app::WriterApp::open_project(&destination).unwrap();
+    let markdown = reopened.load_scene_text(scenes[0]).unwrap().0;
+    assert_eq!(markdown.matches("| --- |").count(), 2, "{markdown:?}");
+    assert!(markdown.contains("| --- |\n\n"), "{markdown:?}");
+    if Command::new("pandoc").arg("--version").output().is_ok() {
+        let html = String::from_utf8(
+            reopened
+                .compile_artifact(story_document::CompileFormat::Html, false)
+                .unwrap()
+                .bytes,
+        )
+        .unwrap();
+        assert_eq!(html.matches("<table").count(), 2, "{html}");
+        assert!(html.contains("First header") && html.contains("Second header"));
+    }
+    assert_eq!(
+        story_import::inspect_scrivener_project(&source)
+            .unwrap()
+            .source_fingerprint,
+        fingerprint
+    );
+    assert_eq!(
+        fs::read_to_string(scene_dir.join("content.rtf")).unwrap(),
+        rtf
+    );
+}
+
+#[test]
 fn synthetic_scrivener_preview_then_atomic_both_mode_import() {
     // This fixture verifies the CLI's staging contract only. It does not
     // establish compatibility with actual Scrivener-produced projects.
