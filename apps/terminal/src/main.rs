@@ -2444,7 +2444,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "file.close-project",
             label: "Close Project",
-            description: "Safely close this project and return to the project start screen",
+            description: "Close this project; previously autosaved manuscript changes remain saved",
             category: "File",
             default_shortcuts: &[],
             mnemonic: None,
@@ -2579,7 +2579,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "file.quit",
             label: "Quit",
-            description: "Leave Writer's IDE; unsaved text offers Save and Quit, Quit Without Saving, or Cancel",
+            description: "Leave Writer's IDE; previously autosaved manuscript changes remain saved",
             category: "File",
             default_shortcuts: &["Ctrl+Q"],
             mnemonic: Some('q'),
@@ -25158,7 +25158,8 @@ impl AppState {
                 "This temporary project has no permanent location. Save Project opens the destination browser."
                     .into()
             } else {
-                "Choose how to leave the current unsaved text".into()
+                "Autosaved manuscript changes remain saved; choose what to do with unsaved text."
+                    .into()
             };
         } else {
             self.quit_requested = true;
@@ -25183,7 +25184,7 @@ impl AppState {
             self.message = if self.temporary_project {
                 "This temporary project will be removed when closed unless you save a permanent copy.".into()
             } else {
-                "Choose whether to save the current manuscript text before closing this project."
+                "Autosaved manuscript changes remain saved; choose what to do with unsaved text."
                     .into()
             };
             return Ok(());
@@ -49321,7 +49322,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if s.editor.has_dirty_buffers() {
             s.mode = Some('q');
             s.prompt = "Save and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into();
-            s.message = "Choose how to leave the current unsaved text".into();
+            s.message =
+                "Autosaved manuscript changes remain saved; choose what to do with unsaved text."
+                    .into();
             return Ok(false);
         }
         return Ok(true);
@@ -60653,6 +60656,20 @@ mod tests {
         );
         assert_eq!(state.mode, Some('q'));
         assert!(state.prompt.contains("Quit Without Saving"));
+        assert!(
+            state
+                .message
+                .contains("Autosaved manuscript changes remain saved")
+        );
+        state.mode = None;
+        state.request_close_project().unwrap();
+        assert_eq!(state.mode, Some('X'));
+        assert!(state.prompt.contains("Close Without Saving"));
+        assert!(
+            state
+                .message
+                .contains("Autosaved manuscript changes remain saved")
+        );
     }
 
     #[test]

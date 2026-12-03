@@ -23,6 +23,12 @@ reported that project changes were saved while leaving the scratch buffer
 dirty. Saving now persists the scratch session before marking it clean, and
 the PTY journey verifies its text after reopening.
 
+Manuscript autosave normally writes after 500 ms idle, or at most two seconds
+of sustained input. Closing or quitting without saving cannot undo manuscript
+changes already autosaved. The close/quit command descriptions and unsaved
+choices now state this; no destructive rollback was introduced. It remains
+unknown which changes were already saved in the human UAT.
+
 ## Alpha UAT 82
 
 The isolated package from `512a73cfe6e6928b1dd640a8689aefd75ec2826d` is at
