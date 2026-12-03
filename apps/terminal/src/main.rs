@@ -430,6 +430,7 @@ enum CustomFieldDefinitionStage {
     Name,
     EnumValues,
     EditChoices,
+    EditDefault,
     ReferenceKind,
     Rename,
 }
@@ -23755,6 +23756,12 @@ impl AppState {
             }
             .into(),
         );
+        if definition.field_type != story_core::FieldType::EntityRefs {
+            lines.push("Set or edit default…".into());
+            if definition.default_value.is_some() {
+                lines.push("Remove default".into());
+            }
+        }
         let options = lines.join(" · ");
         self.help_panel = Some(HelpPanel {
             title: "Edit Custom Metadata Value".into(),
@@ -23790,7 +23797,10 @@ impl AppState {
                     | story_core::FieldType::EntityRefs
             );
         let empty_value_index = is_empty_value.then_some(1);
-        let mut next_index = 1 + usize::from(is_empty_value) + usize::from(!definition.required);
+        let clear_value_index = (!definition.required).then_some(1 + usize::from(is_empty_value));
+        let mut next_index = clear_value_index
+            .map(|index| index + 1)
+            .unwrap_or(1 + usize::from(is_empty_value));
         let choices_index = (definition.field_type == story_core::FieldType::Enum).then(|| {
             let index = next_index;
             next_index += 1;
@@ -23822,6 +23832,30 @@ impl AppState {
             };
             return Ok(());
         }
+        if definition.field_type != story_core::FieldType::EntityRefs && selected == next_index + 2
+        {
+            self.start_scene_custom_field_default_edit(scene_id, definition);
+            return Ok(());
+        }
+        if definition.default_value.is_some()
+            && definition.field_type != story_core::FieldType::EntityRefs
+            && selected == next_index + 3
+        {
+            if let Err(error) = self.app.update_custom_field_default(field_id, None) {
+                self.open_scene_custom_field_actions(scene_id, field_id)?;
+                self.message = format!("Default for {} was not removed: {error}", definition.name);
+                return Ok(());
+            }
+            self.pending_scene_custom_field = None;
+            self.help_panel = None;
+            self.refresh()?;
+            self.select_scene_in_current_outliner(scene_id);
+            self.message = format!(
+                "Removed default for {}; existing scene values were left unchanged",
+                definition.name
+            );
+            return Ok(());
+        }
         if definition.required && selected > 0 {
             self.message = format!("{} is required · value unchanged", definition.name);
             return Ok(());
@@ -23842,13 +23876,43 @@ impl AppState {
             self.message = format!("{} set to an empty value", definition.name);
             return Ok(());
         }
-        self.app.clear_custom_field(scene_id, field_id)?;
-        self.pending_scene_custom_field = None;
-        self.help_panel = None;
-        self.refresh()?;
-        self.select_scene_in_current_outliner(scene_id);
-        self.message = format!("{} value cleared", definition.name);
+        if clear_value_index == Some(selected) {
+            self.app.clear_custom_field(scene_id, field_id)?;
+            self.pending_scene_custom_field = None;
+            self.help_panel = None;
+            self.refresh()?;
+            self.select_scene_in_current_outliner(scene_id);
+            self.message = format!("{} value cleared", definition.name);
+            return Ok(());
+        }
+        self.message = "No custom metadata action selected · value unchanged".into();
         Ok(())
+    }
+
+    fn start_scene_custom_field_default_edit(
+        &mut self,
+        scene_id: SceneId,
+        definition: story_core::CustomFieldDefinition,
+    ) {
+        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
+            scene_id,
+            field_id: Some(definition.id),
+            field_type: Some(definition.field_type),
+            name: Some(definition.name.clone()),
+            enum_values: definition.enum_values.clone(),
+            reference_kind: definition.reference_kind.clone(),
+            stage: CustomFieldDefinitionStage::EditDefault,
+        });
+        self.help_panel = None;
+        self.mode = Some('D');
+        self.prompt =
+            custom_field_prompt_value(self, &definition, definition.default_value.clone());
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = format!(
+            "Set default for {} · Enter saves · Esc cancels; existing scene values stay unchanged",
+            definition.name
+        );
     }
 
     fn start_scene_custom_field_edit(
@@ -24165,6 +24229,52 @@ impl AppState {
                 self.refresh()?;
                 self.select_scene_in_current_outliner(scene_id);
                 self.message = format!("Updated choices for {field_name}");
+            }
+            CustomFieldDefinitionStage::EditDefault => {
+                let (scene_id, field_id) = {
+                    let pending = self
+                        .pending_custom_field_definition
+                        .as_ref()
+                        .ok_or("custom default editor expired")?;
+                    (
+                        pending.scene_id,
+                        pending.field_id.ok_or("custom field identity is missing")?,
+                    )
+                };
+                let definition = self
+                    .app
+                    .list_custom_field_definitions()?
+                    .into_iter()
+                    .find(|definition| definition.id == field_id)
+                    .ok_or("custom metadata field is no longer available")?;
+                let value = match custom_field_value_from_input(self, &definition, input) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.mode = Some('D');
+                        self.prompt = input.to_owned();
+                        self.prompt_cursor = grapheme_count(&self.prompt);
+                        self.prompt_selection_anchor = None;
+                        self.message = format!("Default was not updated: {error}");
+                        return Ok(());
+                    }
+                };
+                if let Err(error) = self.app.update_custom_field_default(field_id, Some(&value)) {
+                    self.mode = Some('D');
+                    self.prompt = input.to_owned();
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.prompt_selection_anchor = None;
+                    self.message = format!("Default was not updated: {error}");
+                    return Ok(());
+                }
+                self.pending_custom_field_definition = None;
+                self.mode = None;
+                self.prompt.clear();
+                self.refresh()?;
+                self.select_scene_in_current_outliner(scene_id);
+                self.message = format!(
+                    "Updated default for {}; existing scene values were left unchanged",
+                    definition.name
+                );
             }
             CustomFieldDefinitionStage::ReferenceKind => {
                 self.mode = None;
@@ -47687,17 +47797,26 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if s.mode == Some('D') && k.code == KeyCode::Esc {
-            let renaming = s
+            let stage = s
                 .pending_custom_field_definition
                 .as_ref()
-                .is_some_and(|pending| pending.stage == CustomFieldDefinitionStage::Rename);
+                .map(|pending| pending.stage);
             s.mode = None;
             s.prompt.clear();
             s.pending_custom_field_definition = None;
-            s.message = if renaming {
-                "Custom field rename cancelled · unchanged".into()
-            } else {
-                "Custom metadata field creation cancelled · unchanged".into()
+            s.pending_scene_custom_field = None;
+            s.help_panel = None;
+            s.message = match stage {
+                Some(CustomFieldDefinitionStage::Rename) => {
+                    "Custom field rename cancelled · unchanged".into()
+                }
+                Some(CustomFieldDefinitionStage::EditChoices) => {
+                    "Choice editing cancelled · unchanged".into()
+                }
+                Some(CustomFieldDefinitionStage::EditDefault) => {
+                    "Default editing cancelled · unchanged".into()
+                }
+                _ => "Custom metadata field creation cancelled · unchanged".into(),
             };
             return Ok(false);
         }

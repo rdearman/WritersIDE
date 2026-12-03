@@ -1735,6 +1735,10 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
     );
     assert!(choice_field.required);
     assert_eq!(
+        choice_field.default_value,
+        Some(story_core::FieldValue::Enum("Resolution".into()))
+    );
+    assert_eq!(
         reopened
             .scene_custom_field_values(scene)
             .unwrap()

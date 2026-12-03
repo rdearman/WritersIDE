@@ -6612,6 +6612,13 @@ impl WriterApp {
     pub fn update_custom_field_required(&mut self, field: FieldId, required: bool) -> Result<()> {
         Ok(self.store.update_custom_field_required(field, required)?)
     }
+    pub fn update_custom_field_default(
+        &mut self,
+        field: FieldId,
+        default: Option<&FieldValue>,
+    ) -> Result<()> {
+        Ok(self.store.update_custom_field_default(field, default)?)
+    }
     pub fn update_custom_field_enum_values(
         &mut self,
         field: FieldId,

@@ -11978,6 +11978,79 @@ impl ProjectStore {
         transaction.commit()?;
         Ok(())
     }
+    pub fn update_custom_field_default(
+        &mut self,
+        field: FieldId,
+        default: Option<&FieldValue>,
+    ) -> Result<()> {
+        let transaction = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (name, raw_type, enum_values, reference_kind): (
+            String,
+            String,
+            String,
+            Option<String>,
+        ) = transaction
+            .query_row(
+                "SELECT name,field_type,enum_values,reference_kind
+                 FROM custom_field_definition WHERE id=?1",
+                [field.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        let definition = CustomFieldDefinition {
+            id: field,
+            name,
+            field_type: parse_field_type(&raw_type)?,
+            required: false,
+            default_value: None,
+            enum_values: enum_values.lines().map(str::to_owned).collect(),
+            reference_kind,
+        };
+        if let Some(value) = default {
+            if definition.field_type == FieldType::EntityRefs {
+                return Err(StorageError::Invalid(
+                    "multiple entity references do not support scalar defaults".into(),
+                ));
+            }
+            definition
+                .validate(value)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            if let (Some(kind), FieldValue::EntityRef(target)) =
+                (definition.reference_kind.as_deref(), value)
+            {
+                validate_entity_ref(&transaction, Some(kind), target)?;
+            }
+        }
+        let (default_text, default_integer, default_decimal, default_boolean) = match default {
+            Some(
+                FieldValue::Text(value)
+                | FieldValue::DateTime(value)
+                | FieldValue::Enum(value)
+                | FieldValue::EntityRef(value),
+            ) => (Some(value.as_str()), None, None, None),
+            Some(FieldValue::Integer(value)) => (None, Some(*value), None, None),
+            Some(FieldValue::Decimal(value)) => (None, None, Some(value.as_str()), None),
+            Some(FieldValue::Boolean(value)) => (None, None, None, Some(*value)),
+            Some(FieldValue::EntityRefs(_)) | None => (None, None, None, None),
+        };
+        transaction.execute(
+            "UPDATE custom_field_definition
+             SET default_text=?1,default_integer=?2,default_decimal=?3,default_boolean=?4
+             WHERE id=?5",
+            params![
+                default_text,
+                default_integer,
+                default_decimal,
+                default_boolean,
+                field.to_string()
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
     pub fn update_custom_field_enum_values(
         &mut self,
         field: FieldId,
@@ -16157,6 +16230,76 @@ mod tests {
                 .unwrap()
                 .1,
             Some(FieldValue::Text("Reviewed".into()))
+        );
+    }
+
+    #[test]
+    fn custom_field_defaults_can_change_or_be_removed_without_rewriting_scene_values() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Default Metadata");
+        let mut store = ProjectStore::create(&project, "Default Metadata").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Status".into(),
+                field_type: FieldType::Enum,
+                required: false,
+                default_value: Some(FieldValue::Enum("Draft".into())),
+                enum_values: vec!["Draft".into(), "Final".into(), "Revision".into()],
+                reference_kind: None,
+            })
+            .unwrap();
+        store
+            .set_custom_field(scene, field, &FieldValue::Enum("Final".into()))
+            .unwrap();
+
+        assert!(
+            store
+                .update_custom_field_default(field, Some(&FieldValue::Enum("Unknown".into())))
+                .is_err()
+        );
+        store
+            .update_custom_field_default(field, Some(&FieldValue::Enum("Revision".into())))
+            .unwrap();
+        assert!(
+            store
+                .update_custom_field_default(field, Some(&FieldValue::Text("wrong type".into())))
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1,
+            Some(FieldValue::Enum("Final".into()))
+        );
+        store.update_custom_field_default(field, None).unwrap();
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        let definition = reopened
+            .list_custom_field_definitions()
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .unwrap();
+        assert_eq!(definition.default_value, None);
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1,
+            Some(FieldValue::Enum("Final".into()))
         );
     }
 

@@ -141,7 +141,7 @@ value-actions menu. The update is transactional, retains the field identity,
 rejects duplicate/blank options, and prevents removal of choices used by scene
 values or the field default. Storage tests verify rejected updates are atomic;
 the Outline PTY exercises editing, rejection of a used choice, preservation of
-the current value, and reopen persistence. All 116 storage tests and 82
+the current value, and reopen persistence. All 117 storage tests and 82
 application-service tests passed; the focused metadata unit test and production
 PTY passed after the final input-validation refinement. Workspace
 warnings-denied Clippy, formatting and diff checks also passed.
@@ -151,7 +151,11 @@ the constraint is atomic and refuses to proceed when any existing scene lacks
 both a value and a default; storage regression covers rejection, successful
 change after values are supplied, default-backed enablement, and persistence.
 The production Outline PTY enables the requirement and verifies it after
-reopening.
+reopening. Default values can also be edited or removed with type/enum/entity
+validation; existing scene values are deliberately preserved. Storage tests
+cover invalid defaults, removal and reopen behavior, while the production PTY
+changes a choice default and verifies both the new default and original scene
+value after reopening.
 
 The most recent complete terminal suite passed 510 unit tests, 3 author
 workflows, and 101 production PTYs; 1 protected-corpus PTY was ignored because
@@ -160,7 +164,7 @@ increments; focused production PTYs passed after each. Human UAT remains
 pending.
 
 This is a partial #68 implementation, not completion: editing field
-definitions (default-value editing and recoverable field deletion; choice
+definitions (recoverable field deletion; choice
 editing now supports additions/removal of unused options, while used/default
 options are protected, and requiredness can be safely toggled), character arc
 associations, chronology, a dedicated
