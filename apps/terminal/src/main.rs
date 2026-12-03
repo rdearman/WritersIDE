@@ -58292,6 +58292,38 @@ mod tests {
     }
 
     #[test]
+    fn terminal_query_command_filters_datetime_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let mut project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = project.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = project.create_scene(chapter, "Scene", 0).unwrap();
+        let field = story_core::FieldId::new();
+        project
+            .define_custom_field(&story_core::CustomFieldDefinition {
+                id: field,
+                name: "Deadline".into(),
+                field_type: story_core::FieldType::DateTime,
+                required: false,
+                default_value: None,
+                enum_values: vec![],
+                reference_kind: None,
+            })
+            .unwrap();
+        project
+            .set_custom_field(
+                scene,
+                field,
+                &story_core::FieldValue::DateTime("2026-11-20T13:45:00Z".into()),
+            )
+            .unwrap();
+        let mut state = AppState::new(project, default_bindings());
+        state.prompt = format!("query-save deadlines meta-text={field}:2026-11");
+        state.command().unwrap();
+        let query = state.app.list_saved_queries().unwrap()[0].id;
+        assert_eq!(state.app.run_scene_query(query).unwrap(), vec![scene]);
+    }
+
+    #[test]
     fn terminal_palette_compiles_markdown_and_source_map_without_external_tools() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");

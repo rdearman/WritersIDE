@@ -194,6 +194,10 @@ of a new scene with its default, and persistence. Defining a required field
 without a default is also rejected, including via project templates. Definition
 and default values now commit together, with an injected-failure rollback test
 and reference-default identity checks.
+Saved-query text filters now recognize the actual stored datetime field type;
+storage and terminal command-dispatch regressions cover matching and reopening.
+The existing command still exposes field identifiers rather than the approved
+author-friendly query builder, which remains outstanding under #15.
 The production Outline PTY enables the requirement and verifies it after
 reopening. Default values can also be edited or removed with type/enum/entity
 validation; existing scene values are deliberately preserved. Storage tests

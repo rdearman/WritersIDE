@@ -218,7 +218,7 @@ fn validate_custom_metadata_filter(conn: &Connection, filter: &SceneQueryFilter)
         let compatible = match expected {
             "text" => matches!(
                 field_type.as_str(),
-                "text" | "long_text" | "enum" | "date_time"
+                "text" | "long_text" | "enum" | "datetime"
             ),
             "integer" | "decimal" => field_type == expected,
             _ => false,
@@ -403,7 +403,7 @@ fn compile_query_expression(
                 }
                 let pattern = format!("%{}%", text.replace('%', "\\%").replace('_', "\\_"));
                 values.extend([field_id.to_string(), pattern]);
-                "EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type IN('text','long_text','enum','date_time') AND cv.text_value LIKE ? ESCAPE '\\')".into()
+                "EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type IN('text','long_text','enum','datetime') AND cv.text_value LIKE ? ESCAPE '\\')".into()
             }
             SceneQueryFilter::CustomMetadataNumberCompare { field_id, comparison, value } => {
                 let operator = comparison.sql_operator();
@@ -16568,6 +16568,51 @@ mod tests {
                 .1,
             Some(FieldValue::Enum("Final".into()))
         );
+    }
+
+    #[test]
+    fn saved_custom_metadata_text_queries_include_datetime_fields_after_reopen() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Queries");
+        let mut store = ProjectStore::create(&project, "Queries").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Deadline".into(),
+                field_type: FieldType::DateTime,
+                required: false,
+                default_value: None,
+                enum_values: vec![],
+                reference_kind: None,
+            })
+            .unwrap();
+        store
+            .set_custom_field(
+                scene,
+                field,
+                &FieldValue::DateTime("2026-11-20T13:45:00Z".into()),
+            )
+            .unwrap();
+        let query = SavedSceneQuery {
+            id: QueryId::new(),
+            name: "November deadlines".into(),
+            description: String::new(),
+            filters: vec![SceneQueryFilter::CustomMetadataTextContains {
+                field_id: field,
+                text: "2026-11".into(),
+            }],
+        };
+        store.save_scene_query(&query).unwrap();
+        assert_eq!(store.run_scene_query(query.id).unwrap(), vec![scene]);
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(reopened.run_scene_query(query.id).unwrap(), vec![scene]);
     }
 
     #[test]
