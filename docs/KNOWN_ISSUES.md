@@ -5,6 +5,33 @@ change to scope. “Automated evidence” is not author acceptance; #44 and othe
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
 
+## Alpha 86 corrective status
+
+The latest corrective implementation and evidence are in
+[`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md#alpha-86-corrective-cycle).
+The historical checkpoints below do not supersede it. Ctrl+Backslash pane
+navigation is human-accepted; the wider pane architecture and Beta 1 gates
+remain open.
+
+| Finding | Corrective state / remaining acceptance |
+|---|---|
+| Project autosave/Save failed because unrelated scratch buffers were counted as failures | Project-owned persistence and scratch file saving are separated; project-wide Save includes hidden manuscript buffers and metadata. Human Save/Close/switch UAT pending. |
+| Recovery destroyed the ability to discard since explicit Save | Immutable explicit-save baseline is separate from working state/recovery; journaled Discard restores it. Migration cannot recreate a pre-upgrade baseline that was never captured. |
+| Severe imported-Outline degradation and mouse redraw load | Bulk placement metadata, bounded revision-keyed presentation cache, and bounded adjacent motion/resize coalescing replace repeated per-render file loads. Final representative local PTY navigation p95 is 10.1 ms normally / 10.2 ms with debug, versus 1283.6 ms in Alpha 86; editing p95 is 22.6/20.8 ms. Durable whole-project Save measured 213/218 ms; sustained human SSH UAT pending. |
+| Consecutive/trailing newlines made the caret jump | Editable semantic source mapping preserves empty rows; wrapped scroll/caret coordinates are consistent. Exact-byte, shared-view and reopen regression coverage; human UAT pending. |
+| Scratch Save did not ask for a filename or create a file | First Buffer Save selects a destination, rejects existing files, preserves identity/history/views; recovery is not explicit Save. Human lifecycle UAT pending. |
+| Advertised Outline insertion shortcuts failed in non-primary panes | Standard Insert decoding and contextual registry dispatch corrected without rewriting structural insertion. Production event-loop tree/reopen coverage; human UAT pending. |
+| Spelling findings were not a usable interactive review | Current/branch/manuscript scope, selectable findings and suggestions, linked navigation, replace/ignore/dictionary actions, review-focus preservation and project Save. Human #33 acceptance pending. |
+| Buffer management buried in View/Navigate; contextual help returned | Permanent Buffer menu; common contextual-help preference respected. Human discoverability/verbosity UAT pending. |
+| Diagnostics repeated stale durations and obscured project failures | Fresh operation/render samples, typed error metadata, affected opaque identities, periodic memory/cache/queue statistics and shutdown entry/completion. Session logs remain private; human UAT pending. |
+
+External file conflicts and unavailable/unsafe recovery storage deliberately
+block destructive Discard. Resolve them before retrying; an error is not
+reported as a successful save or discard. Scratch recovery is not a named
+file save and does not advance the explicit project baseline. The optional
+protected import-to-publication corpus gate and wider v1.0 requirements remain
+open; this corrective cycle does not constitute Beta 1 acceptance.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

@@ -1,5 +1,115 @@
 # Writer's IDE Development Status
 
+## Alpha 86 corrective cycle
+
+This section supersedes the historical Alpha 82 save/navigation descriptions
+below. The Ctrl+Backslash pane-navigation correction (`b63bb21`) is already
+human-accepted over Windows PowerShell SSH; its bindings and regression tests
+remain unchanged. Wider #79, #33, #44, #55, #76 and #77 acceptance gates remain
+open.
+
+The retained Alpha 86 diagnostic session was inspected before corrective
+changes. Forty autosaves failed despite successful manuscript writes and
+session/database commits. Save All treated unrelated dirty scratch buffers
+as failures, while scratch Save wrongly treated a recovery checkpoint as an
+explicit file save. Consequently the focused document could correctly be
+clean while the project operation failed. Historical logs withheld the
+individual failure payloads, so their exact buffer/error mapping cannot be
+reconstructed retrospectively.
+
+The severe Outline slowdown was reproduced on an isolated private copy of the
+retained imported project (66 scenes and four direct-prose documents).
+Rendering repeatedly queried every chapter/scene combination; `get_scene`
+read manuscript files and recounted words. Mouse-motion input triggered more
+full redraws. Alpha 86 production PTY navigation measured median/p95/max
+830.5/1283.6/1347.5 ms (24 samples). The corrected optimized binary measured
+8.3/10.1/20.3 ms without diagnostics and 8.9/10.2/10.5 ms with diagnostics
+(25 navigation samples each, final corrective code `c665223`). Editing the
+largest scene in that imported project (7,585 bytes) measured median/p95/max
+11.6/22.6/35.3 ms normally and 11.9/20.8/40.9 ms with diagnostics (40
+synthetic character insertions per isolated copy). The exact saved insertion
+and otherwise unchanged manuscript bytes were verified. A 500-event motion
+burst preserved the following navigation key. Explicit durable project Save
+took 213/218 ms normally/debug; subsequent unchanged Save took 75/71 ms.
+Orderly exit took 15/24 ms. These are local
+input-read-to-render measurements, not SSH latency or sustained human UAT.
+No evidence established memory exhaustion, database failure or deadlock.
+
+Explicit project saves now publish checksummed immutable database/file
+baselines independently of canonical working state and recovery checkpoints
+(`90732fa`, subsequently refined). Discard uses the existing journaled restore
+transaction, including structural records, metadata, entities, configuration
+and document contents. Unchanged immutable files can be shared between
+generations; writable manuscript files are never linked to a baseline.
+Generation retention is bounded, unchanged saves avoid redundant copying,
+and SQLite backup steps no longer deliberately sleep in the UI operation.
+Assembly buffers participate in project Save and Discard. Saving retains their
+stable draft identity and updates scene views without adding unchanged undo
+steps or attributing hidden-document edits to an unrelated pane. Assembly
+draft files are included in the explicit baseline; Discard also reloads or
+removes their loaded buffers.
+The initial migration adopts the existing persisted working state: it cannot
+reconstruct an Alpha 86-era explicit Save for which no baseline was recorded.
+
+File > Save Project and Buffer > Save Buffer are distinct. Unnamed scratch
+buffers do not block project persistence or become falsely clean. Their first
+Buffer Save asks for a destination, refuses existing files, and preserves
+identity, views and undo history. Recovery retains hidden scratch/named
+buffers and edited assembly drafts. Project Discard restores project-owned
+data; transient scratch text remains recoverable while that project is
+retained. Discarding a temporary project removes its temporary recovery data.
+Genuine external manuscript changes or an unusable recovery directory block
+unsafe restoration instead of overwriting external data or pretending that
+Discard succeeded; resolve the conflict/storage problem before retrying.
+
+Editable semantic projection now retains consecutive/trailing empty rows
+without changing manuscript bytes or publication projection (`7cfaa73`).
+Scrolling and caret rendering use wrapped visual rows. Outline Insert,
+Shift+Insert and Ctrl+Shift+Insert use the same registered insertion handlers
+as menus, including non-primary panes. The permanent Buffer menu owns buffer
+lifecycle commands. Contextual-help preference suppresses routine menu help
+and greyed-command explanations. Interactive spelling defaults to the current
+document, supports explicit branch/manuscript scope, selectable findings,
+linked highlighting, suggestions, replacement, ignore and dictionary actions,
+and keeps review focus during correction and Save.
+
+Recovery no longer overwrites a just-completed command's confirmation or
+claims an explicit Save occurred. Production regression journeys now choose
+Save explicitly on exit, rather than relying on the superseded assumption
+that autosave permanently committed structural/metadata changes. Menus are
+selected by their rendered category, not indices predating the Buffer menu.
+The external-conflict journey verifies blocked Discard, Cancel, explicit
+version adoption and exit without overwriting the external version.
+
+Diagnostics still use one shell sidebar/event stream. They now distinguish
+project failure from focused-buffer dirty state, record opaque affected
+identities and controlled filesystem/SQLite failure metadata, sample RSS,
+peak RSS, buffer/cache statistics and queue pressure, and record fresh render
+samples and shutdown operations rather than recycled timing snapshots.
+Individual buffer writes record opaque identity at entry as well as
+completion, so an interrupted write can be distinguished from a completed one.
+Private logs and the profiling corpus are not release inputs.
+
+The final offline workspace run passed 1,098 tests: this includes 541 terminal
+unit tests, three author-workflow tests and all 109 active production PTYs.
+One opt-in protected import/publication corpus gate remains ignored, not
+accepted. Warnings-denied all-target workspace Clippy and formatting checks
+passed. Diagnostics-on/off performance runs used the optimized terminal
+executable; packaged startup/navigation/relocation checks remain a separate
+delivery gate. One earlier parallel application relocation test reported a
+busy writer lock; its isolated rerun, serial application suite and final
+parallel workspace run passed. Its transient cause was not established.
+
+Corrective commits: explicit baselines `90732fa`, editable empty-row projection
+`7cfaa73`, retained assembly/history and generation refinements `4325c55`, and
+terminal authoring/persistence/performance/diagnostic integration `c665223`.
+Alpha 87 package identity and launch details will be recorded after isolated
+packaging succeeds. The published bundle must not be overwritten or reused
+for subsequent development tests; later work uses separate disposable copies
+and sequential packages. Human acceptance of these corrective changes is
+pending, including sustained Windows PowerShell SSH use, Save/Discard/Cancel,
+scratch lifecycle, caret/selection, Outline insertion and proofreading.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
