@@ -92,12 +92,15 @@ if [[ -z "$DEFAULT_PROJECT" || ! -f "$DEFAULT_PROJECT/project.toml" ]]; then
   echo "No generated sample project is available for the startup chooser" >&2
   exit 1
 fi
+seed_recent_project() {
 python3 - "$BUNDLE_STAGE/preferences/config/writers-ide/recent-projects.json" "$DEFAULT_PROJECT" <<'PY'
 import json, pathlib, sys
 destination = pathlib.Path(sys.argv[1])
 destination.parent.mkdir(parents=True, exist_ok=True)
-destination.write_text(json.dumps({"version": 1, "paths": [str(pathlib.Path(sys.argv[2]).resolve())]}, indent=2) + "\n", encoding="utf-8")
+destination.write_text(json.dumps({"version": 1, "paths": [pathlib.Path(sys.argv[2]).name]}, indent=2) + "\n", encoding="utf-8")
 PY
+}
+seed_recent_project
 
 cat > "$BUNDLE_STAGE/run.sh" <<'EOF'
 #!/bin/sh
@@ -165,6 +168,11 @@ PY
 )
 
 python3 "$WORK/source/tools/smoke_uat_bundle.py" "$BUNDLE_STAGE"
+seed_recent_project
+mv -- "$BUNDLE_STAGE" "$STAGING/relocated-bundle"
+BUNDLE_STAGE="$STAGING/relocated-bundle"
+python3 "$WORK/source/tools/smoke_uat_bundle.py" "$BUNDLE_STAGE"
+seed_recent_project
 (
   cd "$BUNDLE_STAGE"
   sha256sum --check --quiet SHA256SUMS

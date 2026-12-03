@@ -12,6 +12,16 @@ private fixture was unavailable. Warnings-denied terminal Clippy, formatting,
 and `git diff --check` passed. Human UAT and the remaining #79 architecture
 work remain open.
 
+## UAT packaging relocation correction
+
+The previous packager seeded Resume Last Project with the staging directory's
+absolute path. That path disappeared on atomic promotion, so its pre-promotion
+smoke did not prove the published bundle could resume its sample. The packager
+now seeds a sample path relative to the launcher's project directory, smokes
+the bundle again after moving it to a different staging path, and resets the
+seed after the smoke before final promotion. Existing UAT bundles are not
+modified. A fresh package and human acceptance remain required.
+
 ## Alpha UAT 77 package
 
 The isolated offline release package was built from commit
