@@ -1,13 +1,15 @@
 # Writer's IDE Development Status
 
-## UAT 82 packaging attempt
+## Alpha UAT 82
 
-The isolated package attempt at `7c0ef7f` passed the release build, fresh
-sample database checks, launcher and first startup/exit smoke, but the
-post-relocation startup smoke did not exit after Ctrl+Q. No UAT 82 bundle was
-published. This occurred while the serial workspace suite was also running;
-the cause is unconfirmed and must be investigated before calling a candidate
-ready.
+The isolated package from `512a73cfe6e6928b1dd640a8689aefd75ec2826d` is at
+`test-builds/alpha-uat-82-512a73c/run.sh`. It includes changes since UAT 81,
+including shared semantic pane rendering, unsaved scene snapshots and the RTF
+table boundary fix. The release build, sample database checks, checksums and
+launcher/startup/exit smokes before and after relocation passed. The first
+packaging attempt at `7c0ef7f` failed its post-relocation exit smoke while
+the serial workspace suite was running; its cause remains unconfirmed despite
+the successful retry. Human acceptance and release blockers remain open.
 
 ## Scrivener table boundaries
 
