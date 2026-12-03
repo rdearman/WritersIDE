@@ -64,6 +64,9 @@ Scheduled backups and the other #70
 lifecycle requirements remain open. Archives currently include Git history
 and arbitrary regular project files, which may contain secrets; a safe,
 author-visible exclusion policy is still required before automated backups.
+The manual backup browser now warns that all project files and Git history
+are included and that backups should be kept private; its production PTY
+checks the warning and restores the resulting archive.
 
 ## Alpha UAT 77 package
 

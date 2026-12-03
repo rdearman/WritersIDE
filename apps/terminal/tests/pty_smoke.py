@@ -2725,9 +2725,10 @@ def main():
             select_visible_menu_item("Back Up Project")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Back Up Project", b"Choose a separate destination"), start, timeout=3.0
+                (b"Back Up Project", b"Choose a separate destination",
+                 b"Includes all project files and Git history"), start, timeout=3.0
             ):
-                raise AssertionError("Back Up Project did not open the destination browser")
+                raise AssertionError("Back Up Project did not show the destination and privacy warning")
             os.write(master, b"\r")  # The archive filename/action control is focused on entry.
             if not wait_for_screen_fragments(
                 (b"Project backup archive created at",), start, timeout=8.0

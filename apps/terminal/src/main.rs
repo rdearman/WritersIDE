@@ -42826,7 +42826,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     } else if browser.purpose == FileBrowserPurpose::BackupProjectArchive {
         (
             "Enter Create Backup Archive · Alt+N New Folder · Esc Cancel",
-            "Choose a new archive filename in a separate folder; existing files are not replaced",
+            "Includes all project files and Git history; keep backups private",
         )
     } else {
         (
