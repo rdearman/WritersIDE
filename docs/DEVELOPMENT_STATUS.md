@@ -26,7 +26,13 @@ reproductions have both passed and failed at the same staging location.
 On failure, the chooser recorded the Enter action but did not complete the
 project switch within 15 seconds. A separate synthetic project creation was
 observed waiting on filesystem journal I/O; whether that caused the smoke
-failures is unconfirmed. A fresh package and human acceptance remain required.
+failures is unconfirmed. A subsequent isolated build from commit
+`300d428983dc8a0e04e5b3fce0e6d20c43025b07` passed both pre- and
+post-relocation launcher and production PTY smokes and checksum verification.
+It is available at `test-builds/alpha-uat-78-300d428`; launch with
+`test-builds/alpha-uat-78-300d428/run.sh`. It includes the overnight backup,
+metadata and saved-query improvements; human acceptance remains outstanding.
+The intermittent earlier startup failures remain unexplained.
 
 ## Whole-project copy preservation
 
