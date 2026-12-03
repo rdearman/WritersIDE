@@ -190,7 +190,10 @@ project invalid and prevent backups. A required field's default cannot be
 removed until the field is made optional. Multiple-reference defaults are not
 yet supported, so those fields cannot yet be made required through this
 workflow. Storage regression covers rejection, successful enablement, creation
-of a new scene with its default, and persistence.
+of a new scene with its default, and persistence. Defining a required field
+without a default is also rejected, including via project templates. Definition
+and default values now commit together, with an injected-failure rollback test
+and reference-default identity checks.
 The production Outline PTY enables the requirement and verifies it after
 reopening. Default values can also be edited or removed with type/enum/entity
 validation; existing scene values are deliberately preserved. Storage tests

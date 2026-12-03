@@ -11814,6 +11814,11 @@ impl ProjectStore {
         Ok(())
     }
     pub fn define_custom_field(&mut self, def: &CustomFieldDefinition) -> Result<()> {
+        if def.required && def.default_value.is_none() {
+            return Err(StorageError::Invalid(
+                "required fields need a default for new scenes".into(),
+            ));
+        }
         if def.field_type == FieldType::Enum
             && (def.enum_values.is_empty() || def.enum_values.iter().any(|v| v.contains('\n')))
         {
@@ -11858,20 +11863,42 @@ impl ProjectStore {
         {
             validate_entity_ref(&self.conn, Some(kind), target)?;
         }
-        self.conn.execute("INSERT INTO custom_field_definition(id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![def.id.to_string(),def.name,field_type(def.field_type),def.required,dt,di,dd,db,enum_values,def.reference_kind])?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO custom_field_definition(id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![def.id.to_string(),def.name,field_type(def.field_type),def.required,dt,di,dd,db,enum_values,def.reference_kind])?;
         if let Some(default) = def.default_value.as_ref() {
-            let scenes: Vec<String> = {
-                let mut q = self.conn.prepare("SELECT id FROM scene")?;
-                q.query_map([], |r| r.get(0))?
-                    .collect::<std::result::Result<_, _>>()?
+            let (text, entity_ref) = match default {
+                FieldValue::EntityRef(value) => (None, Some(value.as_str())),
+                _ => (dt, None),
             };
-            for id in scenes {
-                let sid = SceneId(
-                    Uuid::parse_str(&id).map_err(|e| StorageError::Invalid(e.to_string()))?,
-                );
-                self.set_custom_field(sid, def.id, default)?;
+            tx.execute(
+                "INSERT INTO custom_field_value(scene_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref)
+                 SELECT id,?1,?2,?3,?4,?5,?6 FROM scene",
+                params![def.id.to_string(), text, di, dd, db, entity_ref],
+            )?;
+            if let FieldValue::EntityRef(target) = default {
+                let scenes: Vec<String> = {
+                    let mut q = tx.prepare("SELECT id FROM scene")?;
+                    q.query_map([], |r| r.get(0))?
+                        .collect::<std::result::Result<_, _>>()?
+                };
+                for id in scenes {
+                    let scene = SceneId(
+                        Uuid::parse_str(&id).map_err(|e| StorageError::Invalid(e.to_string()))?,
+                    );
+                    insert_ref(
+                        &tx,
+                        scene,
+                        def.id,
+                        0,
+                        def.reference_kind.as_deref().unwrap(),
+                        target,
+                    )?;
+                }
             }
         }
+        tx.commit()?;
         Ok(())
     }
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
@@ -16177,7 +16204,7 @@ mod tests {
                 name: "Required".into(),
                 field_type: FieldType::Text,
                 required: true,
-                default_value: None,
+                default_value: Some(FieldValue::Text("initial".into())),
                 enum_values: Vec::new(),
                 reference_kind: None,
             })
@@ -16403,6 +16430,74 @@ mod tests {
                 .1,
             Some(FieldValue::Text("Reviewed".into()))
         );
+    }
+
+    #[test]
+    fn custom_field_definition_and_reference_defaults_are_atomic() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Metadata");
+        let mut store = ProjectStore::create(&project, "Metadata").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let character = CharacterId::new();
+        store.add_character(character, "Mara").unwrap();
+        let field = FieldId::new();
+        let definition = CustomFieldDefinition {
+            id: field,
+            name: "Assigned character".into(),
+            field_type: FieldType::EntityRef,
+            required: true,
+            default_value: Some(FieldValue::EntityRef(character.to_string())),
+            enum_values: Vec::new(),
+            reference_kind: Some("character".into()),
+        };
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER reject_test_default BEFORE INSERT ON custom_field_value
+             WHEN NEW.scene_id IN (SELECT id FROM scene WHERE title='Second')
+             BEGIN SELECT RAISE(ABORT, 'injected default failure'); END;",
+            )
+            .unwrap();
+        assert!(store.define_custom_field(&definition).is_err());
+        assert!(store.list_custom_field_definitions().unwrap().is_empty());
+        let values: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM custom_field_value WHERE field_id=?1",
+                [field.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(values, 0);
+        store
+            .conn
+            .execute_batch("DROP TRIGGER reject_test_default")
+            .unwrap();
+        store.define_custom_field(&definition).unwrap();
+        let third = store.create_scene(chapter, 2, "Third").unwrap();
+        store.validate().unwrap();
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        for scene in [first, second, third] {
+            assert_eq!(
+                reopened.scene_custom_field_values(scene).unwrap()[0].1,
+                Some(FieldValue::EntityRef(character.to_string()))
+            );
+        }
+        let links: i64 = reopened
+            .conn
+            .query_row(
+                "SELECT count(*) FROM custom_field_entity_ref WHERE field_id=?1",
+                [field.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(links, 3);
     }
 
     #[test]
@@ -19078,7 +19173,7 @@ mod tests {
             .unwrap();
         assert_eq!(sum, 10000);
         let f = FieldId::new();
-        let def = CustomFieldDefinition {
+        let mut def = CustomFieldDefinition {
             id: f,
             name: "Threat Level".into(),
             field_type: FieldType::Enum,
@@ -19087,8 +19182,11 @@ mod tests {
             enum_values: vec!["low".into(), "high".into()],
             reference_kind: None,
         };
+        assert!(s.define_custom_field(&def).is_err());
+        assert!(s.list_custom_field_definitions().unwrap().is_empty());
+        def.default_value = Some(FieldValue::Enum("low".into()));
         s.define_custom_field(&def).unwrap();
-        assert!(s.validate().is_err());
+        s.validate().unwrap();
         assert!(
             s.set_custom_field(sc, f, &FieldValue::Enum("medium".into()))
                 .is_err()
