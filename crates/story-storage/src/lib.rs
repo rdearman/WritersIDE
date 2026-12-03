@@ -2247,21 +2247,11 @@ impl ProjectStore {
     }
     pub fn backup_to(&mut self, destination: impl AsRef<Path>) -> Result<()> {
         let destination = destination.as_ref();
-        if destination.exists() {
-            return Err(StorageError::Invalid(
-                "backup destination already exists".into(),
-            ));
-        }
-        if destination.starts_with(&self.root) || self.root.starts_with(destination) {
-            return Err(StorageError::Invalid(
-                "backup must be outside the project directory".into(),
-            ));
-        }
+        prepare_backup_destination(&self.root, destination)?;
         self.validate()?;
         let parent = destination.parent().ok_or_else(|| {
             StorageError::Invalid("backup destination needs a parent directory".into())
         })?;
-        fs::create_dir_all(parent)?;
         let name = destination
             .file_name()
             .ok_or_else(|| StorageError::Invalid("invalid backup destination".into()))?
@@ -2301,21 +2291,11 @@ impl ProjectStore {
 
     pub fn backup_archive_to(&mut self, destination: impl AsRef<Path>) -> Result<()> {
         let destination = destination.as_ref();
-        if destination.exists() {
-            return Err(StorageError::Invalid(
-                "backup archive destination already exists".into(),
-            ));
-        }
-        if destination.starts_with(&self.root) || self.root.starts_with(destination) {
-            return Err(StorageError::Invalid(
-                "backup archive must be outside the project directory".into(),
-            ));
-        }
+        prepare_backup_destination(&self.root, destination)?;
         self.validate()?;
         let parent = destination.parent().ok_or_else(|| {
             StorageError::Invalid("backup archive needs a parent directory".into())
         })?;
-        fs::create_dir_all(parent)?;
         let stage = parent.join(format!(".writers-ide-backup-{}", Uuid::new_v4()));
         fs::create_dir(&stage)?;
         let result = (|| -> Result<()> {
@@ -13614,6 +13594,32 @@ fn copy_synced(source: &Path, destination: &Path) -> Result<()> {
     write_synced(destination, &bytes)?;
     Ok(())
 }
+fn prepare_backup_destination(root: &Path, destination: &Path) -> Result<()> {
+    if destination.file_name().is_none() {
+        return Err(StorageError::Invalid("invalid backup destination".into()));
+    }
+    match fs::symlink_metadata(destination) {
+        Ok(_) => {
+            return Err(StorageError::Invalid(
+                "backup destination already exists".into(),
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let parent = destination.parent().ok_or_else(|| {
+        StorageError::Invalid("backup destination needs a parent directory".into())
+    })?;
+    fs::create_dir_all(parent)?;
+    let root = root.canonicalize()?;
+    let parent = parent.canonicalize()?;
+    if parent.starts_with(root) {
+        return Err(StorageError::Invalid(
+            "backup must be outside the project directory".into(),
+        ));
+    }
+    Ok(())
+}
 fn copy_project_root_entries(root: &Path, destination: &Path) -> Result<()> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -18349,6 +18355,34 @@ mod tests {
             fs::read(p.join(".git/config")).unwrap()
         );
         assert!(b.validate().is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_destinations_reject_project_aliases_and_dangling_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempdir().unwrap();
+        let project_path = directory.path().join("Book");
+        let mut project = ProjectStore::create(&project_path, "Book").unwrap();
+        let alias = directory.path().join("alias");
+        symlink(&project_path, &alias).unwrap();
+        let nested_archive = alias.join("nested.wide.zip");
+        let nested_copy = alias.join("nested-copy");
+        assert!(project.backup_archive_to(&nested_archive).is_err());
+        assert!(project.backup_to(&nested_copy).is_err());
+        assert!(!project_path.join("nested.wide.zip").exists());
+        assert!(!project_path.join("nested-copy").exists());
+
+        let dangling = directory.path().join("existing.wide.zip");
+        symlink(directory.path().join("missing"), &dangling).unwrap();
+        assert!(project.backup_archive_to(&dangling).is_err());
+        assert!(
+            fs::symlink_metadata(&dangling)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
     }
 
     #[test]

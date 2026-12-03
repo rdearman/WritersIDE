@@ -31,7 +31,11 @@ nested directories, including empty folders; the SQLite database still uses
 the online backup API. Storage regressions cover archive restore and schema
 upgrade rollback copies, and the production Save As PTY verifies copied and
 original content. Unsupported filesystem entries are still rejected.
-Scheduled backups and the other #70 lifecycle requirements remain open.
+Backup destinations are checked using the canonical parent directory and
+reject existing entries, including dangling symlinks, preventing a project
+alias from placing a backup inside the source tree. Focused storage tests
+cover those cases and ordinary archive restoration. Scheduled backups and the
+other #70 lifecycle requirements remain open.
 
 ## Alpha UAT 77 package
 
