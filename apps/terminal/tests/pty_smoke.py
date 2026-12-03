@@ -193,7 +193,7 @@ def main():
         ["split-navigation-screen"],
     )
     split_independent_scenes = modes == ["split-independent-scenes"]
-    shared_buffer_peer_edit = modes == ["shared-buffer-peer-edit"]
+    shared_buffer_peer_edit = modes in (["shared-buffer-peer-edit"], ["shared-buffer-peer-formatted"])
     three_pane_author_journey = modes == ["three-pane-author-journey"]
     three_pane_reopen = modes == ["three-pane-reopen"]
     research_context_menu = modes == ["research-context-menu"]
@@ -4243,6 +4243,11 @@ def main():
             os.write(master, b"\r")
             if not wait_for_pane_fragments(2, ("SHARED-ORIGINAL",), timeout=3.0):
                 raise AssertionError("pane 2 did not open the same manuscript buffer")
+            if modes == ["shared-buffer-peer-formatted"]:
+                for pane in (1, 2):
+                    region = current_pane_text(pane) or ""
+                    if "passage" not in region or "**passage**" in region:
+                        raise AssertionError(f"pane {pane} did not render shared semantic prose: {region!r}")
 
             os.write(master, b"\x1b[F PEER-EDIT")
             if not wait_for_pane_fragments(1, ("PEER-EDIT",), timeout=3.0) or not wait_for_pane_fragments(

@@ -36544,9 +36544,223 @@ fn draw_outline_preview(
     );
 }
 
+fn terminal_projection_style(style: story_document::ProjectionStyle) -> Style {
+    let mut result = Style::default();
+    if style.bold || style.heading_level.is_some() {
+        result = result.add_modifier(Modifier::BOLD);
+    }
+    if style.italic || style.block_quote {
+        result = result.add_modifier(Modifier::ITALIC);
+    }
+    if style.strikethrough {
+        result = result.add_modifier(Modifier::CROSSED_OUT);
+    }
+    if style.underline {
+        result = result.add_modifier(Modifier::UNDERLINED);
+    }
+    if style.link {
+        result = result.fg(Color::Cyan).add_modifier(Modifier::UNDERLINED);
+    } else if style.code || style.heading_level.is_some() {
+        result = result.fg(Color::Yellow);
+    }
+    result
+}
+
+struct EditorRenderOptions<'a> {
+    text: &'a str,
+    start: usize,
+    projection: Option<&'a story_document::RenderedProjection>,
+    cursor: (usize, usize),
+    selection: Option<((usize, usize), (usize, usize))>,
+    spelling: Option<(usize, usize, usize)>,
+    mentions: &'a [(u64, u64)],
+    preferences: &'a EditorPreferences,
+    focused: bool,
+    line_marker: bool,
+    scroll: usize,
+}
+
+fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
+    let lines = options.text.split('\n').collect::<Vec<_>>();
+    let graphemes = options.projection.map(|p| p.graphemes.as_slice());
+    let mut index = 0;
+    let mut line_start = options.start;
+    let mut result = Vec::new();
+    for (row, line) in lines.iter().enumerate() {
+        if row < options.scroll {
+            line_start += line.len() + 1;
+            continue;
+        }
+        let spelling_line = options.spelling.is_some_and(|(r, _, _)| r == row);
+        let prefix = if spelling_line {
+            "! "
+        } else if options.line_marker && row == options.cursor.0 {
+            "> "
+        } else {
+            "  "
+        };
+        let mut spans = Vec::new();
+        push_coalesced_editor_span(&mut spans, prefix, Style::default());
+        let mut offset = line_start;
+        let mut display_column = 0;
+        for (col, grapheme) in line.graphemes(true).enumerate() {
+            let projected = graphemes.and_then(|items| {
+                while items
+                    .get(index)
+                    .is_some_and(|item| item.display.start < offset)
+                {
+                    index += 1;
+                }
+                items.get(index).filter(|item| item.display.start == offset)
+            });
+            let selected = options.selection.is_some_and(|((sr, sc), (er, ec))| {
+                (row > sr || (row == sr && col >= sc)) && (row < er || (row == er && col < ec))
+            }) || options
+                .spelling
+                .is_some_and(|(r, start, end)| row == r && col >= start && col < end);
+            let decorated = projected.is_some_and(|item| {
+                editor_grapheme_is_mentioned(
+                    item.source.start as u64,
+                    item.source.end.saturating_sub(item.source.start) as u64,
+                    options.mentions,
+                )
+            });
+            let mut style = if selected {
+                Style::default()
+                    .fg(Color::White)
+                    .bg(Color::Blue)
+                    .add_modifier(Modifier::REVERSED)
+            } else if decorated {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::UNDERLINED)
+            } else {
+                projected.map_or(Style::default(), |item| {
+                    terminal_projection_style(item.style)
+                })
+            };
+            if options.focused && row == options.cursor.0 && col == options.cursor.1 {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            let tab_cells = (grapheme == "\t").then(|| {
+                let width = options.preferences.indent_width.clamp(1, 8);
+                width - display_column % width
+            });
+            let shown = if let Some(cells) = tab_cells {
+                if options.preferences.show_formatting_marks {
+                    format!("→{}", " ".repeat(cells.saturating_sub(1)))
+                } else {
+                    " ".repeat(cells)
+                }
+            } else {
+                grapheme.to_owned()
+            };
+            push_coalesced_editor_span(&mut spans, &shown, style);
+            display_column += tab_cells.unwrap_or_else(|| UnicodeWidthStr::width(grapheme));
+            offset += grapheme.len();
+        }
+        if options.focused && row == options.cursor.0 && options.cursor.1 >= grapheme_count(line) {
+            push_coalesced_editor_span(
+                &mut spans,
+                " ",
+                Style::default().add_modifier(Modifier::REVERSED),
+            );
+        }
+        if options.preferences.show_formatting_marks
+            && let Some(marker) = formatting_line_marker(line, lines.get(row + 1).copied())
+        {
+            push_coalesced_editor_span(&mut spans, marker, Style::default().fg(Color::DarkGray));
+        }
+        line_start = offset + 1;
+        result.push(Line::from(spans));
+    }
+    result
+}
+
+fn inactive_editor_render_lines(
+    editor: &mut DocumentBuffers,
+    preferences: &EditorPreferences,
+    pane: &PaneState,
+) -> Option<Vec<Line<'static>>> {
+    let render_markdown = preferences.rendered_markdown
+        && (pane.source_key.starts_with("scene:")
+            || pane.source_key.starts_with("content-unit:")
+            || pane.source_key.starts_with("assembly-draft:"));
+    let (source, projection) = editor.render_data(&pane.source_key, render_markdown)?;
+    let source_lines = editor.get_buffer(&pane.source_key)?.lines();
+    let display = projection
+        .as_ref()
+        .map_or(source.as_ref(), |p| p.text.as_str());
+    let to_display = |offset, bias| {
+        projection.as_ref().map_or(offset, |p| {
+            p.source_to_display(offset, bias).unwrap_or(match bias {
+                story_document::ProjectionBias::Before => 0,
+                story_document::ProjectionBias::After => p.text.len(),
+            })
+        })
+    };
+    let (start, end) = pane
+        .narrowed_passage
+        .filter(|(start, end)| {
+            start <= end
+                && *end <= source.len()
+                && source.is_char_boundary(*start)
+                && source.is_char_boundary(*end)
+        })
+        .map(|(start, end)| {
+            (
+                to_display(start, story_document::ProjectionBias::Before),
+                to_display(end, story_document::ProjectionBias::After),
+            )
+        })
+        .unwrap_or((0, display.len()));
+    let start = start.min(display.len());
+    let end = end.min(display.len()).max(start);
+    let text = &display[start..end];
+    let cursor = to_display(
+        editor_position_byte(source_lines, pane.cursor.0, pane.cursor.1),
+        story_document::ProjectionBias::After,
+    )
+    .saturating_sub(start)
+    .min(text.len());
+    let cursor = editor_position_from_byte(text, cursor).unwrap_or((0, 0));
+    let selection = pane.editor_selection.and_then(|anchor| {
+        let (a, b) = ordered_editor_positions(pane.cursor, anchor);
+        let a = to_display(
+            editor_position_byte(source_lines, a.0, a.1),
+            story_document::ProjectionBias::Before,
+        )
+        .max(start);
+        let b = to_display(
+            editor_position_byte(source_lines, b.0, b.1),
+            story_document::ProjectionBias::After,
+        )
+        .min(end);
+        (a < b).then(|| {
+            (
+                editor_position_from_byte(text, a - start).unwrap_or((0, 0)),
+                editor_position_from_byte(text, b - start).unwrap_or(cursor),
+            )
+        })
+    });
+    Some(render_editor_lines(EditorRenderOptions {
+        text,
+        start,
+        projection: projection.as_deref(),
+        cursor,
+        selection,
+        spelling: None,
+        mentions: &[],
+        preferences,
+        focused: false,
+        line_marker: true,
+        scroll: pane.scroll,
+    }))
+}
+
 fn draw_manual_pane_layout(
     f: &mut ratatui::Frame<'_>,
-    state: &AppState,
+    state: &mut AppState,
     area: Rect,
     layout: pane_layout::PaneLayout,
     editor: Paragraph<'static>,
@@ -36602,6 +36816,11 @@ fn draw_manual_pane_layout(
                 pane.scroll,
                 state.editor_preferences.indent_width.clamp(1, 8),
             )
+        } else if pane_workspace == Workspace::Editor
+            && let Some(lines) =
+                inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, pane)
+        {
+            lines
         } else {
             lines
                 .iter()
@@ -36678,7 +36897,7 @@ fn draw_manual_pane_layout(
 /// and selection and the same full workspace implementation is used.
 fn draw_inactive_workspace_panes(
     f: &mut ratatui::Frame<'_>,
-    state: &AppState,
+    state: &mut AppState,
     area: Rect,
     layout: pane_layout::PaneLayout,
 ) {
@@ -36729,9 +36948,8 @@ fn draw_inactive_workspace_panes(
             ),
         };
         let number = layout.number(pane_id).unwrap_or(0);
-        let lines = pane_state
-            .filter(|pane| pane.source_key.starts_with("external-text:"))
-            .map(|pane| {
+        let lines = match pane_state {
+            Some(pane) if pane.source_key.starts_with("external-text:") => {
                 external_reference_render_lines(
                     pane,
                     &content,
@@ -36739,14 +36957,17 @@ fn draw_inactive_workspace_panes(
                     scroll,
                     state.editor_preferences.indent_width.clamp(1, 8),
                 )
-            })
-            .unwrap_or_else(|| {
-                content
-                    .lines()
-                    .skip(scroll)
-                    .map(Line::from)
-                    .collect::<Vec<_>>()
-            });
+            }
+            Some(pane) if pane.workspace == Workspace::Editor => {
+                inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, pane)
+                    .unwrap_or_else(|| content.split('\n').skip(scroll).map(Line::from).collect())
+            }
+            _ => content
+                .lines()
+                .skip(scroll)
+                .map(Line::from)
+                .collect::<Vec<_>>(),
+        };
         let pane = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
             Block::default()
                 .title(truncate_display_cells(
@@ -37155,7 +37376,6 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 ..view_end
                     .min(view_source.len())
                     .max(view_start.min(view_source.len()))];
-            let view_lines = view_text.split('\n').collect::<Vec<_>>();
             let editor_lines = s
                 .editor
                 .get_buffer(&buffer_id)
@@ -37204,7 +37424,6 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     )
                 })
             });
-            let mut line_start_byte = view_start as u64;
             let spelling_highlight = s
                 .focused_registered_pane()
                 .and_then(|pane| pane.spelling.as_ref())
@@ -37223,133 +37442,19 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                             + occurrence.word.graphemes(true).count(),
                     )
                 });
-            let projected_graphemes = projection
-                .as_ref()
-                .map(|projection| projection.graphemes.as_slice());
-            let mut projected_grapheme_index = 0;
-            let content = view_lines
-                .iter()
-                .enumerate()
-                .map(|(row, line)| {
-                    let spelling_line = spelling_highlight
-                        .is_some_and(|(highlight_row, _, _)| highlight_row == row);
-                    let prefix = if spelling_line {
-                        "! "
-                    } else if s.focused_pane_is_editable_manuscript_buffer() && row == view_cursor.0
-                    {
-                        "> "
-                    } else {
-                        "  "
-                    };
-                    let mut spans = Vec::new();
-                    push_coalesced_editor_span(&mut spans, prefix, Style::default());
-                    let mut byte_offset = line_start_byte;
-                    let mut display_column = 0usize;
-                    let tab_width = s.editor_preferences.indent_width.clamp(1, 8);
-                    for (col, ch) in line.graphemes(true).enumerate() {
-                        let tab_cells =
-                            (ch == "\t").then(|| tab_width - display_column % tab_width);
-                        let shown = if let Some(cells) = tab_cells {
-                            if s.editor_preferences.show_formatting_marks {
-                                format!("→{}", " ".repeat(cells.saturating_sub(1)))
-                            } else {
-                                " ".repeat(cells)
-                            }
-                        } else {
-                            ch.to_owned()
-                        };
-                        let coordinate_selection = selection.is_some_and(|((sr, sc), (er, ec))| {
-                            (row > sr || (row == sr && col >= sc))
-                                && (row < er || (row == er && col < ec))
-                        });
-                        let projected_grapheme = projected_graphemes.and_then(|items| {
-                            while items
-                                .get(projected_grapheme_index)
-                                .is_some_and(|item| item.display.start < byte_offset as usize)
-                            {
-                                projected_grapheme_index += 1;
-                            }
-                            items
-                                .get(projected_grapheme_index)
-                                .filter(|item| item.display.start == byte_offset as usize)
-                        });
-                        let source_range = projected_grapheme.map(|item| item.source);
-                        let spelling_selection =
-                            spelling_highlight.is_some_and(|(line, start, end)| {
-                                row == line && col >= start && col < end
-                            });
-                        let selected = coordinate_selection || spelling_selection;
-                        let decorated = source_range.is_some_and(|source| {
-                            editor_grapheme_is_mentioned(
-                                source.start as u64,
-                                source.end.saturating_sub(source.start) as u64,
-                                &mention_ranges,
-                            )
-                        });
-                        let mut style = if selected {
-                            Style::default()
-                                .fg(Color::White)
-                                .bg(Color::Blue)
-                                .add_modifier(Modifier::REVERSED)
-                        } else if decorated {
-                            Style::default()
-                                .fg(Color::Cyan)
-                                .add_modifier(Modifier::UNDERLINED)
-                        } else if let Some(style) =
-                            projected_graphemes.and(projected_grapheme.map(|item| item.style))
-                        {
-                            let mut terminal_style = Style::default();
-                            if style.bold || style.heading_level.is_some() {
-                                terminal_style = terminal_style.add_modifier(Modifier::BOLD);
-                            }
-                            if style.italic || style.block_quote {
-                                terminal_style = terminal_style.add_modifier(Modifier::ITALIC);
-                            }
-                            if style.strikethrough {
-                                terminal_style = terminal_style.add_modifier(Modifier::CROSSED_OUT);
-                            }
-                            if style.underline {
-                                terminal_style = terminal_style.add_modifier(Modifier::UNDERLINED);
-                            }
-                            if style.link {
-                                terminal_style = terminal_style
-                                    .fg(Color::Cyan)
-                                    .add_modifier(Modifier::UNDERLINED);
-                            } else if style.code || style.heading_level.is_some() {
-                                terminal_style = terminal_style.fg(Color::Yellow);
-                            }
-                            terminal_style
-                        } else {
-                            Style::default()
-                        };
-                        if row == view_cursor.0 && col == view_cursor.1 {
-                            style = style.add_modifier(Modifier::REVERSED);
-                        }
-                        push_coalesced_editor_span(&mut spans, &shown, style);
-                        display_column += tab_cells.unwrap_or_else(|| UnicodeWidthStr::width(ch));
-                        byte_offset += ch.len() as u64;
-                    }
-                    if row == view_cursor.0 && view_cursor.1 >= grapheme_count(line) {
-                        push_coalesced_editor_span(
-                            &mut spans,
-                            " ",
-                            Style::default().add_modifier(Modifier::REVERSED),
-                        );
-                    }
-                    if s.editor_preferences.show_formatting_marks
-                        && let Some(marker) =
-                            formatting_line_marker(line, view_lines.get(row + 1).copied())
-                    {
-                        push_coalesced_editor_span(
-                            &mut spans,
-                            marker,
-                            Style::default().fg(Color::DarkGray),
-                        );
-                    }
-                    line_start_byte = byte_offset + 1;
-                    Line::from(spans)
-                })
-                .collect::<Vec<_>>();
+            let content = render_editor_lines(EditorRenderOptions {
+                text: view_text,
+                start: view_start,
+                projection: projection.as_deref(),
+                cursor: view_cursor,
+                selection,
+                spelling: spelling_highlight,
+                mentions: &mention_ranges,
+                preferences: &s.editor_preferences,
+                focused: true,
+                line_marker: s.focused_pane_is_editable_manuscript_buffer(),
+                scroll: 0,
+            });
             let title = if s.focused_pane_is_scratch_buffer() {
                 "Editor — Scratch buffer".to_owned()
             } else {
@@ -62695,6 +62800,128 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.focused_registered_buffer_text().unwrap(), "abc");
+    }
+
+    #[test]
+    fn shared_scene_panes_render_formatted_prose_consistently() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "**bright** and *soft*")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(peer));
+        state.open_scene(scene).unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        for focused in [peer, 1] {
+            assert!(state.focus_manual_pane(focused));
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let mut bold_words = 0;
+            for row in buffer.content().chunks(160) {
+                for cells in row.windows(6) {
+                    if cells.iter().map(|cell| cell.symbol()).collect::<String>() == "bright" {
+                        assert!(
+                            cells
+                                .iter()
+                                .all(|cell| cell.modifier.contains(Modifier::BOLD))
+                        );
+                        bold_words += 1;
+                    }
+                }
+            }
+            assert_eq!(
+                bold_words, 2,
+                "both pane views must render the shared formatting"
+            );
+        }
+        state.editor_preferences.rendered_markdown = false;
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let output = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(160)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(output.matches("**bright**").count(), 2);
+
+        state.editor_preferences.rendered_markdown = true;
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let output = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(160)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("bright and soft"));
+        assert!(!output.contains("**bright**"));
+    }
+
+    #[test]
+    fn inactive_semantic_view_uses_its_own_scroll_offset() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(
+            scene,
+            Some(&hash),
+            "first line\n**second line**\nthird line",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(peer));
+        state.open_scene(scene).unwrap();
+        let first = state.pane_states.get_mut(1).unwrap();
+        first.scroll = 1;
+        let lines = inactive_editor_render_lines(
+            &mut state.editor,
+            &state.editor_preferences,
+            state.pane_states.get(1).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            lines[0]
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+                .trim(),
+            "second line"
+        );
+        assert!(
+            lines[0]
+                .spans
+                .iter()
+                .any(|span| span.style.add_modifier.contains(Modifier::BOLD))
+        );
     }
 
     #[test]

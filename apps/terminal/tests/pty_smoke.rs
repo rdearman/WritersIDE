@@ -4038,37 +4038,45 @@ fn shared_buffer_peer_can_reposition_caret_and_delete_through_the_production_pty
     use std::process::Command;
     use story_app::WriterApp;
 
-    let root = tempfile::tempdir().unwrap();
-    let project = root.path().join("Shared Buffer Peer Editing");
-    let mut app = WriterApp::create_project(&project, "Shared Buffer Peer Editing").unwrap();
-    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
-    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
-    let (_, hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&hash), "SHARED-ORIGINAL passage.")
-        .unwrap();
-    drop(app);
+    for mode in ["shared-buffer-peer-edit", "shared-buffer-peer-formatted"] {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Shared Buffer Peer Editing");
+        let mut app = WriterApp::create_project(&project, "Shared Buffer Peer Editing").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        let source = if mode == "shared-buffer-peer-formatted" {
+            "SHARED-ORIGINAL **passage**."
+        } else {
+            "SHARED-ORIGINAL passage."
+        };
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        drop(app);
 
-    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
-    let result = Command::new("python3")
-        .arg(&harness)
-        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
-        .arg(&project)
-        .arg(root.path().join("isolated-home"))
-        .arg("shared-buffer-peer-edit")
-        .output()
-        .expect("run shared-buffer peer editing through the production Linux PTY");
-    assert!(
-        result.status.success(),
-        "shared-buffer peer-edit PTY failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
+        let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join("isolated-home"))
+            .arg(mode)
+            .output()
+            .expect("run shared-buffer peer editing through the production Linux PTY");
+        assert!(
+            result.status.success(),
+            "shared-buffer peer-edit PTY failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
 
-    let reopened = WriterApp::open_project(&project).unwrap();
-    assert_eq!(
-        reopened.load_scene_text(scene).unwrap().0,
-        "PEER-HEADER-SHARED-ORIGINAL passage. PEER-EDI P1 P2 P3\nFINAL"
-    );
+        let reopened = WriterApp::open_project(&project).unwrap();
+        let expected = if mode == "shared-buffer-peer-formatted" {
+            "PEER-HEADER-SHARED-ORIGINAL **passage**. PEER-EDI P1 P2 P3\nFINAL"
+        } else {
+            "PEER-HEADER-SHARED-ORIGINAL passage. PEER-EDI P1 P2 P3\nFINAL"
+        };
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
+    }
 }
 
 #[cfg(target_os = "linux")]

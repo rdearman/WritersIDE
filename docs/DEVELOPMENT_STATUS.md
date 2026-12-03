@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## Shared semantic pane rendering
+
+Inactive manuscript panes now use the same semantic text and styling renderer
+as the focused editor, with their own cursor, selection, narrowing and scroll
+state. Source view remains available. A production PTY alternated edits,
+undo/redo and pane focus with both plain and formatted shared prose, then
+saved and reopened exact Markdown. Renderer tests cover both focus directions,
+source view, an inactive editor beside Outline, and independent scrolling.
+The 517-test terminal unit suite passed before the final targeted scrolling
+and mapping refinements; those refinements passed focused tests and terminal
+Clippy. Human acceptance and the wider #79 architecture migration remain open.
+
 ## Alpha UAT 81
 
 The isolated release package from commit
