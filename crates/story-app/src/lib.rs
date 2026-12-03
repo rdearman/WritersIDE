@@ -8006,6 +8006,30 @@ mod tests {
     }
 
     #[test]
+    fn template_with_required_field_without_default_does_not_publish_a_project() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("Book");
+        let mut template = BuiltinTemplate::NonfictionBook.definition();
+        template
+            .custom_fields
+            .push(story_core::ProjectTemplateCustomField {
+                key: "review".into(),
+                name: "Review".into(),
+                field_type: FieldType::Text,
+                required: true,
+                default_value: None,
+                enum_values: vec![],
+                reference_kind: None,
+            });
+
+        assert!(
+            WriterApp::create_project_from_definition(&destination, "Book", &template).is_err()
+        );
+        assert!(!destination.exists());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
     fn saving_project_as_template_preserves_structure_but_never_copies_prose() {
         let directory = tempfile::tempdir().unwrap();
         let source_path = directory.path().join("Source");
