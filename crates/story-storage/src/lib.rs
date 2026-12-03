@@ -2284,7 +2284,10 @@ impl ProjectStore {
             let _ = fs::remove_dir_all(&stage);
             return Err(error);
         }
-        fs::rename(&stage, destination)?;
+        if let Err(error) = publish_project_directory(&stage, destination) {
+            let _ = fs::remove_dir_all(&stage);
+            return Err(error);
+        }
         sync_dir(parent)?;
         Ok(())
     }
@@ -2449,7 +2452,7 @@ impl ProjectStore {
                 });
             }
             project.validate()?;
-            fs::rename(&stage, destination)?;
+            publish_project_directory(&stage, destination)?;
             sync_dir(parent)?;
             Ok(())
         })();
@@ -13628,6 +13631,34 @@ fn publish_backup_archive(source: &Path, destination: &Path) -> Result<()> {
         Err(error) => Err(error.into()),
     }
 }
+#[cfg(target_os = "linux")]
+fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let source = std::ffi::CString::new(source.as_os_str().as_bytes())
+        .map_err(|_| StorageError::Invalid("invalid source directory path".into()))?;
+    let destination = std::ffi::CString::new(destination.as_os_str().as_bytes())
+        .map_err(|_| StorageError::Invalid("invalid destination directory path".into()))?;
+    // Both paths are NUL-terminated and remain alive for the syscall.
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            libc::AT_FDCWD,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().into())
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
+    fs::rename(source, destination)?;
+    Ok(())
+}
 fn prepare_backup_destination(root: &Path, destination: &Path) -> Result<()> {
     if destination.file_name().is_none() {
         return Err(StorageError::Invalid("invalid backup destination".into()));
@@ -18458,6 +18489,32 @@ mod tests {
         let unused = directory.path().join("other.zip");
         publish_backup_archive(&staged, &unused).unwrap();
         assert_eq!(fs::read(&unused).unwrap(), b"verified archive");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn project_directory_publication_does_not_replace_a_concurrent_directory() {
+        let directory = tempdir().unwrap();
+        let staged = directory.path().join("staged");
+        let destination = directory.path().join("destination");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("project.toml"), b"verified project").unwrap();
+        fs::create_dir(&destination).unwrap();
+
+        assert!(publish_project_directory(&staged, &destination).is_err());
+        assert!(destination.is_dir());
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+        assert_eq!(
+            fs::read(staged.join("project.toml")).unwrap(),
+            b"verified project"
+        );
+
+        let unused = directory.path().join("other");
+        publish_project_directory(&staged, &unused).unwrap();
+        assert_eq!(
+            fs::read(unused.join("project.toml")).unwrap(),
+            b"verified project"
+        );
     }
 
     #[test]

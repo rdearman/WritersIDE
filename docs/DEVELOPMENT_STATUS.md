@@ -40,8 +40,10 @@ generation is not overwritten; unsupported filesystems report an error.
 Project-file copies, archive hashing and archive writing stream file contents
 instead of loading whole assets into memory; a multi-megabyte attachment is
 covered by the archive restore regression.
-Directory-copy publication still needs equivalent race-free no-clobber handling.
-Scheduled backups and the other #70 lifecycle requirements remain open.
+On Linux, project-copy and archive-restore directory publication now also
+reject concurrently created destinations atomically; other platforms still
+need equivalent race-free handling. Scheduled backups and the other #70
+lifecycle requirements remain open.
 
 ## Alpha UAT 77 package
 
