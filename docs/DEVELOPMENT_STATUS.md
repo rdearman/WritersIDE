@@ -64,6 +64,16 @@ a synthetic temporary-project creation, first Save and reopen/continue PTY.
 It fixes UAT 78's first-Save defect, but predates the backup privacy warning
 in `926099d`. Human acceptance and the broader Beta backlog remain open.
 
+## Alpha UAT 80 package
+
+The isolated offline release package from commit
+`693d007f5ad15ed0f7c7ec3421b787f0635bf584` is checksum-verified at
+`test-builds/alpha-uat-80-693d007`; launch with
+`test-builds/alpha-uat-80-693d007/run.sh`. It includes recoverable scene
+custom-field deletion, the first-Save fix and the backup privacy warning.
+Launcher and synthetic sample-project PTY smokes passed both before and after
+relocation. Human acceptance and the remaining Beta scope are outstanding.
+
 ## Whole-project copy preservation
 
 Save As, project archives and pre-upgrade rollback copies previously copied
