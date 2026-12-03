@@ -11899,7 +11899,12 @@ impl ProjectStore {
             )
             .optional()?
             .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
-        if required && !has_default {
+        if required {
+            if !has_default {
+                return Err(StorageError::Invalid(
+                    "set a default for new scenes before requiring this field".into(),
+                ));
+            }
             let missing_values: i64 = transaction.query_row(
                 "SELECT COUNT(*) FROM scene s
                  WHERE NOT EXISTS (
@@ -11911,8 +11916,7 @@ impl ProjectStore {
             )?;
             if missing_values > 0 {
                 return Err(StorageError::Invalid(
-                    "every scene needs a value or field default before this field can be required"
-                        .into(),
+                    "every existing scene needs a value before this field can be required".into(),
                 ));
             }
         }
@@ -11931,20 +11935,34 @@ impl ProjectStore {
         let transaction = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (name, raw_type, enum_values, reference_kind): (
+        let (name, raw_type, enum_values, reference_kind, required): (
             String,
             String,
             String,
             Option<String>,
+            bool,
         ) = transaction
             .query_row(
-                "SELECT name,field_type,enum_values,reference_kind
+                "SELECT name,field_type,enum_values,reference_kind,required
                  FROM custom_field_definition WHERE id=?1",
                 [field.to_string()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .optional()?
             .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if required && default.is_none() {
+            return Err(StorageError::Invalid(
+                "make the field optional before removing its default".into(),
+            ));
+        }
         let definition = CustomFieldDefinition {
             id: field,
             name,
@@ -16270,11 +16288,32 @@ mod tests {
         store
             .set_custom_field(first, field, &FieldValue::Text("Reviewed".into()))
             .unwrap();
+        store
+            .set_custom_field(second, field, &FieldValue::Text("Pending".into()))
+            .unwrap();
+        assert!(store.update_custom_field_required(field, true).is_err());
+        store.clear_custom_field(second, field).unwrap();
+        store
+            .update_custom_field_default(field, Some(&FieldValue::Text("Not started".into())))
+            .unwrap();
         assert!(store.update_custom_field_required(field, true).is_err());
         store
             .set_custom_field(second, field, &FieldValue::Text("Pending".into()))
             .unwrap();
         store.update_custom_field_required(field, true).unwrap();
+        assert!(store.update_custom_field_default(field, None).is_err());
+        let third = store.create_scene(chapter, 2, "Third").unwrap();
+        assert_eq!(
+            store
+                .scene_custom_field_values(third)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1,
+            Some(FieldValue::Text("Not started".into()))
+        );
+        store.validate().unwrap();
         store.update_custom_field_required(field, false).unwrap();
         let defaulted = FieldId::new();
         store

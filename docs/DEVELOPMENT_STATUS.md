@@ -172,9 +172,13 @@ PTY passed after the final input-validation refinement. Workspace
 warnings-denied Clippy, formatting and diff checks also passed.
 
 Authors can now change whether an existing custom field is required. Enabling
-the constraint is atomic and refuses to proceed when any existing scene lacks
-both a value and a default; storage regression covers rejection, successful
-change after values are supplied, default-backed enablement, and persistence.
+the constraint is atomic and requires both an explicit value on every existing
+scene and a default for new scenes; otherwise creating a scene could leave the
+project invalid and prevent backups. A required field's default cannot be
+removed until the field is made optional. Multiple-reference defaults are not
+yet supported, so those fields cannot yet be made required through this
+workflow. Storage regression covers rejection, successful enablement, creation
+of a new scene with its default, and persistence.
 The production Outline PTY enables the requirement and verifies it after
 reopening. Default values can also be edited or removed with type/enum/entity
 validation; existing scene values are deliberately preserved. Storage tests

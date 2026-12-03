@@ -850,7 +850,7 @@ def main():
     try:
         if seed_session:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"Draft\x1b")
+                os.write(master, b"\x1b")
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("session seed did not open the manuscript editor")
             os.write(master, b"\x11")
@@ -6172,22 +6172,15 @@ def main():
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"A Choice now requires a value",), menu_start, timeout=3.0):
-                raise AssertionError("the author-facing required-field action did not save")
-            menu_start = open_outline_menu()
-            select_visible_menu_item("Edit Metadata…")
-            os.write(master, b"\r")
-            for _ in range(10):
-                os.write(master, b"\x1b[B")
-                read_for(0.22)
-            os.write(master, b"\r")
-            for _ in range(4):
+            if not wait_for_screen_fragments((b"Field requirement was not changed",), menu_start, timeout=3.0):
+                raise AssertionError("requiring a field without a default was not rejected")
+            for _ in range(5):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Set default for A Choice",), menu_start, timeout=3.0):
                 raise AssertionError("the custom field default prompt did not open")
-            os.write(master, b"\x1b")
+            os.write(master, b"Draft\x1b")
             if not wait_for_screen_fragments((b"Default editing cancelled",), menu_start, timeout=3.0):
                 raise AssertionError("cancelling the custom default editor was not reported")
             menu_start = open_outline_menu()
@@ -6197,7 +6190,7 @@ def main():
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
-            for _ in range(4):
+            for _ in range(5):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
             os.write(master, b"\r")
@@ -6206,6 +6199,19 @@ def main():
             os.write(master, b"Resolution\r")
             if not wait_for_screen_fragments((b"Updated default for A Choice",), menu_start, timeout=3.0):
                 raise AssertionError("the custom field default was not saved")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(10):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            for _ in range(4):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"A Choice now requires a value",), menu_start, timeout=3.0):
+                raise AssertionError("the author-facing required-field action did not save")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
