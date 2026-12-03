@@ -2309,8 +2309,10 @@ impl ProjectStore {
             directories.sort();
             let mut hashes = std::collections::BTreeMap::new();
             for relative in &files {
-                let bytes = fs::read(payload.join(relative))?;
-                hashes.insert(archive_relative_name(relative)?, hash_bytes(&bytes));
+                hashes.insert(
+                    archive_relative_name(relative)?,
+                    hash_file(&payload.join(relative))?,
+                );
             }
             let project_id = self.get_project()?.id.to_string();
             let mut directory_names = directories
@@ -2335,7 +2337,7 @@ impl ProjectStore {
             for relative in &files {
                 let name = archive_relative_name(relative)?;
                 archive.start_file(name, options)?;
-                archive.write_all(&fs::read(payload.join(relative))?)?;
+                std::io::copy(&mut File::open(payload.join(relative))?, &mut archive)?;
             }
             archive.start_file("manifest.json", options)?;
             archive.write_all(&serde_json::to_vec_pretty(&manifest).map_err(|error| {
@@ -13608,8 +13610,13 @@ fn safe_archive_path(value: &str, decode_escaped_components: bool) -> Result<Pat
 }
 
 fn copy_synced(source: &Path, destination: &Path) -> Result<()> {
-    let bytes = fs::read(source)?;
-    write_synced(destination, &bytes)?;
+    let mut source = File::open(source)?;
+    let mut destination = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)?;
+    std::io::copy(&mut source, &mut destination)?;
+    destination.sync_all()?;
     Ok(())
 }
 fn publish_backup_archive(source: &Path, destination: &Path) -> Result<()> {
@@ -18482,6 +18489,9 @@ mod tests {
             b"research source",
         )
         .unwrap();
+        let large_asset = project_path.join("attachments/large.bin");
+        fs::write(&large_asset, vec![0x5a; 2 * 1024 * 1024 + 17]).unwrap();
+        let large_asset_hash = hash_file(&large_asset).unwrap();
         let archive = directory.path().join("novel.wide.zip");
         project.backup_archive_to(&archive).unwrap();
         let pending: i64 = project
@@ -18503,6 +18513,10 @@ mod tests {
         assert_eq!(
             fs::read(relocated.join("attachments/source.txt")).unwrap(),
             b"research source"
+        );
+        assert_eq!(
+            hash_file(&relocated.join("attachments/large.bin")).unwrap(),
+            large_asset_hash
         );
         assert_eq!(
             fs::read(relocated.join("author-material/notes.txt")).unwrap(),

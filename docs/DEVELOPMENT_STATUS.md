@@ -37,6 +37,9 @@ alias from placing a backup inside the source tree. Focused storage tests
 cover those cases and ordinary archive restoration. Archive publication now
 uses an atomic no-clobber hard link, so a destination created during archive
 generation is not overwritten; unsupported filesystems report an error.
+Project-file copies, archive hashing and archive writing stream file contents
+instead of loading whole assets into memory; a multi-megabyte attachment is
+covered by the archive restore regression.
 Directory-copy publication still needs equivalent race-free no-clobber handling.
 Scheduled backups and the other #70 lifecycle requirements remain open.
 
