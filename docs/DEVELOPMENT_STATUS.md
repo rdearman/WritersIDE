@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## Alpha UAT 81
+
+The isolated release package from commit
+`f81be6c91c804820742f572eb4802fd1e1fbb497` is available at
+`test-builds/alpha-uat-81-f81be6c/run.sh`. It includes the editor caret,
+Scrivener import, backup-safety and contextual thesaurus improvements since
+UAT 80. The package checksums, sample databases, launcher and PTY startup/exit
+smokes passed before and after relocation. Human UAT and the outstanding
+release blockers remain open.
+
+## Protected import-to-EPUB regression
+
+The full three-book local regression at commit `f9f10de` completed with the
+working tree reported dirty. Source fingerprints and fixture checksums were
+unchanged. All three generated EPUBs passed EPUBCheck 4.2.6 without errors
+or warnings. All 149 checked manuscript bodies matched after the documented
+import-policy normalisations, with no missing destinations or unexplained
+body changes. Token comparisons against historical reference EPUBs still
+show differences, and require source-revision/settings triage and human visual
+review. This harness uses its own import plans, so it does not validate the
+new proposed-plan mapping or establish the cause of the private UAT failure.
+
 ## Contextual thesaurus lookup
 
 Review > Thesaurus now looks up a non-empty selection, otherwise the word
@@ -9,6 +31,16 @@ thesaurus replacements preserve trailing blank lines. Synthetic production
 PTYs cover selection, cursor lookup, whitespace/manual lookup, replacement
 and reopen; Unicode cursor lookup and undo are also covered. Human acceptance
 and the wider proofreading workflow remain open.
+
+## Trailing-line preservation
+
+Session restoration now retains trailing line breaks in manuscript and
+scratch buffers, and insertion, multi-cursor editing, Unicode cleanup and
+challenge edits no longer discard trailing blank lines. Focused scene and
+chapter-prose restore/edit/save/reopen tests, multi-cursor and Unicode tests,
+and the 515-test terminal unit suite passed. A whitespace-only selection now
+falls back to the cursor word for thesaurus replacement, covered by a
+production PTY. Human acceptance remains open.
 
 ## Scrivener mapping and import exclusions
 

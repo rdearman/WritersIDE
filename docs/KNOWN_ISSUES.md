@@ -72,10 +72,10 @@ have been exercised.
   median/p95/max 22.9/27.1/29.3 ms and navigation event-to-render
   25.7/31.9/51.9 ms (60 samples each). This meets the measurement targets but
   does not replace sustained real-terminal UAT.
-- Alpha UAT 80 is available at `test-builds/alpha-uat-80-693d007/run.sh`,
-  built from `693d007f5ad15ed0f7c7ec3421b787f0635bf584`. Automated package and
-  relocation smokes passed; human acceptance is pending. It predates the
-  later project-copy verification and backup destination/archive-name fixes.
+- Alpha UAT 81 is available at `test-builds/alpha-uat-81-f81be6c/run.sh`,
+  built from `f81be6c91c804820742f572eb4802fd1e1fbb497`. Automated package
+  and relocation smokes passed; human acceptance is pending. It includes the
+  later editor, Scrivener import, backup-safety and thesaurus improvements.
   Existing packages and private manuscript data remain untouched.
 - Continue #79 with shared-buffer multi-view semantics and removal of the
   active-buffer, positional, and primary/secondary compatibility paths. The

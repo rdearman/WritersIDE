@@ -236,7 +236,7 @@ def main():
     seed_session = modes == ["seed-session"]
     unicode_policy = modes == ["unicode-policy"]
     editor_preferences_dialog = modes == ["editor-preferences-dialog"]
-    review_thesaurus = modes in (["review-thesaurus"], ["review-thesaurus-cursor"], ["review-thesaurus-manual"])
+    review_thesaurus = modes in (["review-thesaurus"], ["review-thesaurus-cursor"], ["review-thesaurus-manual"], ["review-thesaurus-whitespace-selection"])
     review_menu = modes == ["review-menu"] or review_thesaurus
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
     review_spellcheck_dictionary_add = modes == ["spellcheck-dictionary-add"]
@@ -3342,6 +3342,9 @@ def main():
                     read_for(0.2)
                 elif modes == ["review-thesaurus-manual"]:
                     os.write(master, b"\x1b[C" * 6)  # whitespace after the word
+                    read_for(0.2)
+                elif modes == ["review-thesaurus-whitespace-selection"]:
+                    os.write(master, b"\x1b[C" * 6 + b"\x1b[1;2C")
                     read_for(0.2)
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10

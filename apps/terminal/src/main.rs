@@ -10648,7 +10648,7 @@ impl AppState {
                 let (text, _) = self.app.load_scene_text(scene_id)?;
                 self.editor.seed_loaded_buffer(
                     restored_source.clone(),
-                    text.lines().map(str::to_owned).collect(),
+                    text.split('\n').map(str::to_owned).collect(),
                 );
             } else {
                 stale_reference = true;
@@ -10669,7 +10669,7 @@ impl AppState {
                 let (text, _) = self.app.load_content_unit_text(content_id)?;
                 self.editor.seed_loaded_buffer(
                     restored_source.clone(),
-                    text.lines().map(str::to_owned).collect(),
+                    text.split('\n').map(str::to_owned).collect(),
                 );
             } else {
                 stale_reference = true;
@@ -10680,7 +10680,7 @@ impl AppState {
         {
             self.editor.seed_loaded_buffer(
                 restored_source.clone(),
-                contents.lines().map(str::to_owned).collect(),
+                contents.split('\n').map(str::to_owned).collect(),
             );
         }
         let restored_view = self
@@ -16735,10 +16735,7 @@ impl AppState {
             .map(|finding| finding.finding.byte_range.clone())
             .unwrap_or(0..0);
         self.push_undo();
-        let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
         let buffer = self
             .editor
             .get_buffer_mut(&buffer_id)
@@ -26579,10 +26576,7 @@ impl AppState {
                 .join("\n");
             self.push_undo();
             let updated = story_core::insert_at_anchors(&original, &anchors, text)?;
-            let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
-            if lines.is_empty() {
-                lines.push(String::new());
-            }
+            let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
             let buffer = self
                 .editor
                 .get_buffer_mut(&buffer_id)
@@ -30617,6 +30611,11 @@ impl AppState {
                             ..editor_position_byte(buffer.lines(), end.0, end.1)
                     })
                 })
+                .filter(|range| {
+                    source_text
+                        .get(range.clone())
+                        .is_some_and(|text| !text.trim().is_empty())
+                })
                 .or_else(|| self.word_range_at_cursor());
             let selected_word = selected_range
                 .as_ref()
@@ -31993,10 +31992,7 @@ impl AppState {
                 .as_mut()
                 .expect("challenge remains active")
                 .words_deleted = previous_deleted.saturating_add(removed);
-            let mut lines = after.lines().map(str::to_owned).collect::<Vec<_>>();
-            if lines.is_empty() {
-                lines.push(String::new());
-            }
+            let lines = after.split('\n').map(str::to_owned).collect::<Vec<_>>();
             self.cursor = editor_position_from_byte(&after, after.len()).unwrap_or((0, 0));
             let buffer = self
                 .editor
@@ -32179,10 +32175,7 @@ impl AppState {
         }
         self.push_undo();
         updated.insert_str(at, insertion);
-        let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
         let buffer = self
             .editor
             .get_buffer_mut(&buffer_id)
@@ -32668,10 +32661,7 @@ impl AppState {
                 })
                 .collect::<Vec<_>>();
             if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
-                let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
-                if lines.is_empty() {
-                    lines.push(String::new());
-                }
+                let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
                 buffer.replace_lines(lines);
                 buffer.dirty = true;
             }
@@ -34192,10 +34182,7 @@ impl AppState {
                     .unwrap_or((0, 0))
             })
             .collect::<Vec<_>>();
-        let mut updated_lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
-        if updated_lines.is_empty() {
-            updated_lines.push(String::new());
-        }
+        let updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
         if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
             buffer.replace_lines(updated_lines);
             buffer.dirty = true;
@@ -55852,13 +55839,15 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(project, default_bindings());
-        state.editor.replace_active(vec!["ab".into(), "cd".into()]);
+        state
+            .editor
+            .replace_active(vec!["ab".into(), "cd".into(), "".into(), "".into()]);
         state.cursor = (0, 1);
         state.prompt = "cursor-add 1 1".into();
         state.command().unwrap();
         state.push_undo();
         state.insert('X');
-        assert_eq!(state.editor, ["aXb", "cXd"]);
+        assert_eq!(state.editor, ["aXb", "cXd", "", ""]);
         state.prompt = "snippet greeting Hello ${name}.${cursor}".into();
         state.command().unwrap();
         state.prompt = "macro-define shout upper|insert:!".into();
@@ -56818,18 +56807,94 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let project = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(project, default_bindings());
-        state.editor.replace_active(vec!["ab".into(), "cd".into()]);
+        state
+            .editor
+            .replace_active(vec!["ab".into(), "cd".into(), "".into(), "".into()]);
         state.cursor = (0, 2);
         state.extra_cursors = vec![(1, 2)];
         state.move_editor_cursors(CursorMotion::Left, false);
         assert_eq!(state.cursor, (0, 1));
         assert_eq!(state.extra_cursors, [(1, 1)]);
         state.backspace();
-        assert_eq!(state.editor, ["b", "d"]);
+        assert_eq!(state.editor, ["b", "d", "", ""]);
         assert_eq!(state.cursor, (0, 0));
         assert_eq!(state.extra_cursors, [(1, 0)]);
         state.undo_edit();
-        assert_eq!(state.editor, ["ab", "cd"]);
+        assert_eq!(state.editor, ["ab", "cd", "", ""]);
+    }
+
+    #[test]
+    fn restored_scene_preserves_trailing_blank_lines_when_edited() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "text\n\n").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.save_session().unwrap();
+        drop(state);
+
+        let mut state = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        state.restore_session().unwrap();
+        assert_eq!(
+            state.focused_registered_buffer_text().as_deref(),
+            Some("text\n\n")
+        );
+        state.cursor = (0, 0);
+        state.insert_text_at_cursor("new ").unwrap();
+        state.save().unwrap();
+        drop(state);
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, "new text\n\n");
+    }
+
+    #[test]
+    fn restored_chapter_prose_preserves_trailing_blank_lines_when_edited() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let unit = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, hash) = app.load_content_unit_text(unit).unwrap();
+        app.save_content_unit_text(unit, Some(&hash), "text\n\n")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_content_unit(unit).unwrap();
+        state.save_session().unwrap();
+        drop(state);
+
+        let mut state = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        state.restore_session().unwrap();
+        assert_eq!(
+            state.focused_registered_buffer_text().as_deref(),
+            Some("text\n\n")
+        );
+        state.cursor = (0, 0);
+        state.insert_text_at_cursor("new ").unwrap();
+        state.save().unwrap();
+        drop(state);
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened.load_content_unit_text(unit).unwrap().0,
+            "new text\n\n"
+        );
     }
 
     #[test]
@@ -56839,7 +56904,8 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "one two").unwrap();
+        app.save_scene_text(scene, Some(&hash), "one two\n\n")
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         let buffer_id = format!("scene:{scene}");
@@ -56860,7 +56926,7 @@ mod tests {
                 .unwrap()
                 .lines()
                 .join("\n"),
-            "!one two!"
+            "!one two!\n\n"
         );
         assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
         assert_eq!(
@@ -56878,7 +56944,7 @@ mod tests {
                 .unwrap()
                 .lines()
                 .join("\n"),
-            "one two"
+            "one two\n\n"
         );
         assert!(state.editor.get_buffer(scratch_id).unwrap().dirty);
         assert_eq!(state.editor.active_id(), scratch_id);
@@ -58098,7 +58164,7 @@ mod tests {
         app.save_scene_text(
             scene,
             Some(&hash),
-            "An\u{00A0}odd\u{200B}space and emoji 👩‍💻.",
+            "An\u{00A0}odd\u{200B}space and emoji 👩‍💻.\n\n",
         )
         .unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -58181,7 +58247,10 @@ mod tests {
             state.pane_states.focused_id, 1,
             "review pane retains focus after applying the source edit"
         );
-        assert_eq!(state.editor.join("\n"), "An odd\u{200B}space and emoji 👩‍💻.");
+        assert_eq!(
+            state.editor.join("\n"),
+            "An odd\u{200B}space and emoji 👩‍💻.\n\n"
+        );
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             state.editor.join("\n")
@@ -65183,7 +65252,7 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "alpha beta")
+        app.save_scene_text(scene, Some(&hash), "alpha beta\n\n")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
@@ -65207,7 +65276,7 @@ mod tests {
                 .unwrap()
                 .lines()
                 .join("\n"),
-            "**alpha**! beta"
+            "**alpha**! beta\n\n"
         );
         let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
         assert_eq!(unrelated.lines(), ["Other text"]);

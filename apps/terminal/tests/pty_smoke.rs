@@ -4675,6 +4675,7 @@ fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty(
         "review-thesaurus",
         "review-thesaurus-cursor",
         "review-thesaurus-manual",
+        "review-thesaurus-whitespace-selection",
     ] {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("Thesaurus Project");
@@ -4682,7 +4683,12 @@ fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty(
         let chapter = app.create_chapter(None, "Opening", 0).unwrap();
         let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
         let (_, source_hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&source_hash), "colour appears.\n\n")
+        let source = if mode == "review-thesaurus-whitespace-selection" {
+            "colour colour.\n\n"
+        } else {
+            "colour appears.\n\n"
+        };
+        app.save_scene_text(scene, Some(&source_hash), source)
             .unwrap();
         drop(app);
         let dictionary = root.path().join("test-mythes.dat");
@@ -4709,10 +4715,10 @@ fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty(
             String::from_utf8_lossy(&result.stderr)
         );
         let reopened = WriterApp::open_project(&project).unwrap();
-        let expected = if mode == "review-thesaurus-manual" {
-            "colour appears.\n\n"
-        } else {
-            "hue appears.\n\n"
+        let expected = match mode {
+            "review-thesaurus-manual" => "colour appears.\n\n",
+            "review-thesaurus-whitespace-selection" => "colour hue.\n\n",
+            _ => "hue appears.\n\n",
         };
         assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
     }
