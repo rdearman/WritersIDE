@@ -13260,14 +13260,16 @@ fn collect_regular_files(root: &Path, directory: &Path, files: &mut Vec<PathBuf>
                 "project backup contains a symbolic link".into(),
             ));
         }
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| StorageError::Invalid("backup path escaped project".into()))?;
+        if is_transient_project_backup_path(relative) {
+            continue;
+        }
         if metadata.is_dir() {
             collect_regular_files(root, &path, files)?;
         } else if metadata.is_file() {
-            files.push(
-                path.strip_prefix(root)
-                    .map_err(|_| StorageError::Invalid("backup path escaped project".into()))?
-                    .to_path_buf(),
-            );
+            files.push(relative.to_path_buf());
         } else {
             return Err(StorageError::Invalid(
                 "project backup contains a non-regular file".into(),
@@ -13291,12 +13293,14 @@ fn collect_project_directories(
                 "project backup contains a symbolic link".into(),
             ));
         }
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| StorageError::Invalid("backup path escaped project".into()))?;
+        if is_transient_project_backup_path(relative) {
+            continue;
+        }
         if metadata.is_dir() {
-            directories.push(
-                path.strip_prefix(root)
-                    .map_err(|_| StorageError::Invalid("backup path escaped project".into()))?
-                    .to_path_buf(),
-            );
+            directories.push(relative.to_path_buf());
             collect_project_directories(root, &path, directories)?;
         } else if !metadata.is_file() {
             return Err(StorageError::Invalid(
@@ -13305,6 +13309,19 @@ fn collect_project_directories(
         }
     }
     Ok(())
+}
+
+fn is_transient_project_backup_path(path: &Path) -> bool {
+    [
+        ".writers-ide/wide-project.lock",
+        ".writers-ide/pipeline-cache.json",
+        ".writers-ide/staging.json",
+        ".writers-ide/promotion.json",
+        ".writers-ide/discard-on-exit",
+    ]
+    .iter()
+    .any(|excluded| path == Path::new(excluded))
+        || path.starts_with(".writers-ide/processing")
 }
 
 const ARCHIVE_ESCAPED_COMPONENT_PREFIX: &str = "~wide-os~";
@@ -18044,6 +18061,65 @@ mod tests {
             );
         }
         assert!(ProjectStore::restore_archive_to(&archive, &relocated).is_err());
+    }
+
+    #[test]
+    fn project_archives_preserve_author_configuration_but_omit_transient_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Original");
+        let mut project = ProjectStore::create(&project_path, "Portable Novel").unwrap();
+        let metadata = project_path.join(".writers-ide");
+        fs::write(metadata.join("editor-preferences.toml"), "indent_width = 4").unwrap();
+        fs::create_dir_all(metadata.join("recovery")).unwrap();
+        fs::write(
+            metadata.join("recovery/draft.json"),
+            "recoverable author text",
+        )
+        .unwrap();
+        fs::write(metadata.join("pipeline-cache.json"), "stale derived cache").unwrap();
+        fs::create_dir_all(metadata.join("processing")).unwrap();
+        fs::write(metadata.join("processing/compiled.md"), "derived output").unwrap();
+        fs::write(metadata.join("staging.json"), "temporary project marker").unwrap();
+        fs::write(
+            metadata.join("promotion.json"),
+            "interrupted promotion marker",
+        )
+        .unwrap();
+        fs::write(metadata.join("discard-on-exit"), "temporary project marker").unwrap();
+
+        let archive = directory.path().join("novel.wide.zip");
+        project.backup_archive_to(&archive).unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(&archive).unwrap()).unwrap();
+        for path in [
+            ".writers-ide/pipeline-cache.json",
+            ".writers-ide/processing/compiled.md",
+            ".writers-ide/staging.json",
+            ".writers-ide/promotion.json",
+            ".writers-ide/discard-on-exit",
+            ".writers-ide/wide-project.lock",
+        ] {
+            assert!(
+                zip.by_name(path).is_err(),
+                "archive unexpectedly includes {path}"
+            );
+        }
+        assert!(zip.by_name(".writers-ide/editor-preferences.toml").is_ok());
+        assert!(zip.by_name(".writers-ide/recovery/draft.json").is_ok());
+        drop(zip);
+        drop(project);
+
+        let restored = directory.path().join("Restored");
+        ProjectStore::restore_archive_to(&archive, &restored).unwrap();
+        assert!(
+            restored
+                .join(".writers-ide/editor-preferences.toml")
+                .is_file()
+        );
+        assert!(restored.join(".writers-ide/recovery/draft.json").is_file());
+        assert!(!restored.join(".writers-ide/processing").exists());
+        assert!(!restored.join(".writers-ide/discard-on-exit").exists());
+        let reopened = ProjectStore::open(&restored).unwrap();
+        reopened.validate().unwrap();
     }
 
     #[cfg(unix)]

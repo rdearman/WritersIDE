@@ -2873,10 +2873,14 @@ overwritten; failures leave the browser open with an actionable message.
 A production PTY regression exercised the visible File menu, created the
 archive, restored it into a separate directory, reopened and validated the
 project, checked manuscript text and attachment bytes, and confirmed the
-source attachment was unchanged. This covers the manual-backup foundation in
-#70, not its entire contract. Rolling schedules, preference controls,
-retention, backup destination policy, close/exit prompts, failure retry and
-SSH/SIGHUP recovery remain outstanding. Human UAT remains required.
+source attachment was unchanged. Archive creation now preserves author
+configuration and recovery data while omitting the writer lock, generated
+processing outputs/cache, and temporary-project lifecycle markers; a storage
+regression restores the archive and confirms those boundaries. This improves
+the manual-backup foundation in #70, not its entire contract. Rolling
+schedules, preference controls, retention, backup destination policy,
+close/exit prompts, failure retry and SSH/SIGHUP recovery remain outstanding.
+Human UAT remains required.
 
 ## Revision snapshot author workflow — 27 November 2026
 
