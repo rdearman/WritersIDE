@@ -5908,6 +5908,14 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
 }
 
 fn normalize_standard_terminal_key(state: &AppState, key: KeyEvent) -> KeyEvent {
+    if key.code == KeyCode::Char('\\') && key.modifiers == KeyModifiers::CONTROL {
+        // Enhanced keyboard protocols preserve Ctrl+Backslash as its printable
+        // key plus modifier; the registered legacy-terminal binding is Ctrl+4.
+        let mut normalized = key;
+        normalized.code = KeyCode::Char('4');
+        return normalized;
+    }
+
     let decoded_ctrl_slash = KeyEvent::new(KeyCode::Char('7'), KeyModifiers::CONTROL);
     if !same_keycode(key.code, decoded_ctrl_slash.code)
         || key.modifiers != decoded_ctrl_slash.modifiers
@@ -35030,17 +35038,23 @@ impl PaneNavigationDiagnostic {
             None
         };
         let key_label = pane_navigation_debug_key_label(event.key);
+        let normalized_key_label = pane_navigation_debug_key_label(event.normalized_key);
+        let prefix_key_label = if key_label == normalized_key_label {
+            key_label.clone()
+        } else {
+            format!("{key_label} -> {normalized_key_label}")
+        };
         let focus_before = pane_navigation_focus_label(&event.focus_before);
         let focus_after_value = pane_navigation_focus_identity(state);
         let focus_after = pane_navigation_focus_label(&focus_after_value);
         let debug_line = if event.prefix_candidate {
             if prefix_activated {
-                format!("Key: {key_label} | Prefix: Window | Focus: {focus_after}")
+                format!("Key: {prefix_key_label} | Prefix: Window | Focus: {focus_after}")
             } else {
                 let route =
                     pane_navigation_route_name(&event.dispatch_probe).unwrap_or("modal/workspace");
                 format!(
-                    "Key: {key_label} | Prefix: Inactive | Route: {route} | Focus: {focus_after}"
+                    "Key: {prefix_key_label} | Prefix: Inactive | Route: {route} | Focus: {focus_after}"
                 )
             }
         } else if event.key.code == KeyCode::Tab && event.prefix_was_active {
@@ -35156,15 +35170,16 @@ fn pane_navigation_focus_label(identity: &serde_json::Value) -> String {
 }
 
 fn pane_navigation_debug_key_label(key: KeyEvent) -> String {
-    if is_window_prefix_key(key) {
-        if key.modifiers == KeyModifiers::CONTROL {
-            "Ctrl+4".into()
-        } else {
-            "FS".into()
-        }
-    } else {
-        format_key_event(key)
+    if key.code == KeyCode::Char('\\') && key.modifiers == KeyModifiers::CONTROL {
+        return r"Ctrl+\".into();
     }
+    if key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty() {
+        return "FS".into();
+    }
+    if key.code == KeyCode::Char('4') && key.modifiers == KeyModifiers::CONTROL {
+        return "Ctrl+4".into();
+    }
+    format_key_event(key)
 }
 
 fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
@@ -38987,10 +39002,7 @@ fn draw_pane_navigation_debug_overlay(f: &mut ratatui::Frame<'_>, state: &AppSta
         width,
         height,
     );
-    let block = Block::default()
-        .title(" Key Debug ")
-        .borders(Borders::ALL)
-        .style(Style::default().fg(Color::White).bg(Color::Black));
+    let block = Block::default().title(" Key Debug ").borders(Borders::ALL);
     let inner = block.inner(overlay);
     let lines = state
         .pane_navigation_debug_lines
@@ -39002,12 +39014,7 @@ fn draw_pane_navigation_debug_overlay(f: &mut ratatui::Frame<'_>, state: &AppSta
         .collect::<Vec<_>>()
         .join("\n");
     f.render_widget(Clear, overlay);
-    f.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .style(Style::default().fg(Color::White).bg(Color::Black)),
-        overlay,
-    );
+    f.render_widget(Paragraph::new(lines).block(block), overlay);
 }
 
 fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
@@ -60847,6 +60854,16 @@ mod tests {
             KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL)
         );
         assert!(parse_shortcut("Ctrl++").is_err());
+
+        let enhanced_prefix = KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL);
+        assert_eq!(
+            normalize_standard_terminal_key(&state, enhanced_prefix),
+            prefix
+        );
+        assert_eq!(pane_navigation_debug_key_label(enhanced_prefix), r"Ctrl+\");
+        handle(&mut state, enhanced_prefix).unwrap();
+        assert!(state.window_prefix_active);
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
         state.command_bindings = vec![(prefix, "edit.select-all".into())];
         handle(&mut state, prefix).unwrap();
