@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## Scrivener mapping and import exclusions
+
+The proposed plan now treats nested text documents with children as structural
+containers where needed, preserving their own prose rather than assigning a
+scene an invalid scene parent. Importing into the current project honours
+preview exclusions; excluded items are not added as editable or published
+content, while Both mode retains the unchanged source copy. File now exposes
+that workflow, and Enter on a `.scriv` folder starts it as the browser says.
+Synthetic application and production PTY tests cover nested text
+containers, import/edit/reopen/compile, and exclusion through the preview.
+These cases do not establish the cause of the private Alpha 65 failure or
+complete real-book fidelity and human acceptance.
+
 ## Editor feedback after pane changes
 
 The focused manuscript pane now renders its insertion caret regardless of

@@ -2271,6 +2271,77 @@ fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_p
 
 #[cfg(target_os = "linux")]
 #[test]
+fn scrivener_current_project_preview_exclusion_is_honoured_in_production() {
+    let _guard = lock_pty_test();
+    use std::{fs, process::Command};
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let source = home.join("0 Source.scriv");
+    for id in ["included", "excluded"] {
+        fs::create_dir_all(source.join("Files/Data").join(id)).unwrap();
+    }
+    fs::write(
+        source.join("Source.scrivx"),
+        r#"<ScrivenerProject Version="2.0"><Binder>
+            <BinderItem UUID="draft" Type="DraftFolder"><Title>Draft</Title><Children>
+              <BinderItem UUID="chapter" Type="Folder"><Title>Chapter</Title><Children>
+                <BinderItem UUID="included" Type="Text"><Title>Included Scene</Title></BinderItem>
+                <BinderItem UUID="excluded" Type="Text"><Title>Excluded Scene</Title></BinderItem>
+              </Children></BinderItem>
+            </Children></BinderItem>
+        </Binder></ScrivenerProject>"#,
+    )
+    .unwrap();
+    for (id, text) in [
+        ("included", "INCLUDED PROSE"),
+        ("excluded", "EXCLUDED PROSE"),
+    ] {
+        fs::write(
+            source.join("Files/Data").join(id).join("content.rtf"),
+            format!(r"{{\rtf1\ansi {text}}}"),
+        )
+        .unwrap();
+    }
+    let original = story_import::inspect_scrivener_project(&source)
+        .unwrap()
+        .source_fingerprint;
+    let project = root.path().join("Novel");
+    drop(WriterApp::create_project(&project, "Novel").unwrap());
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("scrivener-current-exclude")
+        .output()
+        .expect("run current-project Scrivener import");
+    assert!(
+        result.status.success(),
+        "Scrivener exclusion PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    assert_eq!(scenes.len(), 1);
+    assert_eq!(scenes[0].scene.title, "Included Scene");
+    assert_eq!(
+        reopened.load_scene_text(scenes[0].scene.id).unwrap().0,
+        "INCLUDED PROSE"
+    );
+    assert_eq!(
+        story_import::inspect_scrivener_project(&source)
+            .unwrap()
+            .source_fingerprint,
+        original
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -2290,8 +2361,8 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
         r#"<?xml version="1.0" encoding="UTF-8"?>
         <ScrivenerProject Version="2.0"><Binder>
           <BinderItem UUID="draft-id" Type="DraftFolder"><Title>Manuscript</Title><Children>
-            <BinderItem UUID="part-id" Type="Folder"><Title>Part One</Title><Children>
-              <BinderItem UUID="chapter-id" Type="Folder"><Title>Chapter One</Title><Children>
+            <BinderItem UUID="part-id" Type="Text"><Title>Part One</Title><Children>
+              <BinderItem UUID="chapter-id" Type="Text"><Title>Chapter One</Title><Children>
                 <BinderItem UUID="scene-id" Type="Text"><Title>Opening Scene</Title><Children/></BinderItem>
               </Children></BinderItem>
             </Children></BinderItem>

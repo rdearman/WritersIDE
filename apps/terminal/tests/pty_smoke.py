@@ -180,6 +180,7 @@ def main():
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
     scrivener_import = modes == ["scrivener-import"]
+    scrivener_current_exclude = modes == ["scrivener-current-exclude"]
     save_as_populated = modes == ["save-as-populated"]
     recent_projects = modes == ["recent-projects"]
     insert_edit_actions = modes == ["insert-edit-actions"]
@@ -321,6 +322,7 @@ def main():
         or challenge_buffer
         or external_in_pane_one
         or shared_buffer_peer_edit
+        or scrivener_current_exclude
         or editor_scenes_pane_focus
         or temporary_project_open_confirmation
         or latency_probe
@@ -2997,6 +2999,42 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Save As")
             print("PTY Save As workflow passed: File menu → destination browser → independent copy → explicit success.")
+            return
+
+        if scrivener_current_exclude:
+            os.write(master, b"\x1b")
+            read_for(0.2)
+            open_global_menu_category("File")
+            select_visible_menu_item("Import Scrivener into Current Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Import Scrivener", b"Folder contents"), timeout=5.0):
+                raise AssertionError("current-project Scrivener browser did not open")
+            os.write(master, b"\t\r")
+            if not wait_for_screen_fragments((b"Scrivener Import", b"Import Details"), timeout=5.0):
+                raise AssertionError("current-project Scrivener preview did not open: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x1b[B\x1b[B\x1b[B")
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                rows = terminal_snapshot(output, 24, 80)
+                if any("▸" in row and "Excluded Scene" in row for row in rows):
+                    break
+                read_for(0.1)
+            else:
+                raise AssertionError("preview did not select the scene to exclude: " + repr(rows))
+            os.write(master, b" ")
+            if not wait_for_screen_fragments((b"1 excluded",), timeout=3.0):
+                raise AssertionError("preview did not acknowledge the exclusion")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Added Scrivener material",), timeout=15.0):
+                raise AssertionError("current-project import did not complete: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x11")
+            finished_pid = 0
+            deadline = time.monotonic() + 8.0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after current-project import")
             return
 
         if scrivener_import:

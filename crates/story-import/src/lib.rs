@@ -699,6 +699,31 @@ impl ScrivenerImportPlan {
             .iter()
             .map(|item| (item.source_document_id.as_str(), item))
             .collect::<BTreeMap<_, _>>();
+        let mut children_by_parent = BTreeMap::<&str, Vec<&ScrivenerBinderItem>>::new();
+        for item in &inventory.items {
+            if let Some(parent) = item.parent_source_id.as_deref() {
+                children_by_parent.entry(parent).or_default().push(item);
+            }
+        }
+        let container_kind = |item: &ScrivenerBinderItem| {
+            if item
+                .type_code
+                .as_deref()
+                .is_some_and(|value| value.eq_ignore_ascii_case("DraftFolder"))
+            {
+                return ScrivenerDestinationKind::Section;
+            }
+            if let Some(children) = children_by_parent.get(item.source_document_id.as_str())
+                && children.iter().all(|child| {
+                    !scrivener_item_is_folder(child)
+                        && !children_by_parent.contains_key(child.source_document_id.as_str())
+                })
+            {
+                ScrivenerDestinationKind::Chapter
+            } else {
+                ScrivenerDestinationKind::Section
+            }
+        };
         let default_kind = |item: &ScrivenerBinderItem| {
             if item.area == "trash" {
                 return ScrivenerDestinationKind::Skip;
@@ -714,70 +739,26 @@ impl ScrivenerImportPlan {
                 "trash" => return ScrivenerDestinationKind::Skip,
                 _ => {}
             }
-            if scrivener_item_is_folder(item) {
-                if item
-                    .type_code
-                    .as_deref()
-                    .is_some_and(|value| value.eq_ignore_ascii_case("DraftFolder"))
-                {
-                    return ScrivenerDestinationKind::Section;
-                }
-                let children = inventory
-                    .items
-                    .iter()
-                    .filter(|child| {
-                        child.parent_source_id.as_deref() == Some(&item.source_document_id)
-                    })
-                    .collect::<Vec<_>>();
-                let has_child_folder = children.iter().any(|child| scrivener_item_is_folder(child));
-                let has_child_document = !children.is_empty() && !has_child_folder;
-                return if has_child_document {
-                    ScrivenerDestinationKind::Chapter
-                } else {
-                    // Folders are preserved as organisational sections when
-                    // their exact publishing role is not known. A folder that
-                    // directly groups text documents is a useful chapter
-                    // boundary; empty and nested containers remain sections.
-                    ScrivenerDestinationKind::Section
-                };
+            if scrivener_item_is_folder(item)
+                || children_by_parent.contains_key(item.source_document_id.as_str())
+            {
+                return container_kind(item);
             }
             let parent_kind = item
                 .parent_source_id
                 .as_deref()
                 .and_then(|parent| item_by_id.get(parent).copied())
                 .map(|parent| {
-                    if parent.area == "research" || parent.area == "unknown" {
+                    if let Some(kind) = matter_roles.get(parent.source_document_id.as_str()) {
+                        *kind
+                    } else if matter_container_ids.contains(parent.source_document_id.as_str()) {
+                        ScrivenerDestinationKind::Section
+                    } else if parent.area == "research" || parent.area == "unknown" {
                         ScrivenerDestinationKind::Research
                     } else if parent.area == "trash" {
                         ScrivenerDestinationKind::Skip
-                    } else if scrivener_item_is_folder(parent) {
-                        let children = inventory
-                            .items
-                            .iter()
-                            .filter(|child| {
-                                child.parent_source_id.as_deref()
-                                    == Some(&parent.source_document_id)
-                            })
-                            .collect::<Vec<_>>();
-                        let has_child_folder =
-                            children.iter().any(|child| scrivener_item_is_folder(child));
-                        if parent
-                            .type_code
-                            .as_deref()
-                            .is_some_and(|value| value.eq_ignore_ascii_case("DraftFolder"))
-                            || !children.is_empty() && has_child_folder
-                        {
-                            ScrivenerDestinationKind::Section
-                        } else if !children.is_empty() {
-                            ScrivenerDestinationKind::Chapter
-                        } else {
-                            ScrivenerDestinationKind::Section
-                        }
                     } else if parent.area == "manuscript" {
-                        // Nested text documents form a parent document with
-                        // scene children; preserve that hierarchy where the
-                        // source binder expresses it.
-                        ScrivenerDestinationKind::Chapter
+                        container_kind(parent)
                     } else {
                         ScrivenerDestinationKind::Research
                     }

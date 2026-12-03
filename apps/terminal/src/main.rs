@@ -1336,6 +1336,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
         "file.recent-projects",
         "file.close-project",
         "file.import-scrivener",
+        "file.import-scrivener-current",
         "series.import-scrivener",
         "file.open-text",
         "file.import-document",
@@ -12749,10 +12750,14 @@ impl AppState {
                 if let Some((name, is_dir)) = browser.entries.get(browser.selected).cloned() {
                     if is_dir {
                         let path = browser.current_dir.join(name);
-                        if browser.purpose == FileBrowserPurpose::ImportScrivenerSource
-                            && path
-                                .extension()
-                                .is_some_and(|extension| extension == "scriv")
+                        if matches!(
+                            browser.purpose,
+                            FileBrowserPurpose::ImportScrivenerSource
+                                | FileBrowserPurpose::ImportScrivenerCurrent
+                                | FileBrowserPurpose::ImportScrivenerSeries
+                        ) && path
+                            .extension()
+                            .is_some_and(|extension| extension == "scriv")
                         {
                             match self.start_scrivener_import_from_browser(&browser) {
                                 Ok(()) => close = true,
@@ -69695,6 +69700,7 @@ mod tests {
                 "file.recent-projects",
                 "file.close-project",
                 "file.import-scrivener",
+                "file.import-scrivener-current",
                 "series.import-scrivener",
                 "file.open-text",
                 "file.import-document",

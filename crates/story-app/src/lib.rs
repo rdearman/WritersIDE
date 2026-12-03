@@ -5775,7 +5775,12 @@ impl WriterApp {
                 .as_deref()
                 .unwrap_or(item.title.as_str());
             let mut destinations = Vec::new();
-            match decision.destination_kind {
+            let destination_kind = if decision.include_in_import {
+                decision.destination_kind
+            } else {
+                Target::Skip
+            };
+            match destination_kind {
                 Target::Skip => {}
                 Target::Unmapped => unreachable!("preview rejected unresolved mappings"),
                 Target::Section => {
@@ -11417,6 +11422,141 @@ unexpected_prose = "must not be silently discarded"
         assert!(artifact.contains("Retailer Back Matter"));
         assert!(!artifact.contains("FRONTMATTERPRIVATETEST"));
         assert!(!artifact.contains("BACKMATTERPRIVATETEST"));
+    }
+
+    #[test]
+    fn scrivener_import_respects_excluded_items_without_mutating_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Source.scriv");
+        for id in ["included", "excluded"] {
+            fs::create_dir_all(source.join("Files/Data").join(id)).unwrap();
+        }
+        fs::write(
+            source.join("Source.scrivx"),
+            r#"<ScrivenerProject Version="2.0"><Binder>
+                <BinderItem UUID="draft" Type="DraftFolder"><Title>Draft</Title><Children>
+                    <BinderItem UUID="chapter" Type="Folder"><Title>Chapter</Title><Children>
+                        <BinderItem UUID="included" Type="Text"><Title>Included</Title></BinderItem>
+                        <BinderItem UUID="excluded" Type="Text"><Title>Excluded</Title></BinderItem>
+                    </Children></BinderItem>
+                </Children></BinderItem>
+            </Binder></ScrivenerProject>"#,
+        )
+        .unwrap();
+        for (id, text) in [
+            ("included", "INCLUDED PROSE"),
+            ("excluded", "EXCLUDED PROSE"),
+        ] {
+            fs::write(
+                source.join("Files/Data").join(id).join("content.rtf"),
+                format!(r"{{\rtf1\ansi {text}}}"),
+            )
+            .unwrap();
+        }
+        let inventory = story_import::inspect_scrivener_project(&source).unwrap();
+        let mut plan = story_import::ScrivenerImportPlan::proposed(&inventory);
+        plan.decisions
+            .iter_mut()
+            .find(|decision| decision.source_document_id == "excluded")
+            .unwrap()
+            .include_in_import = false;
+        plan.validate_for_import(&inventory).unwrap();
+
+        let mut app = WriterApp::create_project(dir.path().join("Imported"), "Imported").unwrap();
+        let (_, imported) = app
+            .import_scrivener_inventory(&inventory, &plan, story_import::ScrivenerImportMode::Both)
+            .unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(
+            app.load_scene_text(imported[0]).unwrap().0,
+            "INCLUDED PROSE"
+        );
+        assert_eq!(app.list_scenes(false).unwrap().len(), 1);
+        let output = app
+            .compile_artifact(story_document::CompileFormat::Markdown, false)
+            .unwrap();
+        let text = String::from_utf8(output.bytes).unwrap();
+        assert!(text.contains("INCLUDED PROSE"));
+        assert!(!text.contains("EXCLUDED PROSE"));
+        assert_eq!(
+            story_import::inspect_scrivener_project(&source)
+                .unwrap()
+                .source_fingerprint,
+            inventory.source_fingerprint
+        );
+        drop(app);
+        let reopened = WriterApp::open_project(dir.path().join("Imported")).unwrap();
+        assert_eq!(reopened.list_scenes(false).unwrap().len(), 1);
+        assert_eq!(
+            reopened.load_scene_text(imported[0]).unwrap().0,
+            "INCLUDED PROSE"
+        );
+    }
+
+    #[test]
+    fn scrivener_proposed_mapping_preserves_nested_text_containers_and_prose() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Nested.scriv");
+        for id in ["part", "chapter", "scene", "sibling"] {
+            fs::create_dir_all(source.join("Files/Data").join(id)).unwrap();
+        }
+        fs::write(
+            source.join("Nested.scrivx"),
+            r#"<ScrivenerProject Version="2.0"><Binder>
+                <BinderItem UUID="draft" Type="DraftFolder"><Title>Draft</Title><Children>
+                    <BinderItem UUID="part" Type="Text"><Title>Part</Title><Children>
+                        <BinderItem UUID="chapter" Type="Text"><Title>Chapter</Title><Children>
+                            <BinderItem UUID="scene" Type="Text"><Title>Scene</Title></BinderItem>
+                        </Children></BinderItem>
+                        <BinderItem UUID="sibling" Type="Text"><Title>Sibling</Title></BinderItem>
+                    </Children></BinderItem>
+                </Children></BinderItem>
+            </Binder></ScrivenerProject>"#,
+        )
+        .unwrap();
+        for (id, text) in [
+            ("part", "PART INTRO"),
+            ("chapter", "CHAPTER INTRO"),
+            ("scene", "SCENE PROSE"),
+            ("sibling", "SIBLING PROSE"),
+        ] {
+            fs::write(
+                source.join("Files/Data").join(id).join("content.rtf"),
+                format!(r"{{\rtf1\ansi {text}}}"),
+            )
+            .unwrap();
+        }
+        let inventory = story_import::inspect_scrivener_project(&source).unwrap();
+        let plan = story_import::ScrivenerImportPlan::proposed(&inventory);
+        plan.validate_for_import(&inventory).unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Imported"), "Imported").unwrap();
+        app.import_scrivener_inventory(&inventory, &plan, story_import::ScrivenerImportMode::Both)
+            .unwrap();
+        app.validate_project().unwrap();
+        let output = app
+            .compile_artifact(story_document::CompileFormat::Markdown, false)
+            .unwrap();
+        let text = String::from_utf8(output.bytes).unwrap();
+        let positions = [
+            "PART INTRO",
+            "CHAPTER INTRO",
+            "SCENE PROSE",
+            "SIBLING PROSE",
+        ]
+        .map(|needle| {
+            text.find(needle)
+                .expect("all source prose must be compiled")
+        });
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(
+            story_import::inspect_scrivener_project(&source)
+                .unwrap()
+                .source_fingerprint,
+            inventory.source_fingerprint
+        );
+        drop(app);
+        let reopened = WriterApp::open_project(dir.path().join("Imported")).unwrap();
+        reopened.validate_project().unwrap();
     }
 
     #[test]
