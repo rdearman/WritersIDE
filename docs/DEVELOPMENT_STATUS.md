@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## UAT 82 packaging attempt
+
+The isolated package attempt at `7c0ef7f` passed the release build, fresh
+sample database checks, launcher and first startup/exit smoke, but the
+post-relocation startup smoke did not exit after Ctrl+Q. No UAT 82 bundle was
+published. This occurred while the serial workspace suite was also running;
+the cause is unconfirmed and must be investigated before calling a candidate
+ready.
+
 ## Scrivener table boundaries
 
 RTF tables separated by a paragraph or line break are no longer merged into

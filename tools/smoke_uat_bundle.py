@@ -146,7 +146,7 @@ def main() -> None:
 
         os.write(fd, b"\x11")  # Ctrl+Q, the normal application quit command.
         if pump(10):
-            raise AssertionError("application did not exit after Ctrl+Q")
+            raise AssertionError(f"application did not exit after Ctrl+Q; screen: {screen()!r}")
         waited, status = os.waitpid(pid, 0)
         reaped = True
         if waited != pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
