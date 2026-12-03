@@ -15,6 +15,21 @@ import termios
 import time
 
 
+def stop_child(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        waited, _ = os.waitpid(pid, os.WNOHANG)
+        if waited == pid:
+            return
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: smoke_uat_bundle.py BUNDLE_DIRECTORY")
@@ -54,6 +69,7 @@ def main() -> None:
         os.execv(launcher, [launcher, "--diagnose-input"])
     fcntl.ioctl(diagnostic_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     diagnostic_output = bytearray()
+    diagnostic_reaped = False
     try:
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and b"No project will be opened or changed" not in diagnostic_output:
@@ -74,14 +90,13 @@ def main() -> None:
         if b"Diagnostic ended" not in diagnostic_output:
             raise AssertionError("input diagnostic did not exit on Escape")
         waited, status = os.waitpid(diagnostic_pid, 0)
+        diagnostic_reaped = True
         if waited != diagnostic_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
             raise AssertionError(f"input diagnostic did not exit cleanly (wait status {status})")
         print("UAT launcher argument-forwarding smoke passed: --diagnose-input → Escape → clean exit")
     finally:
-        try:
-            os.kill(diagnostic_pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        if not diagnostic_reaped:
+            stop_child(diagnostic_pid)
         os.close(diagnostic_fd)
 
     pid, fd = pty.fork()
@@ -91,6 +106,7 @@ def main() -> None:
 
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 100, 0, 0))
     captured = bytearray()
+    reaped = False
 
     def pump(timeout: float) -> bool:
         deadline = time.monotonic() + timeout
@@ -132,6 +148,7 @@ def main() -> None:
         if pump(10):
             raise AssertionError("application did not exit after Ctrl+Q")
         waited, status = os.waitpid(pid, 0)
+        reaped = True
         if waited != pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
             raise AssertionError(f"application did not exit cleanly (wait status {status})")
         print(
@@ -139,10 +156,8 @@ def main() -> None:
             f"{expected_open_content} → clean Ctrl+Q exit"
         )
     finally:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        if not reaped:
+            stop_child(pid)
         os.close(fd)
 
 
