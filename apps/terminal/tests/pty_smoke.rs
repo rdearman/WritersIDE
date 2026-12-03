@@ -4525,7 +4525,7 @@ fn spell_check_can_choose_a_nonfirst_suggestion_through_the_production_pty() {
     let first = app.create_scene(chapter, "Arrival", 0).unwrap();
     let second = app.create_scene(chapter, "Aftermath", 1).unwrap();
     let (_, hash) = app.load_scene_text(first).unwrap();
-    app.save_scene_text(first, Some(&hash), "Baad word.")
+    app.save_scene_text(first, Some(&hash), "Baad word.\n\n")
         .unwrap();
     let (_, hash) = app.load_scene_text(second).unwrap();
     app.save_scene_text(second, Some(&hash), "Wrng word.")
@@ -4557,7 +4557,7 @@ fn spell_check_can_choose_a_nonfirst_suggestion_through_the_production_pty() {
         String::from_utf8_lossy(&result.stderr)
     );
     let reopened = WriterApp::open_project(&project).unwrap();
-    assert_eq!(reopened.load_scene_text(first).unwrap().0, "bead word.");
+    assert_eq!(reopened.load_scene_text(first).unwrap().0, "bead word.\n\n");
     assert_eq!(reopened.load_scene_text(second).unwrap().0, "Wrng word.");
 }
 
@@ -4671,40 +4671,51 @@ fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty(
     use std::process::Command;
     use story_app::WriterApp;
 
-    let root = tempfile::tempdir().unwrap();
-    let project = root.path().join("Thesaurus Project");
-    let mut app = WriterApp::create_project(&project, "Thesaurus Project").unwrap();
-    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
-    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
-    let (_, source_hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&source_hash), "colour appears.")
-        .unwrap();
-    drop(app);
-    let dictionary = root.path().join("test-mythes.dat");
-    std::fs::write(&dictionary, "UTF-8\n1\ncolour|1\n(noun)|hue|pigment\n").unwrap();
+    for mode in [
+        "review-thesaurus",
+        "review-thesaurus-cursor",
+        "review-thesaurus-manual",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Thesaurus Project");
+        let mut app = WriterApp::create_project(&project, "Thesaurus Project").unwrap();
+        let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let (_, source_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&source_hash), "colour appears.\n\n")
+            .unwrap();
+        drop(app);
+        let dictionary = root.path().join("test-mythes.dat");
+        std::fs::write(&dictionary, "UTF-8\n1\ncolour|1\n(noun)|hue|pigment\n").unwrap();
 
-    if Command::new("python3").arg("--version").output().is_err() {
-        eprintln!("skipping Linux PTY thesaurus workflow: python3 is unavailable");
-        return;
+        if Command::new("python3").arg("--version").output().is_err() {
+            eprintln!("skipping Linux PTY thesaurus workflow: python3 is unavailable");
+            return;
+        }
+        let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+        let result = Command::new("python3")
+            .arg(harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_THESAURUS_DATA", &dictionary)
+            .output()
+            .expect("run the Linux PTY thesaurus workflow");
+        assert!(
+            result.status.success(),
+            "PTY thesaurus workflow failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let reopened = WriterApp::open_project(&project).unwrap();
+        let expected = if mode == "review-thesaurus-manual" {
+            "colour appears.\n\n"
+        } else {
+            "hue appears.\n\n"
+        };
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
     }
-    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
-    let result = Command::new("python3")
-        .arg(harness)
-        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
-        .arg(&project)
-        .arg(root.path())
-        .arg("review-thesaurus")
-        .env("WIDE_THESAURUS_DATA", &dictionary)
-        .output()
-        .expect("run the Linux PTY thesaurus workflow");
-    assert!(
-        result.status.success(),
-        "PTY thesaurus workflow failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let reopened = WriterApp::open_project(&project).unwrap();
-    assert_eq!(reopened.load_scene_text(scene).unwrap().0, "hue appears.");
 }
 
 #[cfg(target_os = "linux")]

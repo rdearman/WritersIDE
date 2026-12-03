@@ -236,8 +236,8 @@ def main():
     seed_session = modes == ["seed-session"]
     unicode_policy = modes == ["unicode-policy"]
     editor_preferences_dialog = modes == ["editor-preferences-dialog"]
-    review_thesaurus = modes == ["review-thesaurus"]
-    review_menu = modes in (["review-menu"], ["review-thesaurus"])
+    review_thesaurus = modes in (["review-thesaurus"], ["review-thesaurus-cursor"], ["review-thesaurus-manual"])
+    review_menu = modes == ["review-menu"] or review_thesaurus
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
     review_spellcheck_dictionary_add = modes == ["spellcheck-dictionary-add"]
     review_spellcheck_dictionary_recheck = modes == ["spellcheck-dictionary-recheck"]
@@ -3336,10 +3336,13 @@ def main():
                     os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0):
                     raise AssertionError("the thesaurus test manuscript did not open")
-                # Select the leading word "colour" using ordinary editor
-                # selection input before invoking the Review command.
-                os.write(master, b"\x1b[1;2C" * 6)
-                read_for(0.2)
+                if modes == ["review-thesaurus"]:
+                    # Select the leading word using ordinary editor input.
+                    os.write(master, b"\x1b[1;2C" * 6)
+                    read_for(0.2)
+                elif modes == ["review-thesaurus-manual"]:
+                    os.write(master, b"\x1b[C" * 6)  # whitespace after the word
+                    read_for(0.2)
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.2)
@@ -3358,11 +3361,25 @@ def main():
             select_visible_menu_item("Thesaurus" if review_thesaurus else "Spell Check")
             os.write(master, b"\r")
             if review_thesaurus:
+                if modes == ["review-thesaurus-manual"]:
+                    if not wait_for_screen_fragments((b"Look up synonyms",), menu_start, timeout=5.0):
+                        raise AssertionError("whitespace lookup did not prompt for a word: " + repr(terminal_snapshot(output, 24, 80)))
+                    os.write(master, b"colour\r")
                 if not wait_for_screen_fragments((b"Thesaurus", b"colour", b"hue", b"pigment"), menu_start, timeout=5.0):
                     raise AssertionError(
                         "selected-text lookup did not show offline results alongside the manuscript; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
+                if modes == ["review-thesaurus-manual"]:
+                    os.write(master, b"\x11")
+                    quit_deadline = time.monotonic() + 5.0
+                    finished_pid = 0
+                    while finished_pid == 0 and time.monotonic() < quit_deadline:
+                        read_for(0.1)
+                        finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                    if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                        raise AssertionError("application did not exit after manual thesaurus lookup")
+                    return
                 os.write(master, b"r")  # explicitly replace with the first thesaurus suggestion
                 if not wait_for_screen_fragments((b"Replaced selected text with", b"hue"), menu_start, timeout=3.0):
                     raise AssertionError("thesaurus replacement did not update the manuscript selection")

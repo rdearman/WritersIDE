@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## Contextual thesaurus lookup
+
+Review > Thesaurus now looks up a non-empty selection, otherwise the word
+under the manuscript cursor, and prompts when neither exists. Replacement
+remains explicit, checks the original source and supports undo. Spelling and
+thesaurus replacements preserve trailing blank lines. Synthetic production
+PTYs cover selection, cursor lookup, whitespace/manual lookup, replacement
+and reopen; Unicode cursor lookup and undo are also covered. Human acceptance
+and the wider proofreading workflow remain open.
+
 ## Scrivener mapping and import exclusions
 
 The proposed plan now treats nested text documents with children as structural

@@ -17072,10 +17072,7 @@ impl AppState {
         let mut corrected = current.clone();
         corrected.replace_range(occurrence.byte_range.clone(), replacement);
         self.push_undo();
-        let mut lines = corrected.lines().map(str::to_owned).collect::<Vec<_>>();
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
+        let lines = corrected.split('\n').map(str::to_owned).collect::<Vec<_>>();
         let buffer = self
             .editor
             .get_buffer_mut(&buffer_id)
@@ -17132,10 +17129,7 @@ impl AppState {
         let mut updated = current.clone();
         updated.replace_range(range.clone(), &replacement);
         self.push_undo();
-        let mut lines = updated.lines().map(str::to_owned).collect::<Vec<_>>();
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
         let buffer = self
             .editor
             .get_buffer_mut(&buffer_id)
@@ -22592,7 +22586,7 @@ impl AppState {
                         return Ok(());
                     }
                     if spec.takes_arguments {
-                        if spec.id == "analysis.thesaurus" && self.selected_text().is_some() {
+                        if spec.id == "analysis.thesaurus" {
                             self.menu = None;
                             self.dispatch_registered_command_id(spec.id)?;
                             return Ok(());
@@ -22660,6 +22654,11 @@ impl AppState {
                         return Ok(());
                     }
                     if spec.takes_arguments {
+                        if spec.id == "analysis.thesaurus" {
+                            self.menu = None;
+                            self.dispatch_registered_command_id(spec.id)?;
+                            return Ok(());
+                        }
                         if spec.category == "Series"
                             || matches!(spec.id, "link.create" | "link.delete")
                         {
@@ -22780,6 +22779,8 @@ impl AppState {
         if command_id == "analysis.thesaurus" && arguments.is_none() {
             if let Some(selection) = self.selected_text().filter(|text| !text.trim().is_empty()) {
                 self.execute_legacy_palette_command(&format!("thesaurus {}", selection.trim()))?;
+            } else if let Some(word) = self.word_at_cursor() {
+                self.execute_legacy_palette_command(&format!("thesaurus {word}"))?;
             } else {
                 self.prompt_for_registered_command(command)?;
             }
@@ -30608,12 +30609,15 @@ impl AppState {
                 .focused_registered_buffer()
                 .map(|buffer| buffer.lines().join("\n"))
                 .unwrap_or_default();
-            let selected_range = self.focused_registered_buffer().and_then(|buffer| {
-                self.selection_bounds().map(|(start, end)| {
-                    editor_position_byte(buffer.lines(), start.0, start.1)
-                        ..editor_position_byte(buffer.lines(), end.0, end.1)
+            let selected_range = self
+                .focused_registered_buffer()
+                .and_then(|buffer| {
+                    self.selection_bounds().map(|(start, end)| {
+                        editor_position_byte(buffer.lines(), start.0, start.1)
+                            ..editor_position_byte(buffer.lines(), end.0, end.1)
+                    })
                 })
-            });
+                .or_else(|| self.word_range_at_cursor());
             let selected_word = selected_range
                 .as_ref()
                 .and_then(|range| source_text.get(range.clone()))
@@ -33640,6 +33644,28 @@ impl AppState {
         let start = graphemes[first].0;
         let end = graphemes.get(last).map_or(text.len(), |(byte, _)| *byte);
         self.select_editor_byte_range(start, end, "Selected word");
+    }
+    fn word_range_at_cursor(&self) -> Option<std::ops::Range<usize>> {
+        if !self.focused_pane_is_editable_manuscript_buffer() {
+            return None;
+        }
+        let buffer = self.focused_registered_buffer()?;
+        let text = buffer.lines().join("\n");
+        let cursor = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+        text.split_word_bound_indices()
+            .find(|(start, word)| {
+                *start <= cursor
+                    && cursor < start + word.len()
+                    && word.chars().any(char::is_alphanumeric)
+            })
+            .map(|(start, word)| start..start + word.len())
+    }
+
+    fn word_at_cursor(&self) -> Option<String> {
+        let range = self.word_range_at_cursor()?;
+        self.focused_registered_buffer_text()?
+            .get(range)
+            .map(str::to_owned)
     }
     fn select_sentence_at_cursor(&mut self) {
         let Some(buffer) = self.focused_registered_buffer() else {
@@ -58346,13 +58372,38 @@ mod tests {
     }
 
     #[test]
+    fn thesaurus_cursor_word_does_not_jump_across_whitespace() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "café's colour\n")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        state.cursor = (0, 3);
+        assert_eq!(state.word_at_cursor().as_deref(), Some("café's"));
+        state.cursor = (0, 6);
+        assert_eq!(state.word_at_cursor(), None);
+        state
+            .dispatch_registered_command_id("analysis.thesaurus")
+            .unwrap();
+        assert!(state.mode.is_some());
+        state.cursor = (1, 0);
+        assert_eq!(state.word_at_cursor(), None);
+    }
+
+    #[test]
     fn thesaurus_cycles_to_an_author_chosen_synonym_before_replacement() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
         let scene = app.create_scene(chapter, "Opening", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "colour.").unwrap();
+        app.save_scene_text(scene, Some(&hash), "colour.\n\n")
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         state.open_reference_buffer(
@@ -58363,7 +58414,7 @@ mod tests {
         );
         state.focused_registered_pane_mut().unwrap().thesaurus = Some(ThesaurusReview {
             buffer_id: format!("scene:{scene}"),
-            source_text: "colour.".into(),
+            source_text: "colour.\n\n".into(),
             selected_range: Some(0..6),
             selected_word: "colour".into(),
             replacement: Some("hue".into()),
@@ -58382,11 +58433,15 @@ mod tests {
             KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(state.editor.join("\n"), "pigment.");
+        assert_eq!(state.editor.join("\n"), "pigment.\n\n");
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), "colour.\n\n");
+        state.redo_edit();
+        assert_eq!(state.editor.join("\n"), "pigment.\n\n");
         state.save().unwrap();
         drop(state);
         let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
-        assert_eq!(reopened.load_scene_text(scene).unwrap().0, "pigment.");
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, "pigment.\n\n");
     }
 
     #[test]
