@@ -20079,6 +20079,7 @@ impl AppState {
                 .focused_registered_pane()
                 .map(|pane| pane.source_key.clone())
                 .ok_or("focused scratch pane is not registered")?;
+            self.save_session()?;
             self.editor
                 .get_buffer_mut(&buffer_id)
                 .ok_or("focused scratch buffer is not loaded")?
@@ -25036,7 +25037,9 @@ impl AppState {
                     }
                 } else {
                     let (scene, content_unit) = self.focused_manuscript_document_ids();
-                    if scene.is_some()
+                    if self.focused_pane_is_scratch_buffer() {
+                        self.save()?;
+                    } else if scene.is_some()
                         || content_unit.is_some()
                         || self.focused_assembly_draft_id().is_some()
                         || self.active_challenge.is_some()

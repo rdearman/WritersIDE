@@ -201,6 +201,8 @@ def main():
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
     pane_buffer_workflow = modes == ["pane-buffer-workflow"]
+    prefix_release_create = modes == ["prefix-release-create"]
+    prefix_release_restore = modes == ["prefix-release-restore"]
     pane_close_unsaved = modes == ["pane-close-unsaved"]
     challenge_buffer = modes == ["challenge-buffer"]
     external_in_pane_one = modes == ["external-in-pane-one"]
@@ -319,6 +321,8 @@ def main():
         or external_unicode_adopt
         or seed_session
         or pane_buffer_workflow
+        or prefix_release_create
+        or prefix_release_restore
         or pane_close_unsaved
         or challenge_buffer
         or external_in_pane_one
@@ -1213,6 +1217,127 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("Pane 1 external-reference workflow did not exit cleanly")
             print("PTY Pane 1 reference workflow passed: external text stays read-only and copies through the shared clipboard.")
+            return
+
+        if prefix_release_create or prefix_release_restore:
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            read_for(0.35)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.2):
+                os.write(master, b"\x1b")
+
+            def expect_focus(number, markers):
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    heading = pane_heading(number, rows) or ""
+                    title = heading.partition(f"Pane {number} ·")[2].partition("┐")[0]
+                    region = current_pane_text(number) or ""
+                    if "focused" in title and all(
+                        marker in region for marker in markers
+                    ):
+                        return
+                    read_for(0.1)
+                raise AssertionError(
+                    f"pane {number} did not receive focus with {markers!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def expect_associations():
+                for number, markers in (
+                    (1, ("RELEASE-MANUSCRIPT",)),
+                    (2, ("RELEASE-SCRATCH",)),
+                    (3, ("Arrival",)),
+                ):
+                    if not wait_for_pane_fragments(number, markers, timeout=3.0):
+                        raise AssertionError(
+                            f"pane {number} lost its assigned content {markers!r}; screen: "
+                            + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        )
+
+            if prefix_release_create:
+                if not wait_for_screen_fragments((b"RELEASE-MANUSCRIPT",), timeout=5.0):
+                    raise AssertionError("release fixture manuscript did not open")
+                os.write(master, b"\x1cV")
+                if not wait_for_pane_title(2, "Scratch buffer", timeout=4.0):
+                    raise AssertionError("first split did not create scratch pane")
+                os.write(master, b"\x1c\t")
+                expect_focus(2, ())
+                os.write(master, b"RELEASE-SCRATCH")
+                expect_focus(2, ("RELEASE-SCRATCH",))
+                os.write(master, b"\x13")  # Retain scratch text in the session.
+                if not wait_for_screen_fragments((b"Scratch buffer retained",), timeout=4.0):
+                    raise AssertionError(
+                        "scratch buffer could not be saved for session restoration; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1cV")
+                if not wait_for_pane_title(3, "Scratch buffer", timeout=4.0):
+                    raise AssertionError("second split did not create pane 3")
+                os.write(master, b"\x1c3")
+                expect_focus(3, ())
+                open_global_menu_category("View")
+                select_visible_menu_item("Switch View…")
+                os.write(master, b"\rOutline\r")
+                if not wait_for_pane_fragments(3, ("Arrival",), timeout=4.0):
+                    raise AssertionError("pane 3 did not open the Outline")
+            else:
+                expect_associations()
+
+            # Each key is actual terminal input. Check the focused title in its
+            # own pane and preserve all three pane-to-buffer associations.
+            for sequence, number, markers in (
+                (b"\x1c1", 1, ("RELEASE-MANUSCRIPT",)),
+                (b"\x1c\t", 2, ("RELEASE-SCRATCH",)),
+                (b"\x1c\t", 3, ("Arrival",)),
+                (b"\x1c\x1b[Z", 2, ("RELEASE-SCRATCH",)),
+                (b"\x1c3", 3, ("Arrival",)),
+            ):
+                os.write(master, sequence)
+                expect_focus(number, markers)
+                expect_associations()
+
+            os.write(master, b"\x1c\x1b[Z")
+            expect_focus(2, ("RELEASE-SCRATCH",))
+            os.write(master, b"\x1c3")
+            expect_focus(3, ("Arrival",))
+            os.write(master, b"\x1c2")
+            expect_focus(2, ("RELEASE-SCRATCH",))
+            marker = "-RESTORED" if prefix_release_restore else "-FOCUS"
+            os.write(master, b"\x1b[F" + marker.encode())
+            expected = "RELEASE-SCRATCH-FOCUS" + ("-RESTORED" if prefix_release_restore else "")
+            expect_focus(2, (expected,))
+            if expected in (current_pane_text(1) or ""):
+                raise AssertionError("scratch input was routed to the manuscript pane")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Scratch buffer retained",), timeout=4.0):
+                raise AssertionError("edited scratch buffer could not be retained")
+
+            if prefix_release_restore:
+                # Close the original pane, then navigate between surviving
+                # non-primary identities without changing their buffers.
+                os.write(master, b"\x1c1")
+                expect_focus(1, ("RELEASE-MANUSCRIPT",))
+                os.write(master, b"\x1cX")
+                expect_focus(2, ("RELEASE-SCRATCH",))
+                os.write(master, b"\x1c\t")
+                expect_focus(3, ("Arrival",))
+                os.write(master, b"\x1c\x1b[Z")
+                expect_focus(2, ("RELEASE-SCRATCH",))
+
+            os.write(master, b"\x11")
+            deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError(
+                    "prefix regression journey did not exit cleanly; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            print("Packaged prefix regression passed: " + modes[0])
             return
 
         if pane_buffer_workflow:

@@ -1,5 +1,28 @@
 # Writer's IDE Development Status
 
+## Alpha 82 keyboard navigation investigation
+
+Human UAT was abandoned because Ctrl+Backslash then Tab reportedly stopped
+moving pane focus. This is a release blocker; its root cause is not yet
+established. The existing production PTY pane/buffer journey passed against
+the Alpha 82 executable on a disposable synthetic project, but that does not
+reproduce the human's restored session or prove their report incorrect. The
+old packaged smoke only exercised startup and exit, and older PTY assertions
+often checked status text rather than the focused pane and its contents.
+
+The package script now requires a synthetic PTY regression against the
+packaged executable both before and after relocation. It checks prefix byte
+0x1c followed by Tab, Shift+Tab and numbered selection; manuscript, scratch
+and Outline pane ownership; input routing; restored sessions; and surviving
+non-primary panes after closing pane 1. The same journey runs in the terminal
+PTY suite. This gate is automated evidence, not human acceptance, and the
+reported Alpha 82 regression remains open pending reproduction and diagnosis.
+
+The new journey exposed a separate defect: Ctrl+S in a focused scratch pane
+reported that project changes were saved while leaving the scratch buffer
+dirty. Saving now persists the scratch session before marking it clean, and
+the PTY journey verifies its text after reopening.
+
 ## Alpha UAT 82
 
 The isolated package from `512a73cfe6e6928b1dd640a8689aefd75ec2826d` is at

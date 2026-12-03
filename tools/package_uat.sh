@@ -139,7 +139,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
 - Launcher: ./run.sh (then choose Resume Last Project)
-- Automated package smoke: passed before atomic promotion
+- Automated package smoke and pane keyboard regression: passed before atomic promotion, before and after relocation
 - Private manuscript fixtures and regression publications: not included
 - Human acceptance: pending
 EOF
@@ -168,10 +168,12 @@ PY
 )
 
 python3 "$WORK/source/tools/smoke_uat_bundle.py" "$BUNDLE_STAGE"
+python3 "$WORK/source/tools/regress_uat_panes.py" "$BUNDLE_STAGE"
 seed_recent_project
 mv -- "$BUNDLE_STAGE" "$STAGING/relocated-bundle"
 BUNDLE_STAGE="$STAGING/relocated-bundle"
 python3 "$WORK/source/tools/smoke_uat_bundle.py" "$BUNDLE_STAGE"
+python3 "$WORK/source/tools/regress_uat_panes.py" "$BUNDLE_STAGE"
 seed_recent_project
 (
   cd "$BUNDLE_STAGE"
