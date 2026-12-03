@@ -36,6 +36,8 @@ use story_core::{NodeId, SceneId, SceneStatus};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+mod diagnostic_log;
+mod diagnostics;
 pub mod onboarding;
 pub mod pane_layout;
 mod pane_registry;
@@ -476,7 +478,6 @@ struct AppState {
     prompt_selection_anchor: Option<usize>,
     hidden_command_prefix_len: Option<usize>,
     message: String,
-    pane_navigation_debug_lines: Vec<String>,
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
@@ -5956,7 +5957,9 @@ fn dispatch_key_command(
     state: &mut AppState,
     command: CommandSpec,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    diagnostics::command(command.id, "registered-key-command", "dispatch_key_command");
     if let Some(reason) = state.command_disabled_reason(command) {
+        diagnostics::rejected(reason);
         state.message = format!("{} unavailable: {reason}", command.label);
     } else if command.takes_arguments {
         state.prompt_for_registered_command(command)?;
@@ -9270,7 +9273,6 @@ impl AppState {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message,
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -10217,6 +10219,9 @@ impl AppState {
         Ok(())
     }
     fn save_session(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe("session-checkpoint", || self.save_session_impl())
+    }
+    fn save_session_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         // Cursor, scroll and selection are owned directly by the focused pane.
         // Persist only document identity and pane-level workspace metadata.
         let focused_id = self.pane_states.focused_id;
@@ -10447,6 +10452,19 @@ impl AppState {
         Ok(())
     }
     fn restore_session(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if diagnostics::enabled() {
+            diagnostics::lifecycle(
+                "session-restoration-input",
+                if self.session_path().exists() {
+                    "present"
+                } else {
+                    "absent"
+                },
+            );
+        }
+        diagnostics::observe("session-restoration", || self.restore_session_impl())
+    }
+    fn restore_session_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let path = self.session_path();
         let Ok(bytes) = fs::read(&path) else {
             return Ok(());
@@ -12081,6 +12099,24 @@ impl AppState {
     }
 
     fn save_project_copy(&mut self, destination: &Path) -> Result<(), Box<dyn std::error::Error>> {
+        let started = diagnostics::enabled().then(Instant::now);
+        let result = diagnostics::observe("project-save-as", || {
+            self.save_project_copy_impl(destination)
+        });
+        if let Some(started) = started {
+            diagnostics::persistence(
+                "explicit-save",
+                started,
+                &result,
+                self.editor.has_dirty_manuscript_buffers(),
+            );
+        }
+        result
+    }
+    fn save_project_copy_impl(
+        &mut self,
+        destination: &Path,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         if self.editor.has_dirty_buffers() {
             return Err("save all manuscript buffers before copying the project".into());
         }
@@ -12182,6 +12218,7 @@ impl AppState {
     }
 
     fn handle_file_browser_key(&mut self, key: KeyEvent) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::handler("modal", "handle_file_browser_key");
         let Some(mut browser) = self.file_browser.take() else {
             return Ok(());
         };
@@ -13428,6 +13465,7 @@ impl AppState {
         Ok(())
     }
     fn handle_series_form_key(&mut self, key: KeyEvent) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::handler("modal", "handle_series_form_key");
         let Some(mut form) = self.series_form.take() else {
             return Ok(());
         };
@@ -20250,6 +20288,9 @@ impl AppState {
     }
 
     fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe("save-dirty-buffers", || self.save_all_dirty_buffers_impl())
+    }
+    fn save_all_dirty_buffers_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some()
             || self.focused_assembly_draft_id().is_some()
             || (self.focused_pane_is_scratch_buffer()
@@ -22404,6 +22445,7 @@ impl AppState {
     }
 
     fn handle_menu_key(&mut self, key: KeyEvent) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::handler("menu", "handle_menu_key");
         let mut menu = self.menu.ok_or("menu is closed")?;
         match key.code {
             KeyCode::Esc => {
@@ -22734,6 +22776,11 @@ impl AppState {
         command_id: &str,
         arguments: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::command(
+            command_id,
+            "command-id",
+            "dispatch_registered_command_id_with_args",
+        );
         if command_id == "edit.preferences" && arguments.is_none() {
             self.open_editor_preferences_dialog();
             return Ok(());
@@ -22781,6 +22828,7 @@ impl AppState {
         let command = command_by_id(command_id)
             .ok_or_else(|| format!("registered command disappeared: {command_id}"))?;
         if let Some(reason) = self.command_disabled_reason(command) {
+            diagnostics::rejected(reason);
             self.message = format!("{} unavailable: {reason}", command.label);
             return Ok(());
         }
@@ -24429,6 +24477,7 @@ impl AppState {
             let command_id = binding.command_id.clone();
             self.message.clear();
             self.dispatch_registered_command_id(&command_id)?;
+            diagnostics::handler("contextual-command-binding", "handle_context_command_key");
             return Ok(true);
         }
         self.pending_command_sequence = Some(PendingCommandSequence {
@@ -25046,19 +25095,35 @@ impl AppState {
                         self.message = format!("Choose a project location to save: {error}");
                     }
                 } else {
-                    let (scene, content_unit) = self.focused_manuscript_document_ids();
-                    if self.focused_pane_is_scratch_buffer() {
-                        self.save()?;
-                    } else if scene.is_some()
-                        || content_unit.is_some()
-                        || self.focused_assembly_draft_id().is_some()
-                        || self.active_challenge.is_some()
-                    {
-                        self.save_all_dirty_buffers()?;
-                    } else {
-                        self.save_session()?;
-                        self.message = "Project changes are saved".into();
+                    let diagnostic_started = diagnostics::enabled().then(Instant::now);
+                    let result = diagnostics::observe(
+                        "explicit-save",
+                        || -> Result<(), Box<dyn std::error::Error>> {
+                            let (scene, content_unit) = self.focused_manuscript_document_ids();
+                            if self.focused_pane_is_scratch_buffer() {
+                                self.save()?;
+                            } else if scene.is_some()
+                                || content_unit.is_some()
+                                || self.focused_assembly_draft_id().is_some()
+                                || self.active_challenge.is_some()
+                            {
+                                self.save_all_dirty_buffers()?;
+                            } else {
+                                self.save_session()?;
+                                self.message = "Project changes are saved".into();
+                            }
+                            Ok(())
+                        },
+                    );
+                    if let Some(started) = diagnostic_started {
+                        diagnostics::persistence(
+                            "explicit-save",
+                            started,
+                            &result,
+                            self.editor.has_dirty_manuscript_buffers(),
+                        );
                     }
+                    result?;
                 }
             }
             CommandAction::SaveProjectAs => {
@@ -34595,8 +34660,12 @@ fn open_default_manuscript_if_unrestored(
 }
 
 fn handle_interactive_key(state: &mut AppState, key: KeyEvent) -> bool {
+    let diagnostic_started = diagnostics::enabled().then(Instant::now);
     let prefix_was_active = state.window_prefix_active;
     let result = handle(state, key);
+    if let Some(started) = diagnostic_started {
+        diagnostics::completed(result.is_err(), started.elapsed());
+    }
     // Prefix chords are workspace commands, not editor movement. In
     // particular, Ctrl+Backslash and its following key must not scroll the
     // focused document back to the caret merely because the global wrapper
@@ -34690,24 +34759,41 @@ impl Drop for RawModeGuard {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let debug = env::args()
+        .any(|argument| matches!(argument.as_str(), "--debug" | "--diagnose-input"))
+        || env::var_os("WIDE_PANE_NAV_DIAGNOSTIC_LOG").is_some();
+    if debug {
+        let path = diagnostics::enable()?;
+        eprintln!("DEBUG ACTIVE · Diagnostic log: {}", path.display());
+    }
+    let result = diagnostics::observe("application-session", run_application);
+    diagnostics::lifecycle("shutdown", if result.is_ok() { "ok" } else { "error" });
+    let diagnostic_log = diagnostics::log_path();
+    diagnostics::shutdown();
+    if let Some(path) = diagnostic_log {
+        eprintln!(
+            "Diagnostic log: {} (completed segments are compressed)",
+            path.display()
+        );
+    }
+    result
+}
+
+fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     // Enter raw mode before project recovery/opening. ASCII 0x1C is the
     // configured VQUIT byte in cooked mode; cfmakeraw clears ISIG so it is
     // buffered as input rather than terminating WIDE while a project opens.
     let _raw_mode = RawModeGuard::enable()?;
-    let mut arguments = env::args().skip(1).peekable();
-    if arguments
-        .peek()
-        .is_some_and(|argument| argument == "--diagnose-input")
-    {
-        arguments.next();
-        run_terminal_input_diagnostic()?;
-        return Ok(());
-    }
+    let arguments = env::args().skip(1);
     let incomplete_cleanup_failures = cleanup_incomplete_staged_projects();
     let discard_cleanup_failures = cleanup_staged_project_discards();
     let (completed_promotions, promotion_conflicts) = reconcile_staged_promotions();
     let recoverable_stages = recoverable_staged_projects();
-    let explicit_project = arguments.next().map(Into::into);
+    let arguments = arguments.collect::<Vec<_>>();
+    let explicit_project = arguments
+        .into_iter()
+        .find(|argument| !matches!(argument.as_str(), "--debug" | "--diagnose-input"))
+        .map(Into::into);
     let onboarding_path = user_tutorial_preferences_path();
     let startup_preferences = onboarding::load(&onboarding_path).unwrap_or_default();
     let recent_projects_path = user_recent_projects_path();
@@ -34744,7 +34830,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (command_bindings, command_warning) = load_command_bindings_or_default(&project_path);
     let (context_command_bindings, context_command_warning) =
         load_context_command_bindings_or_default(&project_path);
-    let mut app = match WriterApp::open_project(&project_path) {
+    let mut app = match diagnostics::observe("project-open-and-recovery", || {
+        WriterApp::open_project(&project_path)
+    }) {
         Ok(app) => app,
         Err(error) => {
             drop(_raw_mode);
@@ -34755,10 +34843,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!(
                 "If another WIDE session is using this project, close that session and try again."
             );
-            std::process::exit(1);
+            return Err(error.into());
         }
     };
-    app.recover_interrupted_writing_challenges()?;
+    diagnostics::observe("writing-challenge-recovery", || {
+        app.recover_interrupted_writing_challenges()
+    })?;
     let mut state = AppState::new(app, function_bindings);
     state.workspace = default_authoring_workspace(state.app.get_project()?.book_type);
     state.temporary_project = startup_scratch.is_some() || is_staged_project(&project_path);
@@ -34858,268 +34948,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     state.scratch_guard = startup_scratch;
-    let diagnostic_path = env::var_os("WIDE_PANE_NAV_DIAGNOSTIC_LOG").map(PathBuf::from);
-    let mut pane_navigation_diagnostic = diagnostic_path
-        .map(PaneNavigationDiagnostic::open)
-        .transpose()?;
+    diagnostics::refresh(&state);
     let mut terminal = setup()?;
-    let result = run(
-        &mut terminal,
-        &mut state,
-        pane_navigation_diagnostic.as_mut(),
-    );
+    let result = run(&mut terminal, &mut state);
     restore(&mut terminal)?;
     drop(state);
     for failure in cleanup_staged_project_discards() {
         eprintln!("Could not remove discarded temporary project: {failure}");
     }
     result
-}
-
-/// Non-destructively report the key events delivered by Crossterm. This is
-/// intended for diagnosing host-terminal/SSH key interception; it does not
-/// open a project or dispatch any authoring command.
-fn run_terminal_input_diagnostic() -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::Write as _;
-
-    println!("WIDE terminal input diagnostic — press Ctrl+Backslash, then Tab and 1; Esc exits.");
-    println!("No project will be opened or changed. Events below are Crossterm-decoded input.");
-    let mut waiting_for_prefix = false;
-    loop {
-        if !event::poll(Duration::from_secs(60))? {
-            continue;
-        }
-        match event::read()? {
-            Event::Key(key) => {
-                if key.code == KeyCode::Esc && key.modifiers.is_empty() {
-                    println!("\r\nDiagnostic ended.");
-                    break;
-                }
-                let scalar = match key.code {
-                    KeyCode::Char(character) => {
-                        format!(" · character U+{:04X} ({:?})", character as u32, character)
-                    }
-                    _ => String::new(),
-                };
-                println!("\r\nreceived {key:?}{scalar}");
-                if waiting_for_prefix {
-                    let interpretation = match key.code {
-                        KeyCode::Tab if key.modifiers.is_empty() => {
-                            "approved sequence Ctrl+Backslash then Tab received"
-                        }
-                        KeyCode::BackTab | KeyCode::Tab if key.modifiers == KeyModifiers::SHIFT => {
-                            "approved sequence Ctrl+Backslash then Shift+Tab received"
-                        }
-                        KeyCode::Char(number @ '1'..='4') if key.modifiers.is_empty() => {
-                            let _ = number;
-                            "approved sequence Ctrl+Backslash then pane number received"
-                        }
-                        _ => "following event received, but it is not an approved pane sequence",
-                    };
-                    println!("{interpretation}");
-                    waiting_for_prefix = false;
-                } else if matches!(
-                    key.code,
-                    KeyCode::Char('\u{1c}') | KeyCode::Char('\\') | KeyCode::Char('4')
-                ) && (key.modifiers == KeyModifiers::CONTROL
-                    || key.code == KeyCode::Char('\u{1c}') && key.modifiers.is_empty())
-                {
-                    waiting_for_prefix = true;
-                    println!("window prefix candidate received; now press Tab or 1–4");
-                }
-                io::stdout().flush()?;
-            }
-            other => {
-                println!("\r\nreceived non-key event: {other:?}");
-                io::stdout().flush()?;
-            }
-        }
-    }
-    Ok(())
-}
-
-struct PaneNavigationDiagnostic {
-    file: fs::File,
-    pending_prefix_deadline: Option<Instant>,
-}
-
-struct PaneNavigationDiagnosticEvent {
-    key: KeyEvent,
-    normalized_key: KeyEvent,
-    prefix_candidate: bool,
-    prefix_was_active: bool,
-    focus_before: serde_json::Value,
-    dispatch_probe: serde_json::Value,
-}
-
-impl PaneNavigationDiagnostic {
-    fn open(path: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
-        let file = fs::OpenOptions::new().append(true).open(path)?;
-        let mut diagnostic = Self {
-            file,
-            pending_prefix_deadline: None,
-        };
-        diagnostic.record(serde_json::json!({
-            "event": "diagnostic_started",
-            "scope": "pane-navigation-only",
-        }))?;
-        Ok(diagnostic)
-    }
-
-    fn begin_event(
-        &mut self,
-        state: &AppState,
-        key: KeyEvent,
-    ) -> Option<PaneNavigationDiagnosticEvent> {
-        let now = Instant::now();
-        if self
-            .pending_prefix_deadline
-            .is_some_and(|deadline| deadline < now)
-        {
-            self.pending_prefix_deadline = None;
-        }
-
-        let normalized_key = normalize_standard_terminal_key(state, key);
-        let prefix_candidate = is_window_prefix_key(normalized_key);
-        let prefix_was_active = state.window_prefix_active;
-        let expected_followup =
-            self.pending_prefix_deadline.is_some() && is_window_prefix_followup(normalized_key);
-        if !prefix_candidate && !prefix_was_active && !expected_followup {
-            return None;
-        }
-
-        if prefix_candidate {
-            self.pending_prefix_deadline = Some(now + Duration::from_secs(3));
-        } else if expected_followup {
-            self.pending_prefix_deadline = None;
-        }
-
-        Some(PaneNavigationDiagnosticEvent {
-            key,
-            normalized_key,
-            prefix_candidate,
-            prefix_was_active,
-            focus_before: pane_navigation_focus_identity(state),
-            dispatch_probe: pane_navigation_dispatch_probe(state, normalized_key),
-        })
-    }
-
-    fn finish_event(
-        &mut self,
-        event: PaneNavigationDiagnosticEvent,
-        state: &mut AppState,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let prefix_is_active = state.window_prefix_active;
-        let prefix_activated = !event.prefix_was_active && prefix_is_active;
-        let prefix_cancelled = event.prefix_was_active
-            && !prefix_is_active
-            && event.key.code == KeyCode::Esc
-            && event.key.modifiers.is_empty();
-        let tab_event = matches!(event.key.code, KeyCode::Tab | KeyCode::BackTab);
-        let tab_route = if !tab_event {
-            None
-        } else if event.prefix_was_active {
-            Some("global-window-prefix-handler")
-        } else {
-            Some(
-                pane_navigation_route_name(&event.dispatch_probe)
-                    .unwrap_or("modal-or-workspace-handler"),
-            )
-        };
-        let sequence_action = if event.prefix_was_active {
-            match event.key.code {
-                KeyCode::Tab => Some("focus-next"),
-                KeyCode::BackTab => Some("focus-previous"),
-                KeyCode::Esc => Some("cancel-prefix"),
-                KeyCode::Char('1'..='4') => Some("focus-number"),
-                _ => Some("other-window-prefix-command"),
-            }
-        } else {
-            None
-        };
-        let key_label = pane_navigation_debug_key_label(event.key);
-        let normalized_key_label = pane_navigation_debug_key_label(event.normalized_key);
-        let prefix_key_label = if key_label == normalized_key_label {
-            key_label.clone()
-        } else {
-            format!("{key_label} -> {normalized_key_label}")
-        };
-        let focus_before = pane_navigation_focus_label(&event.focus_before);
-        let focus_after_value = pane_navigation_focus_identity(state);
-        let focus_after = pane_navigation_focus_label(&focus_after_value);
-        let debug_line = if event.prefix_candidate {
-            if prefix_activated {
-                format!("Key: {prefix_key_label} | Prefix: Window | Focus: {focus_after}")
-            } else {
-                let route =
-                    pane_navigation_route_name(&event.dispatch_probe).unwrap_or("modal/workspace");
-                format!(
-                    "Key: {prefix_key_label} | Prefix: Inactive | Route: {route} | Focus: {focus_after}"
-                )
-            }
-        } else if event.key.code == KeyCode::Tab && event.prefix_was_active {
-            format!("Key: Tab | Action: NextPane | Focus: {focus_before} -> {focus_after}")
-        } else if event.key.code == KeyCode::BackTab && event.prefix_was_active {
-            format!(
-                "Key: Shift+Tab | Action: PreviousPane | Focus: {focus_before} -> {focus_after}"
-            )
-        } else {
-            let action = if prefix_cancelled {
-                "CancelPrefix".to_owned()
-            } else if event.prefix_was_active {
-                sequence_action.unwrap_or("WindowCommand").to_owned()
-            } else {
-                pane_navigation_route_name(&event.dispatch_probe)
-                    .unwrap_or("ModalOrWorkspace")
-                    .to_owned()
-            };
-            format!("Key: {key_label} | Action: {action} | Focus: {focus_before} -> {focus_after}")
-        };
-        state.pane_navigation_debug_lines.push(debug_line);
-        if state.pane_navigation_debug_lines.len() > 3 {
-            state.pane_navigation_debug_lines.remove(0);
-        }
-
-        self.record(serde_json::json!({
-            "event": "key_dispatch",
-            "crossterm_event": pane_navigation_key_event(event.key),
-            "normalized_event": pane_navigation_key_event(event.normalized_key),
-            "dispatch_probe": event.dispatch_probe,
-            "active_keybinding_context": active_keybinding_context(state),
-            "workspace": format!("{:?}", state.workspace),
-            "modal_state": pane_navigation_modal_state(state),
-            "window_prefix_candidate": event.prefix_candidate,
-            "window_prefix_active_before": event.prefix_was_active,
-            "window_prefix_active_after": prefix_is_active,
-            "window_prefix_activated": prefix_activated,
-            "window_prefix_cancelled": prefix_cancelled,
-            "window_prefix_action": sequence_action,
-            "tab_dispatch_route": tab_route,
-            "focused_pane_before": event.focus_before,
-            "focused_pane_after": focus_after_value,
-        }))?;
-        Ok(())
-    }
-
-    fn record(&mut self, mut value: serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(object) = value.as_object_mut() {
-            object.insert(
-                "timestamp_unix_ns".into(),
-                serde_json::json!(
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)?
-                        .as_nanos()
-                ),
-            );
-            object.insert("source".into(), serde_json::json!("application"));
-        }
-        let mut line = serde_json::to_vec(&value)?;
-        line.push(b'\n');
-        use std::io::Write as _;
-        self.file.write_all(&line)?;
-        self.file.flush()?;
-        Ok(())
-    }
 }
 
 fn is_window_prefix_key(key: KeyEvent) -> bool {
@@ -35162,13 +34999,6 @@ fn pane_navigation_focus_identity(state: &AppState) -> serde_json::Value {
     })
 }
 
-fn pane_navigation_focus_label(identity: &serde_json::Value) -> String {
-    identity
-        .get("pane_id")
-        .and_then(serde_json::Value::as_u64)
-        .map_or_else(|| "none".into(), |pane_id| pane_id.to_string())
-}
-
 fn pane_navigation_debug_key_label(key: KeyEvent) -> String {
     if key.code == KeyCode::Char('\\') && key.modifiers == KeyModifiers::CONTROL {
         return r"Ctrl+\".into();
@@ -35205,6 +35035,30 @@ fn pane_navigation_modal_state(state: &AppState) -> Vec<&'static str> {
     if state.editor_preferences_dialog.is_some() {
         active.push("editor-preferences");
     }
+    macro_rules! modal {
+        ($($field:ident),* $(,)?) => {
+            $(if state.$field.is_some() { active.push(stringify!($field)); })*
+        };
+    }
+    modal!(
+        command_palette,
+        recent_project_picker,
+        series_form,
+        scene_open_picker,
+        structural_conversion,
+        bulk_node_insert,
+        scene_status_picker,
+        unicode_scope_picker,
+        unicode_paste_review,
+        unicode_policy_dialog,
+        manuscript_status_settings,
+        macro_preview,
+        multi_replace_preview,
+        snippet_preview,
+        snippet_chooser,
+        special_character_picker,
+        window_layout_picker,
+    );
     active
 }
 
@@ -35251,17 +35105,6 @@ fn pane_navigation_dispatch_probe(state: &AppState, key: KeyEvent) -> serde_json
         "route": "modal-or-workspace-handler",
         "command_id": null,
     })
-}
-
-fn pane_navigation_route_name(value: &serde_json::Value) -> Option<&'static str> {
-    match value.get("route")?.as_str()? {
-        "global-command-binding" | "registered-global-command" => Some("global-command-handler"),
-        "contextual-command-binding" | "contextual-sequence-prefix" => {
-            Some("contextual-command-handler")
-        }
-        "global-window-prefix-handler" => Some("global-window-prefix-handler"),
-        _ => None,
-    }
 }
 
 fn prepare_startup_project(
@@ -35319,12 +35162,12 @@ fn clear_terminal_for_redraw(
 fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
-    mut pane_navigation_diagnostic: Option<&mut PaneNavigationDiagnostic>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut autosave_deadline: Option<Instant> = None;
     let mut autosave_max_deadline: Option<Instant> = None;
     let mut session_save_deadline: Option<Instant> = None;
     let mut session_save_max_deadline: Option<Instant> = None;
+    let mut diagnostic_iteration = diagnostics::enabled().then(Instant::now);
     let render_trace_path = env::var_os("WIDE_RENDER_TRACE").map(PathBuf::from);
     let mut pending_key_render: Option<(Instant, Duration, String)> = None;
     let mut key_render_samples = Vec::new();
@@ -35332,6 +35175,10 @@ fn run(
     let mut auto_snapshot_check = Instant::now();
     let mut mouse_capture_enabled = false;
     loop {
+        if let Some(previous) = diagnostic_iteration.as_mut() {
+            diagnostics::loop_delay(previous.elapsed());
+            *previous = Instant::now();
+        }
         // Keep the terminal mouse protocol active in every workspace so pane
         // focus and supported view interactions receive their events. Views
         // that have no mouse action simply ignore them.
@@ -35358,8 +35205,13 @@ fn run(
                 Err(error) => s.message = format!("Automatic project snapshot failed: {error}"),
             }
         }
+        diagnostics::refresh(s);
+        let diagnostic_render = diagnostics::enabled().then(Instant::now);
         let render_started = render_trace_path.as_ref().map(|_| Instant::now());
         t.draw(|f| draw(f, s))?;
+        if let Some(started) = diagnostic_render {
+            diagnostics::rendered(started.elapsed());
+        }
         if let (Some((input_started, handler_time, event)), Some(render_started)) =
             (pending_key_render.take(), render_started)
         {
@@ -35374,17 +35226,10 @@ fn run(
             let terminal_event = event::read()?;
             match terminal_event {
                 Event::Key(k) => {
-                    let diagnostic_context = pane_navigation_diagnostic
-                        .as_deref_mut()
-                        .and_then(|diagnostic| diagnostic.begin_event(s, k));
+                    diagnostics::key(s, k);
                     let previous_render_context = render_context_key(s);
                     let input_started = render_trace_path.as_ref().map(|_| Instant::now());
                     let should_quit = handle_interactive_key(s, k);
-                    if let Some(context) = diagnostic_context
-                        && let Some(diagnostic) = pane_navigation_diagnostic.as_deref_mut()
-                    {
-                        diagnostic.finish_event(context, s)?;
-                    }
                     if let Some(input_started) = input_started {
                         pending_key_render =
                             Some((input_started, input_started.elapsed(), format!("{k:?}")));
@@ -35468,6 +35313,19 @@ fn run(
                     clear_terminal_for_redraw(t)?;
                 }
                 Event::Mouse(mouse) => {
+                    let workspace = diagnostics::workspace_area(Rect::new(
+                        0,
+                        0,
+                        t.size()?.width,
+                        t.size()?.height,
+                    ));
+                    if diagnostics::enabled()
+                        && !workspace
+                            .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
+                    {
+                        continue;
+                    }
+                    diagnostics::handler("mouse", "handle_author_mouse");
                     let save_view = s.workspace == Workspace::PlanningBoards
                         && matches!(
                             mouse.kind,
@@ -35492,7 +35350,16 @@ fn run(
         if autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             autosave_deadline = None;
             let save_started = render_trace_path.as_ref().map(|_| Instant::now());
-            let save_result = s.save_all_dirty_buffers();
+            let diagnostic_save = diagnostics::enabled().then(Instant::now);
+            let save_result = diagnostics::observe("autosave", || s.save_all_dirty_buffers());
+            if let Some(started) = diagnostic_save {
+                diagnostics::persistence(
+                    "autosave",
+                    started,
+                    &save_result,
+                    s.editor.has_dirty_manuscript_buffers(),
+                );
+            }
             if let Some(started) = save_started {
                 persistence_samples.push(serde_json::json!({
                     "operation": "autosave",
@@ -35513,7 +35380,11 @@ fn run(
                 autosave_max_deadline = None;
                 s.message = "Autosaved".into();
                 let session_started = render_trace_path.as_ref().map(|_| Instant::now());
+                let diagnostic_save = diagnostics::enabled().then(Instant::now);
                 let session_result = s.save_session();
+                if let Some(started) = diagnostic_save {
+                    diagnostics::persistence("autosave-session", started, &session_result, false);
+                }
                 if let Some(started) = session_started {
                     persistence_samples.push(serde_json::json!({
                         "operation": "autosave_session",
@@ -35530,7 +35401,11 @@ fn run(
             session_save_deadline = None;
             session_save_max_deadline = None;
             let session_started = render_trace_path.as_ref().map(|_| Instant::now());
+            let diagnostic_save = diagnostics::enabled().then(Instant::now);
             let session_result = s.save_session();
+            if let Some(started) = diagnostic_save {
+                diagnostics::persistence("session-checkpoint", started, &session_result, false);
+            }
             if let Some(started) = session_started {
                 persistence_samples.push(serde_json::json!({
                     "operation": "session_checkpoint",
@@ -37412,7 +37287,12 @@ fn single_line_field_line(
 }
 
 fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
-    let area = f.area();
+    draw_workspace(f, s);
+    diagnostics::draw(f);
+}
+
+fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
+    let area = diagnostics::workspace_area(f.area());
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
     s.planning_board_area = None;
     let rows = Layout::default()
@@ -38983,45 +38863,13 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.unicode_paste_review.is_some() {
         draw_unicode_paste_review_overlay(f, s);
     }
-    draw_pane_navigation_debug_overlay(f, s);
-}
-
-fn draw_pane_navigation_debug_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
-    if state.pane_navigation_debug_lines.is_empty() {
-        return;
-    }
-    let area = f.area();
-    let width = area.width.min(76);
-    let height = area.height.min(5);
-    if width < 24 || height < 3 {
-        return;
-    }
-    let overlay = Rect::new(
-        area.right().saturating_sub(width),
-        area.bottom().saturating_sub(height),
-        width,
-        height,
-    );
-    let block = Block::default().title(" Key Debug ").borders(Borders::ALL);
-    let inner = block.inner(overlay);
-    let lines = state
-        .pane_navigation_debug_lines
-        .iter()
-        .rev()
-        .take(3)
-        .rev()
-        .map(|line| truncate_display_cells(line, inner.width.saturating_sub(1) as usize))
-        .collect::<Vec<_>>()
-        .join("\n");
-    f.render_widget(Clear, overlay);
-    f.render_widget(Paragraph::new(lines).block(block), overlay);
 }
 
 fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let Some(review) = &state.unicode_paste_review else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(78);
     let height = area.height.saturating_sub(4).min(17);
     if width < 30 || height < 8 {
@@ -39100,7 +38948,7 @@ fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
     let Some(dialog) = &s.structural_conversion else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(68);
     let height = area.height.saturating_sub(4).min(13);
     if width < 28 || height < 7 {
@@ -39169,7 +39017,7 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(dialog) = &s.bulk_node_insert else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
     let height = area.height.saturating_sub(4).min(13);
     if width < 32 || height < 9 {
@@ -39227,7 +39075,7 @@ fn draw_scene_open_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(picker) = &s.scene_open_picker else {
         return;
     };
-    let terminal = f.area();
+    let terminal = diagnostics::workspace_area(f.area());
     let width = terminal.width.saturating_sub(4).min(65);
     let height = terminal.height.saturating_sub(4).min(18);
     let area = Rect::new(
@@ -39260,7 +39108,7 @@ fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(picker) = &s.scene_status_picker else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(58);
     let height = (picker.choices.len() as u16 + 5).min(area.height.saturating_sub(2));
     if width < 28 || height < 6 {
@@ -39304,7 +39152,7 @@ fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(picker) = &s.unicode_scope_picker else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(54);
     let height = (picker.choices.len() as u16 + 4).min(area.height.saturating_sub(2));
     if width < 26 || height < 5 {
@@ -39351,7 +39199,7 @@ fn draw_unicode_policy_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
     let Some(dialog) = &s.unicode_policy_dialog else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(68);
     let line_count = match &dialog.stage {
         UnicodePolicyDialogStage::Scope => 1 + dialog.languages.len(),
@@ -39433,7 +39281,7 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
     let Some(dialog) = &s.editor_preferences_dialog else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(74);
     let height = 14.min(area.height.saturating_sub(2));
     if width < 36 || height < 8 {
@@ -39522,7 +39370,7 @@ fn draw_spelling_suggestions_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(64);
     let height = (review.suggestions.len() as u16 + 4).min(area.height.saturating_sub(2));
     if width < 30 || height < 5 {
@@ -39568,7 +39416,7 @@ fn draw_manuscript_status_settings_overlay(f: &mut ratatui::Frame<'_>, s: &AppSt
     let Some(settings) = &s.manuscript_status_settings else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(68);
     let height = (settings.definitions.len() as u16 + 6).min(area.height.saturating_sub(2));
     if width < 34 || height < 7 {
@@ -39746,7 +39594,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let Some(panel) = &state.help_panel else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let tutorial = panel.title.starts_with("Tutorial ·");
     let scrivener_layout_chooser = panel.title == "Choose Scrivener Layout";
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
@@ -39893,7 +39741,7 @@ fn draw_macro_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(preview) = &s.macro_preview else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.min(110);
     let height = area.height.min(26);
     let popup = Rect {
@@ -39942,7 +39790,7 @@ fn draw_multi_replace_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
     let Some(preview) = &s.multi_replace_preview else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.min(110);
     let height = area.height.min(26);
     let popup = Rect {
@@ -39991,7 +39839,7 @@ fn draw_snippet_preview_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(preview) = &s.snippet_preview else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.min(100);
     let height = area.height.min(20);
     let popup = Rect {
@@ -40040,7 +39888,7 @@ fn draw_snippet_chooser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(chooser) = &s.snippet_chooser else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
     let height = area.height.saturating_sub(4).min(18);
     if width < 24 || height < 6 {
@@ -40095,7 +39943,7 @@ fn draw_special_character_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppStat
     let Some(picker) = &s.special_character_picker else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
     let height = area.height.saturating_sub(4).min(20);
     if width < 24 || height < 7 {
@@ -41963,7 +41811,7 @@ fn parse_challenge_tail(
 }
 
 fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let menu = s.menu.unwrap_or(MenuState {
         top: 0,
         selected: 0,
@@ -42142,7 +41990,7 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(palette) = s.command_palette.as_ref() else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -42308,7 +42156,7 @@ fn draw_recent_project_picker_overlay(f: &mut ratatui::Frame<'_>, state: &AppSta
     let Some(picker) = state.recent_project_picker.as_ref() else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     if area.width < 4 || area.height < 3 {
         return;
     }
@@ -42364,7 +42212,7 @@ fn draw_window_layout_picker_overlay(f: &mut ratatui::Frame<'_>, state: &AppStat
     let Some(picker) = state.window_layout_picker.as_ref() else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     if area.width < 4 || area.height < 3 {
         return;
     }
@@ -42405,7 +42253,7 @@ fn draw_reading_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(dialog) = &s.pending_reading_removal else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).clamp(1, 76);
     let height = if dialog.restoring { 7 } else { 16 }.min(area.height.max(1));
     let rect = Rect::new(
@@ -42447,7 +42295,7 @@ fn draw_scene_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(dialog) = &s.pending_scene_removal else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).clamp(1, 76);
     let height = 7.min(area.height.max(1));
     let rect = Rect::new(
@@ -42488,7 +42336,7 @@ fn draw_content_unit_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(dialog) = &s.pending_content_unit_removal else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).clamp(1, 76);
     let height = 7.min(area.height.max(1));
     let rect = Rect::new(
@@ -42529,7 +42377,7 @@ fn draw_structural_node_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     let Some(dialog) = &s.pending_structural_node_removal else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).clamp(1, 78);
     // The lifecycle dialogue includes both the object counts and the compile
     // consequences. Keep enough room for wrapped text at the standard 80x24
@@ -42820,7 +42668,7 @@ fn book_type_label(book_type: story_core::BookType) -> &'static str {
 }
 
 fn draw_book_type_dialog(f: &mut ratatui::Frame<'_>, book_type: story_core::BookType) {
-    let outer = f.area();
+    let outer = diagnostics::workspace_area(f.area());
     let width = 44.min(outer.width.saturating_sub(2));
     let height = 9.min(outer.height.saturating_sub(2));
     let area = Rect {
@@ -42865,7 +42713,7 @@ fn draw_series_book_removal_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(book) = &s.pending_series_book_removal else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).clamp(1, 72);
     let height = 7.min(area.height.max(1));
     let rect = Rect::new(
@@ -42896,7 +42744,7 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(form) = s.series_form.as_ref() else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.min(76);
     let link_picker = matches!(
         form.kind,
@@ -43105,7 +42953,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         draw_text_import_preview(f, browser, preview);
         return;
     }
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     if browser.purpose == FileBrowserPurpose::NewProject {
         if area.width < 32 || area.height < 9 {
             return;
@@ -43546,7 +43394,7 @@ fn draw_text_import_preview(
     browser: &FileBrowserState,
     preview: &story_import::TextDocumentPreview,
 ) {
-    let area = frame.area();
+    let area = diagnostics::workspace_area(frame.area());
     if area.width < 30 || area.height < 8 {
         return;
     }
@@ -43644,7 +43492,7 @@ fn draw_keybinding_manager_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let Some(manager) = s.keybinding_manager.as_ref() else {
         return;
     };
-    let area = f.area();
+    let area = diagnostics::workspace_area(f.area());
     let width = area.width.min(100);
     let height = area.height.min(28);
     let popup = Rect {
@@ -46865,6 +46713,25 @@ fn handle_window_prefix_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let command = match key.code {
+        KeyCode::Tab => "window.next",
+        KeyCode::BackTab => "window.previous",
+        KeyCode::Char('1'..='4') => "window.focus-number",
+        KeyCode::Char('h' | 'H') => "window.split-top-bottom",
+        KeyCode::Char('v' | 'V') => "window.split-side-by-side",
+        KeyCode::Char('x' | 'X') => "window.close",
+        KeyCode::Char('m' | 'M') => "window.maximize",
+        KeyCode::Char('p' | 'P') => "window.layouts",
+        KeyCode::Char('?') => "window.help",
+        KeyCode::Esc => "window.cancel-prefix",
+        _ => "window.unsupported",
+    };
+    diagnostics::command(
+        command,
+        "global-window-prefix-handler",
+        "handle_window_prefix_key",
+    );
+    diagnostics::handler("global-window-prefix-handler", "handle_window_prefix_key");
     state.window_prefix_active = false;
     if key.code == KeyCode::Esc && key.modifiers.is_empty() {
         state.message = "Window command cancelled · no pane or manuscript changes".into();
@@ -46919,6 +46786,11 @@ fn handle_window_prefix_key(
         _ => Err("unsupported window command".into()),
     };
     if let Err(error) = action_result {
+        diagnostics::rejected(if error.to_string() == "unsupported window command" {
+            "unsupported window command"
+        } else {
+            "window command failed; see application status"
+        });
         state.message = if error.to_string() == "unsupported window command" {
             format!(
                 "Window command not recognised (received {}) · no action taken",
@@ -46938,14 +46810,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.unicode_paste_review.is_some() {
+        diagnostics::handler("modal", "handle_unicode_paste_review_key");
         s.handle_unicode_paste_review_key(k);
         return Ok(false);
     }
     if s.unicode_policy_dialog.is_some() {
+        diagnostics::handler("modal", "handle_unicode_policy_dialog_key");
         s.handle_unicode_policy_dialog_key(k)?;
         return Ok(false);
     }
     if s.editor_preferences_dialog.is_some() {
+        diagnostics::handler("modal", "handle_editor_preferences_dialog_key");
         s.handle_editor_preferences_dialog_key(k)?;
         return Ok(false);
     }
@@ -61191,7 +61066,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -68603,7 +68477,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -68786,7 +68659,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -69078,7 +68950,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -69265,7 +69136,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -69607,7 +69477,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -69793,7 +69662,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -71804,7 +71672,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -72208,7 +72075,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -74054,7 +73920,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -74251,7 +74116,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
@@ -74500,7 +74364,6 @@ mod tests {
             prompt_selection_anchor: None,
             hidden_command_prefix_len: None,
             message: String::new(),
-            pane_navigation_debug_lines: Vec::new(),
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,

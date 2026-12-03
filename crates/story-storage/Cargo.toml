@@ -18,6 +18,7 @@ serde_json.workspace = true
 time.workspace = true
 unicode-segmentation.workspace = true
 libc.workspace = true
+tracing = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true

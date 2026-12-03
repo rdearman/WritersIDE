@@ -2,13 +2,13 @@
 """Relay WIDE through a PTY while recording only pane-navigation input bytes."""
 
 import fcntl
-import json
 import os
 import pathlib
 import pty
+import re
 import select
 import signal
-import struct
+import socket
 import sys
 import termios
 import time
@@ -22,12 +22,6 @@ def write_all(fd: int, data: bytes) -> None:
         view = view[written:]
 
 
-def record(fd: int, event: dict[str, object]) -> None:
-    event["timestamp_unix_ns"] = time.time_ns()
-    event["source"] = "terminal"
-    write_all(fd, json.dumps(event, separators=(",", ":")).encode("utf-8") + b"\n")
-
-
 def relevant_followup(byte: int) -> bool:
     return (
         byte in (0x09, 0x1B)
@@ -36,34 +30,78 @@ def relevant_followup(byte: int) -> bool:
     )
 
 
-def capture_relevant_input(log_fd: int, data: bytes, pending: bool) -> bool:
-    for byte in data:
-        if byte == 0x1C:
-            record(
-                log_fd,
-                {
-                    "event": "raw_input_bytes",
-                    "bytes_hex": "1c",
-                    "meaning": "Ctrl+Backslash candidate",
-                },
-            )
-            pending = True
-        elif pending and relevant_followup(byte):
-            record(
-                log_fd,
-                {
-                    "event": "raw_input_bytes",
-                    "bytes_hex": f"{byte:02x}",
-                    "meaning": {
-                        0x09: "Tab follow-up",
-                        0x1B: "Escape follow-up",
-                    }.get(byte, "pane-command follow-up"),
-                },
-            )
-            pending = False
-        elif pending:
-            pending = False
-    return pending
+class RawCapture:
+    """Allowlist navigation bytes; discard paste and unrelated CSI/text input."""
+
+    def __init__(self, raw_socket: socket.socket) -> None:
+        self.raw_socket = raw_socket
+        self.pending_until = 0.0
+        self.escape = bytearray()
+        self.pasting = False
+        self.dropped = 0
+        self.reported_drops = 0
+
+    def emit(self, data: bytes) -> None:
+        try:
+            if self.dropped != self.reported_drops:
+                self.raw_socket.send(b"D" + self.dropped.to_bytes(8, "big"))
+                self.reported_drops = self.dropped
+            self.raw_socket.send(b"K" + time.time_ns().to_bytes(8, "big") + data)
+        except (BlockingIOError, BrokenPipeError):
+            self.dropped += 1
+
+    def feed(self, data: bytes) -> None:
+        for byte in data:
+            if self.escape:
+                self.escape.append(byte)
+                if len(self.escape) == 2 and byte != ord("["):
+                    self.escape.clear()
+                    self.pending_until = 0.0
+                    continue
+                if len(self.escape) > 64:
+                    self.escape.clear()
+                    self.pending_until = 0.0
+                    continue
+                if len(self.escape) >= 3 and 0x40 <= byte <= 0x7E:
+                    sequence = bytes(self.escape)
+                    self.escape.clear()
+                    if sequence == b"\x1b[200~":
+                        self.pasting = True
+                        self.pending_until = 0.0
+                    elif sequence == b"\x1b[201~":
+                        self.pasting = False
+                    elif not self.pasting:
+                        if re.fullmatch(rb"\x1b\[92;5(?::1)?u", sequence):
+                            self.emit(sequence)
+                            self.pending_until = time.monotonic() + 3
+                        elif self.pending_until > time.monotonic() and sequence in (
+                            b"\x1b[Z", b"\x1b[9u", b"\x1b[9;1u", b"\x1b[9;2u",
+                        ):
+                            self.emit(sequence)
+                            self.pending_until = 0.0
+                        else:
+                            self.pending_until = 0.0
+                continue
+            if byte == 0x1B:
+                self.escape.append(byte)
+                continue
+            if self.pasting:
+                continue
+            if byte == 0x1C:
+                self.emit(bytes([byte]))
+                self.pending_until = time.monotonic() + 3
+            elif self.pending_until > time.monotonic() and relevant_followup(byte):
+                # Only WIDE can decide whether a printable followup is a command
+                # or private modal text. Its decoded event stream makes that decision.
+                if byte < 0x20:
+                    self.emit(bytes([byte]))
+                self.pending_until = 0.0
+            else:
+                self.pending_until = 0.0
+
+    def close(self) -> None:
+        if self.dropped:
+            print(f"Raw diagnostic datagrams dropped: {self.dropped}", file=sys.stderr)
 
 
 def main() -> int:
@@ -75,22 +113,14 @@ def main() -> int:
     log_path = pathlib.Path(sys.argv[2]).expanduser().resolve()
     if not binary.is_file():
         raise SystemExit(f"WIDE terminal executable not found: {binary}")
-    try:
-        log_fd = os.open(
-            log_path,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | os.O_CLOEXEC,
-            0o600,
-        )
-    except FileExistsError as error:
-        raise SystemExit(f"Refusing to overwrite diagnostic log: {log_path}") from error
-    except OSError as error:
-        raise SystemExit(f"Could not create diagnostic log {log_path}: {error}") from error
-
     original_terminal = termios.tcgetattr(sys.stdin.fileno())
     child_pid = 0
     master_fd = -1
-    pending_prefix_followup = False
+    capture = None
     child_status = 1
+    raw_sender, raw_receiver = socket.socketpair(type=socket.SOCK_DGRAM)
+    raw_sender.setblocking(False)
+    raw_receiver.set_inheritable(True)
 
     def forward_signal(signum: int, _frame: object) -> None:
         if child_pid:
@@ -101,40 +131,20 @@ def main() -> int:
 
     def resize_child() -> None:
         if master_fd >= 0:
-            size = fcntl.ioctl(sys.stdin.fileno(), termios.TIOCGWINSZ, b"\0" * 8)
             fcntl.ioctl(master_fd, termios.TIOCSWINSZ, size)
 
     try:
         tty.setraw(sys.stdin.fileno(), termios.TCSANOW)
         size = fcntl.ioctl(sys.stdin.fileno(), termios.TIOCGWINSZ, b"\0" * 8)
-        rows, columns, _, _ = struct.unpack("HHHH", size)
-        record(
-            log_fd,
-            {
-                "event": "diagnostic_started",
-                "scope": "pane-navigation-only",
-                "terminal": {
-                    "term": os.environ.get("TERM"),
-                    "colorterm": os.environ.get("COLORTERM"),
-                    "term_program": os.environ.get("TERM_PROGRAM"),
-                    "vte_version": os.environ.get("VTE_VERSION"),
-                    "konsole_version": os.environ.get("KONSOLE_VERSION"),
-                    "lang": os.environ.get("LANG"),
-                    "rows": rows,
-                    "columns": columns,
-                    "ssh_session": bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY")),
-                    "tmux": bool(os.environ.get("TMUX")),
-                    "screen": bool(os.environ.get("STY")),
-                    "windows_terminal": bool(os.environ.get("WT_SESSION")),
-                },
-                "raw_capture_scope": "Ctrl+Backslash candidate and immediate pane-command input only",
-            },
-        )
         child_pid, master_fd = pty.fork()
         if child_pid == 0:
             environment = os.environ.copy()
-            environment["WIDE_PANE_NAV_DIAGNOSTIC_LOG"] = str(log_path)
-            os.execve(str(binary), [str(binary), *sys.argv[3:]], environment)
+            environment["WIDE_DEBUG_LOG_DIR"] = str(log_path.parent)
+            raw_sender.close()
+            environment["WIDE_DEBUG_RAW_FD"] = str(raw_receiver.fileno())
+            os.execve(str(binary), [str(binary), "--debug", *sys.argv[3:]], environment)
+        raw_receiver.close()
+        capture = RawCapture(raw_sender)
         signal.signal(signal.SIGINT, forward_signal)
         signal.signal(signal.SIGTERM, forward_signal)
         signal.signal(signal.SIGWINCH, lambda _signum, _frame: resize_child())
@@ -148,9 +158,7 @@ def main() -> int:
                 data = os.read(sys.stdin.fileno(), 4096)
                 if not data:
                     break
-                pending_prefix_followup = capture_relevant_input(
-                    log_fd, data, pending_prefix_followup
-                )
+                capture.feed(data)
                 write_all(master_fd, data)
             if master_fd in ready:
                 try:
@@ -178,8 +186,11 @@ def main() -> int:
         if master_fd >= 0:
             os.close(master_fd)
         termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, original_terminal)
-        os.close(log_fd)
-    print(f"\nPane-navigation diagnostic log: {log_path}", file=sys.stderr)
+        if capture is not None:
+            capture.close()
+        raw_sender.close()
+        raw_receiver.close()
+    print(f"\nDiagnostic session directory: {log_path.parent}", file=sys.stderr)
     return child_status
 
 

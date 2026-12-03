@@ -1,0 +1,679 @@
+//! Shell-owned diagnostics: bounded metadata only, with off-thread JSONL I/O.
+use super::*;
+use std::cell::RefCell;
+use std::hash::{Hash, Hasher};
+const HISTORY_LIMIT: usize = 3;
+
+thread_local! {
+    static DEBUG: RefCell<Option<Diagnostics>> = const { RefCell::new(None) };
+}
+
+pub(super) fn timestamp() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos())
+}
+
+struct Diagnostics {
+    log: diagnostic_log::SessionLog,
+    keys: VecDeque<String>,
+    command: Option<String>,
+    route: &'static str,
+    handler: &'static str,
+    result: &'static str,
+    command_correlation: Option<u64>,
+    error: Option<String>,
+    previous_pane: Option<u64>,
+    focused_pane: Option<u64>,
+    explicit_save: Option<u128>,
+    autosave: Option<u128>,
+    save_result: &'static str,
+    autosave_result: &'static str,
+    dispatch_us: u128,
+    render_us: u128,
+    persistence_us: u128,
+    log_event: bool,
+    last_render_log: Instant,
+    #[cfg(unix)]
+    raw_input: Option<std::os::unix::net::UnixDatagram>,
+    raw_bytes: VecDeque<String>,
+    recent_events: VecDeque<serde_json::Value>,
+    snapshot: serde_json::Value,
+    sidebar_snapshot: serde_json::Value,
+    sidebar_dispatch: serde_json::Value,
+}
+
+pub(super) fn enable() -> io::Result<PathBuf> {
+    let mut log = diagnostic_log::SessionLog::open(diagnostic_log::LogConfig::from_environment()?)?;
+    log.install_panic_hook();
+    let path = log.path.clone();
+    #[cfg(unix)]
+    let raw_input = env::var("WIDE_DEBUG_RAW_FD")
+        .ok()
+        .map(|value| -> io::Result<std::os::unix::net::UnixDatagram> {
+            use std::os::fd::FromRawFd;
+            let fd = value
+                .parse::<i32>()
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+            if fd < 3 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid raw diagnostic descriptor",
+                ));
+            }
+            // The launcher transfers ownership of this dedicated inherited socket.
+            let socket = unsafe { std::os::unix::net::UnixDatagram::from_raw_fd(fd) };
+            socket.set_nonblocking(true)?;
+            Ok(socket)
+        })
+        .transpose()?;
+    log.record(serde_json::json!({
+        "event": "debug_started",
+        "scope": "metadata-only; printable text and document content excluded",
+        "build": {
+            "commit": env!("WIDE_BUILD_COMMIT"),
+            "version": env!("CARGO_PKG_VERSION"),
+            "os": env::consts::OS, "arch": env::consts::ARCH,
+        },
+        "terminal": {
+            "term": env::var("TERM").ok(),
+            "colorterm": env::var("COLORTERM").ok(),
+            "ssh": env::var_os("SSH_CONNECTION").is_some(),
+            "tmux": env::var_os("TMUX").is_some(),
+        },
+        "keyboard_protocol": "DISAMBIGUATE_ESCAPE_CODES requested; wire encoding determined per event",
+    }));
+    DEBUG.with_borrow_mut(|debug| {
+        *debug = Some(Diagnostics {
+            log,
+            keys: VecDeque::new(),
+            command: None,
+            route: "idle",
+            handler: "idle",
+            result: "idle",
+            command_correlation: None,
+            error: None,
+            previous_pane: None,
+            focused_pane: None,
+            explicit_save: None,
+            autosave: None,
+            save_result: "not observed",
+            autosave_result: "not observed",
+            dispatch_us: 0,
+            render_us: 0,
+            persistence_us: 0,
+            log_event: false,
+            last_render_log: Instant::now(),
+            #[cfg(unix)]
+            raw_input,
+            raw_bytes: VecDeque::new(),
+            recent_events: VecDeque::new(),
+            snapshot: serde_json::Value::Null,
+            sidebar_snapshot: serde_json::Value::Null,
+            sidebar_dispatch: serde_json::Value::Null,
+        });
+    });
+    Ok(path)
+}
+
+pub(super) fn enabled() -> bool {
+    DEBUG.with_borrow(|debug| debug.is_some())
+}
+
+pub(super) fn shutdown() {
+    DEBUG.with_borrow_mut(|debug| {
+        debug.take();
+    });
+}
+
+pub(super) fn lifecycle(event: &'static str, result: &'static str) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            if event == "shutdown" && result == "error" {
+                debug.log.fatal();
+            }
+            debug
+                .log
+                .record(serde_json::json!({ "event": event, "result": result }));
+        }
+    });
+}
+
+pub(super) fn observe<T, E>(
+    operation: &'static str,
+    action: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let dispatch = DEBUG.with_borrow_mut(|debug| {
+        debug.as_mut().map(|debug| {
+            let entry = debug.log.record(serde_json::json!({
+                "event": "operation_entry", "operation": operation,
+            }));
+            (
+                debug.log.dispatch.clone(),
+                entry["sequence"].as_u64().unwrap_or(0),
+            )
+        })
+    });
+    let Some((dispatch, correlation_id)) = dispatch else {
+        return action();
+    };
+    let started = Instant::now();
+    let result = tracing::dispatcher::with_default(&dispatch, || {
+        let span = tracing::info_span!(target: "wide::diagnostics", "operation", operation, correlation_id);
+        let _entered = span.enter();
+        action()
+    });
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.log.record(serde_json::json!({
+                "event": "operation_completed", "operation": operation,
+                "correlation_id": correlation_id,
+                "result": if result.is_ok() { "ok" } else { "error" },
+                "duration_us": started.elapsed().as_micros(),
+            }));
+        }
+    });
+    result
+}
+
+pub(super) fn areas(area: Rect) -> (Rect, Rect) {
+    if !enabled() {
+        return (area, Rect::default());
+    }
+    let width = (area.width / 3).clamp(1, 52);
+    (
+        Rect::new(
+            area.x,
+            area.y,
+            area.width.saturating_sub(width),
+            area.height,
+        ),
+        Rect::new(
+            area.right().saturating_sub(width),
+            area.y,
+            width,
+            area.height,
+        ),
+    )
+}
+
+pub(super) fn workspace_area(area: Rect) -> Rect {
+    areas(area).0
+}
+
+// Buffer source keys can include external paths. Never expose these paths or titles.
+fn identity(value: &str) -> String {
+    if let Some((kind, id)) = value.split_once(':')
+        && matches!(
+            kind,
+            "scene" | "content-unit" | "scratch-buffer" | "assembly-draft"
+        )
+        && id
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() || character == '-')
+    {
+        return value.to_owned();
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut hasher);
+    format!("opaque:{:016x}", hasher.finish())
+}
+
+fn snapshot(state: &AppState) -> serde_json::Value {
+    let id = state.focused_registered_buffer_identity();
+    let buffer = id.and_then(|id| state.editor.get_buffer(id));
+    let panes = state
+        .pane_states
+        .panes
+        .iter()
+        .map(|pane| {
+            serde_json::json!({
+                "pane_id": pane.pane_id,
+                "layout_id": pane.layout_id,
+                "number": pane.layout_id.and_then(|id| state.pane_layout.as_ref().and_then(|layout| layout.number(id))),
+                "buffer": identity(&pane.source_key),
+                "workspace": format!("{:?}", pane.workspace),
+            })
+        })
+        .collect::<Vec<_>>();
+    let attached = id
+        .map(|id| {
+            state
+                .pane_states
+                .panes
+                .iter()
+                .filter(|pane| pane.source_key == id)
+                .map(|pane| pane.pane_id)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    serde_json::json!({
+        "focus": pane_navigation_focus_identity(state),
+        "workspace": format!("{:?}", state.workspace),
+        "buffer_id": id.map(identity),
+        "document": {
+            "scene": state.focused_scene_id().map(|id| id.to_string()),
+            "content_unit": state.focused_content_unit_id().map(|id| id.to_string()),
+            "assembly": state.focused_assembly_draft_id().map(|id| id.to_string()),
+        },
+        "revision": buffer.map(|buffer| buffer.revision),
+        "dirty": buffer.map(|buffer| buffer.dirty),
+        "attached_views": attached,
+        "cursor": [state.cursor.0, state.cursor.1],
+        "selection": state.editor_selection,
+        "scroll": state.scroll,
+        "undo": buffer.map(|buffer| buffer.undo_stack.len()),
+        "redo": buffer.map(|buffer| buffer.redo_stack.len()),
+        "prefix_active": state.window_prefix_active,
+        "binding_context": active_keybinding_context(state),
+        "modal": pane_navigation_modal_state(state),
+        "panes": panes,
+    })
+}
+
+pub(super) fn refresh(state: &AppState) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            #[cfg(unix)]
+            if let Some(socket) = debug.raw_input.as_mut() {
+                let mut data = [0u8; 256];
+                for _ in 0..8 {
+                    match socket.recv(&mut data) {
+                        Ok(count) if count >= 9 && data[0] == b'K' => {
+                            let captured =
+                                u64::from_be_bytes(data[1..9].try_into().expect("checked length"));
+                            let bytes = &data[9..count];
+                            if !allowed_raw_navigation(bytes) {
+                                debug.error =
+                                    Some("Rejected non-navigation diagnostic raw input".into());
+                                continue;
+                            }
+                            let hex = bytes
+                                .iter()
+                                .map(|byte| format!("{byte:02x}"))
+                                .collect::<String>();
+                            debug.log.record(serde_json::json!({
+                                "event": "raw_input_bytes", "source": "terminal",
+                                "bytes_hex": hex, "captured_unix_ns": captured,
+                            }));
+                        }
+                        Ok(9) if data[0] == b'D' => {
+                            let count =
+                                u64::from_be_bytes(data[1..9].try_into().expect("checked length"));
+                            debug.log.record(serde_json::json!({
+                                "event": "raw_input_dropped", "source": "terminal", "total": count,
+                            }));
+                            debug.error =
+                                Some(format!("Raw input diagnostic packets dropped: {count}"));
+                        }
+                        Ok(_) => debug.error = Some("Invalid diagnostic raw packet".into()),
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                        Err(error) => {
+                            debug.error = Some(format!("Raw diagnostic transport failed: {error}"));
+                            break;
+                        }
+                    }
+                }
+            }
+            let next = snapshot(state);
+            let focused = state.pane_states.focused_id;
+            if next != debug.snapshot {
+                let reason = if state.pane_states.panes.len() > 4 {
+                    Some("workspace-pane-limit-exceeded")
+                } else if !state
+                    .pane_states
+                    .panes
+                    .iter()
+                    .any(|pane| pane.pane_id == focused)
+                {
+                    Some("focused-pane-not-registered")
+                } else if next["buffer_id"].is_string() && next["revision"].is_null() {
+                    Some("focused-buffer-not-registered")
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    debug.error = Some(reason.into());
+                    debug.log.record(
+                        serde_json::json!({"event": "invariant_violation", "reason": reason}),
+                    );
+                }
+                debug.log.record(serde_json::json!({
+                    "event": "state_transition", "before": debug.snapshot, "after": next,
+                }));
+                debug.snapshot = next;
+            }
+            for event in debug.log.recent_events() {
+                match event["event"].as_str() {
+                    Some("state_transition") => {
+                        debug.sidebar_snapshot = event["after"].clone();
+                        let focused = event["after"]["focus"]["pane_id"].as_u64();
+                        if debug.focused_pane != focused {
+                            debug.previous_pane = debug.focused_pane;
+                            debug.focused_pane = focused;
+                        }
+                    }
+                    Some("key_received") => {
+                        if let Some(label) = event["display"].as_str() {
+                            if debug.keys.len() == HISTORY_LIMIT {
+                                debug.keys.pop_front();
+                            }
+                            debug.keys.push_back(label.into());
+                        }
+                    }
+                    Some("raw_input_bytes") => {
+                        if let Some(hex) = event["bytes_hex"].as_str() {
+                            if debug.raw_bytes.len() == HISTORY_LIMIT {
+                                debug.raw_bytes.pop_front();
+                            }
+                            debug.raw_bytes.push_back(hex.into());
+                        }
+                    }
+                    Some("command_dispatched" | "handler_entry" | "dispatch_completed") => {
+                        for field in ["command", "route", "handler", "result"] {
+                            if !event[field].is_null() {
+                                debug.sidebar_dispatch[field] = event[field].clone();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if debug.recent_events.len() == 8 {
+                    debug.recent_events.pop_front();
+                }
+                debug.recent_events.push_back(event);
+            }
+            if let Some(error) = debug.log.poll() {
+                debug.error = Some(error);
+            }
+        }
+    });
+}
+
+fn allowed_raw_navigation(bytes: &[u8]) -> bool {
+    matches!(
+        bytes,
+        b"\x1c"
+            | b"\t"
+            | b"\x1b"
+            | b"\x1b[Z"
+            | b"\x1b[92;5u"
+            | b"\x1b[92;5:1u"
+            | b"\x1b[9u"
+            | b"\x1b[9;1u"
+            | b"\x1b[9;2u"
+    )
+}
+
+pub(super) fn key(state: &AppState, key: KeyEvent) {
+    refresh(state);
+    DEBUG.with_borrow_mut(|debug| {
+        let Some(debug) = debug else { return };
+        debug.route = "workspace";
+        debug.handler = "handle";
+        debug.result = "pending";
+        debug.command_correlation = None;
+        debug.log_event = false;
+        // Text, including modal text and Alt/AltGr composition, is never logged.
+        if matches!(key.code, KeyCode::Char(_)) && !is_window_prefix_key(key)
+            && !(state.window_prefix_active && is_window_prefix_followup(key))
+            && !(key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char(character) if character.is_ascii()))
+        {
+            return;
+        }
+        let normalized = normalize_standard_terminal_key(state, key);
+        debug.log_event = true;
+        let probe = pane_navigation_dispatch_probe(state, normalized);
+        debug.route = match probe["route"].as_str() {
+            Some("global-window-prefix-handler") => "global-window-prefix-handler",
+            Some("global-command-binding") => "global-command-binding",
+            Some("contextual-command-binding") => "contextual-command-binding",
+            Some("contextual-sequence-prefix") => "contextual-sequence-prefix",
+            Some("registered-global-command") => "registered-global-command",
+            _ => "modal-or-workspace-handler",
+        };
+        let label = format!(
+            "{} [{}] -> {}",
+            pane_navigation_debug_key_label(key),
+            format!("{:?}", key.modifiers).trim_start_matches("KeyModifiers"),
+            pane_navigation_debug_key_label(normalized),
+        );
+        debug.log.record(serde_json::json!({
+            "event": "key_received",
+            "display": label,
+            "decoded": pane_navigation_key_event(key),
+            "normalized": pane_navigation_key_event(normalized),
+            "dispatch_probe": probe,
+            "raw_bytes": null,
+            "raw_note": "See terminal relay records when available; Crossterm does not expose wire bytes",
+            "prefix_before": state.window_prefix_active,
+        }));
+    });
+}
+
+pub(super) fn handler(route: &'static str, handler: &'static str) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.route = route;
+            debug.handler = handler;
+            if debug.log_event {
+                debug.log.record(serde_json::json!({
+                    "event": "handler_entry", "route": route, "handler": handler,
+                    "correlation_id": debug.command_correlation,
+                }));
+            }
+        }
+    });
+}
+
+pub(super) fn command(id: &str, route: &'static str, handler: &'static str) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.command = Some(id.to_owned());
+            debug.log_event = true;
+            if route != "registered-key-command" {
+                debug.route = route;
+            }
+            debug.handler = handler;
+            debug.result = "pending";
+            let event = debug.log.record(serde_json::json!({
+                "event": "command_dispatched", "command": id, "route": debug.route, "handler": handler,
+            }));
+            debug.command_correlation = event["sequence"].as_u64();
+        }
+    });
+}
+
+pub(super) fn rejected(reason: &'static str) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.result = "rejected";
+            // Only repository-provided command availability reasons are passed here.
+            debug.error = Some(reason.chars().take(160).collect());
+        }
+    });
+}
+
+pub(super) fn completed(failed: bool, duration: Duration) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.dispatch_us = duration.as_micros();
+            if failed {
+                debug.result = "error";
+                debug.error = Some(format!(
+                    "{} failed (details withheld for privacy)",
+                    debug.handler
+                ));
+            } else if debug.result == "pending" {
+                debug.result = "ok";
+            }
+            if debug.log_event || failed {
+                debug.log.record(serde_json::json!({
+                    "event": "dispatch_completed", "command": debug.command_correlation.and(debug.command.as_deref()),
+                    "route": debug.route, "handler": debug.handler, "result": debug.result,
+                    "duration_us": debug.dispatch_us, "error": debug.error,
+                    "correlation_id": debug.command_correlation,
+                }));
+            }
+        }
+    });
+}
+
+pub(super) fn persistence(
+    operation: &'static str,
+    started: Instant,
+    result: &Result<(), Box<dyn std::error::Error>>,
+    remaining_dirty: bool,
+) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.persistence_us = started.elapsed().as_micros();
+            let status = if result.is_err() {
+                "error"
+            } else if remaining_dirty {
+                "incomplete"
+            } else {
+                "ok"
+            };
+            if operation == "explicit-save" {
+                debug.save_result = status;
+                if status == "ok" {
+                    debug.explicit_save = Some(timestamp());
+                }
+            } else if operation == "autosave" {
+                debug.autosave_result = status;
+                if status == "ok" {
+                    debug.autosave = Some(timestamp());
+                }
+            }
+            if result.is_err() {
+                debug.error = Some(format!("{operation} failed (details withheld for privacy)"));
+            }
+            debug.log.record(serde_json::json!({
+                "event": "persistence", "operation": operation,
+                "result": status, "duration_us": debug.persistence_us,
+                "remaining_dirty_buffers": remaining_dirty,
+            }));
+        }
+    });
+}
+
+pub(super) fn rendered(duration: Duration) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.render_us = duration.as_micros();
+            if debug.last_render_log.elapsed() >= Duration::from_secs(1) {
+                debug.last_render_log = Instant::now();
+                debug.log.record(serde_json::json!({
+                    "event": "timings", "render_us": debug.render_us,
+                    "dispatch_us": debug.dispatch_us, "persistence_us": debug.persistence_us,
+                }));
+            }
+        }
+    });
+}
+
+pub(super) fn loop_delay(elapsed: Duration) {
+    if elapsed < Duration::from_millis(500) {
+        return;
+    }
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.log.record(serde_json::json!({
+                "event": "event_loop_delay", "duration_us": elapsed.as_micros(),
+                "expected_poll_ms": 200,
+            }));
+        }
+    });
+}
+
+pub(super) fn draw(frame: &mut ratatui::Frame<'_>) {
+    let area = areas(frame.area()).1;
+    DEBUG.with_borrow(|debug| {
+        let Some(debug) = debug else { return };
+        let s = &debug.sidebar_snapshot;
+        let dispatch = &debug.sidebar_dispatch;
+        let mut lines = vec![
+            "DEBUG ACTIVE".to_owned(),
+            format!("Log: {}", debug.log.path.display()),
+            "Keys (last 3; printable input omitted):".into(),
+        ];
+        lines.extend(debug.keys.iter().cloned());
+        lines.push(if debug.raw_bytes.is_empty() {
+            "Raw: unavailable (no relay input yet)".into()
+        } else {
+            format!(
+                "Raw (last bytes): {}",
+                debug
+                    .raw_bytes
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        });
+        lines.extend([
+            format!("Prefix: {} / {}", s["prefix_active"], s["binding_context"]),
+            format!("Command: {}", dispatch["command"]),
+            format!("Route: {}", dispatch["route"]),
+            format!("Handler: {} / {}", dispatch["handler"], dispatch["result"]),
+            format!(
+                "Focus: {:?} -> {:?}",
+                debug.previous_pane, debug.focused_pane
+            ),
+            format!("Workspace: {}", s["workspace"]),
+            format!("Buffer: {}", s["buffer_id"]),
+            format!("Document: {}", s["document"]),
+            format!("Revision: {} / dirty: {}", s["revision"], s["dirty"]),
+            format!("Views: {}", s["attached_views"]),
+            format!("Cursor: {} / selection: {}", s["cursor"], s["selection"]),
+            format!(
+                "Scroll: {} / undo: {} redo: {}",
+                s["scroll"], s["undo"], s["redo"]
+            ),
+            format!("Modal: {}", s["modal"]),
+            format!("Save: {} / {:?}", debug.save_result, debug.explicit_save),
+            format!("Autosave: {} / {:?}", debug.autosave_result, debug.autosave),
+            format!("Dispatch: {} us", debug.dispatch_us),
+            format!("Render: {} us", debug.render_us),
+            format!("Persistence: {} us", debug.persistence_us),
+            format!("Log dropped: {}", debug.log.dropped()),
+            format!(
+                "Error/rejection: {}",
+                debug.error.as_deref().unwrap_or("none")
+            ),
+            "Pane buffers:".into(),
+        ]);
+        if let Some(panes) = s["panes"].as_array() {
+            lines.extend(panes.iter().map(|pane| {
+                format!(
+                    "#{} id {}: {}",
+                    pane["number"], pane["pane_id"], pane["buffer"]
+                )
+            }));
+        }
+        lines.push("Recent shared events:".into());
+        lines.extend(
+            debug
+                .recent_events
+                .iter()
+                .rev()
+                .take(3)
+                .map(|event| format!("#{} {}", event["sequence"], event["event"])),
+        );
+        frame.render_widget(
+            Paragraph::new(lines.join("\n"))
+                .wrap(Wrap { trim: false })
+                .block(
+                    Block::default()
+                        .title(" Diagnostics ")
+                        .borders(Borders::ALL),
+                ),
+            area,
+        );
+    });
+}
+
+pub(super) fn log_path() -> Option<PathBuf> {
+    DEBUG.with_borrow(|debug| debug.as_ref().map(|debug| debug.log.path.clone()))
+}

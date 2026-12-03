@@ -22,6 +22,7 @@ pub(super) struct DocumentBuffers {
 #[derive(Clone, Debug)]
 pub(super) struct DocumentBuffer {
     lines: Vec<String>,
+    pub(super) revision: u64,
     loaded: bool,
     pub(super) saved_hash: String,
     pub(super) dirty: bool,
@@ -64,6 +65,7 @@ impl Default for DocumentBuffer {
     fn default() -> Self {
         Self {
             lines: vec![String::new()],
+            revision: 0,
             loaded: false,
             saved_hash: String::new(),
             dirty: false,
@@ -80,11 +82,13 @@ impl DocumentBuffer {
     }
 
     pub(super) fn lines_mut(&mut self) -> &mut Vec<String> {
+        self.revision = self.revision.saturating_add(1);
         self.render_cache = None;
         &mut self.lines
     }
 
     pub(super) fn replace_lines(&mut self, lines: Vec<String>) {
+        self.revision = self.revision.saturating_add(1);
         self.lines = lines;
         self.loaded = true;
         self.render_cache = None;
@@ -129,6 +133,7 @@ impl std::ops::Deref for DocumentBuffer {
 
 impl std::ops::DerefMut for DocumentBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        self.revision = self.revision.saturating_add(1);
         self.render_cache = None;
         &mut self.lines
     }
@@ -158,9 +163,7 @@ impl DocumentBuffers {
     pub(super) fn seed_loaded_buffer(&mut self, id: impl Into<String>, lines: Vec<String>) {
         let id = id.into();
         let buffer = self.documents.entry(id).or_default();
-        buffer.lines = lines;
-        buffer.loaded = true;
-        buffer.render_cache = None;
+        buffer.replace_lines(lines);
         buffer.saved_hash.clear();
         buffer.dirty = false;
         buffer.undo_stack.clear();

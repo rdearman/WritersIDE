@@ -374,10 +374,12 @@ def main():
         environment["WIDE_RENDER_TRACE"] = render_trace
     os.makedirs(environment["SCREENDIR"], exist_ok=True)
     os.chmod(environment["SCREENDIR"], 0o700)
+    if input_diagnostic:
+        environment["WIDE_DEBUG_LOG_DIR"] = os.path.join(isolated_home, "diagnostics")
     child_pid, master = pty.fork()
     if child_pid == 0:
         application = (
-            [binary, "--diagnose-input"]
+            [binary, "--diagnose-input", project]
             if input_diagnostic
             else [binary] if project == "-" else [binary, project]
         )
@@ -934,26 +936,38 @@ def main():
             print("PTY startup-prefix workflow passed: early ASCII 0x1C queued safely, prefix cancelled, and terminal restored.")
             return
         if input_diagnostic:
-            if not wait_for_fragments((b"WIDE terminal input diagnostic",), timeout=3.0):
-                raise AssertionError("input diagnostic did not start without opening a project")
-            os.write(master, b"\x1c")
-            if not wait_for_fragments((b"window prefix candidate received",), timeout=3.0):
-                raise AssertionError(
-                    "diagnostic did not report the received Ctrl+Backslash byte; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                    + " raw: "
-                    + repr(ANSI_CONTROL.sub(b"", output)[-500:])
-                )
-            os.write(master, b"\t")
-            if not wait_for_fragments((b"approved sequence Ctrl+Backslash then Tab received",), timeout=3.0):
-                raise AssertionError("diagnostic did not report the subsequent Tab event")
-            os.write(master, b"\x1c1")
-            if not wait_for_fragments((b"approved sequence Ctrl+Backslash then pane number received",), timeout=3.0):
-                raise AssertionError("diagnostic did not report the subsequent pane-number event")
+            if not wait_for_fragments((b"DEBUG ACTIVE",), timeout=3.0):
+                raise AssertionError("compatibility alias did not activate the shell diagnostics")
+            read_for(1.0)
             os.write(master, b"\x1b")
-            if not wait_for_fragments((b"Diagnostic ended",), timeout=3.0):
-                raise AssertionError("Esc did not end the input diagnostic")
-            print("PTY input diagnostic passed: exact 0x1C, Tab and digit events decoded without project access.")
+            read_for(0.3)
+
+            def received(code):
+                for path in pathlib.Path(isolated_home).glob("diagnostics/*.jsonl"):
+                    for line in path.read_text().splitlines(keepends=True):
+                        if line.endswith("\n"):
+                            event = json.loads(line)
+                            if event.get("event") == "key_received" and event["decoded"]["code"] == code:
+                                return True
+                return False
+
+            def wait_received(code):
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    if received(code):
+                        return
+                raise AssertionError(f"diagnostics did not record decoded {code}")
+
+            os.write(master, b"\x1c")
+            wait_received("Char('4')")
+            os.write(master, b"\t")
+            wait_received("Tab")
+            os.write(master, b"\x1c1")
+            wait_received("Char('1')")
+            os.write(master, b"\x11")
+            read_for(0.5)
+            print("PTY diagnostic alias passed: exact 0x1C, Tab and digit events recorded by the production event loop.")
             return
         if latency_probe:
             if not wait_for_workspace_title("Editor", timeout=5.0):

@@ -60,40 +60,42 @@ def main() -> None:
         raise SystemExit(f"UAT smoke: no committed fixture matches {projects[0].name!r}")
     expected_open_content = fixture["chapter"]
 
-    # The launcher must preserve terminal-diagnostic arguments. This mode is
-    # non-destructive and exits without opening a project after one Escape.
+    # Debug uses the production shell, not a separate keyboard event loop.
     diagnostic_pid, diagnostic_fd = pty.fork()
     if diagnostic_pid == 0:
         os.environ["TERM"] = "xterm-256color"
         launcher = str(bundle / "run.sh")
-        os.execv(launcher, [launcher, "--diagnose-input"])
-    fcntl.ioctl(diagnostic_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        os.execv(launcher, [launcher, "--debug", str(projects[0])])
+    fcntl.ioctl(diagnostic_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 150, 0, 0))
     diagnostic_output = bytearray()
     diagnostic_reaped = False
     try:
         deadline = time.monotonic() + 8
-        while time.monotonic() < deadline and b"No project will be opened or changed" not in diagnostic_output:
+        while time.monotonic() < deadline and b"Diagnostics" not in diagnostic_output:
             ready, _, _ = select.select([diagnostic_fd], [], [], 0.1)
             if ready:
                 diagnostic_output.extend(os.read(diagnostic_fd, 65536))
-        if b"No project will be opened or changed" not in diagnostic_output:
+        if b"DEBUG ACTIVE" not in diagnostic_output or b"Diagnostics" not in diagnostic_output:
             raise AssertionError(
-                "launcher did not forward --diagnose-input: "
+                "launcher did not activate the diagnostic sidebar: "
                 + repr(bytes(diagnostic_output[-1000:]))
             )
-        os.write(diagnostic_fd, b"\x1b")
+        os.write(diagnostic_fd, b"\x11")
         deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and b"Diagnostic ended" not in diagnostic_output:
+        while time.monotonic() < deadline and b"completed segments are compressed" not in diagnostic_output:
             ready, _, _ = select.select([diagnostic_fd], [], [], 0.1)
             if ready:
-                diagnostic_output.extend(os.read(diagnostic_fd, 65536))
-        if b"Diagnostic ended" not in diagnostic_output:
-            raise AssertionError("input diagnostic did not exit on Escape")
+                try:
+                    diagnostic_output.extend(os.read(diagnostic_fd, 65536))
+                except OSError:
+                    break
+        if b"completed segments are compressed" not in diagnostic_output:
+            raise AssertionError("debug session did not flush and exit on Ctrl+Q")
         waited, status = os.waitpid(diagnostic_pid, 0)
         diagnostic_reaped = True
         if waited != diagnostic_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
             raise AssertionError(f"input diagnostic did not exit cleanly (wait status {status})")
-        print("UAT launcher argument-forwarding smoke passed: --diagnose-input → Escape → clean exit")
+        print("UAT diagnostic launcher smoke passed: --debug → production sidebar → Ctrl+Q → compressed log")
     finally:
         if not diagnostic_reaped:
             stop_child(diagnostic_pid)

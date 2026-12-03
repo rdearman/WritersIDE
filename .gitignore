@@ -2,6 +2,12 @@
 /test-builds/
 *.db-wal
 *.db-shm
+debug-*.jsonl
+debug-*.jsonl.gz
+debug-*.jsonl.compressing
+debug-*.active
+debug-*.complete
+debug-*.abnormal
 
 # Private manuscript regression fixtures and outputs
 /fixtures/

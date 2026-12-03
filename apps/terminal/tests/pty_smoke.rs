@@ -21,15 +21,17 @@ fn production_pty_input_diagnostic_reports_approved_pane_prefix_sequences() {
     use std::process::Command;
 
     let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("diagnostic-project");
+    drop(story_app::WriterApp::create_project(&project, "Diagnostic fixture").unwrap());
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
         .arg(harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
-        .arg("-")
+        .arg(project)
         .arg(root.path().join("isolated-home"))
         .arg("input-diagnostic")
         .output()
-        .expect("run the non-destructive keyboard diagnostic through a production PTY");
+        .expect("run the diagnostic compatibility alias through the production event loop");
     assert!(
         result.status.success(),
         "terminal input diagnostic PTY failed\nstdout:\n{}\nstderr:\n{}",

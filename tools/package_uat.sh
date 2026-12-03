@@ -14,8 +14,8 @@ Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--d
 Build a numbered, isolated Linux Alpha UAT bundle from a committed Git revision.
 Synthetic sample projects are freshly generated from the committed inputs in
 tools/uat-fixtures. Existing bundles are never modified or deleted.
---diagnostic builds a diagnostic-only bundle and skips the non-diagnostic pane
-acceptance journey.
+--diagnostic is a compatibility flag; all bundles run the navigation and
+diagnostic regression journeys.
 EOF
 }
 
@@ -72,7 +72,7 @@ mkdir -p "$WORK/source" "$BUNDLE_STAGE"
 git archive "$RESOLVED_COMMIT" | tar -x -C "$WORK/source"
 
 echo "Building WritersIDE from $RESOLVED_COMMIT (isolated offline release build)..."
-(cd "$WORK/source" && CARGO_TARGET_DIR="$WORK/cargo-target" cargo build --offline --locked --workspace --release)
+(cd "$WORK/source" && WIDE_BUILD_COMMIT="$RESOLVED_COMMIT" CARGO_TARGET_DIR="$WORK/cargo-target" cargo build --offline --locked --workspace --release)
 
 mkdir -p "$BUNDLE_STAGE/bin" "$BUNDLE_STAGE/tools" "$BUNDLE_STAGE/data/projects" \
   "$BUNDLE_STAGE/preferences/config" "$BUNDLE_STAGE/preferences/data"
@@ -114,9 +114,16 @@ set -eu
 BUNDLE_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export XDG_CONFIG_HOME="$BUNDLE_DIR/preferences/config"
 export XDG_DATA_HOME="$BUNDLE_DIR/preferences/data"
+export XDG_STATE_HOME="$BUNDLE_DIR/preferences/state"
 export HOME="$BUNDLE_DIR/data/projects"
 cd "$BUNDLE_DIR/data/projects"
 case "${1-}" in
+  --debug)
+    shift
+    DIAGNOSTIC_LOG="$BUNDLE_DIR/preferences/state/writers-ide/diagnostics/compatibility.jsonl"
+    exec python3 "$BUNDLE_DIR/tools/pane_navigation_diagnostic.py" \
+      "$BUNDLE_DIR/bin/writers-ide-terminal" "$DIAGNOSTIC_LOG" "$@"
+    ;;
   --diagnose-pane-navigation=*)
     DIAGNOSTIC_LOG=${1#*=}
     if [ -z "$DIAGNOSTIC_LOG" ]; then
@@ -142,7 +149,8 @@ cat > "$BUNDLE_STAGE/UAT-CHECKLIST.md" <<EOF
 Build source: $RESOLVED_COMMIT (Linux x86_64). Samples are freshly generated,
 synthetic and writable; application configuration is isolated in this bundle.
 
-- Diagnostic mode: \`./run.sh --diagnose-pane-navigation=/absolute/path.jsonl\`
+- Diagnostic mode: \`./run.sh --debug\` (unique session log displayed in sidebar).
+- Compatibility alias: \`./run.sh --diagnose-pane-navigation=/absolute/path.jsonl\`.
 - [ ] Launch with ./run.sh; Resume Last Project opens the sample.
 - [ ] Create or import a project; write, autosave, explicitly save, close and reopen.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
@@ -158,23 +166,18 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Platform: Linux x86_64
 - Build: clean Git archive; cargo build --offline --workspace --release
 - Executables: bin/writers-ide-terminal, bin/writers-ide
-- Diagnostic launcher: tools/pane_navigation_diagnostic.py; enabled only with --diagnose-pane-navigation=LOG
+- Diagnostic launcher: tools/pane_navigation_diagnostic.py; --debug and compatibility alias use the same event stream
+- Diagnostic storage: preferences/state/writers-ide/diagnostics (outside project directories)
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
 - Launcher: ./run.sh (then choose Resume Last Project)
 - Keyboard navigation acceptance:
 EOF
-if (( DIAGNOSTIC )); then
-  cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
-  - Diagnostic-only build; no pane-navigation acceptance is claimed.
-  - The non-diagnostic pane regression journey was intentionally not run.
-EOF
-else
-  cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
+cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
   - Automated package smoke and pane keyboard regression passed before atomic promotion, before and after relocation.
+  - Shell diagnostic production journey passed with legacy and enhanced keyboard events.
 EOF
-fi
 cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
 - Private manuscript fixtures and regression publications: not included
 - Human acceptance: pending
@@ -204,16 +207,15 @@ PY
 )
 
 python3 "$WORK/source/tools/smoke_uat_bundle.py" "$BUNDLE_STAGE"
-if (( ! DIAGNOSTIC )); then
-  python3 "$WORK/source/tools/regress_uat_panes.py" "$BUNDLE_STAGE"
-fi
+python3 "$WORK/source/tools/regress_uat_panes.py" "$BUNDLE_STAGE"
+cp -a -- "$DEFAULT_PROJECT" "$WORK/diagnostic-project"
+python3 "$WORK/source/apps/terminal/tests/debug_sidebar.py" \
+  "$BUNDLE_STAGE/bin/writers-ide-terminal" "$WORK/diagnostic-project" "$WORK/diagnostic-home"
 seed_recent_project
 mv -- "$BUNDLE_STAGE" "$STAGING/relocated-bundle"
 BUNDLE_STAGE="$STAGING/relocated-bundle"
 python3 "$WORK/source/tools/smoke_uat_bundle.py" "$BUNDLE_STAGE"
-if (( ! DIAGNOSTIC )); then
-  python3 "$WORK/source/tools/regress_uat_panes.py" "$BUNDLE_STAGE"
-fi
+python3 "$WORK/source/tools/regress_uat_panes.py" "$BUNDLE_STAGE"
 seed_recent_project
 (
   cd "$BUNDLE_STAGE"

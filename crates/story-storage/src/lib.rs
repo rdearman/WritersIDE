@@ -14,6 +14,9 @@ use thiserror::Error;
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
+mod diagnostic_transaction;
+use diagnostic_transaction::ObservedTransaction;
+
 const MIGRATION_1: &str = include_str!("../migrations/0001_initial.sql");
 const MIGRATION_2: &str = include_str!("../migrations/0002_links_queries.sql");
 const MIGRATION_3: &str = include_str!("../migrations/0003_reading.sql");
@@ -2185,9 +2188,7 @@ impl ProjectStore {
             let (text, _) = self.load_content_unit_text(unit.id)?;
             counts.push((unit.id, count_words_with_policy(&text, policy)));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE project SET word_count_policy=?1,updated_at=?2 WHERE singleton=1",
             params![policy.as_str(), now()],
@@ -2202,9 +2203,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn set_project_book_type(&mut self, book_type: BookType) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE project SET book_type=?1,updated_at=?2 WHERE singleton=1",
             params![book_type.as_str(), now()],
@@ -2491,9 +2490,8 @@ impl ProjectStore {
                 ));
             }
             let root = self.root.clone();
-            let transaction = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let transaction =
+                ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             let pending:i64=transaction.query_row("SELECT (SELECT count(*) FROM write_journal)+(SELECT count(*) FROM content_unit_write_journal)",[],|row|row.get(0))?;
             if pending > 0 {
                 transaction.rollback()?;
@@ -2647,9 +2645,7 @@ impl ProjectStore {
                 ));
             }
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         if let Some(parent_id) = parent {
             let parent_kind: Option<String> = tx
                 .query_row(
@@ -2790,9 +2786,7 @@ impl ProjectStore {
     /// Conversions that would strand child documents, chapter scenes, or
     /// direct prose are rejected with an actionable explanation.
     pub fn convert_structural_node(&mut self, id: NodeId, target: NodeKind) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (source, archived): (String, bool) = tx
             .query_row(
                 "SELECT kind,archived FROM structural_node WHERE id=?1",
@@ -2898,9 +2892,7 @@ impl ProjectStore {
                 ));
             }
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let mut src = query_node_ids(&tx, old_parent.as_deref())?;
         src.retain(|x| x != &id.to_string());
         let mut dst = if old_parent == new_parent.map(|x| x.to_string()) {
@@ -3131,9 +3123,7 @@ impl ProjectStore {
                 *source_relative = relative.to_string_lossy().into_owned();
             }
 
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             let siblings = {
                 let mut statement = if root.1.is_some() {
                     tx.prepare(
@@ -3393,9 +3383,7 @@ impl ProjectStore {
             return Err(error);
         }
         let operation = (|| -> Result<()> {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             let source_columns = table_column_names(&tx, "scene")?;
             let insert_columns = source_columns.join(",");
             let select_columns = source_columns
@@ -3576,9 +3564,7 @@ impl ProjectStore {
         }
 
         let result = (|| -> Result<()> {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             let existing = if let Some((chapter, position)) = placement {
                 let scenes = query_scene_ids(&tx, &chapter.to_string())?;
                 if position as usize > scenes.len() {
@@ -3729,9 +3715,7 @@ impl ProjectStore {
     }
 
     pub fn reorder_unplaced_scene(&mut self, id: SceneId, position: u32) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let placement: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM scene_placement WHERE scene_id=?1)",
             [id.to_string()],
@@ -3758,9 +3742,7 @@ impl ProjectStore {
     }
 
     pub fn unplace_scene(&mut self, id: SceneId, position: u32) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let source: Option<String> = tx
             .query_row(
                 "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
@@ -3877,9 +3859,7 @@ impl ProjectStore {
         let now = now();
         let rel = format!("manuscript/{}.md", id);
         let scene_path = self.safe_path(Path::new(&rel))?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         if let Some((chapter, position)) = placement {
             let existing = query_scene_ids(&tx, &chapter.to_string())?;
             if position as usize > existing.len() {
@@ -4070,9 +4050,8 @@ impl ProjectStore {
             StorageError::Invalid("content unit has no parent directory".into())
         })?)?;
         let now = now();
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let base: i64 = if let Some(parent) = parent_value.as_deref() {
             transaction.query_row(
                 "SELECT COALESCE(MAX(position),-1)+1 FROM content_unit WHERE parent_node_id=?1",
@@ -4195,9 +4174,7 @@ impl ProjectStore {
         }
 
         let new_parent_text = new_parent.map(|parent| parent.to_string());
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let sibling_ids = |parent: Option<&str>, kind: &str| -> Result<Vec<String>> {
             let mut query = if parent.is_some() {
                 tx.prepare(
@@ -4316,9 +4293,7 @@ impl ProjectStore {
             return Err(error);
         }
         let operation = (|| -> Result<()> {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             let siblings = if let Some(parent) = parent.as_deref() {
                 let mut statement = tx.prepare(
                     "SELECT id FROM content_unit WHERE parent_node_id=?1 ORDER BY position,id",
@@ -4457,7 +4432,7 @@ impl ProjectStore {
         Ok(included)
     }
     pub fn set_content_unit_included(&mut self, id: ContentUnitId, included: bool) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM content_unit WHERE id=?1)",
             [id.to_string()],
@@ -4514,9 +4489,8 @@ impl ProjectStore {
             .collect()
     }
     pub fn archive_content_unit(&mut self, id: ContentUnitId) -> Result<()> {
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let archived: Option<bool> = transaction
             .query_row(
                 "SELECT archived FROM content_unit WHERE id=?1",
@@ -4541,9 +4515,8 @@ impl ProjectStore {
         Ok(())
     }
     pub fn restore_archived_content_unit(&mut self, id: ContentUnitId) -> Result<()> {
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let archived: Option<bool> = transaction
             .query_row(
                 "SELECT archived FROM content_unit WHERE id=?1",
@@ -4678,7 +4651,7 @@ impl ProjectStore {
     ) -> Result<()> {
         validate_time(interval.start)?;
         validate_time(interval.end)?;
-        let tx = self.conn.transaction()?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
         let changed = tx.execute(
             "UPDATE scene SET start_nominal=?2,start_lower=?3,start_upper=?4,start_precision=?5,end_nominal=?6,end_lower=?7,end_upper=?8,end_precision=?9,updated_at=?10 WHERE id=?1",
             params![id.to_string(), interval.start.nominal, interval.start.lower, interval.start.upper, precision(interval.start.precision), interval.end.nominal, interval.end.lower, interval.end.upper, precision(interval.end.precision), now()],
@@ -4855,9 +4828,7 @@ impl ProjectStore {
                 "status definitions must retain every supported status, unique order, non-empty labels and at least one enabled choice".into(),
             ));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("UPDATE project_scene_status SET position=position+1000", [])?;
         for definition in definitions {
             tx.execute(
@@ -4886,7 +4857,7 @@ impl ProjectStore {
         Ok(!excluded)
     }
     pub fn set_scene_included(&mut self, id: SceneId, included: bool) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
             [id.to_string()],
@@ -5142,9 +5113,7 @@ impl ProjectStore {
         if kind.as_deref() != Some("chapter") {
             return Err(StorageError::Invalid("destination must be chapter".into()));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let source: Option<(String, u32)> = tx
             .query_row(
                 "SELECT chapter_id,position FROM scene_placement WHERE scene_id=?1",
@@ -5258,7 +5227,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn archive_scene(&mut self, id: SceneId) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
         let current: Option<(String, bool)> = tx
             .query_row(
                 "SELECT status,archived FROM scene WHERE id=?1",
@@ -5282,7 +5251,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn restore_archived_scene(&mut self, id: SceneId) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
         let archived: Option<(bool, Option<String>)> = tx
             .query_row(
                 "SELECT archived,status_before_archive FROM scene WHERE id=?1",
@@ -5412,9 +5381,7 @@ impl ProjectStore {
             [id.to_string()],
             |row| row.get(0),
         )?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let current_hash: String = tx.query_row(
             "SELECT sha256 FROM scene_content WHERE scene_id=?1",
             [id.to_string()],
@@ -5534,9 +5501,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         let word_count_policy = self.get_project()?.word_count_policy;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let current_hash: String = tx.query_row(
             "SELECT sha256 FROM content_unit WHERE id=?1",
             [id.to_string()],
@@ -5632,9 +5597,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             tx.execute("INSERT INTO content_unit_write_journal(tx_id,content_unit_id,target_path,temp_path,candidate_path,old_hash,new_hash,new_length,next_generation,state,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'prepared',?10)",params![txid,id.to_string(),relative.to_string_lossy(),temp.strip_prefix(&self.root).unwrap_or(&temp).to_string_lossy(),candidate_relative.to_string_lossy(),current,new_hash,bytes.len() as i64,generation,now()])?;
             tx.commit()?;
         }
@@ -5665,9 +5628,7 @@ impl ProjectStore {
         }
         let word_count_policy = self.get_project()?.word_count_policy;
         {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             tx.execute("UPDATE content_unit SET sha256=?2,byte_length=?3,word_count=?4,generation=?5,updated_at=?6 WHERE id=?1",params![id.to_string(),new_hash,bytes.len() as i64,count_words_with_policy(text,word_count_policy) as i64,generation,now()])?;
             tx.execute(
                 "UPDATE content_unit_search_content SET content=?2 WHERE content_unit_id=?1",
@@ -5984,9 +5945,7 @@ impl ProjectStore {
     /// exact original hierarchy and object states restorable after restart.
     pub fn archive_structural_subtree(&mut self, id: NodeId) -> Result<Uuid> {
         let scenes = self.list_scenes(true)?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let root_exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
             [id.to_string()],
@@ -6149,9 +6108,7 @@ impl ProjectStore {
                 })?
                 .collect::<std::result::Result<_, _>>()?
         };
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let content_units: Vec<(String, bool, u32)> = {
             let mut statement =
                 tx.prepare("SELECT id,archived,position FROM content_unit WHERE parent_node_id=?1 ORDER BY position,id")?;
@@ -6306,9 +6263,7 @@ impl ProjectStore {
         destination: Option<NodeId>,
         prose_destination: Option<NodeId>,
     ) -> Result<Uuid> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (kind, archived): (String, bool) = tx
             .query_row(
                 "SELECT kind,archived FROM structural_node WHERE id=?1",
@@ -6468,9 +6423,7 @@ impl ProjectStore {
     }
 
     pub fn restore_structural_subtree(&mut self, removal_id: Uuid) -> Result<NodeId> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (root, mode, restored): (String, String, Option<String>) = tx
             .query_row(
                 "SELECT root_node_id,mode,restored_at FROM structural_removal WHERE id=?1",
@@ -6726,9 +6679,7 @@ impl ProjectStore {
     /// placements are checked before mutation, so a new object occupying a
     /// required position produces a conflict rather than being overwritten.
     pub fn redo_structural_removal(&mut self, removal_id: Uuid) -> Result<NodeId> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (root, mode, restored): (String, String, Option<String>) = tx
             .query_row(
                 "SELECT root_node_id,mode,restored_at FROM structural_removal WHERE id=?1",
@@ -7027,9 +6978,7 @@ impl ProjectStore {
         let content =
             String::from_utf8(content).map_err(|e| StorageError::Invalid(e.to_string()))?;
         let word_count_policy = self.get_project()?.word_count_policy;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("UPDATE content_unit SET sha256=?2,byte_length=?3,word_count=?4,generation=?5,updated_at=?6 WHERE id=?1",params![id,hash,length,count_words_with_policy(&content,word_count_policy) as i64,generation,now()])?;
         tx.execute(
             "UPDATE content_unit_search_content SET content=?2 WHERE content_unit_id=?1",
@@ -7115,9 +7064,7 @@ impl ProjectStore {
             |r| r.get(0),
         )?;
         {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             tx.execute("INSERT INTO write_journal(tx_id,scene_id,target_path,temp_path,candidate_path,old_hash,new_hash,new_length,next_generation,state,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'prepared',?10)",params![txid,id.to_string(),rel.to_string_lossy(),temp.strip_prefix(&self.root).unwrap_or(&temp).to_string_lossy(),candidate_rel.to_string_lossy(),current,new_hash,bytes.len() as i64,next_generation,now()])?;
             tx.commit()?;
         }
@@ -7144,9 +7091,7 @@ impl ProjectStore {
             ));
         }
         {
-            let tx = self
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             tx.execute(
                 "UPDATE scene_content SET sha256=?2,byte_length=?3,generation=?4 WHERE scene_id=?1",
                 params![
@@ -7463,9 +7408,7 @@ impl ProjectStore {
         let scene =
             SceneId(Uuid::parse_str(sid).map_err(|e| StorageError::Invalid(e.to_string()))?);
         let text = fs::read_to_string(self.safe_path(&self.content_path(scene)?)?)?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE scene_content SET sha256=?2,byte_length=?3,generation=?4 WHERE scene_id=?1",
             params![sid, new, len, generation],
@@ -7491,9 +7434,7 @@ impl ProjectStore {
         let scene =
             SceneId(Uuid::parse_str(sid).map_err(|e| StorageError::Invalid(e.to_string()))?);
         let text = fs::read_to_string(self.safe_path(&self.content_path(scene)?)?)?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE scene_content SET sha256=?2,byte_length=?3,generation=?4 WHERE scene_id=?1",
             params![sid, hash, len, generation],
@@ -7567,9 +7508,7 @@ impl ProjectStore {
             ));
         }
         aliases.sort_by_key(|alias| alias.to_lowercase());
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let updated = tx.execute(
             "UPDATE character SET name=?2,preferred_name=?3,description=?4,background=?5,goals=?6,motivations=?7,secrets=?8,internal_conflict=?9,external_conflict=?10,status=?11 WHERE id=?1",
             params![character.id.to_string(), character.full_name.trim(), character.preferred_name.trim(), character.description, character.background, character.goals, character.motivations, character.secrets, character.internal_conflict, character.external_conflict, character.status],
@@ -8298,9 +8237,7 @@ impl ProjectStore {
             ));
         }
         let id = AssemblyItemId::new();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let count: u32 = tx.query_row(
             "SELECT count(*) FROM assembly_item WHERE assembly_id=?1",
             [assembly.to_string()],
@@ -8342,9 +8279,7 @@ impl ProjectStore {
         item: AssemblyItemId,
         position: u32,
     ) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let mut ids = query_assembly_item_ids(&tx, assembly)?;
         let existing = ids
             .iter()
@@ -8474,9 +8409,7 @@ impl ProjectStore {
                 "cannot index mentions for stale manuscript content".into(),
             ));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         refresh_scene_mentions(&tx, scene, text, expected_hash)?;
         tx.commit()?;
         Ok(())
@@ -8802,9 +8735,7 @@ impl ProjectStore {
                 "a scene can have only one POV character participant".into(),
             ));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM scene_character WHERE scene_id=?1",
             [scene.to_string()],
@@ -8887,9 +8818,7 @@ impl ProjectStore {
         if policy == WordAttributionPolicy::AuthorShares && !links.is_empty() {
             validate_shares(links).map_err(|e| StorageError::Invalid(e.to_string()))?;
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM scene_plotline WHERE scene_id=?1",
             [scene.to_string()],
@@ -9060,7 +8989,7 @@ impl ProjectStore {
     ) -> Result<()> {
         validate_time(interval.start)?;
         validate_time(interval.end)?;
-        let tx = self.conn.transaction()?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
         let changed = tx.execute(
             "UPDATE story_event SET time_nominal=?2,time_lower=?3,time_upper=?4,time_precision=?5,end_nominal=?6,end_lower=?7,end_upper=?8,end_precision=?9 WHERE id=?1",
             params![id.to_string(), interval.start.nominal, interval.start.lower, interval.start.upper, precision(interval.start.precision), interval.end.nominal, interval.end.lower, interval.end.upper, precision(interval.end.precision)],
@@ -9143,9 +9072,7 @@ impl ProjectStore {
             |r| r.get(0),
         )?;
         let word_count_policy = self.get_project()?.word_count_policy;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("UPDATE content_unit SET sha256=?2,byte_length=?3,word_count=?4,generation=?5,updated_at=?6 WHERE id=?1",params![id,hash,text.len() as i64,count_words_with_policy(&text,word_count_policy) as i64,generation,now()])?;
         tx.execute(
             "UPDATE content_unit_search_content SET content=?2 WHERE content_unit_id=?1",
@@ -9194,9 +9121,7 @@ impl ProjectStore {
         event: EventId,
         participants: &[EventCharacterParticipation],
     ) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM story_event_character WHERE event_id=?1",
             [event.to_string()],
@@ -9246,9 +9171,7 @@ impl ProjectStore {
         event: EventId,
         locations: &[EventLocationAssociation],
     ) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM story_event_location WHERE event_id=?1",
             [event.to_string()],
@@ -9272,9 +9195,7 @@ impl ProjectStore {
         participants: &[EventCharacterParticipation],
         locations: &[EventLocationAssociation],
     ) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM story_event WHERE id=?1)",
             [event.to_string()],
@@ -9473,9 +9394,7 @@ impl ProjectStore {
             .collect::<String>();
         let suffix = text[end..].graphemes(true).take(3).collect::<String>();
         let anchor = AnchorId::new();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO passage_anchor(id,scene_id,start_byte,end_byte,quote,prefix_context,suffix_context,source_sha256,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'current',?9,?9)",
             params![anchor.to_string(),scene.to_string(),start_byte,end_byte,quote,prefix,suffix,hash,now()],
@@ -9926,9 +9845,7 @@ impl ProjectStore {
                 "event timestamp falls outside the inclusive writing goal dates".into(),
             ));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let id = insert_writing_goal_event(&tx, &goal, event)?;
         tx.commit()?;
         Ok(id)
@@ -10013,9 +9930,7 @@ impl ProjectStore {
             .as_bytes(),
         );
         let replacement_id = Uuid::new_v4().to_string();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE writing_goal_event SET reconciliation_state='superseded' WHERE id=?1 AND source_fingerprint=?2 AND reconciliation_state='current'",
             params![event_id, expected_fingerprint],
@@ -10126,9 +10041,7 @@ impl ProjectStore {
             .checked_add(i64::from(duration_seconds))
             .ok_or_else(|| StorageError::Invalid("challenge deadline overflow".into()))?;
         let id = Uuid::new_v4().to_string();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE writing_challenge SET status='abandoned',outcome='quit',ended_at=?1 WHERE status='active'",
             [started],
@@ -10187,9 +10100,7 @@ impl ProjectStore {
         } else {
             "completed"
         };
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE writing_challenge SET ended_at=?2,words_written=?3,words_deleted=?4,pauses_consumed=?5,outcome=?6,status=?7 WHERE id=?1 AND status='active'",
             params![id, ended_at, words_written, words_deleted, pauses_consumed, outcome, status],
@@ -10269,9 +10180,7 @@ impl ProjectStore {
         scene_id: Option<SceneId>,
         start_words: u32,
     ) -> Result<String> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let started = unix_now();
         tx.execute(
             "UPDATE writing_session SET ended_at=?1,end_words=start_words,words_delta=0,status='abandoned' WHERE status='active'",
@@ -10293,9 +10202,7 @@ impl ProjectStore {
     ) -> Result<()> {
         let status = if abandoned { "abandoned" } else { "completed" };
         let ended_at = unix_now();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (started_at, scene_text, start_words): (i64, Option<String>, u32) = tx
             .query_row(
                 "SELECT started_at,scene_id,start_words FROM writing_session WHERE id=?1 AND status='active'",
@@ -10695,9 +10602,7 @@ impl ProjectStore {
         if existing.source_sha256 != expected {
             atomic_write(&target, &document.source_bytes)?;
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("UPDATE reading_document SET title=?2,media_type=?3,relative_path=?4,source_sha256=?5,extracted_text=?6,language_code=?7,updated_at=?8 WHERE id=?1",params![id.to_string(),document.title,document.media_type,relative,expected,document.extracted_text,document.language_code,now()])?;
         if existing.source_sha256 != expected {
             let annotations: Vec<(String, String, String, String)> = {
@@ -11042,9 +10947,8 @@ impl ProjectStore {
         let suffix = suffix.chars().take(32).collect::<String>();
         let anchor_id = AnchorId::new();
         let comment_id = PersonalCommentId::new();
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         transaction.execute(
             "INSERT INTO passage_anchor(id,scene_id,start_byte,end_byte,quote,prefix_context,suffix_context,source_sha256,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'current',?9,?9)",
             params![anchor_id.to_string(), scene.to_string(), start, end, quote, prefix, suffix, hash, now()],
@@ -11233,9 +11137,7 @@ impl ProjectStore {
                     .map_err(|error| StorageError::Invalid(error.to_string()))?;
             }
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO saved_query(id,name,description,created_at,updated_at) VALUES(?1,?2,?3,?4,?4) ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,updated_at=excluded.updated_at",params![query.id.to_string(),query.name,query.description,now()])?;
         tx.execute(
             "DELETE FROM saved_query_filter WHERE query_id=?1",
@@ -11367,9 +11269,7 @@ impl ProjectStore {
         if !exists {
             return Err(StorageError::NotFound(query.to_string()));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         if let Some(expression) = expression {
             let encoded = serde_json::to_string(expression)
                 .map_err(|error| StorageError::Invalid(error.to_string()))?;
@@ -11417,9 +11317,7 @@ impl ProjectStore {
         if !exists {
             return Err(StorageError::NotFound(query.to_string()));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM saved_query_assertion WHERE query_id=?1",
             [query.to_string()],
@@ -11915,9 +11813,7 @@ impl ProjectStore {
         {
             validate_entity_ref(&self.conn, Some(kind), target)?;
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO custom_field_definition(id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![def.id.to_string(),def.name,field_type(def.field_type),def.required,dt,di,dd,db,enum_values,def.reference_kind])?;
         if let Some(default) = def.default_value.as_ref() {
             let (text, entity_ref) = match default {
@@ -11983,9 +11879,8 @@ impl ProjectStore {
     }
     pub fn update_custom_field_required(&mut self, field: FieldId, required: bool) -> Result<()> {
         self.require_active_custom_field(field)?;
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let has_default: bool = transaction
             .query_row(
                 "SELECT default_text IS NOT NULL OR default_integer IS NOT NULL
@@ -12030,9 +11925,8 @@ impl ProjectStore {
         default: Option<&FieldValue>,
     ) -> Result<()> {
         self.require_active_custom_field(field)?;
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (name, raw_type, enum_values, reference_kind, required): (
             String,
             String,
@@ -12134,9 +12028,8 @@ impl ProjectStore {
             ));
         }
 
-        let transaction = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (field_type, default): (String, Option<String>) = transaction
             .query_row(
                 "SELECT field_type,default_text FROM custom_field_definition WHERE id=?1",
@@ -12266,9 +12159,7 @@ impl ProjectStore {
             .collect()
     }
     pub fn archive_custom_field(&mut self, field: FieldId) -> Result<()> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "INSERT INTO archived_custom_field(field_id) SELECT id FROM custom_field_definition WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
             [field.to_string()],
@@ -12294,9 +12185,7 @@ impl ProjectStore {
         if let Some(FieldValue::EntityRef(target)) = definition.default_value.as_ref() {
             validate_entity_ref(&self.conn, definition.reference_kind.as_deref(), target)?;
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         if let Some(default) = definition.default_value.as_ref() {
             let scenes: Vec<String> = {
                 let mut stmt = tx.prepare("SELECT id FROM scene s WHERE NOT EXISTS(SELECT 1 FROM archived_custom_field_scene a WHERE a.field_id=?1 AND a.scene_id=s.id) AND NOT EXISTS(SELECT 1 FROM custom_field_value v WHERE v.field_id=?1 AND v.scene_id=s.id)")?;
@@ -12449,9 +12338,7 @@ impl ProjectStore {
         };
         def.validate(value)
             .map_err(|e| StorageError::Invalid(e.to_string()))?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM custom_field_value WHERE scene_id=?1 AND field_id=?2",
             params![scene.to_string(), field.to_string()],
@@ -12517,9 +12404,7 @@ impl ProjectStore {
                 "required custom metadata cannot be cleared".into(),
             ));
         }
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM custom_field_entity_ref WHERE scene_id=?1 AND field_id=?2",
             params![scene.to_string(), field.to_string()],
@@ -14261,7 +14146,7 @@ fn set_interval_boundaries(
             ));
         }
     };
-    let tx = conn.transaction()?;
+    let tx = ObservedTransaction::begin(conn, TransactionBehavior::Deferred)?;
     let exists: bool = tx.query_row(
         &format!("SELECT EXISTS(SELECT 1 FROM {parent_table} WHERE id=?1)"),
         [id],
