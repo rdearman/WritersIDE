@@ -152,14 +152,20 @@ impl RenderedProjection {
 }
 
 impl SemanticDocument {
-    /// Retains authored trailing line breaks for an editable display and cursor mapping.
+    /// Retains every authored line break for an editable display and cursor mapping.
     pub fn editable_projection(&self) -> RenderedProjection {
         let mut projection = self.rendered_projection();
         if projection.mode == ProjectionMode::SourceFallback {
             return projection;
         }
-        let trailing_start = self.source.trim_end_matches('\n').len();
-        for source_start in trailing_start..self.source.len() {
+        let rendered_text = std::mem::take(&mut projection.text);
+        let rendered_graphemes = std::mem::take(&mut projection.graphemes);
+        let mut breaks = self
+            .source
+            .match_indices('\n')
+            .map(|(offset, _)| offset)
+            .peekable();
+        let append_break = |projection: &mut RenderedProjection, source_start| {
             let display_start = projection.text.len();
             projection.text.push('\n');
             projection.graphemes.push(ProjectionGrapheme {
@@ -173,6 +179,27 @@ impl SemanticDocument {
                 },
                 style: ProjectionStyle::default(),
             });
+        };
+        for mut item in rendered_graphemes {
+            let shown = &rendered_text[item.display.start..item.display.end];
+            // Block separators from the Markdown renderer are synthetic;
+            // rebuild them from the canonical source instead.
+            if shown.contains('\n') {
+                continue;
+            }
+            while breaks
+                .peek()
+                .is_some_and(|offset| *offset < item.source.start)
+            {
+                append_break(&mut projection, breaks.next().unwrap());
+            }
+            item.display.start = projection.text.len();
+            projection.text.push_str(shown);
+            item.display.end = projection.text.len();
+            projection.graphemes.push(item);
+        }
+        for source_start in breaks {
+            append_break(&mut projection, source_start);
         }
         projection
     }
@@ -3506,6 +3533,40 @@ output = "exports/old.md"
                     Some(offset),
                     "{source:?} at {offset}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn editable_projection_maps_every_authored_empty_line() {
+        for source in [
+            "\n\n**one**\n\n\n\n*two*\n\n",
+            "a\n\nb",
+            "a\n\n\nb",
+            "é\n\n🙂\n",
+        ] {
+            let projection = SemanticDocument::parse(source).editable_projection();
+            let expected = source.replace("**", "").replace('*', "");
+            assert_eq!(projection.text, expected, "{source:?}");
+            for (offset, _) in source.match_indices('\n') {
+                let display = projection
+                    .source_to_display(offset, ProjectionBias::After)
+                    .unwrap();
+                assert_eq!(
+                    projection.display_to_source(display, ProjectionBias::Before),
+                    Some(offset),
+                    "{source:?} at {offset}"
+                );
+                if offset + 1 == source.len() || source.as_bytes()[offset + 1] == b'\n' {
+                    let display = projection
+                        .source_to_display(offset + 1, ProjectionBias::After)
+                        .unwrap();
+                    assert_eq!(
+                        projection.display_to_source(display, ProjectionBias::Before),
+                        Some(offset + 1),
+                        "{source:?} after {offset}"
+                    );
+                }
             }
         }
     }
