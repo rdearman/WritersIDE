@@ -20,11 +20,13 @@ smoke did not prove the published bundle could resume its sample. The packager
 now seeds a sample path relative to the launcher's project directory, smokes
 the bundle again after moving it to a different staging path, and resets the
 seed after the smoke before final promotion. Existing UAT bundles are not
-modified. Clean builds at `33d16d1` and `9fce38b` failed the initial
-Resume Last Project smoke, so neither produced a package. A disposable
-reproduction using current optimized binaries passed both pre- and
-post-relocation smokes; the clean-build failure remains unexplained. A fresh
-package and human acceptance remain required.
+modified. Clean builds at `33d16d1`, `9fce38b`, and `f92ba49` failed the
+initial Resume Last Project smoke, so none produced a package. Disposable
+reproductions have both passed and failed at the same staging location.
+On failure, the chooser recorded the Enter action but did not complete the
+project switch within 15 seconds. A separate synthetic project creation was
+observed waiting on filesystem journal I/O; whether that caused the smoke
+failures is unconfirmed. A fresh package and human acceptance remain required.
 
 ## Whole-project copy preservation
 
@@ -47,7 +49,9 @@ covered by the archive restore regression.
 On Linux, project-copy and archive-restore directory publication now also
 reject concurrently created destinations atomically; other platforms still
 need equivalent race-free handling. Scheduled backups and the other #70
-lifecycle requirements remain open.
+lifecycle requirements remain open. Archives currently include Git history
+and arbitrary regular project files, which may contain secrets; a safe,
+author-visible exclusion policy is still required before automated backups.
 
 ## Alpha UAT 77 package
 
