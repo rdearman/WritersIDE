@@ -42,6 +42,19 @@ the import preview and warnings, and compare the result before continuing to
 write in WIDE. The import workflow is not yet a general compatibility
 guarantee.
 
+## Checking spelling
+
+Open a manuscript document and choose **Review → Spell Check**. The local
+checker reviews that document's current text and language. Use ↑/↓ to select
+an occurrence, Enter to locate it without leaving the review, S to choose a
+suggestion, C to apply the first suggestion, or R to enter a replacement.
+I ignores one occurrence; A ignores matching occurrences for this review; D
+adds the word to the project dictionary. Esc returns to the originating editor.
+Press B for an explicit current-document, selected-branch or entire-manuscript
+scope; N/P selects the next/previous document in a broader review. Each document
+keeps its own language and findings. Corrections are undoable; Save Project works
+while review remains focused. A stale result requires running Spell Check again.
+
 ## Compiling a draft
 
 Use the **Publish** menu to choose a supported output format and destination.

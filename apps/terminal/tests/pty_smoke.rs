@@ -1326,6 +1326,50 @@ fn literal_tab_indentation_is_visible_in_rendered_terminal_with_formatting_marks
 
 #[cfg(target_os = "linux")]
 #[test]
+fn rendered_empty_lines_and_caret_survive_production_edit_and_reopen() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Rendered Newlines");
+    let mut app = WriterApp::create_project(&project, "Rendered Newlines").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    let source = "ALPHA **bold**\n\n\n\nOMEGA\n\n";
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
+    assert_eq!(
+        app.load_scene_text(scene).unwrap().0.as_bytes(),
+        source.as_bytes()
+    );
+    drop(app);
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("home"))
+        .arg("rendered-newlines")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "PTY failed:\n{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        WriterApp::open_project(&project)
+            .unwrap()
+            .load_scene_text(scene)
+            .unwrap()
+            .0,
+        format!("{source}X")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -3022,7 +3066,7 @@ fn date_time_insertion_without_an_active_document_is_rejected_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn external_save_conflict_preserves_disk_version_and_allows_discard_exit_in_a_real_pty() {
+fn external_save_conflict_requires_explicit_resolution_and_preserves_disk_version_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -4424,6 +4468,58 @@ fn ordinary_authoring_workflow_needs_no_function_keys() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_through_reopen() {
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Project persistence");
+    let mut app = story_app::WriterApp::create_project(&project, "Project persistence").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original project passage.")
+        .unwrap();
+    let node_count = app.list_structural_nodes().unwrap().len();
+    drop(app);
+    std::fs::write(project.join("occupied.txt"), "External file.").unwrap();
+    let manuscript = project.join("manuscript").join(format!("{scene}.md"));
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["project-save-recovery", "project-save-recovery-reopen"] {
+        let result = std::process::Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript)
+            .output()
+            .expect("run project persistence/recovery in the production PTY");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let reopened = story_app::WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened.load_scene_text(scene).unwrap().0,
+            "PROJECT-SAVE Original project passage."
+        );
+        assert_eq!(reopened.list_structural_nodes().unwrap().len(), node_count);
+        assert!(!reopened.project_has_unsaved_changes().unwrap());
+        drop(reopened);
+    }
+    assert_eq!(
+        std::fs::read_to_string(project.join("occupied.txt")).unwrap(),
+        "External file."
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("uat-scratch.txt")).unwrap(),
+        "SCRATCH-RECOVERY"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn edit_menu_is_visible_and_selection_commands_dispatch_from_writing_mode_in_a_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -4650,6 +4746,104 @@ fn spell_check_can_choose_a_nonfirst_suggestion_through_the_production_pty() {
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(reopened.load_scene_text(first).unwrap().0, "bead word.\n\n");
     assert_eq!(reopened.load_scene_text(second).unwrap().0, "Wrng word.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spell_check_broader_scope_and_save_project_keep_review_focus_and_document_identity() {
+    let _guard = lock_pty_test();
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scoped Spelling Project");
+    let mut app = WriterApp::create_project(&project, "Scoped Spelling Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let first = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let second = app.create_scene(chapter, "Aftermath", 1).unwrap();
+    for (scene, text) in [(first, "Baad word.\n\n"), (second, "Wrng word.\n")] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+    let mock = root.path().join("aspell-mock");
+    std::fs::write(
+        &mock,
+        "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) echo '# none 0';; *) case \"$text\" in *Baad*) echo Baad;; esac; case \"$text\" in *Wrng*) echo Wrng;; esac;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("spellcheck-scope")
+        .env("WIDE_ASPELL", &mock)
+        .env(
+            "WIDE_TEST_SPELLING_FIRST",
+            project.join(format!("manuscript/{first}.md")),
+        )
+        .env(
+            "WIDE_TEST_SPELLING_SECOND",
+            project.join(format!("manuscript/{second}.md")),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(first).unwrap().0, "Bad word.\n\n");
+    assert_eq!(reopened.load_scene_text(second).unwrap().0, "Right word.\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spell_check_no_suggestions_can_ignore_all_without_changing_prose() {
+    let _guard = lock_pty_test();
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("No Suggestion Project");
+    let mut app = WriterApp::create_project(&project, "No Suggestion Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Baad word. Baad again.")
+        .unwrap();
+    drop(app);
+    let mock = root.path().join("aspell-mock");
+    std::fs::write(
+        &mock,
+        "#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *pipe*) echo '# Baad 0';; *) echo Baad;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("spellcheck-no-suggestions")
+        .env("WIDE_ASPELL", &mock)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Baad word. Baad again."
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -5226,6 +5420,63 @@ fn empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty() {
         reopened.load_content_unit_text(body.id).unwrap().0,
         "EMPTY-SECTION-PROSE"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Shortcut Project");
+    let mut app = WriterApp::create_project(&project, "Outline Shortcut Project").unwrap();
+    let chapter = app.create_chapter(None, "Original Chapter", 0).unwrap();
+    app.create_scene(chapter, "Original", 0).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\ncontextual_help = false\n",
+    )
+    .unwrap();
+    drop(app);
+    let harness =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/outline_shortcuts_pty.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "Outline PTY failed:\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let chapters = nodes
+        .iter()
+        .filter(|node| node.kind == "chapter")
+        .map(|node| node.title.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        chapters,
+        ["Original Chapter", "Inserted Chapter", "Following Chapter"]
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.kind == "section" && node.title == "Inserted Section")
+    );
+    let scenes = reopened.list_scenes(false).unwrap();
+    let scene = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Inserted Scene")
+        .unwrap();
+    assert_eq!(scene.chapter_id, Some(chapter));
+    assert_eq!(scene.position, Some(1));
 }
 
 #[cfg(target_os = "linux")]

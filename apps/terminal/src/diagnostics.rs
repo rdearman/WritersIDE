@@ -41,6 +41,11 @@ struct Diagnostics {
     snapshot: serde_json::Value,
     sidebar_snapshot: serde_json::Value,
     sidebar_dispatch: serde_json::Value,
+    resources: serde_json::Value,
+    last_resource_sample: Instant,
+    coalesced_events: usize,
+    queue_ready: bool,
+    project_instance: Option<uuid::Uuid>,
 }
 
 pub(super) fn enable() -> io::Result<PathBuf> {
@@ -111,6 +116,11 @@ pub(super) fn enable() -> io::Result<PathBuf> {
             snapshot: serde_json::Value::Null,
             sidebar_snapshot: serde_json::Value::Null,
             sidebar_dispatch: serde_json::Value::Null,
+            resources: serde_json::Value::Null,
+            last_resource_sample: Instant::now() - Duration::from_secs(2),
+            coalesced_events: 0,
+            queue_ready: false,
+            project_instance: None,
         });
     });
     Ok(path)
@@ -258,6 +268,9 @@ fn snapshot(state: &AppState) -> serde_json::Value {
         },
         "revision": buffer.map(|buffer| buffer.revision),
         "dirty": buffer.map(|buffer| buffer.dirty),
+        "dirty_buffers": state.editor.dirty_buffer_ids().iter().map(|id| identity(id)).collect::<Vec<_>>(),
+        "project_dirty": state.project_has_unsaved_changes(),
+        "project_save_failed": state.project_persistence_failed,
         "attached_views": attached,
         "cursor": [state.cursor.0, state.cursor.1],
         "selection": state.editor_selection,
@@ -274,6 +287,38 @@ fn snapshot(state: &AppState) -> serde_json::Value {
 pub(super) fn refresh(state: &AppState) {
     DEBUG.with_borrow_mut(|debug| {
         if let Some(debug) = debug {
+            let instance = state.app.cache_revision().0;
+            if debug.project_instance != Some(instance) {
+                debug.log.record(serde_json::json!({"event": "project_resources_replaced", "previous": debug.project_instance, "current": instance}));
+                debug.project_instance = Some(instance);
+                debug.error = None;
+                debug.explicit_save = None;
+                debug.autosave = None;
+                debug.save_result = "not observed";
+                debug.autosave_result = "not observed";
+                debug.dispatch_us = 0;
+                debug.persistence_us = 0;
+                debug.command = None;
+                debug.sidebar_dispatch = serde_json::Value::Null;
+            }
+            if debug.last_resource_sample.elapsed() >= Duration::from_secs(1) {
+                debug.last_resource_sample = Instant::now();
+                let (buffers, bytes, cache_bytes) = state.editor.resource_statistics();
+                let (cached_buffers, source_hits, source_misses) = state.editor.cache_statistics();
+                let (outline_bytes, hits, misses) = outline_cache::statistics();
+                let status = fs::read_to_string("/proc/self/status").ok();
+                let memory = |key| status.as_deref().and_then(|status| status.lines().find(|line| line.starts_with(key))).and_then(|line| line.split_whitespace().nth(1)).and_then(|value| value.parse::<u64>().ok()).map(|kib| kib * 1024);
+                let resources = serde_json::json!({
+                    "rss_bytes": memory("VmRSS:"), "peak_rss_bytes": memory("VmHWM:"),
+                    "loaded_buffers": buffers, "buffer_bytes": bytes,
+                    "cached_source_bytes": cache_bytes, "outline_cache_bytes": outline_bytes,
+                    "cached_buffers": cached_buffers, "source_cache_hits": source_hits, "source_cache_misses": source_misses,
+                    "outline_cache_hits": hits, "outline_cache_misses": misses,
+                    "coalesced_events": debug.coalesced_events, "event_queue_ready": debug.queue_ready,
+                });
+                debug.log.record(serde_json::json!({"event": "resources", "sample": resources}));
+                debug.resources = resources;
+            }
             #[cfg(unix)]
             if let Some(socket) = debug.raw_input.as_mut() {
                 let mut data = [0u8; 256];
@@ -378,10 +423,12 @@ pub(super) fn refresh(state: &AppState) {
                     }
                     _ => {}
                 }
-                if debug.recent_events.len() == 8 {
-                    debug.recent_events.pop_front();
+                if !matches!(event["event"].as_str(), Some("resources" | "render_sample")) {
+                    if debug.recent_events.len() == 8 {
+                        debug.recent_events.pop_front();
+                    }
+                    debug.recent_events.push_back(event);
                 }
-                debug.recent_events.push_back(event);
             }
             if let Some(error) = debug.log.poll() {
                 debug.error = Some(error);
@@ -412,6 +459,7 @@ pub(super) fn key(state: &AppState, key: KeyEvent) {
         debug.route = "workspace";
         debug.handler = "handle";
         debug.result = "pending";
+        debug.error = None;
         debug.command_correlation = None;
         debug.log_event = false;
         // Text, including modal text and Alt/AltGr composition, is never logged.
@@ -527,6 +575,10 @@ pub(super) fn persistence(
 ) {
     DEBUG.with_borrow_mut(|debug| {
         if let Some(debug) = debug {
+            let failure = result
+                .as_ref()
+                .err()
+                .map(|error| persistence_failure(error.as_ref()));
             debug.persistence_us = started.elapsed().as_micros();
             let status = if result.is_err() {
                 "error"
@@ -547,12 +599,20 @@ pub(super) fn persistence(
                 }
             }
             if result.is_err() {
-                debug.error = Some(format!("{operation} failed (details withheld for privacy)"));
+                debug.error = Some(format!(
+                    "{operation}: {}",
+                    failure
+                        .as_ref()
+                        .map_or("incomplete", |failure| failure.category)
+                ));
+            } else if status == "ok" {
+                debug.error = None;
             }
             debug.log.record(serde_json::json!({
                 "event": "persistence", "operation": operation,
                 "result": status, "duration_us": debug.persistence_us,
                 "remaining_dirty_buffers": remaining_dirty,
+                "failure": failure,
             }));
         }
     });
@@ -565,12 +625,97 @@ pub(super) fn rendered(duration: Duration) {
             if debug.last_render_log.elapsed() >= Duration::from_secs(1) {
                 debug.last_render_log = Instant::now();
                 debug.log.record(serde_json::json!({
-                    "event": "timings", "render_us": debug.render_us,
-                    "dispatch_us": debug.dispatch_us, "persistence_us": debug.persistence_us,
+                    "event": "render_sample", "duration_us": debug.render_us,
                 }));
             }
         }
     });
+}
+
+pub(super) fn queue_pressure(coalesced: usize, ready: bool) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            debug.coalesced_events = debug.coalesced_events.saturating_add(coalesced);
+            debug.queue_ready = ready;
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct PersistenceFailure {
+    category: &'static str,
+    io_kind: Option<String>,
+    os_error_code: Option<i32>,
+    sqlite_extended_code: Option<i32>,
+}
+
+fn persistence_failure(error: &(dyn std::error::Error + 'static)) -> PersistenceFailure {
+    let app = error.downcast_ref::<story_app::AppError>();
+    let storage = match app {
+        Some(story_app::AppError::Storage(error)) => Some(error),
+        _ => error.downcast_ref::<story_storage::StorageError>(),
+    };
+    let io = match (app, storage) {
+        (Some(story_app::AppError::Io(error)), _)
+        | (_, Some(story_storage::StorageError::Io(error))) => Some(error),
+        _ => error.downcast_ref::<io::Error>(),
+    };
+    let category = match storage {
+        Some(story_storage::StorageError::Conflict(_)) => "external-version-conflict",
+        Some(story_storage::StorageError::RecoveryConflict(_)) => "recovery-conflict",
+        Some(story_storage::StorageError::Sql(_)) => "database",
+        Some(story_storage::StorageError::NotFound(_)) => "document-not-found",
+        _ if io.is_some() => "filesystem",
+        _ => "invalid-buffer-or-operation",
+    };
+    PersistenceFailure {
+        category,
+        io_kind: io.map(|error| format!("{:?}", error.kind())),
+        os_error_code: io.and_then(io::Error::raw_os_error),
+        sqlite_extended_code: match storage {
+            Some(story_storage::StorageError::Sql(error)) => {
+                error.sqlite_error().map(|error| error.extended_code)
+            }
+            _ => None,
+        },
+    }
+}
+
+pub(super) fn buffer_persistence(id: &str, result: &Result<(), Box<dyn std::error::Error>>) {
+    DEBUG.with_borrow_mut(|debug| {
+        if let Some(debug) = debug {
+            let failure = result
+                .as_ref()
+                .err()
+                .map(|error| persistence_failure(error.as_ref()));
+            debug.log.record(serde_json::json!({
+                "event": "buffer_persistence_completed", "buffer_id": identity(id),
+                "document_id": identity(id), "result": if result.is_ok() { "ok" } else { "error" },
+                "failure_category": failure.as_ref().map(|failure| failure.category),
+                "failure": failure,
+            }));
+        }
+    });
+}
+
+pub(super) fn observe_buffer_persistence(
+    id: &str,
+    operation: &'static str,
+    action: impl FnOnce() -> Result<(), Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let result = observe(operation, || {
+        DEBUG.with_borrow_mut(|debug| {
+            if let Some(debug) = debug {
+                debug.log.record(serde_json::json!({
+                    "event": "buffer_persistence_started",
+                    "buffer_id": identity(id), "document_id": identity(id),
+                }));
+            }
+        });
+        action()
+    });
+    buffer_persistence(id, &result);
+    result
 }
 
 pub(super) fn loop_delay(elapsed: Duration) {
@@ -624,7 +769,12 @@ pub(super) fn draw(frame: &mut ratatui::Frame<'_>) {
             format!("Workspace: {}", s["workspace"]),
             format!("Buffer: {}", s["buffer_id"]),
             format!("Document: {}", s["document"]),
-            format!("Revision: {} / dirty: {}", s["revision"], s["dirty"]),
+            format!("Revision: {} / buffer dirty: {}", s["revision"], s["dirty"]),
+            format!(
+                "Project dirty: {} / save failed: {}",
+                s["project_dirty"], s["project_save_failed"]
+            ),
+            format!("Dirty buffers: {}", s["dirty_buffers"]),
             format!("Views: {}", s["attached_views"]),
             format!("Cursor: {} / selection: {}", s["cursor"], s["selection"]),
             format!(
@@ -638,6 +788,32 @@ pub(super) fn draw(frame: &mut ratatui::Frame<'_>) {
             format!("Render: {} us", debug.render_us),
             format!("Persistence: {} us", debug.persistence_us),
             format!("Log dropped: {}", debug.log.dropped()),
+            format!(
+                "Memory: RSS {} / peak {}",
+                debug.resources["rss_bytes"], debug.resources["peak_rss_bytes"]
+            ),
+            format!(
+                "Buffers: {} / bytes {}",
+                debug.resources["loaded_buffers"], debug.resources["buffer_bytes"]
+            ),
+            format!(
+                "Cached sources: {} B / {} buffers",
+                debug.resources["cached_source_bytes"], debug.resources["cached_buffers"]
+            ),
+            format!(
+                "Source hits/misses: {}/{}",
+                debug.resources["source_cache_hits"], debug.resources["source_cache_misses"]
+            ),
+            format!(
+                "Outline cache: {} B / hits {} miss {}",
+                debug.resources["outline_cache_bytes"],
+                debug.resources["outline_cache_hits"],
+                debug.resources["outline_cache_misses"]
+            ),
+            format!(
+                "Queue ready: {} / coalesced {}",
+                debug.queue_ready, debug.coalesced_events
+            ),
             format!(
                 "Error/rejection: {}",
                 debug.error.as_deref().unwrap_or("none")
@@ -676,4 +852,25 @@ pub(super) fn draw(frame: &mut ratatui::Frame<'_>) {
 
 pub(super) fn log_path() -> Option<PathBuf> {
     DEBUG.with_borrow(|debug| debug.as_ref().map(|debug| debug.log.path.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persistence_failure_preserves_categories_and_system_codes_not_private_payloads() {
+        let conflict = story_app::AppError::Storage(story_storage::StorageError::Conflict(
+            "PRIVATE-MANUSCRIPT-CONTENT /private/document/path".into(),
+        ));
+        let metadata = persistence_failure(&conflict);
+        assert_eq!(metadata.category, "external-version-conflict");
+        let json = serde_json::to_string(&metadata).unwrap();
+        assert!(!json.contains("PRIVATE") && !json.contains("/private/"));
+        let io = io::Error::from_raw_os_error(28);
+        let metadata = persistence_failure(&io);
+        assert_eq!(metadata.category, "filesystem");
+        assert_eq!(metadata.os_error_code, Some(28));
+        assert!(metadata.io_kind.is_some());
+    }
 }

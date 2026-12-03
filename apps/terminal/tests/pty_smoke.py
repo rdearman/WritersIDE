@@ -164,6 +164,7 @@ def main():
     previous_position = modes == ["previous-position"]
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
+    project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -244,11 +245,15 @@ def main():
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
     review_spellcheck_dictionary_add = modes == ["spellcheck-dictionary-add"]
     review_spellcheck_dictionary_recheck = modes == ["spellcheck-dictionary-recheck"]
+    review_spellcheck_no_suggestions = modes == ["spellcheck-no-suggestions"]
+    review_spellcheck_scope = modes == ["spellcheck-scope"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-suggestions"],
         ["spellcheck-dictionary-add"],
         ["spellcheck-dictionary-recheck"],
+        ["spellcheck-no-suggestions"],
+        ["spellcheck-scope"],
     )
     review_proofread = modes == ["review-proofread"]
     removed_scenes = modes == ["removed-scenes"]
@@ -260,6 +265,7 @@ def main():
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
     rendered_markdown_default = modes == ["rendered-markdown-default"]
+    rendered_newlines = modes == ["rendered-newlines"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
     latency_probe = modes == ["latency-probe"]
@@ -300,6 +306,7 @@ def main():
         or split_research_context
         or no_function_authoring
         or rendered_markdown_default
+        or rendered_newlines
         or cross_document_clipboard
         or bulk_outline_insert
         or scene_status_picker
@@ -331,6 +338,7 @@ def main():
         or editor_scenes_pane_focus
         or temporary_project_open_confirmation
         or latency_probe
+        or project_save_recovery
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -845,7 +853,7 @@ def main():
         if not already_open:
             os.write(master, b"\x1f")  # Ctrl+/ standard menu route.
             read_for(0.2)
-        for _ in range(10):
+        for _ in range(12):
             rows = terminal_snapshot(output, 24, 80)
             if any("▸ Context Help" in row or "▸ Resume Tutorial" in row for row in rows):
                 return
@@ -856,13 +864,134 @@ def main():
             + repr(terminal_snapshot(output, 24, 80))
         )
 
+    def request_saved_quit():
+        """Finish a successful author journey by explicitly committing its changes."""
+        os.write(master, b"\x11")
+        read_for(0.35)
+        screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+        if "Save and Quit (s)" in screen or "Save and quit (s)" in screen:
+            os.write(master, b"s")
+
     try:
+        if project_save_recovery:
+            def palette(command):
+                read_for(0.2)
+                start = len(output)
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Command Palette",), start, timeout=3.0):
+                    raise AssertionError("the production command palette did not open")
+                os.write(master, command.encode() + b"\r")
+                read_for(0.2)
+
+            def switch_buffer(title):
+                open_global_menu_category("Buffer")
+                select_visible_menu_item("Switch Buffer…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Buffers >",), timeout=3.0):
+                    raise AssertionError("Buffer > Switch Buffer did not open")
+                os.write(master, title.encode() + b"\r")
+                read_for(0.2)
+
+            def choose_filename(name):
+                os.write(master, b"\x1bp\x15" + project.encode() + b"\r")
+                read_for(0.2)
+                os.write(master, b"\x01" + name.encode() + b"\r")
+                read_for(0.5)
+
+            if modes == ["project-save-recovery"]:
+                palette("view.editor")
+                palette("scene.open")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Original project passage.",), timeout=3.0):
+                    raise AssertionError("the project manuscript did not open")
+                os.write(master, b"\x1b[1;5HPROJECT-SAVE ")
+                palette("buffer.new-scratch")
+                os.write(master, b"SCRATCH-RECOVERY")
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                    raise AssertionError("Save Project from a dirty scratch buffer failed")
+                if any("Save Buffer As" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                    raise AssertionError("project Save incorrectly requested a scratch filename")
+                switch_buffer("Arrival")
+                os.write(master, b"\x1b[1;5HDISCARD-ME ")
+                manuscript = os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]
+                deadline = time.monotonic() + 8.0
+                while time.monotonic() < deadline:
+                    if "DISCARD-ME" in open(manuscript, encoding="utf-8").read():
+                        break
+                    read_for(0.1)
+                else:
+                    raise AssertionError("automatic recovery never persisted the working manuscript")
+                palette("chapter Working heading")
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                    raise AssertionError("working changes did not offer Save/Discard/Cancel")
+                os.write(master, b"\x1b")
+                if "DISCARD-ME" not in open(manuscript, encoding="utf-8").read():
+                    raise AssertionError("Cancel changed the working manuscript")
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                    raise AssertionError("the second quit request did not offer Discard")
+                os.write(master, b"d")
+            else:
+                switch_buffer("Arrival")
+                if not wait_for_screen_fragments((b"PROJECT-SAVE Original project passage.",), timeout=3.0):
+                    raise AssertionError("reopening did not restore the explicit project baseline")
+                if any("DISCARD-ME" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                    raise AssertionError("discarded recovery text returned after reopening")
+                switch_buffer("Scratch")
+                if not wait_for_screen_fragments((b"SCRATCH-RECOVERY",), timeout=3.0):
+                    raise AssertionError("project Discard lost the independent scratch recovery buffer")
+                palette("buffer.save")
+                if not wait_for_screen_fragments((b"Save Buffer As",), timeout=3.0):
+                    raise AssertionError("first scratch Save did not request a destination")
+                os.write(master, b"\x1b")
+                if not wait_for_screen_absence(b"Save Buffer As", timeout=3.0):
+                    raise AssertionError("cancelling first Save did not return to the scratch editor")
+                os.write(master, b"X")
+                palette("buffer.save")
+                if not wait_for_screen_fragments((b"Save Buffer As",), timeout=3.0):
+                    raise AssertionError("cancelled first Save assigned a destination")
+                choose_filename("occupied.txt")
+                if not wait_for_screen_fragments((b"File exists",), timeout=3.0):
+                    raise AssertionError("first scratch Save did not reject an existing file; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+                if open(os.path.join(project, "occupied.txt"), encoding="utf-8").read() != "External file.":
+                    raise AssertionError("first Save overwrote the existing destination")
+                os.write(master, b"\x1b")
+                palette("buffer.save")
+                choose_filename("uat-scratch.txt")
+                destination = os.path.join(project, "uat-scratch.txt")
+                if not wait_for_screen_fragments((b"Buffer saved",), timeout=3.0):
+                    raise AssertionError("scratch Save did not create a named buffer")
+                if open(destination, encoding="utf-8").read() != "XSCRATCH-RECOVERY":
+                    raise AssertionError("first Save lost the scratch contents: " + repr(open(destination, encoding="utf-8").read()))
+                os.write(master, b"\x1a")
+                palette("buffer.save")
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    if open(destination, encoding="utf-8").read() == "SCRATCH-RECOVERY":
+                        break
+                    read_for(0.1)
+                else:
+                    raise AssertionError("first Save lost undo history or subsequent Save lost its destination: " + repr(open(destination, encoding="utf-8").read()))
+                request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the persistence/recovery author journey did not exit cleanly")
+            print("PTY project persistence/recovery journey passed.")
+            return
+
         if seed_session:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("session seed did not open the manuscript editor")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -924,7 +1053,7 @@ def main():
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Window command cancelled",), timeout=3.0):
                 raise AssertionError("startup prefix did not accept Escape cancellation")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1021,7 +1150,7 @@ def main():
                 os.write(master, b"\x1b[C")
                 read_for(0.002)
 
-            os.write(master, b"\x11")  # Ctrl+Q.
+            request_saved_quit()
             quit_deadline = time.monotonic() + 10.0
             finished_pid = 0
             status = 0
@@ -1097,7 +1226,7 @@ def main():
             os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("Esc did not leave the startup chooser and reveal the restored project")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1161,7 +1290,7 @@ def main():
             if not wait_for_screen_fragments((b"Pane 1", b"Editor", b"focused"), timeout=3.0):
                 raise AssertionError("clicking the manuscript pane did not restore its focus")
 
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1221,7 +1350,7 @@ def main():
             if open(os.path.join(isolated_home, "reference.org"), encoding="utf-8").read() != "#+TITLE: Reference notes\n\nCopied from the external reference.\n":
                 raise AssertionError("opening the external reference modified its source file")
 
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1279,12 +1408,6 @@ def main():
                 expect_focus(2, ())
                 os.write(master, b"RELEASE-SCRATCH")
                 expect_focus(2, ("RELEASE-SCRATCH",))
-                os.write(master, b"\x13")  # Retain scratch text in the session.
-                if not wait_for_screen_fragments((b"Scratch buffer retained",), timeout=4.0):
-                    raise AssertionError(
-                        "scratch buffer could not be saved for session restoration; screen: "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
                 os.write(master, b"\x1cV")
                 if not wait_for_pane_title(3, "Scratch buffer", timeout=4.0):
                     raise AssertionError("second split did not create pane 3")
@@ -1323,9 +1446,6 @@ def main():
             expect_focus(2, (expected,))
             if expected in (current_pane_text(1) or ""):
                 raise AssertionError("scratch input was routed to the manuscript pane")
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Scratch buffer retained",), timeout=4.0):
-                raise AssertionError("edited scratch buffer could not be retained")
 
             if prefix_release_restore:
                 # Close the original pane, then navigate between surviving
@@ -1339,7 +1459,12 @@ def main():
                 os.write(master, b"\x1c\x1b[Z")
                 expect_focus(2, ("RELEASE-SCRATCH",))
 
+            # Allow the normal session checkpoint to persist the pane layout
+            # and scratch draft before exercising process restart.
+            read_for(0.75)
             os.write(master, b"\x11")
+            if wait_for_screen_fragments((b"Quit Without Saving",), timeout=2.0):
+                os.write(master, b"d")
             deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
@@ -1510,7 +1635,7 @@ def main():
             os.write(master, b"\rOutline\r")
             if not wait_for_screen_fragments((b"Pane 2", b"Outline"), view_menu, timeout=4.0):
                 raise AssertionError("a full interactive Outline could not be opened in pane 2")
-            buffer_menu = open_global_menu_category("View")
+            buffer_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Switch Buffer…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Buffers >", b"Arrival"), buffer_menu, timeout=3.0):
@@ -1520,7 +1645,7 @@ def main():
                 raise AssertionError(
                     "switching to a hidden loaded buffer did not display its existing manuscript text"
                 )
-            buffer_menu = open_global_menu_category("View")
+            buffer_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Switch Buffer…")
             os.write(master, b"\rreference.org\r")
             if not wait_for_pane_fragments(
@@ -1607,7 +1732,7 @@ def main():
                     "Pane 1 did not retain the external buffer before close; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            view_menu = open_global_menu_category("View")
+            view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer")
             os.write(master, b"\r")
             if not wait_for_pane_title(1, "Scratch buffer", timeout=3.0):
@@ -1621,7 +1746,7 @@ def main():
             os.write(master, b"UNSAVED-CLOSE")
             if not wait_for_pane_fragments(1, ("UNSAVED-CLOSE",), timeout=2.0):
                 raise AssertionError("the scratch buffer did not accept test prose")
-            view_menu = open_global_menu_category("View")
+            view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -1632,7 +1757,7 @@ def main():
             if not wait_for_pane_fragments(1, ("UNSAVED-CLOSE",), timeout=3.0):
                 raise AssertionError("cancelling buffer close lost the dirty scratch text")
 
-            view_menu = open_global_menu_category("View")
+            view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -1649,7 +1774,7 @@ def main():
             else:
                 raise AssertionError("explicit discard did not close the dirty buffer")
 
-            view_menu = open_global_menu_category("View")
+            view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer and Pane")
             os.write(master, b"\r")
             if not wait_for_workspace_title("Outline", timeout=3.0):
@@ -1660,7 +1785,7 @@ def main():
             ):
                 raise AssertionError("Close Buffer and Pane left its pane visible")
 
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1692,7 +1817,7 @@ def main():
                         f"reopened pane {pane_number} did not restore {title} and its content; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1769,7 +1894,7 @@ def main():
             # A dirty scratch buffer in Pane 2 must not block opening the
             # selected Outline item in focused Pane 1 or contaminate Pane 3.
             os.write(master, b"\x1c2")
-            view_menu = open_global_menu_category("View")
+            view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer")
             os.write(master, b"\r")
             if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
@@ -1790,7 +1915,7 @@ def main():
             os.write(master, b"\x1c2")
             if not wait_for_pane_fragments(2, ("UNSAVED-OUTLINE-PEER",), timeout=3.0):
                 raise AssertionError("Outline navigation lost the unsaved scratch buffer in Pane 2")
-            view_menu = open_global_menu_category("View")
+            view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -1832,7 +1957,7 @@ def main():
             # so the production debounce cannot save the first before the
             # second becomes dirty. This proves autosave handles multiple
             # dirty buffers, rather than one explicit Save plus one later save.
-            os.write(master, b"\x1b[F PANE-THREE-EDIT\x1c2\x1b[F PANE-TWO-EDIT")
+            os.write(master, b"\x1b[F\x1b[200~ PANE-THREE-EDIT\x1b[201~\x1c2\x1b[F\x1b[200~ PANE-TWO-EDIT\x1b[201~")
             if not wait_for_screen_fragments((b"Pane 2", b"Scene One", b"PANE-TWO-EDIT"), timeout=3.0):
                 raise AssertionError("queued pane input did not edit both independent scene buffers")
             scene_one_path = os.environ["WIDE_PTY_SCENE_ONE_FILE"]
@@ -2066,7 +2191,7 @@ def main():
                 passage = "Scene One passage." if scene_title == "Scene One" else "Scene Two passage."
                 if not wait_for_pane_fragments(pane_number, (passage, marker), timeout=3.0):
                     raise AssertionError(f"pane {pane_number} lost {scene_title}'s identity or edits")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2333,7 +2458,7 @@ def main():
             os.write(master, b"Pane Workflow Chapter\r")
             if not wait_for_screen_fragments((b"Pane Workflow Chapter",), menu_start, timeout=3.0):
                 raise AssertionError("new chapter was not visible in the focused Outline pane")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2382,7 +2507,7 @@ def main():
             os.write(master, b"Harbour Notes\r")
             if not wait_for_screen_fragments((b"Created research note", b"Harbour Notes"), research_start, timeout=3.0):
                 raise AssertionError("the Research contextual action did not create the selected note")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2491,7 +2616,7 @@ def main():
                 (b"PRIMARY-PANE-ANCHOR",), timeout=3.0
             ):
                 raise AssertionError("returning from pane 2 changed pane 1's independent document")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2548,7 +2673,7 @@ def main():
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Menu closed",), menu_start, timeout=3.0):
                 raise AssertionError("Esc did not cancel the menu and restore Outline")
-            os.write(master, b"\x11")  # Ctrl+Q quits without a function key.
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2618,7 +2743,7 @@ def main():
             os.write(master, b"\x13")  # Persist the tail after checking bounded autosave.
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("the continuous-typing tail did not save cleanly")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2628,6 +2753,40 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after saving the scrolled edit")
             print("PTY editor viewport passed: cursor-following, resize and saved insertion work in a long manuscript.")
+            return
+        if rendered_newlines:
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("newline fixture did not open in the editor")
+            for _ in range(6):
+                os.write(master, b"\x1b[B")
+                read_for(0.08)
+            os.write(master, b"X")
+            read_for(0.4)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            anchor = next((i for i, row in enumerate(rows) if "ALPHA bold" in row), None)
+            caret = next((i for i, row in enumerate(rows) if "> X" in row), None)
+            omega = next((i for i, row in enumerate(rows) if "OMEGA" in row), None)
+            if anchor is None or caret != anchor + 6 or omega != anchor + 4:
+                raise AssertionError("authored empty rows or caret moved unexpectedly: " + repr(rows))
+            for keys in (b"\r", b"Y", b"\x7f", b"\x7f", b"\x1b[D", b"\x1b[3~", b"\x1a", b"\x19", b"\x1a"):
+                os.write(master, keys)
+                read_for(0.08)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            anchor = next((i for i, row in enumerate(rows) if "ALPHA bold" in row), None)
+            caret = next((i for i, row in enumerate(rows) if "> X" in row), None)
+            if anchor is None or caret != anchor + 6:
+                raise AssertionError("newline edits or undo/redo displaced the caret: " + repr(rows))
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=12.0):
+                raise AssertionError("newline edit did not save: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after newline edit")
             return
         if rendered_markdown_default:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
@@ -2639,7 +2798,7 @@ def main():
                 raise AssertionError("new-project editor did not show rendered prose: " + repr(terminal_snapshot(output, 24, 80)))
             if "**bold**" in visible or "*italic*" in visible or "# Chapter One" in visible:
                 raise AssertionError("Markdown source delimiters leaked into the default writing view: " + repr(terminal_snapshot(output, 24, 80)))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2672,7 +2831,7 @@ def main():
                 raise AssertionError("Reveal Codes disabled but a tab mark leaked into rendered prose")
             if arrow_position >= 0 and manuscript_row.index("INDENTED-PROSE") - arrow_position != 4:
                 raise AssertionError("Reveal Codes changed the tab's rendered display columns")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2692,7 +2851,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Startup chooser disabled",), timeout=5.0):
                 raise AssertionError("the persistent startup opt-out did not resume the last project")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2710,7 +2869,7 @@ def main():
                 raise AssertionError("the persisted chooser opt-out was not honoured on the next launch")
             if not any("Outline" in row for row in rows):
                 raise AssertionError("auto-resume did not open the recent project workspace: " + repr(rows))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2736,7 +2895,7 @@ def main():
                 raise AssertionError("screen transition issued a cursor-position query that can time out")
             if not any("Included" in row for row in terminal_snapshot(output, 30, 100)):
                 raise AssertionError("authoring workspace did not remain visible after terminal resize")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2781,7 +2940,7 @@ def main():
                     "mouse click did not move outline selection to Second Chapter: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2819,7 +2978,7 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S.
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("the mouse-selected passage could not be saved")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2850,7 +3009,7 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("mouse-report isolation workflow did not save normally")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -2879,7 +3038,7 @@ def main():
                     "whole-project backup did not report verified success; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
@@ -2916,7 +3075,7 @@ def main():
                 os.write(master, b"\x13")  # save only after the snapshot
                 if not wait_for_screen_fragments((b"[SAVED]",), snapshot_start, timeout=4.0):
                     raise AssertionError("the draft did not save after snapshot creation")
-                os.write(master, b"\x11")
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 8.0
                 finished_pid = 0
                 status = 0
@@ -2983,7 +3142,7 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Entire document restored",), timeout=4.0):
                     raise AssertionError("whole-document restore gave no success feedback")
-                os.write(master, b"\x11")  # Ctrl+Q
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 8.0
                 finished_pid = 0
                 status = 0
@@ -3007,7 +3166,7 @@ def main():
             if not wait_for_screen_fragments((b"Selected revision hunk restored",), timeout=4.0):
                 raise AssertionError("restoring the selected revision hunk gave no success feedback")
 
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
@@ -3051,7 +3210,7 @@ def main():
                     "the opened recent book did not navigate to its manuscript; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
@@ -3128,7 +3287,7 @@ def main():
                     "the opened outline did not navigate to the persisted scene text; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -3163,7 +3322,7 @@ def main():
                     "Save As did not report the copied project; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
@@ -3201,7 +3360,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Added Scrivener material",), timeout=15.0):
                 raise AssertionError("current-project import did not complete: " + repr(terminal_snapshot(output, 24, 80)))
-            os.write(master, b"\x11")
+            request_saved_quit()
             finished_pid = 0
             deadline = time.monotonic() + 8.0
             while finished_pid == 0 and time.monotonic() < deadline:
@@ -3435,7 +3594,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
             if os.environ.get("WIDE_PTY_SKIP_COMPILE") == "1":
-                os.write(master, b"\x11")  # Ctrl+Q after persistence checks
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 8.0
                 finished_pid = 0
                 status = 0
@@ -3488,7 +3647,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Compiled",), timeout=15.0):
                 raise AssertionError("imported manuscript did not compile successfully")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
@@ -3548,7 +3707,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 if modes == ["review-thesaurus-manual"]:
-                    os.write(master, b"\x11")
+                    request_saved_quit()
                     quit_deadline = time.monotonic() + 5.0
                     finished_pid = 0
                     while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -3563,7 +3722,7 @@ def main():
                 os.write(master, b"\x13")
                 if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                     raise AssertionError("thesaurus replacement was not saved")
-                os.write(master, b"\x11")
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -3576,7 +3735,7 @@ def main():
                 return
             if not wait_for_screen_fragments((b"Spell Check", b"Arrival", b"No spelling candidates found"), menu_start, timeout=5.0):
                 raise AssertionError("Review > Spell Check did not show current-document results")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -3589,8 +3748,15 @@ def main():
             return
 
         if review_spellcheck_current:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")
+            startup_deadline = time.monotonic() + 40.0
+            while time.monotonic() < startup_deadline:
+                screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "Welcome to Writer's IDE" in screen:
+                    os.write(master, b"\x1b")
+                    break
+                if wait_for_workspace_title("Outline", timeout=0.1) or wait_for_workspace_title("Editor", timeout=0.1):
+                    break
+                read_for(0.1)
             if wait_for_workspace_title("Outline", timeout=3.0):
                 if not move_outline_selection_until(lambda row: "Arrival" in row, "down"):
                     raise AssertionError("the Arrival scene was not selectable")
@@ -3601,17 +3767,18 @@ def main():
                 raise AssertionError("the Arrival document did not open")
             menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Spell Check")
+            read_for(0.25)
             os.write(master, b"\r")
             if review_spellcheck_dictionary_recheck:
                 expected = (b"Spell Check", b"Arrival", b"en-GB", b"Spell 0")
             else:
                 expected_location = (
                     b"line 1, column 1"
-                    if review_spellcheck_suggestions or review_spellcheck_dictionary_add
+                    if review_spellcheck_suggestions or review_spellcheck_dictionary_add or review_spellcheck_no_suggestions or review_spellcheck_scope
                     else b"line 41, column 1"
                 )
                 expected = (b"Spell Check", b"Arrival", b"en-GB", b"Baad", expected_location)
-            if not wait_for_screen_fragments(expected, menu_start, timeout=5.0):
+            if not wait_for_screen_fragments(expected, menu_start, timeout=40.0):
                 raise AssertionError(
                     "Spell Check did not show results for the open document; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -3643,6 +3810,10 @@ def main():
                         "the manuscript pane did not scroll to and mark the selected spelling occurrence; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
+                os.write(master, b"\r\r")  # repeated jumps must never edit the source
+                read_for(0.25)
+                if not wait_for_screen_fragments((b"Pane 2", b"focused", b"Spell Check", b"> Baad"), timeout=2.0):
+                    raise AssertionError("repeated Enter left the review or changed the source")
             os.write(master, b"\x1c\t")
             if not wait_for_screen_fragments(
                 (b"Pane 1", b"focused", b"Editor"), timeout=3.0
@@ -3662,9 +3833,61 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Wrng" in screen:
                 raise AssertionError("Spell Check included a different scene instead of the current document")
-            if review_spellcheck_dictionary_recheck:
+            if review_spellcheck_scope:
+                os.write(master, b"b")
+                if not wait_for_screen_fragments((b"Spelling Scope", b"Current document", b"Selected branch", b"Entire manuscript"), timeout=3.0):
+                    raise AssertionError("explicit spelling scope choices were not shown")
+                os.write(master, b"\x1b[B\r")
+                if not wait_for_screen_fragments((b"Selected branch", b"1 document(s)"), timeout=40.0):
+                    raise AssertionError("selected-scene branch scope included unrelated manuscript documents; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"b")
+                if not wait_for_screen_fragments((b"Spelling Scope", b"Entire manuscript"), timeout=3.0):
+                    raise AssertionError("scope selector could not be reopened from branch review")
+                os.write(master, b"\x1b[B\x1b[B\r")
+                if not wait_for_screen_fragments((b"Entire manuscript", b"2 document(s)"), timeout=40.0):
+                    raise AssertionError("explicit manuscript scope did not check both source documents; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"n")
+                if not wait_for_screen_fragments((b"Source document: Aftermath", b"Wrng"), timeout=3.0):
+                    raise AssertionError("next spelling document did not select the other source identity")
+                os.write(master, b"\r")
+                read_for(0.25)
+                os.write(master, b"r")
+                if not wait_for_screen_fragments((b"Replace", b"Wrng"), timeout=3.0):
+                    raise AssertionError("broader-scope correction was not available")
+                os.write(master, b"Right\r")
+                if not wait_for_screen_fragments((b"Changed 'Wrng' to 'Right'",), timeout=3.0):
+                    raise AssertionError("broader-scope correction did not change the selected source")
+                os.write(master, b"\x13")  # Save Project while the review remains focused
+                if not wait_for_screen_fragments((b"Pane 2", b"focused", b"Spell Check", b"[SAVED]"), timeout=5.0):
+                    raise AssertionError("Save Project did not retain the focused spelling review; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                with open(os.environ["WIDE_TEST_SPELLING_SECOND"], "rb") as manuscript:
+                    if manuscript.read() != b"Right word.\n":
+                        raise AssertionError("Save Project from review did not persist the selected source before exit")
+                os.write(master, b"p")
+                if not wait_for_screen_fragments((b"Source document: Arrival", b"Baad"), timeout=3.0):
+                    raise AssertionError("previous document did not return to the original findings")
+                os.write(master, b"r")
+                if not wait_for_screen_fragments((b"Replace", b"Baad"), timeout=3.0):
+                    raise AssertionError("original-document replacement was not available")
+                os.write(master, b"Bad\r")
+                if not wait_for_screen_fragments((b"Changed 'Baad' to 'Bad'",), timeout=3.0):
+                    raise AssertionError("original-document replacement did not apply")
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"Pane 2", b"focused", b"Spell Check", b"[SAVED]"), timeout=5.0):
+                    raise AssertionError("Save Project did not save the second correction from review; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                with open(os.environ["WIDE_TEST_SPELLING_FIRST"], "rb") as manuscript:
+                    if manuscript.read() != b"Bad word.\n\n":
+                        raise AssertionError("Save Project from review did not preserve the original document identity")
+            elif review_spellcheck_dictionary_recheck:
                 if "Baad · line" in "\n".join(terminal_snapshot(output, 24, 80)):
                     raise AssertionError("project dictionary word remained in spell-check results after reopening")
+            elif review_spellcheck_no_suggestions:
+                os.write(master, b"s")
+                if not wait_for_screen_fragments((b"No spelling suggestions",), timeout=3.0):
+                    raise AssertionError("no-suggestion result did not leave the review usable; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"a")
+                if not wait_for_screen_fragments((b"Ignored all", b"Spell 0"), timeout=3.0):
+                    raise AssertionError("Ignore All did not remove matching occurrences")
             elif review_spellcheck_dictionary_add:
                 # Wait through a complete render/poll cycle after the result
                 # row appears.  Spell Check may finish its provider request
@@ -3689,7 +3912,7 @@ def main():
                 if not wait_for_screen_fragments((b"Spelling Suggestions", b"bad", b"bead"), timeout=3.0):
                     raise AssertionError("suggestion selector did not display multiple spelling candidates")
                 os.write(master, b"\x1b[B\r")  # choose and apply the second suggestion
-                if not wait_for_screen_fragments((b"Changed 'Baad' to 'bead'", b"Undo available"), timeout=3.0):
+                if not wait_for_screen_fragments((b"Changed 'Baad' to 'bead'",), timeout=3.0):
                     raise AssertionError("selected non-first spelling suggestion was not applied")
             else:
                 os.write(master, b"i")  # ignore only this occurrence in the current review
@@ -3705,13 +3928,27 @@ def main():
                 if not wait_for_screen_fragments((b"Replace", b"Baad"), timeout=3.0):
                     raise AssertionError("custom spelling correction dialogue was not shown")
                 os.write(master, b"Bad\r")
-                if not wait_for_screen_fragments((b"Changed 'Baad' to 'Bad'", b"Undo available"), timeout=3.0):
-                    raise AssertionError("custom spelling correction was not applied")
-            if not (review_spellcheck_dictionary_add or review_spellcheck_dictionary_recheck):
+                if not wait_for_screen_fragments((b"Changed 'Baad' to 'Bad'",), timeout=3.0):
+                    raise AssertionError("custom spelling correction was not applied; screen: " + repr(terminal_snapshot(output, 24, 80)))
+            if not (review_spellcheck_dictionary_add or review_spellcheck_dictionary_recheck or review_spellcheck_no_suggestions or review_spellcheck_scope):
+                os.write(master, b"\x1c1")
+                if not wait_for_screen_fragments((b"Pane 1", b"focused", b"Editor"), timeout=3.0):
+                    raise AssertionError("could not return to the source pane after correction")
+                os.write(master, b"\x1a")  # undo the correction, not the earlier navigation
+                if not wait_for_screen_fragments((b"Edit undone",), timeout=3.0):
+                    raise AssertionError("spelling correction did not undo")
+                if not wait_for_screen_fragments((b"Baad word.",), timeout=3.0):
+                    raise AssertionError("undo did not restore the source text")
+                os.write(master, b"\x19")  # redo so that save/reopen also verifies the correction
+                if not wait_for_screen_fragments((b"Edit redone",), timeout=3.0):
+                    raise AssertionError("spelling correction did not redo")
+                expected_redo = b"bead word." if review_spellcheck_suggestions else b"Baad word. Bad again."
+                if not wait_for_screen_fragments((expected_redo,), timeout=3.0):
+                    raise AssertionError("redo did not restore the corrected text")
                 os.write(master, b"\x13")  # save
-                if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                    raise AssertionError("corrected manuscript text was not saved")
-            os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"[SAVED]",), timeout=5.0):
+                    raise AssertionError("corrected manuscript text was not saved; screen: " + repr(terminal_snapshot(output, 24, 80)))
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -3738,10 +3975,7 @@ def main():
             if not wait_for_workspace_title("Editor") or not wait_for_screen_fragments((b"They is ready",), timeout=3.0):
                 raise AssertionError("the selected scene did not open with its saved prose")
 
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 6)  # Review
+            menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Grammar Check")
             read_for(0.2)  # let the menu selection redraw before dispatching Enter
             os.write(master, b"\r")
@@ -3766,7 +4000,7 @@ def main():
             os.write(master, b"\x13")  # save corrected prose
             if not wait_for_screen_fragments((b"SAVED",), menu_start, timeout=3.0):
                 raise AssertionError("the accepted proofreading correction did not report saved state")
-            os.write(master, b"\x11")  # quit after the explicit save
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -3911,7 +4145,7 @@ def main():
 
             os.write(master, b"\x1b")  # pause before the ordinary application quit command
             read_for(0.2)
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -3964,7 +4198,7 @@ def main():
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Cancelled", b"Original Beacon Ending"), timeout=3.0):
                 raise AssertionError("cancelling generic Delete did not preserve the selected scene")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4010,7 +4244,7 @@ def main():
                     "renamed chapter was not visible in the outline; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4043,7 +4277,7 @@ def main():
             os.write(master, b"\x01New Chapter Name\r")
             if not wait_for_screen_fragments((b"New Chapter Name",), timeout=3.0):
                 raise AssertionError("renamed chapter was not visible in Scene Cards")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4224,7 +4458,7 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("the reopened dirty scene did not save")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4276,7 +4510,7 @@ def main():
                     "finishing the challenge did not restore the manuscript pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4377,7 +4611,7 @@ def main():
             ):
                 raise AssertionError("pane 2 did not restore its independently edited scene")
 
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4480,7 +4714,7 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("Save did not persist the peer-pane edit")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4513,7 +4747,7 @@ def main():
                 raise AssertionError("View menu label did not change after switching outline presentation")
             os.write(master, b"\x1b")  # close the View menu before exiting
             read_for(0.2)
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4560,7 +4794,7 @@ def main():
                 raise AssertionError("Outline menu actions were unavailable after returning from Scene Cards")
             os.write(master, b"\x1b")
             read_for(0.2)
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4631,7 +4865,7 @@ def main():
                     "the last manuscript item was not reachable after returning from search; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4688,7 +4922,7 @@ def main():
             os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("idle Escape changed the independently restored Outline")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4889,7 +5123,7 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("external reference paste was not saved")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4946,7 +5180,7 @@ def main():
                 )
             os.write(master, b"\x13")  # Ctrl+S
             read_for(0.3)
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -4986,7 +5220,7 @@ def main():
                     "Outline > Return to Outline did not restore Scene Cards and its prior selection; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5021,7 +5255,7 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), picker_start, timeout=3.0):
                 raise AssertionError("special-character insertion did not report a saved state")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5079,7 +5313,7 @@ def main():
             ):
                 raise AssertionError("named window layout was not restored through View menu")
 
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5144,7 +5378,7 @@ def main():
                     raise AssertionError(
                         f"{pty_wrapper} did not execute the separate ASCII 0x31 pane selection"
                     )
-                os.write(master, b"\x11")  # Ctrl+Q
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -5352,7 +5586,7 @@ def main():
             if not wait_for_screen_fragments((b"Window Management", b"Ctrl+"), help_start, timeout=3.0):
                 raise AssertionError("prefix followed by ? did not open window-management help")
 
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5404,7 +5638,7 @@ def main():
                 raise AssertionError("the internal sibling-position error leaked into the author interface")
             if "First" not in screen or "Second" not in screen:
                 raise AssertionError("same-chapter move hid an existing scene; screen: " + repr(screen))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5441,7 +5675,7 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Chapter One" not in screen or "Arrival" not in screen:
                 raise AssertionError("moved branch did not remain visible; screen: " + repr(screen))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5478,7 +5712,7 @@ def main():
                     "Move To did not confirm the prose destination; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5518,7 +5752,7 @@ def main():
                     "converted section was not visible and selected after returning to Outline; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5559,7 +5793,7 @@ def main():
             os.write(master, b"\x1b")  # verify cancellation is non-destructive
             if not wait_for_screen_fragments((b"Chapter To Remove",), start, timeout=3.0):
                 raise AssertionError("cancelling generic chapter deletion lost the selected outline item")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5588,7 +5822,7 @@ def main():
             os.write(master, b"\x1b[1;2D")  # Shift+Left: promote back to the root.
             if not wait_for_screen_fragments((b"promoted one level",), timeout=3.0):
                 raise AssertionError("Shift+Left did not promote the selected chapter")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5625,7 +5859,7 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Part One" not in screen or "Chapter" not in screen:
                 raise AssertionError("converted chapter was not visible in the outline; screen: " + repr(screen))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5654,7 +5888,7 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "The First Page (copy)" not in screen:
                 raise AssertionError("the new scene was not selected and visible: " + repr(screen))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5683,7 +5917,7 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Author's Note (copy)" not in screen:
                 raise AssertionError("the duplicated prose document was not visible: " + repr(screen))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5713,7 +5947,7 @@ def main():
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Part One (copy)" not in screen:
                 raise AssertionError("the copied structural branch was not selected and visible: " + repr(screen))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5735,12 +5969,7 @@ def main():
                     os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=5.0):
                     raise AssertionError("project did not open its manuscript editor: " + repr(terminal_snapshot(output, 24, 80)))
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")
-            read_for(0.2)
-            for _ in range(8):
-                os.write(master, b"\x1b[C")  # Tools menu root
-                read_for(0.23)
+            menu_start = open_global_menu_category("Tools")
             select_visible_menu_item("Unicode Input Policy")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Unicode Input Policy", b"Project default"), timeout=3.0):
@@ -5754,7 +5983,7 @@ def main():
             os.write(master, b"\x01\x03\x7f\x16\x13")  # Copy the unusual text, delete it, and paste under the selected policy.
             if not wait_for_screen_fragments((b"X Y", b"SAVED"), timeout=5.0):
                 raise AssertionError("project normalisation policy was not applied to actual manuscript typing: " + repr(terminal_snapshot(output, 24, 80)))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5776,11 +6005,7 @@ def main():
                     os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=5.0):
                     raise AssertionError("project did not open its manuscript editor")
-            os.write(master, b"\x1b[21~")
-            read_for(0.2)
-            for _ in range(8):
-                os.write(master, b"\x1b[C")
-                read_for(0.15)
+            open_global_menu_category("Tools")
             select_visible_menu_item("Editor Preferences")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Editor Preferences", b"Line endings:", b"Show formatting marks:"), timeout=3.0):
@@ -5793,7 +6018,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Saved editor preferences for this project",), timeout=3.0):
                 raise AssertionError("editor preferences were not saved with visible feedback")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5815,16 +6040,7 @@ def main():
                     os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=5.0):
                     raise AssertionError("project did not open its manuscript editor")
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")
-            read_for(0.2)
-            # The application polls one key event at a time. Drain each root
-            # navigation key before sending the next so terminal load cannot
-            # leave a queue of Right events that moves away from Tools while
-            # the menu item selector is operating.
-            for _ in range(8):
-                os.write(master, b"\x1b[C")  # Tools menu root
-                read_for(0.23)
+            menu_start = open_global_menu_category("Tools")
             select_visible_menu_item("Inspect Unicode")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inspect Unicode", b"Current document"), timeout=3.0):
@@ -5839,7 +6055,7 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Pane 1", b"Later Scene", b"hidden"), timeout=3.0):
                     raise AssertionError("whole-manuscript finding did not navigate to its source scene: " + repr(terminal_snapshot(output, 24, 80)))
-                os.write(master, b"\x11")
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -5861,7 +6077,7 @@ def main():
             os.write(master, b"n\r")
             if not wait_for_screen_fragments((b"An odd", b"U+200B", b"[SAVED]"), timeout=5.0):
                 raise AssertionError("explicit Unicode normalisation did not save with feedback: " + repr(terminal_snapshot(output, 24, 80)))
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5896,7 +6112,7 @@ def main():
                     "read-only Unicode inspection did not show the externally modified version: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5945,7 +6161,7 @@ def main():
                 os.write(master, b"\x13")
                 if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                     raise AssertionError("normalised external text was not saved through the normal editor save path")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -5989,7 +6205,7 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("sentence deletion was not saved")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6017,7 +6233,7 @@ def main():
             os.write(master, b"\x13")  # Save
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
                 raise AssertionError("Format-menu change was not saved")
-            os.write(master, b"\x11")  # Quit
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6128,7 +6344,7 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), edit_start, timeout=3.0):
                 raise AssertionError("the edited scene did not report a successful save")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6159,7 +6375,7 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), insertion_start, timeout=3.0):
                 raise AssertionError("date/time insertion did not save through the editor")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6208,7 +6424,7 @@ def main():
                 raise AssertionError("WIDE claimed to insert date/time without an active document")
             os.write(master, b"\x1b")  # close menu without changing the project
             read_for(0.2)
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6249,7 +6465,7 @@ def main():
             if not wait_for_screen_fragments((b"The red fox waits.",), search_start, timeout=3.0):
                 raise AssertionError("closing Find and Replace did not restore the manuscript")
             read_for(0.2)
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6293,7 +6509,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inserted 5 scenes",), scene_start, timeout=4.0):
                 raise AssertionError("bulk scene insertion did not report completion")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6500,7 +6716,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Restored custom field A Choice",), menu_start, timeout=3.0):
                 raise AssertionError("field restoration did not complete")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6520,7 +6736,7 @@ def main():
                 raise AssertionError("scene-card reference did not display author-facing POV and status values: " + repr(terminal_snapshot(output, 24, 80)))
             if os.environ["WIDE_PTY_SCENE_ID"].encode("ascii") in b"".join(output.split()):
                 raise AssertionError("scene-card reference exposed an internal scene UUID")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6545,7 +6761,7 @@ def main():
             os.write(master, b"\x1b[B" * 3 + b"\r")
             if not wait_for_screen_fragments((b"status set to First Draft",), menu_start, timeout=3.0):
                 raise AssertionError("the status chooser did not apply the selected manuscript status")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6596,7 +6812,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"status set to Third Draft", b"Third Draft"), outline_start, timeout=3.0):
                 raise AssertionError("the author could not assign the custom status from the scene picker")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6634,7 +6850,7 @@ def main():
             if not wait_for_screen_fragments((b"Part One", b"Outline"), timeout=3.0):
                 raise AssertionError("Ctrl+Shift+Insert did not create Part One")
 
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6730,7 +6946,7 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved",), timeout=4.0):
                 raise AssertionError("prose written in the empty section did not save")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6875,7 +7091,7 @@ def main():
                     + "; output tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
                 )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6916,7 +7132,7 @@ def main():
                     "confirmed reference removal did not report success; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6931,9 +7147,9 @@ def main():
         if compile_docx:
             # Publish > Compile / Export must lead to the guided file browser,
             # not leak internal command help into the manuscript panes.
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 7 + b"\x1b[B\r")  # Publish > Compile / Export
+            open_global_menu_category("Publish")
+            select_visible_menu_item("Compile / Export")
+            os.write(master, b"\r")
             browser_start = len(output)
             if not wait_for_fragments(
                 (b"Selectedpath:", b".docx", b"EnterCompile"),
@@ -6961,7 +7177,7 @@ def main():
                 )
             if b"Commands: section TITLE" in ANSI_CONTROL.sub(b"", output):
                 raise AssertionError("internal command registry leaked into the publishing workflow")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7105,7 +7321,7 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Saved project at",), timeout=3.0):
                     raise AssertionError("non-fiction project was not promoted to permanent storage")
-                os.write(master, b"\x11")
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -7152,7 +7368,7 @@ def main():
                     + "; output tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7208,7 +7424,7 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S: save the promoted project
             if not wait_for_screen_fragments((b"Saved",), edit_start, timeout=5.0):
                 raise AssertionError("continued writing did not report a successful save")
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7287,7 +7503,7 @@ def main():
                 )
             os.write(master, b"\x1b")
             read_for(0.3)
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7368,7 +7584,7 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=3.0):
                 raise AssertionError("the manuscript did not remain saveable after boundary navigation")
-            os.write(master, b"\x11")  # Ctrl+Q
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7406,6 +7622,19 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"d")
+            if not wait_for_screen_fragments((b"Discard stopped",), timeout=3.0):
+                raise AssertionError("Discard did not explain the external-version conflict")
+            if open(manuscript_path, encoding="utf-8").read() != "External editor version remains on disk.":
+                raise AssertionError("blocked Discard overwrote the external version")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Local unsaved draft.",), timeout=2.0):
+                raise AssertionError("cancelling the blocked Discard lost the local draft")
+            open_global_menu_category("Review")
+            select_visible_menu_item("Resolve Save Conflict")
+            os.write(master, b"\ru")
+            if not wait_for_screen_fragments((b"External editor version remains on disk.",), timeout=3.0):
+                raise AssertionError("explicit Use Saved Version did not adopt the external version")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7418,7 +7647,7 @@ def main():
                 or os.WEXITSTATUS(status) != 0
             ):
                 raise AssertionError("discarding conflicted in-memory edits did not exit cleanly")
-            print("PTY conflict workflow passed: external disk version was preserved and unsaved edits could be discarded safely.")
+            print("PTY conflict workflow passed: Discard blocked safely; explicit conflict resolution preserved the external version.")
             return
 
         if chapter_removal:
@@ -7531,7 +7760,7 @@ def main():
                         "Edit > Redo did not return the chapter to Removed Documents; visible tail: "
                         + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
                     )
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7594,7 +7823,7 @@ def main():
                         "confirming the default did not return to the updated outline; visible tail: "
                         + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
                     )
-                os.write(master, b"\x11")
+                request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -7617,7 +7846,7 @@ def main():
                 )
             os.write(master, b"\r")
             read_for(0.4)
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7686,7 +7915,7 @@ def main():
                 )
             os.write(master, b"\x1b")
             read_for(0.3)
-            os.write(master, b"\x11")
+            request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7822,7 +8051,7 @@ def main():
         set_size(master, 24, 80)
         read_for(0.4)
         assert_sample_prose_visible(output, 24, 80, "resized-back 80x24 screen")
-        os.write(master, b"\x11")  # Ctrl+Q
+        request_saved_quit()
         quit_deadline = time.monotonic() + 5.0
         finished_pid = 0
         status = 0

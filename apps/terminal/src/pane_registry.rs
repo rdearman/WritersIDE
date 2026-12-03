@@ -17,6 +17,8 @@ pub(super) struct DocumentBuffers {
     active_id: String,
     documents: BTreeMap<String, DocumentBuffer>,
     render_cache_order: VecDeque<String>,
+    source_cache_hits: u64,
+    source_cache_misses: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -26,6 +28,7 @@ pub(super) struct DocumentBuffer {
     loaded: bool,
     pub(super) saved_hash: String,
     pub(super) dirty: bool,
+    pub(super) named_path: Option<PathBuf>,
     pub(super) undo_stack: Vec<EditorSnapshot>,
     pub(super) redo_stack: Vec<EditorSnapshot>,
     render_cache: Option<BufferRenderCache>,
@@ -35,6 +38,15 @@ pub(super) struct DocumentBuffer {
 struct BufferRenderCache {
     source: Arc<str>,
     projection: Option<Arc<story_document::RenderedProjection>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct RecoveryBuffer {
+    id: String,
+    lines: Vec<String>,
+    dirty: bool,
+    saved_hash: String,
+    named_path: Option<PathBuf>,
 }
 
 impl Default for DocumentBuffers {
@@ -48,6 +60,8 @@ impl Default for DocumentBuffers {
             active_id: "manuscript-editor".into(),
             documents: BTreeMap::from([("manuscript-editor".into(), initial)]),
             render_cache_order: VecDeque::new(),
+            source_cache_hits: 0,
+            source_cache_misses: 0,
         }
     }
 }
@@ -69,6 +83,7 @@ impl Default for DocumentBuffer {
             loaded: false,
             saved_hash: String::new(),
             dirty: false,
+            named_path: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             render_cache: None,
@@ -140,6 +155,62 @@ impl std::ops::DerefMut for DocumentBuffer {
 }
 
 impl DocumentBuffers {
+    pub(super) fn transient_recovery(&self) -> Vec<RecoveryBuffer> {
+        self.documents
+            .iter()
+            .filter(|(id, _)| {
+                id.starts_with("scratch-buffer:") || id.starts_with("assembly-draft:")
+            })
+            .map(|(id, buffer)| RecoveryBuffer {
+                id: id.clone(),
+                lines: buffer.lines.clone(),
+                dirty: buffer.dirty,
+                saved_hash: buffer.saved_hash.clone(),
+                named_path: buffer.named_path.clone(),
+            })
+            .collect()
+    }
+
+    pub(super) fn restore_transient_recovery(&mut self, buffers: Vec<RecoveryBuffer>) {
+        for saved in buffers {
+            if !saved.id.starts_with("scratch-buffer:") && !saved.id.starts_with("assembly-draft:")
+            {
+                continue;
+            }
+            let buffer = self.documents.entry(saved.id).or_default();
+            buffer.replace_lines(saved.lines);
+            buffer.dirty = saved.dirty;
+            buffer.saved_hash = saved.saved_hash;
+            buffer.named_path = saved.named_path;
+        }
+    }
+
+    pub(super) fn resource_statistics(&self) -> (usize, usize, usize) {
+        let bytes = self
+            .documents
+            .values()
+            .map(|buffer| buffer.lines.iter().map(String::capacity).sum::<usize>())
+            .sum();
+        let cached = self
+            .documents
+            .values()
+            .filter_map(|buffer| buffer.render_cache.as_ref())
+            .map(|cache| cache.source.len())
+            .sum();
+        (self.documents.len(), bytes, cached)
+    }
+
+    pub(super) fn cache_statistics(&self) -> (usize, u64, u64) {
+        (
+            self.documents
+                .values()
+                .filter(|buffer| buffer.render_cache.is_some())
+                .count(),
+            self.source_cache_hits,
+            self.source_cache_misses,
+        )
+    }
+
     #[cfg(test)]
     pub(super) fn active_id(&self) -> &str {
         &self.active_id
@@ -201,6 +272,15 @@ impl DocumentBuffers {
         render_markdown: bool,
     ) -> Option<(Arc<str>, Option<Arc<story_document::RenderedProjection>>)> {
         self.get_buffer(id)?;
+        if self
+            .documents
+            .get(id)
+            .is_some_and(|buffer| buffer.render_cache.is_some())
+        {
+            self.source_cache_hits = self.source_cache_hits.saturating_add(1);
+        } else {
+            self.source_cache_misses = self.source_cache_misses.saturating_add(1);
+        }
         self.render_cache_order.retain(|cached_id| cached_id != id);
         self.render_cache_order.push_back(id.to_owned());
         while self.render_cache_order.len() > 4 {
@@ -223,6 +303,7 @@ impl DocumentBuffers {
         self.documents.remove(id)
     }
 
+    #[cfg(test)]
     pub(super) fn dirty_manuscript_buffers(&self) -> Vec<(String, Vec<String>, String)> {
         self.documents
             .iter()
@@ -254,12 +335,6 @@ impl DocumentBuffers {
     pub(super) fn mark_saved(&mut self, id: &str, hash: String) {
         if let Some(buffer) = self.documents.get_mut(id) {
             buffer.saved_hash = hash;
-            buffer.dirty = false;
-        }
-    }
-
-    pub(super) fn discard_dirty_buffers(&mut self) {
-        for buffer in self.documents.values_mut() {
             buffer.dirty = false;
         }
     }
@@ -501,11 +576,11 @@ mod tests {
         buffers.dirty = true;
         buffers.undo_stack.push(crate::EditorSnapshot {
             lines: vec!["Before edit".into()],
-            pane_view: crate::PaneEditCheckpoint {
+            pane_view: Some(crate::PaneEditCheckpoint {
                 owner_pane_id: 1,
                 cursor: (0, 0),
                 selection: None,
-            },
+            }),
         });
 
         buffers.activate("scene:second");

@@ -17,12 +17,14 @@ The sidebar retains recent events; session files retain successfully queued
 events. Events cover control-key decoding and normalisation, dispatch and
 handler decisions, pane/buffer state changes, save/checkpoint/restoration
 operations, explicit SQLite transaction entry/commit/rollback outcomes,
-aggregated timings, delays, errors, startup and shutdown. Operation completion
+actual operation durations, sampled render durations, delays, errors, startup
+and shutdown. Operation completion
 records identify their entry sequence; transaction records have transaction
 IDs and inherit the current application-operation correlation.
 
 Each launch creates a timestamped, UUID-qualified session. The sidebar shows
-the current segment path. Default storage is
+its initial segment path; rotated segments share the session filename stem.
+Default storage is
 `$XDG_STATE_HOME/writers-ide/diagnostics`, or
 `$HOME/.local/state/writers-ide/diagnostics`.
 UAT bundles use `preferences/state/writers-ide/diagnostics`, outside their
@@ -59,6 +61,23 @@ identities are UUIDs or opaque identifiers. Error payloads are withheld;
 controlled rejection reasons and SQLite numeric error codes are retained.
 Revisions are conservative in-memory mutation generations, not content diffs.
 The log is significant-event instrumentation, not full function tracing.
+
+The focused buffer's dirty state is separate from project-wide dirty/failure
+state and the list of dirty opaque buffer identities. Persistence records
+include controlled failure categories, filesystem error kinds/OS codes and
+SQLite extended codes when available, never the private error payload.
+Individual manuscript, named-file and assembly writes identify the affected
+opaque buffer/document at entry and completion on the same event stream.
+Resources are sampled once per second: RSS/peak RSS (Linux; unavailable on
+other hosts), loaded buffer capacity, cached source bytes/count/hit statistics,
+Outline presentation-cache size/hits, and coalesced input count. Queue pressure
+is a readiness observation, not an OS queue-depth measurement. Cached source
+bytes are not a total heap-size estimate; RSS includes undo and projections.
+Render samples describe the rendering operation actually sampled, not copied
+dispatch/persistence timings. Shutdown checkpoints and Git snapshot operations
+have entry/completion records. Periodic checkpoints do not advance explicit
+Save, and successful checkpoints do not mean that unnamed scratch files were
+explicitly saved.
 
 Direct `--debug` captures Crossterm-decoded events; Crossterm does not expose
 wire bytes. The UAT launcher reuses the existing PTY relay to supply

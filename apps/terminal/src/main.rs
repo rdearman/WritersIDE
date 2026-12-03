@@ -38,9 +38,13 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 mod diagnostic_log;
 mod diagnostics;
+mod event_queue;
 pub mod onboarding;
+mod outline_cache;
 pub mod pane_layout;
 mod pane_registry;
+#[cfg(test)]
+mod project_persistence_tests;
 
 use pane_registry::{
     DocumentBuffer, DocumentBuffers, PaneOwnership, PaneReturnContext, PaneState, PaneStates,
@@ -465,6 +469,7 @@ struct PendingSceneCharacterEdit {
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
+    project_persistence_failed: bool,
     scratch_guard: Option<tempfile::TempDir>,
     scenes: Vec<(SceneId, String, SceneStatus, u32)>,
     selected_card_chapter: Option<(story_core::NodeId, bool)>,
@@ -538,6 +543,7 @@ struct AppState {
     quit_after_project_save: bool,
     close_after_project_save: bool,
     pending_project_open: Option<PathBuf>,
+    pending_project_browser: Option<FileBrowserPurpose>,
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
     revision_diff: Option<story_core::SnapshotId>,
@@ -799,6 +805,8 @@ struct ThesaurusReview {
 #[derive(Clone, Debug)]
 struct SpellCheckReview {
     document_title: String,
+    origin_pane_id: u64,
+    origin_workspace: Workspace,
     scene_id: Option<SceneId>,
     content_unit_id: Option<story_core::ContentUnitId>,
     language: String,
@@ -809,6 +817,15 @@ struct SpellCheckReview {
     suggestions: Vec<String>,
     selected_suggestion: usize,
     choosing_suggestion: bool,
+    choosing_scope: bool,
+    documents: Vec<SpellingDocumentReview>,
+    selected_document: usize,
+}
+
+#[derive(Clone, Debug)]
+struct SpellingDocumentReview {
+    document: UnicodeReviewDocument,
+    occurrences: Vec<SpellCheckOccurrence>,
 }
 
 #[derive(Clone, Debug)]
@@ -983,6 +1000,7 @@ struct SeriesActionForm {
 enum FileBrowserPurpose {
     NewProject,
     SaveProjectAs,
+    SaveBufferAs,
     BackupProjectArchive,
     OpenProject,
     OpenTextFile,
@@ -997,6 +1015,8 @@ enum FileBrowserPurpose {
 
 #[derive(Clone, Debug)]
 struct FileBrowserState {
+    save_buffer_id: Option<String>,
+    close_buffer_after_save: Option<bool>,
     purpose: FileBrowserPurpose,
     current_dir: PathBuf,
     entries: Vec<(String, bool)>,
@@ -1045,7 +1065,7 @@ struct EditorSnapshot {
     lines: Vec<String>,
     /// Optional view restoration belongs only to the pane that initiated this
     /// edit. Shared document history must never restore it into another pane.
-    pane_view: PaneEditCheckpoint,
+    pane_view: Option<PaneEditCheckpoint>,
 }
 
 #[derive(Clone, Debug)]
@@ -1312,11 +1332,11 @@ struct SceneOpenPicker {
     selected: usize,
 }
 
-const MENU_CATEGORIES: [&str; 12] = [
+const MENU_CATEGORIES: [&str; 13] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
-    "Outline", "Research",
+    "Outline", "Research", "Buffer",
 ];
-const MENU_CATEGORY_COMMAND_IDS: [&str; 12] = [
+const MENU_CATEGORY_COMMAND_IDS: [&str; 13] = [
     "menu.file",
     "menu.edit",
     "menu.insert",
@@ -1329,8 +1349,9 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 12] = [
     "menu.help",
     "menu.scene",
     "menu.research",
+    "menu.buffer",
 ];
-const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
+const MENU_COMMON_COMMANDS: [&[&str]; 13] = [
     &[
         "file.new-project",
         "file.open-project",
@@ -1402,10 +1423,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
     &[
         "view.cards",
         "window.switch-view",
-        "window.switch-buffer",
-        "window.list-buffers",
-        "window.next-buffer",
-        "window.previous-buffer",
         "view.formatting-marks",
         "view.rendered-markdown",
         "view.follow-scene-card",
@@ -1424,8 +1441,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
         "window.move-reference-earlier",
         "window.move-reference-later",
         "window.close",
-        "window.close-buffer",
-        "window.close-buffer-and-pane",
         "window.only",
         "window.return-to-writing",
         "window.maximize",
@@ -1518,6 +1533,17 @@ const MENU_COMMON_COMMANDS: [&[&str]; 12] = [
         "reading.annotation-jump",
         "reading.bookmark-jump",
     ],
+    &[
+        "window.list-buffers",
+        "window.switch-buffer",
+        "window.previous-buffer",
+        "window.next-buffer",
+        "buffer.new-scratch",
+        "buffer.save",
+        "buffer.save-as",
+        "window.close-buffer",
+        "window.close-buffer-and-pane",
+    ],
 ];
 
 const FORMAT_MENU_INDEX: usize = 3;
@@ -1539,9 +1565,21 @@ fn menu_category_available(state: &AppState, index: usize) -> bool {
 }
 
 fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
-    (0..MENU_CATEGORIES.len())
+    let mut visible = (0..MENU_CATEGORIES.len())
         .filter(|index| menu_category_available(state, *index))
-        .collect()
+        .collect::<Vec<_>>();
+    let buffer = MENU_CATEGORIES
+        .iter()
+        .position(|category| *category == "Buffer")
+        .unwrap();
+    visible.retain(|index| *index != buffer);
+    let after_view = visible
+        .iter()
+        .position(|index| *index == VIEW_MENU_INDEX)
+        .unwrap()
+        + 1;
+    visible.insert(after_view, buffer);
+    visible
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1567,6 +1605,9 @@ struct PaneViewSnapshot {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct SessionSnapshot {
+    #[serde(default)]
+    #[serde(alias = "scratch_recovery")]
+    buffer_recovery: Vec<pane_registry::RecoveryBuffer>,
     workspace: String,
     selected_scene: Option<String>,
     editing_scene: Option<String>,
@@ -2044,6 +2085,7 @@ struct EditorPreferences {
     show_formatting_marks: bool,
     #[serde(default)]
     rendered_markdown: bool,
+    contextual_help: bool,
     #[serde(default)]
     recent_special_characters: Vec<String>,
     #[serde(default = "default_date_format")]
@@ -2077,6 +2119,7 @@ impl Default for EditorPreferences {
             indent_width: 4,
             show_formatting_marks: false,
             rendered_markdown: true,
+            contextual_help: true,
             recent_special_characters: Vec::new(),
             date_format: default_date_format(),
             custom_date_format: default_custom_date_format(),
@@ -2168,6 +2211,9 @@ enum CommandAction {
     OpenViewChooser,
     OpenBufferChooser,
     CycleBuffer(bool),
+    NewScratchBuffer,
+    SaveBuffer,
+    SaveBufferAs,
     OpenMenuCategory(usize),
     OpenRecentProjects,
     NewProject,
@@ -2346,6 +2392,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "Outline" => "Open Outline Menu",
                     "Research" => "Open Research Menu",
                     "View" => "Open View Menu",
+                    "Buffer" => "Open Buffer Menu",
                     _ => "Open Menu",
                 },
                 description: "Open this top-level menu directly",
@@ -4408,7 +4455,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("analysis.coverage-check", "Check Coverage Rules", "Evaluate saved coverage requirements without changing story data", "Plot", "coverage-check", false),
         legacy_command("analysis.coverage-list", "List Coverage Rules", "List project-local coverage requirements", "Plot", "coverage-list", false),
         legacy_command("analysis.coverage-remove", "Remove Coverage Rule", "Remove a coverage requirement by ID", "Plot", "coverage-remove", true),
-        legacy_command("analysis.spellcheck", "Spell Check", "Check the current manuscript document with a local dictionary", "Review", "spellcheck", true),
+        legacy_command("analysis.spellcheck", "Spell Check", "Check the current manuscript document; choose a broader scope in review", "Review", "spellcheck", false),
         legacy_command("analysis.inspect-unicode", "Inspect Unicode", "Find unusual whitespace and invisible characters in the open manuscript document", "Tools", "unicode-inspect", false),
         legacy_command("analysis.unicode-policy", "Unicode Input Policy…", "Choose how this project handles unusual characters pasted into manuscript text", "Tools", "unicode-policy", false),
         legacy_command("analysis.thesaurus", "Thesaurus", "Look up synonyms in an installed offline thesaurus", "Review", "thesaurus", true),
@@ -4870,6 +4917,27 @@ fn command_registry() -> Vec<CommandSpec> {
             "Previous Buffer",
             "Display the previous loaded document buffer in the focused pane",
             CommandAction::CycleBuffer(false),
+            0,
+        ),
+        window_command(
+            "buffer.new-scratch",
+            "New Scratch Buffer",
+            "Open a new empty scratch buffer in the focused pane",
+            CommandAction::NewScratchBuffer,
+            0,
+        ),
+        window_command(
+            "buffer.save",
+            "Save Buffer",
+            "Save the focused buffer",
+            CommandAction::SaveBuffer,
+            0,
+        ),
+        window_command(
+            "buffer.save-as",
+            "Save Buffer As…",
+            "Save the focused buffer to a new destination",
+            CommandAction::SaveBufferAs,
             0,
         ),
         window_command(
@@ -5777,7 +5845,7 @@ fn command_for_effective_shortcut(state: &AppState, key: KeyEvent) -> Option<Com
             && effective_command_shortcuts(state, *command)
                 .iter()
                 .any(|shortcut| {
-                    parse_shortcut(shortcut).is_ok_and(|event| {
+                    parse_effective_shortcut(shortcut).is_ok_and(|event| {
                         same_keycode(event.code, key.code) && event.modifiers == key.modifiers
                     })
                 })
@@ -5790,7 +5858,7 @@ fn workspace_command_for_shortcut(state: &AppState, key: KeyEvent) -> Option<Com
             && effective_command_shortcuts(state, *command)
                 .iter()
                 .any(|shortcut| {
-                    parse_shortcut(shortcut).is_ok_and(|event| {
+                    parse_effective_shortcut(shortcut).is_ok_and(|event| {
                         same_keycode(event.code, key.code) && event.modifiers == key.modifiers
                     })
                 })
@@ -5961,6 +6029,8 @@ fn dispatch_key_command(
     if let Some(reason) = state.command_disabled_reason(command) {
         diagnostics::rejected(reason);
         state.message = format!("{} unavailable: {reason}", command.label);
+    } else if command.id == "scene.create" {
+        state.dispatch_registered_command_id(command.id)?;
     } else if command.takes_arguments {
         state.prompt_for_registered_command(command)?;
     } else if command.action == CommandAction::LegacyPalette {
@@ -6152,7 +6222,19 @@ fn subsequence_matches(
 
 fn menu_category(spec: &CommandSpec) -> &'static str {
     let id = spec.id;
-    if id == "view.cards"
+    if id.starts_with("buffer.")
+        || matches!(
+            id,
+            "window.switch-buffer"
+                | "window.list-buffers"
+                | "window.next-buffer"
+                | "window.previous-buffer"
+                | "window.close-buffer"
+                | "window.close-buffer-and-pane"
+        )
+    {
+        "Buffer"
+    } else if id == "view.cards"
         || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
         || id.starts_with("view.reference-")
         || matches!(
@@ -8229,6 +8311,14 @@ fn load_bindings_or_default_from(
 
 type CommandBindings = Vec<(KeyEvent, String)>;
 
+fn parse_effective_shortcut(value: &str) -> Result<KeyEvent, Box<dyn std::error::Error>> {
+    if value.eq_ignore_ascii_case("insert") {
+        Ok(KeyEvent::new(KeyCode::Insert, KeyModifiers::NONE))
+    } else {
+        parse_shortcut(value)
+    }
+}
+
 fn parse_shortcut(value: &str) -> Result<KeyEvent, Box<dyn std::error::Error>> {
     let parts = value.split('+').collect::<Vec<_>>();
     let key = parts.last().copied().ok_or("empty key chord")?;
@@ -9159,9 +9249,16 @@ impl AppState {
     }
 
     fn new(mut app: WriterApp, function_bindings: Vec<(u8, Workspace)>) -> Self {
+        outline_cache::clear();
         let replacement_recovery_notice = match recover_replace_groups(&mut app) {
             Ok(notices) => notices.join(" · "),
             Err(error) => format!("Replacement recovery requires attention: {error}"),
+        };
+        let explicit_save_notice = match app.ensure_explicit_save() {
+            Ok(()) => String::new(),
+            Err(error) => format!(
+                "Project save baseline unavailable; Discard is blocked until resolved: {error}"
+            ),
         };
         let draft_notice = list_challenge_drafts(app.project_root(), |scene_id| {
             let project = app.get_project().ok();
@@ -9249,6 +9346,7 @@ impl AppState {
             .join(" · ");
         let compile_recovery_notice = app.compile_recovery_notice().unwrap_or_default();
         let message = [
+            explicit_save_notice,
             existing_notice,
             replacement_recovery_notice,
             compile_recovery_notice,
@@ -9260,6 +9358,7 @@ impl AppState {
         Self {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -9345,6 +9444,7 @@ impl AppState {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -10298,6 +10398,7 @@ impl AppState {
             infer_narrowed_node(&self.scenes, &all_scenes, &self.app)?.map(|node| node.to_string())
         };
         let snapshot = SessionSnapshot {
+            buffer_recovery: self.editor.transient_recovery(),
             workspace: session_workspace.title().to_owned(),
             selected_scene: self.active_scene().map(|id| id.to_string()),
             editing_scene: focused_scene.map(|id| id.to_string()),
@@ -10437,6 +10538,12 @@ impl AppState {
             reference_cursors: Vec::new(),
         };
         let bytes = serde_json::to_vec_pretty(&snapshot)?;
+        match fs::read(&path) {
+            Ok(previous) if previous == bytes => return Ok(()),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         {
             use std::io::Write;
@@ -11495,6 +11602,21 @@ impl AppState {
                 self.extra_cursors = saved.extra_cursors.clone();
             }
         }
+        self.editor
+            .restore_transient_recovery(snapshot.buffer_recovery);
+        for pane in &mut self.pane_states.panes {
+            if let Some(path) = self
+                .editor
+                .get_buffer(&pane.source_key)
+                .and_then(|buffer| buffer.named_path.as_deref())
+            {
+                pane.title = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+            }
+        }
         if stale_reference {
             self.message =
                 "Previous session restored; one removed scene or reading reference was skipped"
@@ -11870,7 +11992,7 @@ impl AppState {
         }
 
         self.save_all_before_transition("Opening another series book")?;
-        self.switch_to_project(path, format!("Opened series book: {}", book.title))
+        self.request_open_project(path)
     }
     fn open_recent_project_picker(&mut self) {
         let Some(path) = self.recent_projects_path.as_deref() else {
@@ -11924,7 +12046,7 @@ impl AppState {
                     );
                     return Ok(());
                 }
-                match self.switch_to_project(path.clone(), format!("Opened {}", path.display())) {
+                match self.request_open_project(path.clone()) {
                     Ok(()) => {}
                     Err(error) => self.message = format!("Project was not opened: {error}"),
                 }
@@ -11942,10 +12064,12 @@ impl AppState {
         let current_dir = match purpose {
             FileBrowserPurpose::Compile(_) => self.app.project_root().to_owned(),
             FileBrowserPurpose::NewProject => staged_projects_root(),
-            FileBrowserPurpose::SaveProjectAs => std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_dir())
-                .unwrap_or(fallback),
+            FileBrowserPurpose::SaveProjectAs | FileBrowserPurpose::SaveBufferAs => {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_dir())
+                    .unwrap_or(fallback)
+            }
             FileBrowserPurpose::BackupProjectArchive => std::env::var_os("HOME")
                 .map(PathBuf::from)
                 .filter(|path| path.is_dir())
@@ -11975,6 +12099,7 @@ impl AppState {
                 .get_project()
                 .map(|project| safe_filename(&project.title))
                 .unwrap_or_else(|_| "My Book".to_owned()),
+            FileBrowserPurpose::SaveBufferAs => "Untitled.txt".into(),
             FileBrowserPurpose::BackupProjectArchive => self
                 .app
                 .get_project()
@@ -12013,6 +12138,10 @@ impl AppState {
         self.menu = None;
         self.command_palette = None;
         self.file_browser = Some(FileBrowserState {
+            close_buffer_after_save: None,
+            save_buffer_id: (purpose == FileBrowserPurpose::SaveBufferAs)
+                .then(|| self.focused_registered_buffer_identity().map(str::to_owned))
+                .flatten(),
             purpose,
             current_dir,
             entries,
@@ -12022,6 +12151,7 @@ impl AppState {
                 purpose,
                 FileBrowserPurpose::NewProject
                     | FileBrowserPurpose::SaveProjectAs
+                    | FileBrowserPurpose::SaveBufferAs
                     | FileBrowserPurpose::BackupProjectArchive
                     | FileBrowserPurpose::ImportScrivenerDestination
                     | FileBrowserPurpose::Compile(_)
@@ -12086,9 +12216,9 @@ impl AppState {
                 "finish or quit the active writing challenge before saving the project".into(),
             );
         }
-        if self.editor.has_dirty_buffers() {
+        if self.editor.has_dirty_manuscript_buffers() {
             self.save_all_dirty_buffers()?;
-            if self.editor.has_dirty_buffers() {
+            if self.editor.has_dirty_manuscript_buffers() {
                 return Err(
                     "the manuscript still has unsaved changes; resolve the save conflict first"
                         .into(),
@@ -12117,7 +12247,7 @@ impl AppState {
         &mut self,
         destination: &Path,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_buffers() {
+        if self.editor.has_dirty_manuscript_buffers() {
             return Err("save all manuscript buffers before copying the project".into());
         }
         if self.active_challenge.is_some() {
@@ -12172,8 +12302,9 @@ impl AppState {
                 }
             }
         }
-        let copied = WriterApp::open_project(&prepared)?;
+        let mut copied = WriterApp::open_project(&prepared)?;
         copied.validate_project()?;
+        copied.save_project_state()?;
         // Release the prepared copy's exclusive project lock before opening
         // it again at its permanent path. The subsequent rename preserves the
         // lock file inode, so keeping this handle alive would make the reopen
@@ -13171,7 +13302,7 @@ impl AppState {
                         }
                     }
                     FileBrowserPurpose::NewProject => {
-                        if self.editor.has_dirty_buffers() || self.active_challenge.is_some() {
+                        if self.project_has_unsaved_changes() || self.active_challenge.is_some() {
                             self.message = "Save all manuscript buffers or finish the active writing session before creating a project".into();
                             self.file_browser = Some(browser);
                             return Ok(());
@@ -13220,6 +13351,8 @@ impl AppState {
                         }
                         let quit_after_save = self.quit_after_project_save;
                         let close_after_save = self.close_after_project_save;
+                        let pending_browser = self.pending_project_browser;
+                        let pending_open = self.pending_project_open.clone();
                         match self.save_project_copy(&destination) {
                             Ok(()) => {
                                 close = true;
@@ -13230,7 +13363,12 @@ impl AppState {
                                 }
                                 if close_after_save {
                                     self.close_after_project_save = false;
-                                    if let Some(target) = self.pending_project_open.take() {
+                                    if let Some(purpose) = pending_browser {
+                                        self.mode = None;
+                                        self.prompt.clear();
+                                        self.start_file_browser(purpose)?;
+                                        return Ok(());
+                                    } else if let Some(target) = pending_open {
                                         self.mode = None;
                                         self.prompt.clear();
                                         self.switch_to_project(
@@ -13249,6 +13387,26 @@ impl AppState {
                                 self.message = format!(
                                     "Project copy failed; the current project remains open: {error}"
                                 );
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                        }
+                    }
+                    FileBrowserPurpose::SaveBufferAs => {
+                        let buffer_id = browser
+                            .save_buffer_id
+                            .as_deref()
+                            .ok_or("buffer save destination lost its source identity")?;
+                        match self.save_named_buffer(buffer_id, &destination, true) {
+                            Ok(()) => {
+                                if let Some(close_pane) = browser.close_buffer_after_save {
+                                    self.finish_close_buffer(close_pane, false)?;
+                                }
+                                close = true;
+                            }
+                            Err(error) => {
+                                self.message =
+                                    format!("Buffer was not saved; its text is unchanged: {error}");
                                 self.file_browser = Some(browser);
                                 return Ok(());
                             }
@@ -13654,7 +13812,7 @@ impl AppState {
         path: PathBuf,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_buffers() {
+        if self.editor.has_dirty_manuscript_buffers() {
             return Err("save all manuscript buffers before changing books".into());
         }
         if self.active_challenge.is_some() {
@@ -13684,7 +13842,10 @@ impl AppState {
         // Validate the selected project before prompting to leave the current
         // one. An invalid target must not disturb the active workspace.
         drop(WriterApp::open_project(&path)?);
-        if self.editor.has_dirty_buffers() || self.temporary_project {
+        if self.project_has_unsaved_changes()
+            || self.editor.has_dirty_buffers()
+            || self.temporary_project
+        {
             self.pending_project_open = Some(path.clone());
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
@@ -13710,7 +13871,7 @@ impl AppState {
         app: WriterApp,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_buffers() {
+        if self.editor.has_dirty_manuscript_buffers() {
             return Err("save all manuscript buffers before changing books".into());
         }
         if self.active_challenge.is_some() {
@@ -14140,10 +14301,7 @@ impl AppState {
         let project_id = app.get_project()?.id;
         drop(app);
         match series.add_book(project_id, &destination, title, None) {
-            Ok(book) => self.switch_to_project(
-                destination,
-                format!("Created and opened {} in the selected series", book.title),
-            ),
+            Ok(_) => self.request_open_project(destination),
             Err(error) => {
                 if series.book_for_project(project_id)?.is_none() {
                     let _ = fs::remove_dir_all(&destination);
@@ -15914,7 +16072,9 @@ impl AppState {
         };
         if buffer.dirty {
             let can_save = pane.source_key.starts_with("scene:")
-                || pane.source_key.starts_with("content-unit:");
+                || pane.source_key.starts_with("content-unit:")
+                || pane.source_key.starts_with("scratch-buffer:")
+                || buffer.named_path.is_some();
             self.mode = Some(if close_pane { 'C' } else { 'B' });
             self.prompt = if can_save && close_pane {
                 "Save Buffer and Close Pane (s) · Discard Buffer and Close Pane (d) · Cancel (Esc)"
@@ -16056,6 +16216,158 @@ impl AppState {
             .min(pane.content.lines().count().saturating_sub(1));
         true
     }
+    fn start_spelling_review(
+        &mut self,
+        scope: UnicodeInspectionScope,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let previous_focus = self.focused_pane_id();
+        let origin_workspace = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .map_or(self.workspace, |review| review.origin_workspace);
+        let origin_pane_id = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .map_or(previous_focus, |review| review.origin_pane_id);
+        if previous_focus != origin_pane_id {
+            let Some(pane) = self.pane_states.get(origin_pane_id) else {
+                self.message = "The originating manuscript pane is no longer available".into();
+                return Ok(());
+            };
+            self.focus_manual_pane(pane.layout_id.unwrap_or(origin_pane_id));
+        }
+        let result = (|| {
+            let documents = self.unicode_inspection_documents(scope)?;
+            let executable = std::env::var_os("WIDE_ASPELL")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| "aspell".into());
+            let mut reviews = Vec::new();
+            for mut document in documents {
+                let buffer_id = document
+                    .scene_id
+                    .map(|id| format!("scene:{id}"))
+                    .or_else(|| {
+                        document
+                            .content_unit_id
+                            .map(|id| format!("content-unit:{id}"))
+                    })
+                    .ok_or("Spelling document has no manuscript identity")?;
+                if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
+                    document.source_text = buffer.join("\n");
+                }
+                let allowed =
+                    load_project_spelling_dictionary(self.app.project_root(), &document.language)?;
+                let finding = spellcheck_text_with_engine(
+                    &document.source_text,
+                    &document.title,
+                    &document.language,
+                    &allowed,
+                    executable.to_string_lossy().as_ref(),
+                    story_document::SpellcheckEngine::Aspell,
+                )?;
+                let occurrences = finding
+                    .map(|finding| spelling_occurrences(&document.source_text, &finding.candidates))
+                    .unwrap_or_default();
+                reviews.push(SpellingDocumentReview {
+                    document,
+                    occurrences,
+                });
+            }
+            Ok::<_, Box<dyn std::error::Error>>(reviews)
+        })();
+        if previous_focus != origin_pane_id
+            && let Some(pane) = self.pane_states.get(previous_focus)
+        {
+            self.focus_manual_pane(pane.layout_id.unwrap_or(previous_focus));
+        }
+        let documents = result?;
+        let Some(first) = documents.first() else {
+            self.message = "No manuscript documents in the selected spelling scope".into();
+            return Ok(());
+        };
+        let document = first.document.clone();
+        let occurrences = first.occurrences.clone();
+        let count = documents.len();
+        self.menu = None;
+        self.open_temporary_activity_buffer(
+            "review-language-tools",
+            "spellcheck:current".into(),
+            None,
+            "Spell Check".into(),
+            spelling_review_pane_text(&document.title, &document.language, &occurrences),
+        );
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.spelling = Some(SpellCheckReview {
+                document_title: document.title,
+                origin_pane_id,
+                origin_workspace,
+                scene_id: document.scene_id,
+                content_unit_id: document.content_unit_id,
+                language: document.language,
+                source_text: document.source_text,
+                occurrences,
+                selected: 0,
+                jumped_to_source: false,
+                suggestions: Vec::new(),
+                selected_suggestion: 0,
+                choosing_suggestion: false,
+                choosing_scope: false,
+                documents,
+                selected_document: 0,
+            });
+        }
+        self.focus_other_pane();
+        self.set_spelling_review_notice(&format!(
+            "{} · {count} document(s) · N/P document · B scope · manuscript unchanged",
+            unicode_scope_label(scope)
+        ));
+        self.message = format!(
+            "Spell Check complete · {} · manuscript unchanged",
+            unicode_scope_label(scope)
+        );
+        Ok(())
+    }
+
+    fn select_spelling_document(&mut self, forward: bool) {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return;
+        };
+        let Some(review) = pane.spelling.as_mut() else {
+            return;
+        };
+        if review.documents.is_empty() {
+            return;
+        }
+        let current = &mut review.documents[review.selected_document];
+        current.document.source_text = review.source_text.clone();
+        current.occurrences = review.occurrences.clone();
+        review.selected_document = if forward {
+            (review.selected_document + 1) % review.documents.len()
+        } else {
+            (review.selected_document + review.documents.len() - 1) % review.documents.len()
+        };
+        let next = &review.documents[review.selected_document];
+        review.document_title = next.document.title.clone();
+        review.language = next.document.language.clone();
+        review.source_text = next.document.source_text.clone();
+        review.scene_id = next.document.scene_id;
+        review.content_unit_id = next.document.content_unit_id;
+        review.occurrences = next.occurrences.clone();
+        review.selected = 0;
+        review.jumped_to_source = false;
+        review.choosing_suggestion = false;
+        review.choosing_scope = false;
+        review.suggestions.clear();
+        review.selected_suggestion = 0;
+        let notice = format!(
+            "Document {}/{} · N/P document · B scope · manuscript unchanged",
+            review.selected_document + 1,
+            review.documents.len()
+        );
+        self.set_spelling_review_notice(&notice);
+        self.message = notice;
+    }
+
     fn select_spelling_occurrence(&mut self, forward: bool) -> bool {
         let Some(pane) = self.focused_registered_pane_mut() else {
             return false;
@@ -16075,7 +16387,11 @@ impl AppState {
         } else {
             (review.selected + review.occurrences.len() - 1) % review.occurrences.len()
         };
-        pane.scroll = review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET;
+        pane.scroll = if review.occurrences.is_empty() {
+            0
+        } else {
+            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
+        };
         true
     }
     fn open_unicode_scope_picker(&mut self) {
@@ -16167,7 +16483,7 @@ impl AppState {
                 return Ok(());
             }
             KeyCode::Up | KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
-            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(8),
+            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(9),
             KeyCode::Enter if dialog.selected == 6 => dialog.editing_custom_date = true,
             KeyCode::Enter => {
                 validate_editor_preferences(&dialog.staged)?;
@@ -16236,6 +16552,7 @@ impl AppState {
                         }
                         .into()
                     }
+                    9 => dialog.staged.contextual_help = !dialog.staged.contextual_help,
                     _ => {}
                 }
             }
@@ -16843,7 +17160,52 @@ impl AppState {
             &review.language,
             &review.occurrences,
         );
-        pane.scroll = review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET;
+        pane.scroll = if review.occurrences.is_empty() {
+            0
+        } else {
+            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
+        };
+        true
+    }
+    fn ignore_all_selected_spelling_occurrences(&mut self) -> bool {
+        let Some(pane) = self.focused_registered_pane_mut() else {
+            return false;
+        };
+        let Some(review) = &mut pane.spelling else {
+            return false;
+        };
+        let Some(word) = review
+            .occurrences
+            .get(review.selected)
+            .map(|item| item.word.to_lowercase())
+        else {
+            return false;
+        };
+        review
+            .occurrences
+            .retain(|item| item.word.to_lowercase() != word);
+        for document in &mut review.documents {
+            document
+                .occurrences
+                .retain(|item| item.word.to_lowercase() != word);
+        }
+        review.selected = review
+            .selected
+            .min(review.occurrences.len().saturating_sub(1));
+        review.suggestions.clear();
+        review.selected_suggestion = 0;
+        review.choosing_suggestion = false;
+        review.jumped_to_source = false;
+        pane.content = spelling_review_pane_text(
+            &review.document_title,
+            &review.language,
+            &review.occurrences,
+        );
+        pane.scroll = if review.occurrences.is_empty() {
+            0
+        } else {
+            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
+        };
         true
     }
     fn add_selected_spelling_word_to_project_dictionary(
@@ -16873,7 +17235,14 @@ impl AppState {
         };
         review
             .occurrences
-            .retain(|occurrence| !occurrence.word.eq_ignore_ascii_case(&word));
+            .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+        for document in &mut review.documents {
+            if document.document.language == language {
+                document
+                    .occurrences
+                    .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+            }
+        }
         review.selected = review
             .selected
             .min(review.occurrences.len().saturating_sub(1));
@@ -16883,7 +17252,7 @@ impl AppState {
         review.jumped_to_source = false;
         pane.content = if added {
             format!(
-                "Added ‘{word}’ to this project's dictionary. Manuscript unchanged.\n\n{}",
+                "{}\n\nAdded ‘{word}’ to this project's dictionary. Manuscript unchanged.",
                 spelling_review_pane_text(
                     &review.document_title,
                     &review.language,
@@ -16912,14 +17281,70 @@ impl AppState {
             return;
         };
         pane.content = format!(
-            "{notice}\n\n{}",
-            spelling_review_pane_text(
-                &review.document_title,
-                &review.language,
-                &review.occurrences
-            )
+            "Source document: {}\nLanguage: {}\n{notice}\n{}",
+            review.document_title,
+            review.language,
+            spelling_review_text(&review.occurrences)
         );
         pane.scroll = 0;
+    }
+    fn focus_spelling_source_pane(&mut self, origin_pane_id: u64, buffer_id: &str) -> bool {
+        let target = self
+            .pane_states
+            .get(origin_pane_id)
+            .filter(|pane| pane.source_key == buffer_id && pane.workspace == Workspace::Editor)
+            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+        if let Some(target) = target {
+            self.focus_manual_pane(target)
+        } else if self.focus_document_buffer_pane(buffer_id) {
+            true
+        } else if let Some(pane) = self.pane_states.get(origin_pane_id) {
+            let target = pane.layout_id.unwrap_or(origin_pane_id);
+            if !self.focus_manual_pane(target) {
+                return false;
+            }
+            let result = if let Some(scene) = buffer_id.strip_prefix("scene:") {
+                scene
+                    .parse::<uuid::Uuid>()
+                    .map_err(Into::into)
+                    .and_then(|id| self.open_scene(SceneId(id)))
+            } else if let Some(unit) = buffer_id.strip_prefix("content-unit:") {
+                unit.parse::<uuid::Uuid>()
+                    .map_err(Into::into)
+                    .and_then(|id| self.open_content_unit(story_core::ContentUnitId(id)))
+            } else {
+                return false;
+            };
+            if let Err(error) = result {
+                self.message = format!("Could not open spelling source: {error}");
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        }
+    }
+    fn spelling_source_text(
+        &self,
+        scene: Option<SceneId>,
+        unit: Option<story_core::ContentUnitId>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let buffer_id = scene
+            .map(|id| format!("scene:{id}"))
+            .or_else(|| unit.map(|id| format!("content-unit:{id}")))
+            .ok_or("Spelling source has no manuscript identity")?;
+        if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
+            return Ok(buffer.join("\n"));
+        }
+        if let Some(scene) = scene {
+            Ok(self.app.load_scene_text(scene)?.0)
+        } else {
+            Ok(self
+                .app
+                .load_content_unit_text(unit.ok_or("Spelling document is unavailable")?)?
+                .0)
+        }
     }
     fn jump_to_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let review_pane_id = self.focused_pane_id();
@@ -16934,33 +17359,18 @@ impl AppState {
             return Ok(());
         };
         let source_text = review.source_text.clone();
+        let origin_pane_id = review.origin_pane_id;
         let scene_id = review.scene_id;
         let content_unit_id = review.content_unit_id;
         let buffer_id = scene_id
             .map(|scene| format!("scene:{scene}"))
             .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
             .ok_or("Spelling result has no manuscript document identity")?;
-        if !self.focus_document_buffer_pane(&buffer_id) {
-            self.focus_editor_pane();
-        }
-        if let Some(scene) = scene_id {
-            if self.focused_scene_id() != Some(scene) {
-                self.open_scene(scene)?;
-            }
-        } else if let Some(content) = content_unit_id
-            && self.focused_content_unit_id() != Some(content)
-        {
-            self.open_content_unit(content)?;
-        }
-        let text = self
-            .editor
-            .get_buffer(&buffer_id)
-            .ok_or("Spelling source buffer is not loaded")?
-            .lines()
-            .join("\n");
+        let text = self.spelling_source_text(scene_id, content_unit_id)?;
         if text != source_text {
-            self.message =
-                "Spelling result is stale · run Spell Check again for the current text".into();
+            let notice = "Spelling result is stale · run Spell Check again for the current text";
+            self.set_spelling_review_notice(notice);
+            self.message = notice.into();
             return Ok(());
         }
         let Some(start) = editor_position_from_byte(&text, occurrence.byte_range.start) else {
@@ -16971,6 +17381,12 @@ impl AppState {
             self.message = "Spelling result no longer points to a valid text boundary".into();
             return Ok(());
         };
+        if !self.focus_spelling_source_pane(origin_pane_id, &buffer_id) {
+            self.message =
+                "Spelling source pane is no longer available · open the document and check again"
+                    .into();
+            return Ok(());
+        }
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
@@ -17025,7 +17441,9 @@ impl AppState {
             executable.to_string_lossy().as_ref(),
         )?;
         let Some(replacement) = suggestions.first() else {
-            self.message = format!("No spelling suggestions for '{}'", occurrence.word);
+            let notice = format!("No spelling suggestions for '{}'", occurrence.word);
+            self.set_spelling_review_notice(&notice);
+            self.message = notice;
             return Ok(());
         };
         self.apply_selected_spelling_replacement(replacement)
@@ -17051,7 +17469,9 @@ impl AppState {
         let suggestions =
             spelling_suggestions(&word, &language, executable.to_string_lossy().as_ref())?;
         if suggestions.is_empty() {
-            self.message = format!("No spelling suggestions for ‘{word}’");
+            let notice = format!("No spelling suggestions for ‘{word}’");
+            self.set_spelling_review_notice(&notice);
+            self.message = notice;
             return Ok(());
         }
         if let Some(review) = self
@@ -17069,6 +17489,7 @@ impl AppState {
         &mut self,
         replacement: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let review_pane_id = self.focused_pane_id();
         let Some(review) = self
             .focused_registered_pane()
             .and_then(|pane| pane.spelling.as_ref())
@@ -17084,34 +17505,26 @@ impl AppState {
             return Ok(());
         }
         let source_text = review.source_text.clone();
+        let origin_pane_id = review.origin_pane_id;
         let scene_id = review.scene_id;
         let content_unit_id = review.content_unit_id;
         let buffer_id = scene_id
             .map(|scene| format!("scene:{scene}"))
             .or_else(|| content_unit_id.map(|unit| format!("content-unit:{unit}")))
             .ok_or("Spelling result has no manuscript document identity")?;
-        if !self.focus_document_buffer_pane(&buffer_id) {
-            self.focus_editor_pane();
-        }
-        if let Some(scene) = scene_id {
-            if self.focused_scene_id() != Some(scene) {
-                self.open_scene(scene)?;
-            }
-        } else if let Some(content) = content_unit_id
-            && self.focused_content_unit_id() != Some(content)
-        {
-            self.open_content_unit(content)?;
-        }
-        let current = self
-            .editor
-            .get_buffer(&buffer_id)
-            .ok_or("Spelling source buffer is not loaded")?
-            .lines()
-            .join("\n");
+        let current = self.spelling_source_text(scene_id, content_unit_id)?;
         if current != source_text
             || current.get(occurrence.byte_range.clone()) != Some(occurrence.word.as_str())
         {
-            self.message = "Spelling result is stale · run Spell Check again".into();
+            let notice = "Spelling result is stale · run Spell Check again";
+            self.set_spelling_review_notice(notice);
+            self.message = notice.into();
+            return Ok(());
+        }
+        if !self.focus_spelling_source_pane(origin_pane_id, &buffer_id) {
+            self.message =
+                "Spelling source pane is no longer available · open the document and check again"
+                    .into();
             return Ok(());
         }
         let mut corrected = current.clone();
@@ -17129,10 +17542,50 @@ impl AppState {
                 .unwrap_or(self.cursor);
         self.editor_selection = None;
         self.update_narrowed_passage_with_text(&current, &corrected);
-        self.message = format!(
+        if let Some(pane) = self.pane_states.get_mut(review_pane_id)
+            && let Some(review) = pane.spelling.as_mut()
+        {
+            review.occurrences.remove(review.selected);
+            for item in &mut review.occurrences {
+                if item.byte_range.start >= occurrence.byte_range.end {
+                    item.byte_range.start =
+                        item.byte_range.start - occurrence.word.len() + replacement.len();
+                    item.byte_range.end =
+                        item.byte_range.end - occurrence.word.len() + replacement.len();
+                }
+                let (line, column) = editor_position_from_byte(&corrected, item.byte_range.start)
+                    .expect("remaining spelling occurrence must retain a valid boundary");
+                item.line = line + 1;
+                item.column = column + 1;
+            }
+            review.source_text = corrected;
+            review.selected = review
+                .selected
+                .min(review.occurrences.len().saturating_sub(1));
+            review.jumped_to_source = false;
+            review.suggestions.clear();
+            review.selected_suggestion = 0;
+            review.choosing_suggestion = false;
+            pane.content = spelling_review_pane_text(
+                &review.document_title,
+                &review.language,
+                &review.occurrences,
+            );
+            pane.scroll = if review.occurrences.is_empty() {
+                0
+            } else {
+                review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
+            };
+        }
+        if let Some(pane) = self.pane_states.get(review_pane_id) {
+            self.focus_manual_pane(pane.layout_id.unwrap_or(review_pane_id));
+        }
+        let notice = format!(
             "Changed '{}' to '{}' · Undo available · save to keep the correction",
             occurrence.word, replacement
         );
+        self.set_spelling_review_notice(&notice);
+        self.message = notice;
         Ok(())
     }
     fn replace_thesaurus_selection(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -20106,6 +20559,124 @@ impl AppState {
         self.message = format!("Editing {title} · save to update its included scenes");
         Ok(())
     }
+    fn save_buffer(&mut self, as_new: bool) -> Result<(), Box<dyn std::error::Error>> {
+        let id = self
+            .focused_registered_buffer_identity()
+            .ok_or("no buffer is focused")?
+            .to_owned();
+        if as_new {
+            return self.start_file_browser(FileBrowserPurpose::SaveBufferAs);
+        }
+        let buffer = self
+            .editor
+            .get_buffer(&id)
+            .ok_or("focused buffer is not loaded")?;
+        if let Some(path) = buffer.named_path.clone() {
+            self.save_named_buffer(&id, &path, false)
+        } else if id.starts_with("scratch-buffer:") {
+            self.start_file_browser(FileBrowserPurpose::SaveBufferAs)
+        } else if id.starts_with("scene:") || id.starts_with("content-unit:") {
+            self.persist_manuscript_buffer(&id)?;
+            self.message = "Buffer written to project working state; Save Project commits the project baseline".into();
+            Ok(())
+        } else if id.starts_with("assembly-draft:") {
+            self.save_assembly_buffer(&id)?;
+            self.message = "Assembly written to project working state; Save Project commits the project baseline".into();
+            Ok(())
+        } else {
+            Err("This buffer has no writable document destination; use Save Buffer As".into())
+        }
+    }
+
+    fn save_named_buffer(
+        &mut self,
+        id: &str,
+        path: &Path,
+        first_save: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe_buffer_persistence(id, "buffer-file-save", || {
+            self.save_named_buffer_impl(id, path, first_save)
+        })
+    }
+
+    fn save_named_buffer_impl(
+        &mut self,
+        id: &str,
+        path: &Path,
+        first_save: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write as _;
+        let buffer = self
+            .editor
+            .get_buffer(id)
+            .ok_or("source buffer is no longer loaded")?;
+        let text = buffer.join("\n");
+        let expected = buffer.saved_hash.clone();
+        let parent = path.parent().ok_or("choose a destination directory")?;
+        let mut output = tempfile::NamedTempFile::new_in(parent)?;
+        output.write_all(text.as_bytes())?;
+        output.as_file().sync_all()?;
+        if first_save {
+            output
+                .persist_noclobber(path)
+                .map_err(|error| error.error)?;
+        } else {
+            let metadata = fs::symlink_metadata(path)?;
+            if !metadata.file_type().is_file()
+                || story_storage::sha256_bytes(&fs::read(path)?) != expected
+            {
+                return Err("The destination changed outside WIDE; use Save Buffer As or resolve the conflict".into());
+            }
+            output.persist(path).map_err(|error| error.error)?;
+        }
+        fs::File::open(parent)?.sync_all()?;
+        let hash = story_storage::sha256_bytes(text.as_bytes());
+        let saved_id = if id.starts_with("scratch-buffer:") {
+            id.to_owned()
+        } else {
+            let copy = self
+                .editor
+                .get_buffer(id)
+                .ok_or("saved buffer is no longer loaded")?
+                .clone();
+            let new_id = format!("scratch-buffer:{}", uuid::Uuid::new_v4());
+            self.editor.ensure_buffer(new_id.clone());
+            *self
+                .editor
+                .get_buffer_mut(&new_id)
+                .ok_or("named buffer allocation failed")? = copy;
+            let pane = self
+                .pane_states
+                .get_mut(self.pane_states.focused_id)
+                .ok_or("focused pane is no longer registered")?;
+            pane.source_key = new_id.clone();
+            pane.scene_id = None;
+            pane.shared_scene = false;
+            new_id
+        };
+        let buffer = self
+            .editor
+            .get_buffer_mut(&saved_id)
+            .ok_or("saved buffer is no longer loaded")?;
+        buffer.named_path = Some(path.to_owned());
+        buffer.saved_hash = hash;
+        buffer.dirty = false;
+        if saved_id.starts_with("scratch-buffer:") {
+            for pane in &mut self.pane_states.panes {
+                if pane.source_key == saved_id {
+                    pane.title = path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                }
+            }
+        }
+        self.message = "Buffer saved".into();
+        self.save_session()?;
+        Ok(())
+    }
+
     fn save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some() {
             self.persist_challenge_draft()?;
@@ -20123,17 +20694,7 @@ impl AppState {
             return Ok(());
         }
         if self.focused_pane_is_scratch_buffer() {
-            let buffer_id = self
-                .focused_registered_pane()
-                .map(|pane| pane.source_key.clone())
-                .ok_or("focused scratch pane is not registered")?;
-            self.save_session()?;
-            self.editor
-                .get_buffer_mut(&buffer_id)
-                .ok_or("focused scratch buffer is not loaded")?
-                .dirty = false;
-            self.message = "Scratch buffer retained in this pane for the current session".into();
-            return Ok(());
+            return self.save_buffer(false);
         }
         if let Some(draft_id) = self.focused_assembly_draft_id() {
             let draft = self.app.load_assembly_draft(draft_id)?;
@@ -20242,6 +20803,15 @@ impl AppState {
         &mut self,
         buffer_id: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe_buffer_persistence(buffer_id, "manuscript-buffer-save", || {
+            self.persist_manuscript_buffer_impl(buffer_id)
+        })
+    }
+
+    fn persist_manuscript_buffer_impl(
+        &mut self,
+        buffer_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let buffer = self
             .editor
             .get_buffer(buffer_id)
@@ -20288,25 +20858,26 @@ impl AppState {
     }
 
     fn save_all_dirty_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        diagnostics::observe("save-dirty-buffers", || self.save_all_dirty_buffers_impl())
+        let result =
+            diagnostics::observe("save-dirty-buffers", || self.save_all_dirty_buffers_impl());
+        self.project_persistence_failed = result.is_err();
+        result
     }
     fn save_all_dirty_buffers_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.active_challenge.is_some()
-            || self.focused_assembly_draft_id().is_some()
-            || (self.focused_pane_is_scratch_buffer()
-                && self.focused_registered_pane().is_some_and(|pane| {
-                    self.editor
-                        .get_buffer(&pane.source_key)
-                        .is_some_and(|buffer| buffer.dirty)
-                }))
-        {
-            self.save()?;
+        if self.active_challenge.is_some() {
+            self.persist_challenge_draft()?;
         }
-        let buffers = self.editor.dirty_manuscript_buffers();
+        let buffers = self
+            .editor
+            .dirty_buffer_ids()
+            .into_iter()
+            .filter(|id| id.starts_with("scene:") || id.starts_with("content-unit:"))
+            .collect::<Vec<_>>();
         let mut saved_any = false;
         let mut failures = Vec::new();
-        for (buffer_id, _, _) in buffers {
-            match self.persist_manuscript_buffer(&buffer_id) {
+        for buffer_id in buffers {
+            let result = self.persist_manuscript_buffer(&buffer_id);
+            match result {
                 Ok(()) => {
                     if let Some(identity) = buffer_id.strip_prefix("scene:")
                         && let Ok(identity) = uuid::Uuid::parse_str(identity)
@@ -20322,24 +20893,6 @@ impl AppState {
             }
         }
         let dirty_buffer_ids = self.editor.dirty_buffer_ids();
-        let dirty_assembly_drafts = dirty_buffer_ids
-            .iter()
-            .filter(|buffer_id| buffer_id.starts_with("assembly-draft:"))
-            .count();
-        if dirty_assembly_drafts > 0 {
-            failures.push(format!(
-                "{dirty_assembly_drafts} assembly draft(s) remain unsaved; open each draft and use Save to commit its changes"
-            ));
-        }
-        let dirty_scratch_buffers = dirty_buffer_ids
-            .iter()
-            .filter(|buffer_id| buffer_id.starts_with("scratch-buffer:"))
-            .count();
-        if dirty_scratch_buffers > 0 {
-            failures.push(format!(
-                "{dirty_scratch_buffers} scratch buffer(s) remain unsaved; focus each buffer and use Save to retain it for this session"
-            ));
-        }
         let dirty_unattached_buffers = dirty_buffer_ids
             .iter()
             .filter(|buffer_id| {
@@ -20376,7 +20929,12 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let prior_message = self.message.clone();
         self.save_all_dirty_buffers()?;
-        let unresolved = self.editor.dirty_buffer_ids();
+        let unresolved = self
+            .editor
+            .dirty_buffer_ids()
+            .into_iter()
+            .filter(|id| !id.starts_with("scratch-buffer:"))
+            .collect::<Vec<_>>();
         if !unresolved.is_empty() {
             return Err(io::Error::other(format!(
                 "{operation} was not started; {} dirty editor buffer(s) remain unresolved",
@@ -20384,10 +20942,161 @@ impl AppState {
             ))
             .into());
         }
+
         self.message = prior_message;
         Ok(())
     }
 
+    fn project_has_unsaved_changes(&self) -> bool {
+        self.editor.has_dirty_manuscript_buffers()
+            || self.app.project_has_unsaved_changes().unwrap_or(true)
+    }
+
+    fn save_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let result = diagnostics::observe("save-project", || {
+            self.save_all_dirty_buffers()?;
+            for id in self
+                .editor
+                .dirty_buffer_ids()
+                .into_iter()
+                .filter(|id| id.starts_with("assembly-draft:"))
+            {
+                self.save_assembly_buffer(&id)?;
+            }
+            self.save_session()?;
+            self.app.save_project_state()?;
+            self.message = manual_save_confirmation();
+            Ok(())
+        });
+        self.project_persistence_failed = result.is_err();
+        result
+    }
+
+    fn save_assembly_buffer(&mut self, id: &str) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe_buffer_persistence(id, "assembly-buffer-save", || {
+            let draft_id = story_core::AssemblyDraftId(uuid::Uuid::parse_str(
+                id.trim_start_matches("assembly-draft:"),
+            )?);
+            let draft = self.app.load_assembly_draft(draft_id)?;
+            let text = self
+                .editor
+                .get_buffer(id)
+                .ok_or("assembly buffer is unavailable")?
+                .join("\n");
+            let items = parse_assembly_draft(&draft, &text)?;
+            self.app.replace_assembly_draft_items(draft_id, &items)?;
+            self.app.save_assembly_draft(draft_id)?;
+            for (scene, text) in &items {
+                let buffer_id = format!("scene:{scene}");
+                if self
+                    .editor
+                    .get_buffer(&buffer_id)
+                    .is_some_and(|buffer| buffer.join("\n") != *text)
+                {
+                    self.push_undo_for_buffer(&buffer_id);
+                    self.refresh_saved_scene_buffer(*scene)?;
+                }
+            }
+            self.editor
+                .get_buffer_mut(id)
+                .ok_or("assembly buffer is unavailable")?
+                .dirty = false;
+            Ok(())
+        })
+    }
+
+    fn discard_project_changes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe("discard-project", || {
+            self.app.discard_project_changes()?;
+            let scenes = self
+                .app
+                .list_scenes(true)?
+                .into_iter()
+                .map(|record| record.scene.id)
+                .collect::<BTreeSet<_>>();
+            let documents = self
+                .app
+                .list_content_units(true)?
+                .into_iter()
+                .map(|record| record.id)
+                .collect::<BTreeSet<_>>();
+            let drafts = self
+                .app
+                .list_assembly_drafts()?
+                .into_iter()
+                .map(|draft| (draft.id, draft))
+                .collect::<BTreeMap<_, _>>();
+            for id in self.editor.loaded_buffer_ids() {
+                let restored = if let Some(identity) = id.strip_prefix("scene:") {
+                    let identity = SceneId(uuid::Uuid::parse_str(identity)?);
+                    scenes
+                        .contains(&identity)
+                        .then(|| self.app.load_scene_text(identity))
+                        .transpose()?
+                } else if let Some(identity) = id.strip_prefix("content-unit:") {
+                    let identity = story_core::ContentUnitId(uuid::Uuid::parse_str(identity)?);
+                    documents
+                        .contains(&identity)
+                        .then(|| self.app.load_content_unit_text(identity))
+                        .transpose()?
+                } else if let Some(identity) = id.strip_prefix("assembly-draft:") {
+                    let identity = story_core::AssemblyDraftId(uuid::Uuid::parse_str(identity)?);
+                    drafts.get(&identity).map(|draft| {
+                        let text = format_assembly_draft(draft);
+                        let hash = story_storage::sha256_bytes(text.as_bytes());
+                        (text, hash)
+                    })
+                } else {
+                    continue;
+                };
+                if let Some((text, hash)) = restored {
+                    let buffer = self
+                        .editor
+                        .get_buffer_mut(&id)
+                        .ok_or("restored buffer is unavailable")?;
+                    buffer.replace_lines(
+                        text.replace("\r\n", "\n")
+                            .split('\n')
+                            .map(str::to_owned)
+                            .collect(),
+                    );
+                    buffer.saved_hash = hash;
+                    buffer.dirty = false;
+                    buffer.undo_stack.clear();
+                    buffer.redo_stack.clear();
+                } else {
+                    for pane in &mut self.pane_states.panes {
+                        if pane.source_key == id {
+                            pane.source_key = String::new();
+                            pane.scene_id = None;
+                            pane.workspace = Workspace::Outline;
+                            pane.title = "Outline".into();
+                            pane.content.clear();
+                            pane.cursor = (0, 0);
+                            pane.scroll = 0;
+                            pane.editor_selection = None;
+                        }
+                    }
+                    #[cfg(test)]
+                    if self.editor.active_id() == id {
+                        self.editor.activate("manuscript-editor");
+                    }
+                    self.editor.remove_buffer(&id);
+                }
+            }
+            let session = self.session_path();
+            if session.exists() {
+                fs::remove_file(session)?;
+            }
+            self.refresh()?;
+            if let Some(id) = self.focused_registered_buffer_identity().map(str::to_owned) {
+                self.clamp_focused_editor_view_after_text_change(&id);
+            }
+            self.project_persistence_failed = false;
+            self.message = "Changes since the last explicit Save discarded".into();
+            Ok(())
+        })
+    }
     fn persist_challenge_draft(&self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(challenge) = &self.active_challenge else {
             return Ok(());
@@ -20862,7 +21571,9 @@ impl AppState {
                 top: 0,
                 selected: 0,
             });
-            self.message = "Main menu · arrows navigate · Enter selects · Esc closes".into();
+            if self.editor_preferences.contextual_help {
+                self.message = "Main menu · arrows navigate · Enter selects · Esc closes".into();
+            }
             self.record_tutorial_action("menu");
         }
     }
@@ -21426,10 +22137,12 @@ impl AppState {
             return;
         }
         self.menu = Some(MenuState { top, selected: 0 });
-        self.message = format!(
-            "{} menu · ↑/↓ choose · Enter runs · Left/Right changes menu · Esc closes",
-            MENU_CATEGORIES[top]
-        );
+        if self.editor_preferences.contextual_help {
+            self.message = format!(
+                "{} menu · ↑/↓ choose · Enter runs · Left/Right changes menu · Esc closes",
+                MENU_CATEGORIES[top]
+            );
+        }
     }
     fn menu_commands(&self) -> Vec<CommandSpec> {
         let Some(menu) = self.menu else {
@@ -21652,6 +22365,9 @@ impl AppState {
             | "window.list-buffers"
             | "window.next-buffer"
             | "window.previous-buffer"
+            | "buffer.new-scratch"
+            | "buffer.save"
+            | "buffer.save-as"
             | "window.close-buffer"
             | "window.close-buffer-and-pane"
                 if self.active_challenge.is_some() =>
@@ -21665,6 +22381,14 @@ impl AppState {
                     .is_none_or(|pane| pane.workspace != Workspace::Editor) =>
             {
                 return Some("Focus an editor buffer before closing a buffer");
+            }
+            "buffer.save" | "buffer.save-as"
+                if self
+                    .pane_states
+                    .get(self.pane_states.focused_id)
+                    .is_none_or(|pane| pane.workspace != Workspace::Editor) =>
+            {
+                return Some("Focus an editor buffer before saving a buffer");
             }
             "window.next-buffer" | "window.previous-buffer"
                 if self.editor.loaded_buffer_ids().len() < 2 =>
@@ -22551,89 +23275,7 @@ impl AppState {
                     }
                     if spec.id == "analysis.spellcheck" {
                         self.menu = None;
-                        let (title, language, scene_id, content_unit_id) = if let Some(scene) =
-                            self.focused_scene_id().or_else(|| self.active_scene())
-                        {
-                            let project = self.app.get_project()?;
-                            let scene = self.app.get_scene(scene)?.scene;
-                            (
-                                scene.title.clone(),
-                                scene.effective_language_code(&project).to_owned(),
-                                Some(scene.id),
-                                None,
-                            )
-                        } else if let Some(content_unit) = self.focused_content_unit_id() {
-                            let project = self.app.get_project()?;
-                            (
-                                self.app.get_content_unit(content_unit)?.title,
-                                project.language_code.clone(),
-                                None,
-                                Some(content_unit),
-                            )
-                        } else {
-                            return Err(
-                                "open a manuscript document before running Spell Check".into()
-                            );
-                        };
-                        let text = self
-                            .focused_registered_buffer()
-                            .ok_or("focused manuscript buffer is unavailable")?
-                            .lines()
-                            .join("\n");
-                        let aspell = std::env::var_os("WIDE_ASPELL")
-                            .map(std::path::PathBuf::from)
-                            .unwrap_or_else(|| "aspell".into());
-                        let allowed =
-                            load_project_spelling_dictionary(self.app.project_root(), &language)?;
-                        let findings = spellcheck_text_with_engine(
-                            &text,
-                            &title,
-                            &language,
-                            &allowed,
-                            aspell.to_string_lossy().as_ref(),
-                            story_document::SpellcheckEngine::Aspell,
-                        )?;
-                        let candidate_count = findings
-                            .as_ref()
-                            .map(|finding| finding.candidates.len())
-                            .unwrap_or_default();
-                        let occurrences = findings
-                            .as_ref()
-                            .map(|finding| spelling_occurrences(&text, &finding.candidates))
-                            .unwrap_or_default();
-                        let body = spelling_review_pane_text(&title, &language, &occurrences);
-                        self.open_temporary_activity_buffer(
-                            "review-language-tools",
-                            "spellcheck:current".into(),
-                            None,
-                            "Spell Check".into(),
-                            body,
-                        );
-                        if let Some(pane) = self.focused_registered_pane_mut() {
-                            pane.spelling = Some(SpellCheckReview {
-                                document_title: title.clone(),
-                                scene_id,
-                                content_unit_id,
-                                language,
-                                source_text: text,
-                                occurrences,
-                                selected: 0,
-                                jumped_to_source: false,
-                                suggestions: Vec::new(),
-                                selected_suggestion: 0,
-                                choosing_suggestion: false,
-                            });
-                        }
-                        self.focus_other_pane();
-                        self.message = format!(
-                            "Spell Check complete · {title} · {candidate_count} candidate word(s) · {} occurrence(s) · manuscript unchanged",
-                            self.focused_registered_pane()
-                                .and_then(|pane| pane.spelling.as_ref())
-                                .map(|review| review.occurrences.len())
-                                .unwrap_or_default()
-                        );
-                        self.record_recent_command(spec.id);
-                        return Ok(());
+                        return self.dispatch_registered_command_id(spec.id);
                     }
                     if spec.takes_arguments {
                         if spec.id == "analysis.thesaurus" {
@@ -22781,6 +23423,17 @@ impl AppState {
             "command-id",
             "dispatch_registered_command_id_with_args",
         );
+        if command_id == "analysis.spellcheck" {
+            let scope = match arguments.unwrap_or("current").trim() {
+                "" | "current" => UnicodeInspectionScope::CurrentDocument,
+                "branch" => UnicodeInspectionScope::SelectedBranch,
+                "manuscript" => UnicodeInspectionScope::EntireManuscript,
+                _ => return Err("Choose spelling scope: current, branch, or manuscript".into()),
+            };
+            self.start_spelling_review(scope)?;
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
         if command_id == "edit.preferences" && arguments.is_none() {
             self.open_editor_preferences_dialog();
             return Ok(());
@@ -22860,7 +23513,12 @@ impl AppState {
     fn start_scene_creation(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.mode = Some('N');
         self.prompt.clear();
-        self.message = if self.selected_card_chapter.is_some() {
+        self.message = if self.selected_card_chapter.is_some()
+            || (self.workspace == Workspace::Outline
+                && matches!(
+                    outline_rows(self).get(self.selected),
+                    Some(OutlineRow::Chapter { .. } | OutlineRow::Scene(_))
+                )) {
             "New scene in selected chapter · enter a title or Esc to cancel".into()
         } else {
             "New scene · enter a title · it will remain Unplaced until placed".into()
@@ -24539,7 +25197,10 @@ impl AppState {
             .loaded_buffer_ids()
             .into_iter()
             .filter_map(|id| {
-                let kind = if id.starts_with("scene:") {
+                let buffer = self.editor.get_buffer(&id)?;
+                let kind = if buffer.named_path.is_some() {
+                    "Document"
+                } else if id.starts_with("scene:") {
                     "Scene"
                 } else if id.starts_with("content-unit:") {
                     "Document"
@@ -24565,7 +25226,11 @@ impl AppState {
                     .panes
                     .iter()
                     .find(|pane| pane.source_key == id);
-                let title = if let Some(pane) = pane {
+                let title = if let Some(path) = buffer.named_path.as_deref() {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .map_or_else(|| "Named document".into(), str::to_owned)
+                } else if let Some(pane) = pane {
                     pane.title.clone()
                 } else if let Some(scene) = id
                     .strip_prefix("scene:")
@@ -24615,7 +25280,6 @@ impl AppState {
                         .unwrap_or("Loaded buffer")
                         .replace('-', " ")
                 };
-                let buffer = self.editor.get_buffer(&id)?;
                 Some(BufferChoice {
                     focused: self
                         .pane_states
@@ -24873,7 +25537,9 @@ impl AppState {
             CommandAction::OpenRecentProjects => self.open_recent_project_picker(),
             CommandAction::OpenMenuCategory(index) => self.open_menu_category(index),
             CommandAction::NewProject => {
-                if let Err(error) = self.start_file_browser(FileBrowserPurpose::NewProject) {
+                if let Err(error) =
+                    self.request_project_replacement_browser(FileBrowserPurpose::NewProject)
+                {
                     self.message = format!("Could not open the project browser: {error}");
                 }
             }
@@ -24903,8 +25569,8 @@ impl AppState {
                 }
             }
             CommandAction::ImportScrivenerNew => {
-                if let Err(error) =
-                    self.start_file_browser(FileBrowserPurpose::ImportScrivenerSource)
+                if let Err(error) = self
+                    .request_project_replacement_browser(FileBrowserPurpose::ImportScrivenerSource)
                 {
                     self.message = format!("Could not open the Scrivener browser: {error}");
                 }
@@ -25029,6 +25695,23 @@ impl AppState {
             CommandAction::WindowFocusNext(reverse) => self.focus_window_next(reverse)?,
             CommandAction::WindowClose => self.close_focused_window()?,
             CommandAction::WindowCloseBuffer(close_pane) => self.begin_close_buffer(close_pane)?,
+            CommandAction::NewScratchBuffer => {
+                let id = format!(
+                    "scratch-buffer:{}:{}",
+                    self.focused_pane_id(),
+                    uuid::Uuid::new_v4()
+                );
+                self.editor
+                    .seed_loaded_buffer(id.clone(), vec![String::new()]);
+                let choice = self
+                    .loaded_buffer_choices()
+                    .into_iter()
+                    .find(|choice| choice.id == id)
+                    .ok_or("new scratch buffer is unavailable")?;
+                self.switch_to_buffer(&choice)?;
+            }
+            CommandAction::SaveBuffer => self.save_buffer(false)?,
+            CommandAction::SaveBufferAs => self.save_buffer(true)?,
             CommandAction::WindowOnly => self.keep_only_focused_window()?,
             CommandAction::WriteSelectedChapter => self.write_selected_chapter()?,
             CommandAction::CreateSection => {
@@ -25096,25 +25779,7 @@ impl AppState {
                     }
                 } else {
                     let diagnostic_started = diagnostics::enabled().then(Instant::now);
-                    let result = diagnostics::observe(
-                        "explicit-save",
-                        || -> Result<(), Box<dyn std::error::Error>> {
-                            let (scene, content_unit) = self.focused_manuscript_document_ids();
-                            if self.focused_pane_is_scratch_buffer() {
-                                self.save()?;
-                            } else if scene.is_some()
-                                || content_unit.is_some()
-                                || self.focused_assembly_draft_id().is_some()
-                                || self.active_challenge.is_some()
-                            {
-                                self.save_all_dirty_buffers()?;
-                            } else {
-                                self.save_session()?;
-                                self.message = "Project changes are saved".into();
-                            }
-                            Ok(())
-                        },
-                    );
+                    let result = diagnostics::observe("explicit-save", || self.save_project());
                     if let Some(started) = diagnostic_started {
                         diagnostics::persistence(
                             "explicit-save",
@@ -25221,7 +25886,10 @@ impl AppState {
             self.mode = Some('c');
             self.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
             self.message = "Choose whether to keep the isolated challenge draft".into();
-        } else if self.editor.has_dirty_buffers() || self.temporary_project {
+        } else if self.project_has_unsaved_changes()
+            || self.editor.has_dirty_buffers()
+            || self.temporary_project
+        {
             self.quit_requested = false;
             self.mode = Some('q');
             self.prompt = if self.temporary_project {
@@ -25233,13 +25901,32 @@ impl AppState {
                 "This temporary project has no permanent location. Save Project opens the destination browser."
                     .into()
             } else {
-                "Autosaved manuscript changes remain saved; choose what to do with unsaved text."
+                "Choose whether to commit working changes or restore the last explicit Save. Recovery checkpoints do not change that baseline."
                     .into()
             };
         } else {
             self.quit_requested = true;
         }
     }
+    fn request_project_replacement_browser(
+        &mut self,
+        purpose: FileBrowserPurpose,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            return Err("finish the active writing challenge before changing projects".into());
+        }
+        if self.project_has_unsaved_changes()
+            || self.editor.has_dirty_buffers()
+            || (self.temporary_project && self.scratch_guard.is_none())
+        {
+            self.pending_project_browser = Some(purpose);
+            self.request_close_project()?;
+            self.prompt = "Save Current Project and Continue (s) · Discard Project Changes and Continue (d) · Cancel (Esc)".into();
+            return Ok(());
+        }
+        self.start_file_browser(purpose)
+    }
+
     fn request_close_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_challenge.is_some() {
             self.message =
@@ -25249,7 +25936,10 @@ impl AppState {
         self.menu = None;
         self.command_palette = None;
         self.help_panel = None;
-        if self.editor.has_dirty_buffers() || self.temporary_project {
+        if self.project_has_unsaved_changes()
+            || self.editor.has_dirty_buffers()
+            || self.temporary_project
+        {
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
                 "Save Project and Close (s) · Discard and Close (d) · Cancel (Esc)".into()
@@ -25259,7 +25949,7 @@ impl AppState {
             self.message = if self.temporary_project {
                 "This temporary project will be removed when closed unless you save a permanent copy.".into()
             } else {
-                "Autosaved manuscript changes remain saved; choose what to do with unsaved text."
+                "Choose whether to commit working changes or restore the last explicit Save. Recovery checkpoints do not change that baseline."
                     .into()
             };
             return Ok(());
@@ -25268,7 +25958,7 @@ impl AppState {
     }
 
     fn close_project_to_start_screen(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_buffers() {
+        if self.editor.has_dirty_manuscript_buffers() {
             return Err("save or discard the manuscript buffer before closing the project".into());
         }
         if self.active_challenge.is_some() {
@@ -25716,6 +26406,15 @@ impl AppState {
         &mut self,
         cmd: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if matches!(
+            cmd,
+            "spellcheck" | "spellcheck current" | "spellcheck branch" | "spellcheck manuscript"
+        ) {
+            return self.dispatch_registered_command_id_with_args(
+                "analysis.spellcheck",
+                cmd.strip_prefix("spellcheck ").or(Some("current")),
+            );
+        }
         if cmd == "window-layout-save" {
             if self.workspace != Workspace::Editor {
                 self.message = "Open a manuscript view before saving a window layout".into();
@@ -25864,7 +26563,7 @@ impl AppState {
             if path.is_empty() {
                 return Err("use open-project PROJECT_DIRECTORY".into());
             }
-            match self.switch_to_project(PathBuf::from(path), format!("Opened project: {path}")) {
+            match self.request_open_project(PathBuf::from(path)) {
                 Ok(()) => {}
                 Err(error) => self.message = format!("Could not open project '{path}': {error}"),
             }
@@ -33894,24 +34593,106 @@ impl AppState {
     fn update_editor_scroll_to_cursor_for_buffer(&mut self, buffer_id: &str) {
         let width = self.editor_viewport_width.max(1);
         let visible_height = self.editor_viewport_height.max(1);
-        let cursor = self.cursor;
         let current_scroll = self.scroll;
+        let render_markdown = self.renders_manuscript_markdown();
         let scroll = {
-            let lines = self
+            let (source, projection) = self
+                .editor
+                .render_data(buffer_id, render_markdown)
+                .expect("cursor visibility requires a loaded document buffer");
+            let buffer = self
                 .editor
                 .get_buffer(buffer_id)
                 .expect("cursor visibility requires a loaded document buffer");
-            let cursor_row = cursor.0.min(lines.len().saturating_sub(1));
+            let display = projection
+                .as_ref()
+                .map_or(source.as_ref(), |p| p.text.as_str());
+            let map = |offset, bias| {
+                projection.as_ref().map_or(offset, |p| {
+                    p.source_to_display(offset, bias).unwrap_or(p.text.len())
+                })
+            };
+            let (start, end) = self
+                .narrowed_passage
+                .filter(|(start, end)| {
+                    start <= end
+                        && *end <= source.len()
+                        && source.is_char_boundary(*start)
+                        && source.is_char_boundary(*end)
+                })
+                .map(|(start, end)| {
+                    (
+                        map(start, story_document::ProjectionBias::Before),
+                        map(end, story_document::ProjectionBias::After),
+                    )
+                })
+                .unwrap_or((0, display.len()));
+            let start = start.min(display.len());
+            let end = end.min(display.len()).max(start);
+            let text = &display[start..end];
+            let cursor_byte = map(
+                editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1),
+                story_document::ProjectionBias::After,
+            )
+            .saturating_sub(start)
+            .min(text.len());
+            let cursor = editor_position_from_byte(text, cursor_byte).unwrap_or((0, 0));
             let mut display_row = 0usize;
-            for line in lines.iter().take(cursor_row) {
-                let cells = 2usize.saturating_add(UnicodeWidthStr::width(line.as_str()));
-                display_row = display_row.saturating_add(cells.div_ceil(width).max(1));
+            let mut rows = text.split('\n').peekable();
+            for row in 0..=cursor.0 {
+                let Some(line) = rows.next() else {
+                    break;
+                };
+                let mut cells = 2usize;
+                let mut column = 0usize;
+                for grapheme in line.graphemes(true) {
+                    let count = if grapheme == "\t" {
+                        let tab = self.editor_preferences.indent_width.clamp(1, 8);
+                        tab - column % tab
+                    } else {
+                        UnicodeWidthStr::width(grapheme)
+                    };
+                    column += count;
+                    cells += count;
+                }
+                if self.editor_preferences.show_formatting_marks
+                    && formatting_line_marker(line, rows.peek().copied()).is_some()
+                {
+                    cells += 1;
+                }
+                if row == cursor.0 && cursor.1 >= grapheme_count(line) {
+                    cells += 1;
+                }
+                if cells < width {
+                    if row < cursor.0 {
+                        display_row += 1;
+                    }
+                    continue;
+                }
+                let with_next = rows
+                    .peek()
+                    .map(|next| format!("{line}\n{}", if next.is_empty() { "" } else { "x" }));
+                let measured = render_editor_lines(EditorRenderOptions {
+                    text: with_next.as_deref().unwrap_or(line),
+                    start: 0,
+                    projection: None,
+                    cursor: (0, cursor.1),
+                    selection: None,
+                    spelling: None,
+                    mentions: &[],
+                    preferences: &self.editor_preferences,
+                    focused: row == cursor.0,
+                    line_marker: row == cursor.0,
+                    scroll: 0,
+                });
+                let (height, caret_row) =
+                    editor_wrapped_line_metrics(&measured[0], width, row == cursor.0);
+                if row == cursor.0 {
+                    display_row = display_row.saturating_add(caret_row);
+                } else {
+                    display_row = display_row.saturating_add(height);
+                }
             }
-            let line = &lines[cursor_row];
-            let prefix: String = line.graphemes(true).take(cursor.1).collect();
-            let cursor_cells = 2usize.saturating_add(UnicodeWidthStr::width(prefix.as_str()));
-            display_row = display_row.saturating_add(cursor_cells / width);
-
             if display_row < current_scroll {
                 display_row
             } else if display_row >= current_scroll.saturating_add(visible_height) {
@@ -34305,11 +35086,21 @@ impl AppState {
             .expect("undo requires a loaded document buffer");
         let snapshot = EditorSnapshot {
             lines: buffer.lines().to_vec(),
-            pane_view: PaneEditCheckpoint {
-                owner_pane_id: self.pane_states.focused_id,
-                cursor: self.cursor,
-                selection: self.editor_selection,
-            },
+            pane_view: self
+                .pane_states
+                .get(self.pane_states.focused_id)
+                .filter(|pane| pane.source_key == buffer_id)
+                .or_else(|| {
+                    self.pane_states
+                        .panes
+                        .iter()
+                        .find(|pane| pane.source_key == buffer_id)
+                })
+                .map(|pane| PaneEditCheckpoint {
+                    owner_pane_id: pane.pane_id,
+                    cursor: pane.cursor,
+                    selection: pane.editor_selection,
+                }),
         };
         let buffer = self
             .editor
@@ -34394,11 +35185,11 @@ impl AppState {
                 .expect("undo buffer must remain loaded");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
-                pane_view: PaneEditCheckpoint {
+                pane_view: Some(PaneEditCheckpoint {
                     owner_pane_id: self.pane_states.focused_id,
                     cursor: self.cursor,
                     selection: self.editor_selection,
-                },
+                }),
             };
             let buffer = self
                 .editor
@@ -34407,9 +35198,11 @@ impl AppState {
             buffer.redo_stack.push(snapshot);
             buffer.replace_lines(previous.lines);
             buffer.dirty = true;
-            if previous.pane_view.owner_pane_id == self.pane_states.focused_id {
-                self.cursor = previous.pane_view.cursor;
-                self.editor_selection = previous.pane_view.selection;
+            if let Some(view) = previous.pane_view
+                && view.owner_pane_id == self.pane_states.focused_id
+            {
+                self.cursor = view.cursor;
+                self.editor_selection = view.selection;
             }
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
@@ -34441,11 +35234,11 @@ impl AppState {
                 .expect("redo buffer must remain loaded");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
-                pane_view: PaneEditCheckpoint {
+                pane_view: Some(PaneEditCheckpoint {
                     owner_pane_id: self.pane_states.focused_id,
                     cursor: self.cursor,
                     selection: self.editor_selection,
-                },
+                }),
             };
             let buffer = self
                 .editor
@@ -34454,9 +35247,11 @@ impl AppState {
             buffer.undo_stack.push(snapshot);
             buffer.replace_lines(next.lines);
             buffer.dirty = true;
-            if next.pane_view.owner_pane_id == self.pane_states.focused_id {
-                self.cursor = next.pane_view.cursor;
-                self.editor_selection = next.pane_view.selection;
+            if let Some(view) = next.pane_view
+                && view.owner_pane_id == self.pane_states.focused_id
+            {
+                self.cursor = view.cursor;
+                self.editor_selection = view.selection;
             }
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
@@ -34758,7 +35553,17 @@ impl Drop for RawModeGuard {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> std::process::ExitCode {
+    match run_with_diagnostics() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("WIDE: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_with_diagnostics() -> Result<(), Box<dyn std::error::Error>> {
     let debug = env::args()
         .any(|argument| matches!(argument.as_str(), "--debug" | "--diagnose-input"))
         || env::var_os("WIDE_PANE_NAV_DIAGNOSTIC_LOG").is_some();
@@ -35168,6 +35973,8 @@ fn run(
     let mut session_save_deadline: Option<Instant> = None;
     let mut session_save_max_deadline: Option<Instant> = None;
     let mut diagnostic_iteration = diagnostics::enabled().then(Instant::now);
+    let mut pending_terminal_event = None;
+    let mut needs_redraw = true;
     let render_trace_path = env::var_os("WIDE_RENDER_TRACE").map(PathBuf::from);
     let mut pending_key_render: Option<(Instant, Duration, String)> = None;
     let mut key_render_samples = Vec::new();
@@ -35175,6 +35982,7 @@ fn run(
     let mut auto_snapshot_check = Instant::now();
     let mut mouse_capture_enabled = false;
     loop {
+        let initial_message = s.message.clone();
         if let Some(previous) = diagnostic_iteration.as_mut() {
             diagnostics::loop_delay(previous.elapsed());
             *previous = Instant::now();
@@ -35208,8 +36016,10 @@ fn run(
         diagnostics::refresh(s);
         let diagnostic_render = diagnostics::enabled().then(Instant::now);
         let render_started = render_trace_path.as_ref().map(|_| Instant::now());
-        t.draw(|f| draw(f, s))?;
-        if let Some(started) = diagnostic_render {
+        if needs_redraw {
+            t.draw(|f| draw(f, s))?;
+        }
+        if needs_redraw && let Some(started) = diagnostic_render {
             diagnostics::rendered(started.elapsed());
         }
         if let (Some((input_started, handler_time, event)), Some(render_started)) =
@@ -35222,8 +36032,11 @@ fn run(
                 "draw_us": render_started.elapsed().as_micros(),
             }));
         }
-        if event::poll(Duration::from_millis(200))? {
-            let terminal_event = event::read()?;
+        let (terminal_event, coalesced, queue_ready) =
+            event_queue::next(&mut pending_terminal_event)?;
+        diagnostics::queue_pressure(coalesced, queue_ready);
+        needs_redraw = terminal_event.is_some() || coalesced == 0;
+        if let Some(terminal_event) = terminal_event {
             match terminal_event {
                 Event::Key(k) => {
                     diagnostics::key(s, k);
@@ -35349,6 +36162,8 @@ fn run(
         s.tick_challenge()?;
         if autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             autosave_deadline = None;
+            let previous_persistence_failure = s.project_persistence_failed;
+            let previous_message = std::mem::take(&mut s.message);
             let save_started = render_trace_path.as_ref().map(|_| Instant::now());
             let diagnostic_save = diagnostics::enabled().then(Instant::now);
             let save_result = diagnostics::observe("autosave", || s.save_all_dirty_buffers());
@@ -35378,7 +36193,14 @@ fn run(
                 );
             } else {
                 autosave_max_deadline = None;
-                s.message = "Autosaved".into();
+                s.message = if previous_message.is_empty()
+                    || previous_message == initial_message
+                    || previous_persistence_failure
+                {
+                    "Autosaved".into()
+                } else {
+                    previous_message
+                };
                 let session_started = render_trace_path.as_ref().map(|_| Instant::now());
                 let diagnostic_save = diagnostics::enabled().then(Instant::now);
                 let session_result = s.save_session();
@@ -35417,11 +36239,12 @@ fn run(
             }
         }
     }
+    diagnostics::lifecycle("shutdown_initiated", "ok");
     if s.active_challenge.is_some() {
         s.finish_active_challenge("quit")?;
     }
     let session_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
-    s.save_session()?;
+    diagnostics::observe("shutdown-session-checkpoint", || s.save_session())?;
     if let Some(started) = session_exit_started {
         persistence_samples.push(serde_json::json!({
             "operation": "exit_session",
@@ -35429,7 +36252,9 @@ fn run(
         }));
     }
     let snapshot_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
-    s.app.git_auto_snapshot_on_exit()?;
+    diagnostics::observe("shutdown-git-snapshot", || {
+        s.app.git_auto_snapshot_on_exit()
+    })?;
     if let Some(started) = snapshot_exit_started {
         persistence_samples.push(serde_json::json!({
             "operation": "exit_snapshot",
@@ -35445,6 +36270,7 @@ fn run(
             }))?,
         )?;
     }
+    diagnostics::lifecycle("shutdown_authoring_completed", "ok");
     Ok(())
 }
 fn write_board_svg_export(
@@ -36459,7 +37285,7 @@ fn tutorial_key_matches_command(state: &AppState, command_id: &str, key: KeyEven
         effective_command_shortcuts(state, command)
             .iter()
             .any(|shortcut| {
-                parse_shortcut(shortcut).is_ok_and(|event| {
+                parse_effective_shortcut(shortcut).is_ok_and(|event| {
                     same_keycode(event.code, key.code) && event.modifiers == key.modifiers
                 })
             })
@@ -36825,6 +37651,54 @@ struct EditorRenderOptions<'a> {
     scroll: usize,
 }
 
+// Measure with the same word wrapper as the visible Paragraph, including
+// expanded tabs, wide graphemes, and the end-of-line caret cell.
+fn editor_wrapped_line_metrics(line: &Line<'_>, width: usize, caret: bool) -> (usize, usize) {
+    let width = width.clamp(1, u16::MAX as usize);
+    let cells: usize = line
+        .spans
+        .iter()
+        .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+        .sum();
+    if cells < width {
+        return (1, 0);
+    }
+    let height = (cells / (width / 2).max(1) + 3).min(u16::MAX as usize);
+    let page_height = height.min((1_000_000 / width).max(1));
+    let mut marked = line.clone();
+    for span in &mut marked.spans {
+        span.style = span.style.bg(Color::Magenta);
+    }
+    let mut last = 0;
+    let mut caret_row = 0;
+    for offset in (0..height).step_by(page_height) {
+        let rows = page_height.min(height - offset);
+        let area = Rect::new(0, 0, width as u16, rows as u16);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        ratatui::widgets::Widget::render(
+            Paragraph::new(marked.clone())
+                .wrap(Wrap { trim: false })
+                .scroll((offset as u16, 0)),
+            area,
+            &mut buffer,
+        );
+        let mut found = false;
+        for (index, cell) in buffer.content().iter().enumerate() {
+            if cell.bg == Color::Magenta {
+                found = true;
+                last = offset + index / width;
+                if caret && cell.modifier.contains(Modifier::REVERSED) {
+                    caret_row = last;
+                }
+            }
+        }
+        if !found {
+            break;
+        }
+    }
+    (last + 1, caret_row)
+}
+
 fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
     let lines = options.text.split('\n').collect::<Vec<_>>();
     let graphemes = options.projection.map(|p| p.graphemes.as_slice());
@@ -36891,7 +37765,7 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
                 let width = options.preferences.indent_width.clamp(1, 8);
                 width - display_column % width
             });
-            let shown = if let Some(cells) = tab_cells {
+            let mut shown = if let Some(cells) = tab_cells {
                 if options.preferences.show_formatting_marks {
                     format!("→{}", " ".repeat(cells.saturating_sub(1)))
                 } else {
@@ -36900,14 +37774,23 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
             } else {
                 grapheme.to_owned()
             };
+            if options.focused
+                && row == options.cursor.0
+                && col == options.cursor.1
+                && shown.starts_with(' ')
+            {
+                shown.replace_range(..1, "\u{a0}");
+            }
             push_coalesced_editor_span(&mut spans, &shown, style);
             display_column += tab_cells.unwrap_or_else(|| UnicodeWidthStr::width(grapheme));
             offset += grapheme.len();
         }
         if options.focused && row == options.cursor.0 && options.cursor.1 >= grapheme_count(line) {
+            // A breaking space can be discarded at a word-wrap boundary,
+            // taking the caret with it. This blank is display-only.
             push_coalesced_editor_span(
                 &mut spans,
-                " ",
+                "\u{a0}",
                 Style::default().add_modifier(Modifier::REVERSED),
             );
         }
@@ -36999,7 +37882,7 @@ fn inactive_editor_render_lines(
         preferences,
         focused: false,
         line_marker: true,
-        scroll: pane.scroll,
+        scroll: 0,
     }))
 }
 
@@ -37129,6 +38012,17 @@ fn draw_manual_pane_layout(
         f.render_widget(
             Paragraph::new(content)
                 .wrap(Wrap { trim: false })
+                .scroll((
+                    if pane_workspace == Workspace::Editor
+                        && !pane.source_key.starts_with("external-text:")
+                        && state.editor.get_buffer(&pane.source_key).is_some()
+                    {
+                        pane.scroll.min(u16::MAX as usize) as u16
+                    } else {
+                        0
+                    },
+                    0,
+                ))
                 .block(block),
             area,
         );
@@ -37213,14 +38107,24 @@ fn draw_inactive_workspace_panes(
                 .map(Line::from)
                 .collect::<Vec<_>>(),
         };
-        let pane = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
-            Block::default()
-                .title(truncate_display_cells(
-                    &format!("Pane {number} · {} · {title}", workspace.title()),
-                    pane_area.width.saturating_sub(4) as usize,
-                ))
-                .borders(Borders::ALL),
-        );
+        let visual_scroll = pane_state
+            .filter(|pane| {
+                pane.workspace == Workspace::Editor
+                    && !pane.source_key.starts_with("external-text:")
+                    && state.editor.get_buffer(&pane.source_key).is_some()
+            })
+            .map_or(0, |pane| pane.scroll.min(u16::MAX as usize) as u16);
+        let pane = Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((visual_scroll, 0))
+            .block(
+                Block::default()
+                    .title(truncate_display_cells(
+                        &format!("Pane {number} · {} · {title}", workspace.title()),
+                        pane_area.width.saturating_sub(4) as usize,
+                    ))
+                    .borders(Borders::ALL),
+            );
         f.render_widget(pane, pane_area);
     }
 }
@@ -37474,6 +38378,23 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     text.split('\n')
                         .enumerate()
                         .map(|(row, line)| {
+                            if let Some(review) = pane.spelling.as_ref()
+                                && row == review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
+                                && let Some(occurrence) = review.occurrences.get(review.selected)
+                            {
+                                let context = review
+                                    .source_text
+                                    .lines()
+                                    .nth(occurrence.line - 1)
+                                    .unwrap_or("");
+                                return Line::from(vec![
+                                    Span::styled(
+                                        format!("▸ {line}"),
+                                        Style::default().fg(Color::Black).bg(Color::Yellow),
+                                    ),
+                                    Span::raw(format!(" · not in dictionary · {context}")),
+                                ]);
+                            }
                             let prefix = if row == main_cursor.0 { "> " } else { "  " };
                             let mut spans = vec![Span::raw(prefix)];
                             for (column, grapheme) in line.graphemes(true).enumerate() {
@@ -38481,7 +39402,21 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 pane_hint
             };
-            let status = if s.window_prefix_active {
+            let status = if !s.editor_preferences.contextual_help
+                && !s.window_prefix_active
+                && tutorial_footer_status(s).is_none()
+            {
+                format!(
+                    " Active:{focus} · {}",
+                    if s.focused_pane_buffer_is_dirty() {
+                        "unsaved"
+                    } else if s.temporary_project {
+                        "temporary"
+                    } else {
+                        "saved"
+                    }
+                )
+            } else if s.window_prefix_active {
                 r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
@@ -38609,9 +39544,28 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             }
         };
         if s.mode.is_none() && s.workspace != Workspace::Editor {
+            let footer = if !s.editor_preferences.contextual_help
+                && !s.window_prefix_active
+                && tutorial_footer_status(s).is_none()
+                && s.scrivener_import.is_none()
+            {
+                format!(
+                    " {} · {}",
+                    s.message,
+                    if s.focused_pane_buffer_is_dirty() {
+                        "unsaved"
+                    } else if s.temporary_project {
+                        "temporary"
+                    } else {
+                        "saved"
+                    }
+                )
+            } else {
+                _footer
+            };
             f.render_widget(
                 Paragraph::new(truncate_display_cells(
-                    &_footer,
+                    &footer,
                     rows[2].width.saturating_sub(2) as usize,
                 ))
                 .block(Block::default().borders(Borders::TOP)),
@@ -38635,12 +39589,13 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .unwrap_or_else(|_| "Book".into());
                 format!("{book} > {}", destination_title(s.workspace))
             };
-            let save_state = if s.message.starts_with("Save conflict/error:")
+            let save_state = if s.project_persistence_failed
+                || s.message.starts_with("Save conflict/error:")
                 || s.message.starts_with("Autosave failed")
                 || s.message.starts_with("Autosave could not save")
             {
                 ("[SAVE FAILED]", Color::Red)
-            } else if s.focused_pane_buffer_is_dirty() {
+            } else if s.project_has_unsaved_changes() || s.focused_pane_buffer_is_dirty() {
                 ("[UNSAVED]", Color::Yellow)
             } else if s.temporary_project {
                 ("[TEMPORARY]", Color::Yellow)
@@ -38726,7 +39681,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
-                    "Spell {} · Enter jump · S sugg · C fix · I ignore once · D add word · Esc",
+                    "Spell {} · I ignore once · B scope · N/P doc · S sugg · C fix · R replace · A all · D add",
                     review.occurrences.len(),
                 )
             } else if !s.pane_states.focused_is_root()
@@ -38763,6 +39718,15 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     menu_hint,
                     effective_shortcut_label(s, "help.context", "Help menu")
                 )
+            };
+            let actions = if !s.editor_preferences.contextual_help
+                && !s.window_prefix_active
+                && tutorial_footer_status(s).is_none()
+                && s.scrivener_import.is_none()
+            {
+                s.message.clone()
+            } else {
+                actions
             };
             f.render_widget(
                 Paragraph::new(truncate_display_cells(
@@ -39283,7 +40247,7 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(74);
-    let height = 14.min(area.height.saturating_sub(2));
+    let height = 15.min(area.height.saturating_sub(2));
     if width < 36 || height < 8 {
         return;
     }
@@ -39336,6 +40300,10 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
         ),
         format!("Time format: {}", p.time_format),
         format!("Time zone: {}", p.time_zone),
+        format!(
+            "Contextual help: {}",
+            if p.contextual_help { "On" } else { "Off" }
+        ),
     ];
     let mut lines = values
         .into_iter()
@@ -39384,7 +40352,11 @@ fn draw_spelling_suggestions_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     );
     f.render_widget(Clear, popup);
     let block = Block::default()
-        .title(" Spelling Suggestions ")
+        .title(if review.choosing_scope {
+            " Spelling Scope "
+        } else {
+            " Spelling Suggestions "
+        })
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
@@ -40280,7 +41252,7 @@ fn spelling_occurrences(
 
 fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
     if occurrences.is_empty() {
-        return "No spelling candidates found. The manuscript is unchanged.".into();
+        return "No spelling candidates found or remaining in this review.".into();
     }
     occurrences
         .iter()
@@ -41851,9 +42823,15 @@ fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     } else {
         Some(menu.selected.min(entries.len() - 1))
     };
-    let selected_reason = entries
-        .get(menu.selected.min(entries.len().saturating_sub(1)))
-        .and_then(|command| s.command_disabled_reason(*command));
+    let selected_reason = s
+        .editor_preferences
+        .contextual_help
+        .then(|| {
+            entries
+                .get(menu.selected.min(entries.len().saturating_sub(1)))
+                .and_then(|command| s.command_disabled_reason(*command))
+        })
+        .flatten();
     let (command_list_area, description_area) = if selected_reason.is_some() && inner.height >= 6 {
         let split = Layout::default()
             .direction(Direction::Vertical)
@@ -41866,10 +42844,14 @@ fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     f.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
-            .highlight_style(Style::default().bg(Color::Blue).fg(Color::White))
+            .highlight_style(Style::default().bg(Color::Blue))
             .block(
                 Block::default()
-                    .title("↑/↓ choose · Enter run · Left/Right menu · Esc close")
+                    .title(if s.editor_preferences.contextual_help {
+                        "↑/↓ choose · Enter run · Left/Right menu · Esc close"
+                    } else {
+                        ""
+                    })
                     .borders(Borders::NONE),
             ),
         command_list_area,
@@ -42111,8 +43093,11 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                 } else {
                     format!(" · {}", shortcut.join(", "))
                 };
-                let availability =
-                    disabled.map_or(String::new(), |reason| format!(" · unavailable: {reason}"));
+                let availability = if s.editor_preferences.contextual_help {
+                    disabled.map_or(String::new(), |reason| format!(" · unavailable: {reason}"))
+                } else {
+                    String::new()
+                };
                 ListItem::new(format!("{}{}{}", command.label, shortcut, availability)).style(
                     if disabled.is_some() {
                         Style::default().fg(Color::DarkGray)
@@ -42140,10 +43125,14 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                     .to_owned()
             },
             |command| {
-                s.command_disabled_reason(*command)
-                    .map_or(command.description.to_owned(), |reason| {
-                        format!("Unavailable: {reason} · {}", command.description)
-                    })
+                if s.editor_preferences.contextual_help {
+                    s.command_disabled_reason(*command)
+                        .map_or(command.description.to_owned(), |reason| {
+                            format!("Unavailable: {reason} · {}", command.description)
+                        })
+                } else {
+                    String::new()
+                }
             },
         );
     f.render_widget(
@@ -42976,6 +43965,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             "New Project · choose book type and title; WIDE manages temporary storage"
         }
         FileBrowserPurpose::SaveProjectAs => "Save Project As · create an independent project copy",
+        FileBrowserPurpose::SaveBufferAs => "Save Buffer As · choose a destination",
         FileBrowserPurpose::BackupProjectArchive => "Back Up Project · choose archive destination",
         FileBrowserPurpose::OpenProject => "Open Project · choose a Writer's IDE project folder",
         FileBrowserPurpose::OpenTextFile => "Open Text File · read-only reference",
@@ -44299,6 +45289,10 @@ fn load_proposal_review_rows(app: &WriterApp) -> Result<Vec<String>, Box<dyn std
 }
 
 fn outline_rows(s: &AppState) -> Vec<OutlineRow> {
+    outline_cache::rows(s, || outline_rows_uncached(s))
+}
+
+fn outline_rows_uncached(s: &AppState) -> Vec<OutlineRow> {
     if s.removed_structural_nodes_list {
         return s
             .app
@@ -44488,8 +45482,24 @@ fn selected_card_collection_is_included(s: &AppState) -> bool {
 }
 
 fn outline_workspace_items(s: &AppState) -> Vec<String> {
+    outline_cache::items(s, || outline_workspace_items_uncached(s))
+}
+
+fn outline_workspace_items_uncached(s: &AppState) -> Vec<String> {
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
     let content_units = s.app.list_content_units(false).unwrap_or_default();
+    let placements = s
+        .app
+        .list_scene_placements(false)
+        .unwrap_or_default()
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let excluded_scenes = s
+        .app
+        .list_excluded_scene_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .collect::<BTreeSet<_>>();
     outline_rows(s)
         .into_iter()
         .map(|row| match row {
@@ -44501,7 +45511,7 @@ fn outline_workspace_items(s: &AppState) -> Vec<String> {
                 let excluded = content_units.iter().any(|unit| {
                     unit.kind == story_core::ContentUnitKind::SectionBody
                         && unit.parent_id == Some(id)
-                        && !s.app.content_unit_is_included(unit.id).unwrap_or(true)
+                        && !unit.included
                 });
                 format!(
                     "{} {}{}",
@@ -44519,11 +45529,7 @@ fn outline_workspace_items(s: &AppState) -> Vec<String> {
                 let mut words = s
                     .scenes
                     .iter()
-                    .filter(|(scene, ..)| {
-                        s.app
-                            .get_scene(*scene)
-                            .is_ok_and(|record| record.chapter_id == Some(id))
-                    })
+                    .filter(|(scene, ..)| placements.get(scene) == Some(&Some(id)))
                     .map(|scene| u64::from(scene.3))
                     .sum::<u64>();
                 words += content_units
@@ -44537,7 +45543,7 @@ fn outline_workspace_items(s: &AppState) -> Vec<String> {
                 let excluded = content_units.iter().any(|unit| {
                     unit.kind == story_core::ContentUnitKind::ChapterBody
                         && unit.parent_id == Some(id)
-                        && !s.app.content_unit_is_included(unit.id).unwrap_or(true)
+                        && !unit.included
                 });
                 format!(
                     "  {} {}{} · {} scene(s) · {words} words",
@@ -44550,15 +45556,13 @@ fn outline_workspace_items(s: &AppState) -> Vec<String> {
             OutlineRow::Scene(id) => s.scenes.iter().find(|scene| scene.0 == id).map_or_else(
                 || format!("  <missing scene {id}>"),
                 |scene| {
-                    let excluded = !s.app.scene_is_included(id).unwrap_or(true);
+                    let excluded = excluded_scenes.contains(&id);
                     let exclusion = if excluded { " [excluded]" } else { "" };
-                    let placement = s
-                        .app
-                        .get_scene(id)
-                        .ok()
-                        .filter(|record| record.chapter_id.is_none())
-                        .map(|_| " · Unplaced")
-                        .unwrap_or_default();
+                    let placement = if placements.get(&id) == Some(&None) {
+                        " · Unplaced"
+                    } else {
+                        ""
+                    };
                     format!(
                         "  {}{}{exclusion}   {}   {} words{placement}",
                         if s.selected_scenes.contains(&id) {
@@ -44572,19 +45576,21 @@ fn outline_workspace_items(s: &AppState) -> Vec<String> {
                     )
                 },
             ),
-            OutlineRow::ContentUnit(id) => s.app.get_content_unit(id).map_or_else(
-                |_| format!("  <missing content unit {id}>"),
-                |unit| {
-                    format!(
-                        "  {}{}{} · {} · {} words",
-                        if unit.archived { "Removed · " } else { "" },
-                        unit.title,
-                        if unit.included { "" } else { " [excluded]" },
-                        unit.kind.as_str(),
-                        unit.actual_words
-                    )
-                },
-            ),
+            OutlineRow::ContentUnit(id) => {
+                content_units.iter().find(|unit| unit.id == id).map_or_else(
+                    || format!("  <missing content unit {id}>"),
+                    |unit| {
+                        format!(
+                            "  {}{}{} · {} · {} words",
+                            if unit.archived { "Removed · " } else { "" },
+                            unit.title,
+                            if unit.included { "" } else { " [excluded]" },
+                            unit.kind.as_str(),
+                            unit.actual_words
+                        )
+                    },
+                )
+            }
         })
         .collect()
 }
@@ -48241,7 +49247,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Esc => {
                     s.mode = None;
                     s.prompt.clear();
-                    if s.pending_project_open.take().is_some() {
+                    if s.pending_project_browser.take().is_some() {
+                        s.message =
+                            "Project change cancelled · current working state retained".into();
+                    } else if s.pending_project_open.take().is_some() {
                         s.message =
                             "Open Project cancelled · your current project remains open".into();
                     } else {
@@ -48256,11 +49265,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.message = format!("Project remains open; it was not saved: {error}");
                         }
                     } else {
-                        match s.save_all_dirty_buffers() {
-                            Ok(()) if !s.editor.has_dirty_buffers() => {
+                        match s.save_project() {
+                            Ok(()) if !s.editor.has_dirty_manuscript_buffers() => {
                                 s.mode = None;
                                 s.prompt.clear();
-                                if let Some(target) = s.pending_project_open.take() {
+                                if let Some(purpose) = s.pending_project_browser.take() {
+                                    s.start_file_browser(purpose)?;
+                                } else if let Some(target) = s.pending_project_open.take() {
                                     if let Err(error) = s.switch_to_project(
                                         target.clone(),
                                         format!(
@@ -48288,10 +49299,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('d' | 'D') => {
-                    s.editor.discard_dirty_buffers();
+                    if let Err(error) = s.discard_project_changes() {
+                        s.message = format!(
+                            "Discard stopped; the project remains open. Resolve the reported conflict or recovery error before retrying: {error}"
+                        );
+                        return Ok(false);
+                    }
                     s.mode = None;
                     s.prompt.clear();
-                    if let Some(target) = s.pending_project_open.take() {
+                    if let Some(purpose) = s.pending_project_browser.take() {
+                        s.start_file_browser(purpose)?;
+                    } else if let Some(target) = s.pending_project_open.take() {
                         if let Err(error) = s.close_project_to_start_screen() {
                             s.message = format!(
                                 "Current project was not closed; selected project remains unopened: {error}"
@@ -48763,13 +49781,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .get(s.pane_states.focused_id)
                         .map(|pane| pane.source_key.clone())
                         .ok_or("the focused pane is no longer registered")?;
-                    if !buffer_id.starts_with("scene:") && !buffer_id.starts_with("content-unit:") {
-                        s.message = "This buffer cannot be saved as a manuscript document here. Save it through its own workflow, or explicitly discard it.".into();
-                        return Ok(false);
-                    }
-                    if let Err(error) = s.save() {
+                    if let Err(error) = s.save_buffer(false) {
                         s.message =
                             format!("Buffer remains open and unsaved; save failed: {error}");
+                        return Ok(false);
+                    }
+                    if let Some(browser) = s.file_browser.as_mut() {
+                        browser.close_buffer_after_save = Some(close_pane);
                         return Ok(false);
                     }
                     if s.editor
@@ -48804,7 +49822,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         }
                         return Ok(false);
                     }
-                    if let Err(error) = s.save_all_dirty_buffers() {
+                    if let Err(error) = s.save_project() {
                         s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
                             "Save failed: your changes were not saved, the on-disk manuscript was not replaced, and your in-memory text is still unsaved: {error}. Review the versions, save a separate recovery copy, retry, discard and quit, or return to editing. {}",
@@ -48812,7 +49830,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         );
                         return Ok(false);
                     }
-                    if s.editor.has_dirty_buffers() {
+                    if s.editor.has_dirty_manuscript_buffers() {
                         let reason = s.message.clone();
                         s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
@@ -48825,7 +49843,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(true);
                 }
                 KeyCode::Char('d' | 'D') => {
-                    s.editor.discard_dirty_buffers();
+                    if let Err(error) = s.discard_project_changes() {
+                        s.message = format!(
+                            "Discard stopped; the project remains open. Resolve the reported conflict or recovery error before retrying: {error}"
+                        );
+                        return Ok(false);
+                    }
                     if let Err(error) = mark_staged_project_for_discard(s.app.project_root()) {
                         s.message = format!(
                             "Temporary project was not discarded; it remains available for recovery: {error}"
@@ -48842,9 +49865,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     s.mode = None;
-                    s.message =
-                        "Quit without saving; the existing on-disk manuscript was left unchanged"
-                            .into();
+                    s.message = "Project changes discarded; restored the last explicit Save".into();
                     return Ok(true);
                 }
                 KeyCode::Char('r' | 'R') => {
@@ -48893,6 +49914,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Char('s') | KeyCode::Char('S') => {
                     s.persist_challenge_draft()?;
                     s.finish_active_challenge("quit")?;
+                    s.mode = Some('q');
+                    if s.temporary_project {
+                        s.quit_after_project_save = true;
+                        s.start_save_project_as()?;
+                        return Ok(false);
+                    }
+                    s.save_project()?;
                     return Ok(true);
                 }
                 KeyCode::Char('d') | KeyCode::Char('D') => {
@@ -48910,6 +49938,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     if path.exists() {
                         fs::remove_file(path)?;
                     }
+                    s.mode = Some('q');
+                    s.discard_project_changes()?;
                     return Ok(true);
                 }
                 _ => {}
@@ -49018,28 +50048,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         .find(|(event, _)| same_keycode(event.code, k.code) && event.modifiers == k.modifiers)
     {
         if let Some(command) = command_by_id(id) {
-            if let Some(reason) = s.command_disabled_reason(command) {
-                s.message = reason.into();
-            } else if command.takes_arguments {
-                s.prompt_for_registered_command(command)?;
-            } else if command.action == CommandAction::LegacyPalette {
-                s.dispatch_registered_with_args(command.action, command.palette_prefix)?;
-            } else {
-                s.dispatch_registered(command.action)?;
-            }
+            dispatch_key_command(s, command)?;
         }
         return Ok(false);
     }
     if let Some(command) = command_for_effective_shortcut(s, k) {
-        if let Some(reason) = s.command_disabled_reason(command) {
-            s.message = format!("{} unavailable: {reason}", command.label);
-        } else if command.takes_arguments {
-            s.prompt_for_registered_command(command)?;
-        } else if command.action == CommandAction::LegacyPalette {
-            s.dispatch_registered_with_args(command.action, command.palette_prefix)?;
-        } else {
-            s.dispatch_registered(command.action)?;
-        }
+        dispatch_key_command(s, command)?;
         return Ok(false);
     }
     if s.workspace == Workspace::Editor && k.code == KeyCode::F(3) {
@@ -49230,6 +50244,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.workspace == Workspace::Editor
         && s.focused_registered_pane()
             .is_some_and(|pane| pane.spelling.is_some())
+        && !k
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
     {
         let choosing_suggestion = s
             .focused_registered_pane()
@@ -49243,6 +50260,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .and_then(|pane| pane.spelling.as_mut())
                     {
                         review.choosing_suggestion = false;
+                        review.choosing_scope = false;
                     }
                     s.message = "Spelling correction cancelled · manuscript unchanged".into();
                 }
@@ -49261,6 +50279,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Enter => {
+                    let scope = s
+                        .focused_registered_pane()
+                        .and_then(|pane| pane.spelling.as_ref())
+                        .filter(|review| review.choosing_scope)
+                        .map(|review| match review.selected_suggestion {
+                            1 => UnicodeInspectionScope::SelectedBranch,
+                            2 => UnicodeInspectionScope::EntireManuscript,
+                            _ => UnicodeInspectionScope::CurrentDocument,
+                        });
+                    if let Some(scope) = scope {
+                        if let Err(error) = s.start_spelling_review(scope) {
+                            let notice = format!("Could not check spelling: {error}");
+                            s.set_spelling_review_notice(&notice);
+                            s.message = notice;
+                        }
+                        return Ok(false);
+                    }
                     let replacement = s
                         .focused_registered_pane()
                         .and_then(|pane| pane.spelling.as_ref())
@@ -49281,6 +50316,55 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         match k.code {
+            KeyCode::Char('b' | 'B')
+                if !k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if let Some(review) = s
+                    .focused_registered_pane_mut()
+                    .and_then(|pane| pane.spelling.as_mut())
+                {
+                    review.suggestions = vec![
+                        "Current document".into(),
+                        "Selected branch".into(),
+                        "Entire manuscript".into(),
+                    ];
+                    review.selected_suggestion = 0;
+                    review.choosing_scope = true;
+                    review.choosing_suggestion = true;
+                }
+                return Ok(false);
+            }
+            KeyCode::Char('n' | 'N' | 'p' | 'P')
+                if !k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                s.select_spelling_document(matches!(k.code, KeyCode::Char('n' | 'N')));
+                return Ok(false);
+            }
+            KeyCode::Esc => {
+                let origin_workspace = s
+                    .focused_registered_pane()
+                    .and_then(|pane| pane.spelling.as_ref())
+                    .map(|review| review.origin_workspace);
+                let target = s
+                    .focused_registered_pane()
+                    .and_then(|pane| pane.spelling.as_ref())
+                    .and_then(|review| s.pane_states.get(review.origin_pane_id))
+                    .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+                if let Some(target) = target {
+                    if !s.focus_manual_pane(target) {
+                        s.message = "The originating manuscript pane is no longer available".into();
+                    } else if let Some(workspace) = origin_workspace {
+                        s.switch(workspace);
+                    }
+                } else {
+                    s.message = "The originating manuscript pane is no longer available".into();
+                }
+                return Ok(false);
+            }
             KeyCode::Up | KeyCode::Down => {
                 s.select_spelling_occurrence(k.code == KeyCode::Down);
                 let selected = s
@@ -49327,6 +50411,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .unwrap_or_default();
                     s.message = format!(
                         "Spelling occurrence ignored for this review · {remaining} remaining · manuscript unchanged"
+                    );
+                    let notice = s.message.clone();
+                    s.set_spelling_review_notice(&notice);
+                } else {
+                    s.message = "No spelling occurrence to ignore · manuscript unchanged".into();
+                }
+                return Ok(false);
+            }
+            KeyCode::Char('a' | 'A')
+                if !k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if s.ignore_all_selected_spelling_occurrences() {
+                    s.message = "Matching spelling occurrences ignored for this review · manuscript unchanged".into();
+                    s.set_spelling_review_notice(
+                        "Ignored all matching occurrences for this review · manuscript unchanged",
                     );
                 } else {
                     s.message = "No spelling occurrence to ignore · manuscript unchanged".into();
@@ -49573,21 +50674,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     // ordinary prose input while a manuscript editor owns keyboard focus.
     // Ctrl+Q and the File > Quit menu remain available from every view.
     if k.code == KeyCode::Char('q') && k.modifiers.is_empty() && s.workspace != Workspace::Editor {
-        if s.active_challenge.is_some() {
-            s.mode = Some('c');
-            s.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
-            s.message = "Choose whether to keep the isolated challenge draft".into();
-            return Ok(false);
-        }
-        if s.editor.has_dirty_buffers() {
-            s.mode = Some('q');
-            s.prompt = "Save and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into();
-            s.message =
-                "Autosaved manuscript changes remain saved; choose what to do with unsaved text."
-                    .into();
-            return Ok(false);
-        }
-        return Ok(true);
+        s.request_quit();
+        return Ok(s.quit_requested);
     }
     if k.code == KeyCode::Esc
         && s.workspace == Workspace::Editor
@@ -52457,7 +53545,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.app.get_project().unwrap().title, "Current");
-        assert!(state.message.contains("save all manuscript buffers"));
+        assert_eq!(state.mode, Some('X'));
+        assert!(state.prompt.contains("Save"));
     }
 
     #[test]
@@ -54270,6 +55359,13 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        assert_eq!(state.app.get_project().unwrap().id, first_id);
+        assert_eq!(state.mode, Some('X'));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+        )
+        .unwrap();
         assert_eq!(state.app.get_project().unwrap().id, second_id);
         assert!(state.message.contains("Book Two"));
         assert_eq!(
@@ -54319,15 +55415,10 @@ mod tests {
             .dirty = true;
         state.editor.activate("scratch-buffer:unattached");
 
-        assert!(
-            state
-                .create_series_book("Book Two", "Book Two")
-                .unwrap_err()
-                .to_string()
-                .contains("scratch buffer(s) remain unsaved")
-        );
-        assert!(!series_root.join("Book Two").exists());
+        state.create_series_book("Book Two", "Book Two").unwrap();
+        assert!(series_root.join("Book Two").exists());
         assert_eq!(state.app.get_project().unwrap().id, project_id);
+        assert_eq!(state.mode, Some('X'));
         assert_eq!(
             WriterApp::open_project(&project_path)
                 .unwrap()
@@ -54343,13 +55434,24 @@ mod tests {
         assert!(scratch.dirty);
         assert_eq!(scratch.join("\n"), "Temporary text.");
 
-        state
-            .editor
-            .get_buffer_mut("scratch-buffer:unattached")
-            .unwrap()
-            .dirty = false;
-        state.create_series_book("Book Two", "Book Two").unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+        )
+        .unwrap();
         assert_eq!(state.app.project_root(), series_root.join("Book Two"));
+        let mut original = AppState::new(
+            WriterApp::open_project(project_path).unwrap(),
+            default_bindings(),
+        );
+        original.restore_session().unwrap();
+        assert!(
+            original
+                .editor
+                .get_buffer("scratch-buffer:unattached")
+                .unwrap()
+                .dirty
+        );
     }
 
     #[test]
@@ -55192,6 +56294,58 @@ mod tests {
                 .iter()
                 .any(|unit| unit.id == created.scene.id.to_string())
         );
+    }
+
+    #[test]
+    fn outline_insert_key_dispatches_in_nonprimary_pane() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 140,
+            height: 35,
+        };
+        state
+            .switch_view_in_focused_window(Workspace::Editor)
+            .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        state.focus_window_number(2).unwrap();
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
+        for (modifiers, expected) in [
+            (KeyModifiers::NONE, 'N'),
+            (KeyModifiers::SHIFT, 'H'),
+            (KeyModifiers::CONTROL | KeyModifiers::SHIFT, 'P'),
+        ] {
+            handle(&mut state, KeyEvent::new(KeyCode::Insert, modifiers)).unwrap();
+            assert_eq!(
+                state.mode,
+                Some(expected),
+                "modifiers {modifiers:?}, message: {}",
+                state.message
+            );
+            handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        }
+        assert!(parse_shortcut("Insert").is_err());
+        state.command_bindings.push((
+            KeyEvent::new(KeyCode::Insert, KeyModifiers::SHIFT),
+            "menu.main".into(),
+        ));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Insert, KeyModifiers::SHIFT),
+        )
+        .unwrap();
+        assert!(state.menu.is_some());
+        assert_eq!(state.mode, None);
     }
 
     #[test]
@@ -56188,9 +57342,11 @@ mod tests {
             .list_writing_challenges()
             .unwrap()
             .into_iter()
-            .find(|challenge| challenge.id == quit_id)
-            .unwrap();
-        assert_eq!(quit_record.outcome, "quit");
+            .find(|challenge| challenge.id == quit_id);
+        assert!(
+            quit_record.is_none(),
+            "project Discard must restore the saved challenge state"
+        );
         assert_eq!(
             list_challenge_drafts(state.app.project_root(), |_| state
                 .app
@@ -58204,7 +59360,7 @@ mod tests {
     }
 
     #[test]
-    fn git_snapshot_refuses_unresolved_hidden_dirty_buffers() {
+    fn git_snapshot_preserves_hidden_scratch_recovery_without_marking_it_saved() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -58219,22 +59375,23 @@ mod tests {
         state.mode = Some(':');
         state.prompt = "git-snapshot Must not omit hidden dirty text".into();
 
-        let error = state.command().unwrap_err().to_string();
-
-        assert!(error.contains("scratch buffer"), "{error}");
+        state.command().unwrap();
         assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
+        assert!(!state.app.git_history(10).unwrap().is_empty());
+        state.save_session().unwrap();
+        let session: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
         assert!(
-            state
-                .app
-                .git_history(10)
-                .unwrap_err()
-                .to_string()
-                .contains("no local Git history")
+            session["buffer_recovery"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|buffer| buffer["id"] == hidden_buffer_id && buffer["dirty"] == true)
         );
     }
 
     #[test]
-    fn save_all_reports_hidden_dirty_scratch_buffers() {
+    fn project_recovery_does_not_fail_or_mark_hidden_scratch_saved() {
         let root = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -58244,11 +59401,9 @@ mod tests {
             .seed_loaded_buffer(hidden_buffer_id, vec!["unsaved scratch text".to_owned()]);
         state.editor.get_buffer_mut(hidden_buffer_id).unwrap().dirty = true;
 
-        let error = state.save_all_dirty_buffers().unwrap_err().to_string();
-
-        assert!(error.contains("scratch buffer"), "{error}");
+        state.save_all_dirty_buffers().unwrap();
         assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
-        assert!(state.message.contains("remain unsaved"));
+        assert!(!state.project_persistence_failed);
     }
 
     #[test]
@@ -58262,6 +59417,7 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let origin_pane_id = state.focused_pane_id();
         state.open_reference_buffer(
             "spellcheck:current".into(),
             Some(scene),
@@ -58279,6 +59435,8 @@ mod tests {
         );
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
+            origin_pane_id,
+            origin_workspace: Workspace::Editor,
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -58294,6 +59452,9 @@ mod tests {
             suggestions: vec!["Bad".into(), "Bade".into()],
             selected_suggestion: 0,
             choosing_suggestion: true,
+            choosing_scope: false,
+            documents: Vec::new(),
+            selected_document: 0,
         });
         state.focus_other_pane();
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
@@ -58312,7 +59473,38 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        assert_eq!(state.editor.join("\n"), "Bade weather ahead.");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "Bade weather ahead."
+        );
+        let review_pane_id = state.focused_pane_id();
+        assert_ne!(review_pane_id, origin_pane_id);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.focused_pane_id(), review_pane_id);
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Bade weather ahead."
+        );
+        assert_eq!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .spelling
+                .as_ref()
+                .unwrap()
+                .source_text,
+            "Bade weather ahead."
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.focused_pane_id(), origin_pane_id);
         state.save().unwrap();
         drop(state);
         let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
@@ -58333,10 +59525,12 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let origin_pane_id = state.focused_pane_id();
         let buffer_id = format!("scene:{scene}");
         let buffer = state.editor.get_buffer_mut(&buffer_id).unwrap();
         buffer.replace_lines(vec!["Baad unsaved text.".into()]);
         buffer.dirty = true;
+        state.switch(Workspace::Outline);
         state.open_reference_buffer(
             "spellcheck:current".into(),
             Some(scene),
@@ -58345,6 +59539,8 @@ mod tests {
         );
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
+            origin_pane_id,
+            origin_workspace: Workspace::Outline,
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -58360,6 +59556,9 @@ mod tests {
             suggestions: Vec::new(),
             selected_suggestion: 0,
             choosing_suggestion: false,
+            choosing_scope: false,
+            documents: Vec::new(),
+            selected_document: 0,
         });
         let review_pane_id = state.focused_pane_id();
 
@@ -58383,6 +59582,38 @@ mod tests {
             .unwrap();
         assert_eq!(author_pane.editor_selection, Some((0, 4)));
         assert_eq!(author_pane.cursor, (0, 0));
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.focused_pane_id(), origin_pane_id);
+        assert_eq!(state.workspace, Workspace::Outline);
+    }
+
+    #[test]
+    fn spelling_source_focus_prefers_origin_when_document_has_multiple_views() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let first = state.focused_pane_id();
+        let buffer_id = format!("scene:{scene}");
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        let second = state.focused_pane_id();
+        let pane = state.focused_registered_pane_mut().unwrap();
+        pane.source_key = buffer_id.clone();
+        pane.scene_id = Some(scene);
+        assert!(state.focus_manual_pane(first));
+        assert!(state.focus_spelling_source_pane(second, &buffer_id));
+        assert_eq!(state.focused_pane_id(), second);
     }
 
     #[test]
@@ -58396,6 +59627,7 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let origin_pane_id = state.focused_pane_id();
         let source_text = "Baad weather. Baad forecast.";
         let candidates = BTreeMap::from([("baad".to_owned(), 2)]);
         let occurrences = spelling_occurrences(source_text, &candidates);
@@ -58407,6 +59639,8 @@ mod tests {
         );
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
+            origin_pane_id,
+            origin_workspace: Workspace::Editor,
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
@@ -58417,6 +59651,9 @@ mod tests {
             suggestions: Vec::new(),
             selected_suggestion: 0,
             choosing_suggestion: false,
+            choosing_scope: false,
+            documents: Vec::new(),
+            selected_document: 0,
         });
         state.focus_other_pane();
 
@@ -58432,15 +59669,8 @@ mod tests {
         assert_eq!(review.selected, 0);
         assert_eq!(review.occurrences[0].word, "Baad");
         assert!(review.occurrences[0].byte_range.start > 0);
-        assert_eq!(
-            pane.content,
-            spelling_review_pane_text(
-                &review.document_title,
-                &review.language,
-                &review.occurrences
-            ),
-            "the visible result list follows the remaining spelling findings"
-        );
+        assert!(pane.content.contains("ignored for this review"));
+        assert!(pane.content.contains("Baad · line 1, column 15"));
         assert!(state.message.contains("ignored for this review"));
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
@@ -58457,6 +59687,166 @@ mod tests {
             state.app.load_scene_text(scene).unwrap().0,
             source_text,
             "ignoring a result must never change manuscript prose"
+        );
+        {
+            let review = state
+                .focused_registered_pane_mut()
+                .unwrap()
+                .spelling
+                .as_mut()
+                .unwrap();
+            review.documents.push(SpellingDocumentReview {
+                document: UnicodeReviewDocument {
+                    title: "Another scoped document".into(),
+                    language: "en-GB".into(),
+                    source_text: "Baad weather.".into(),
+                    scene_id: None,
+                    content_unit_id: None,
+                },
+                occurrences: spelling_occurrences("Baad weather.", &candidates),
+            });
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .spelling
+                .as_ref()
+                .unwrap()
+                .occurrences
+                .is_empty()
+        );
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .spelling
+                .as_ref()
+                .unwrap()
+                .documents[0]
+                .occurrences
+                .is_empty()
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, source_text);
+    }
+
+    #[test]
+    fn spelling_review_keeps_focus_rebases_findings_and_rejects_stale_text() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let source = "This is a spellling mistace. mistace\n";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let origin_pane_id = state.focused_pane_id();
+        let occurrences = spelling_occurrences(
+            source,
+            &BTreeMap::from([("spellling".to_owned(), 1), ("mistace".to_owned(), 2)]),
+        );
+        state.open_reference_buffer(
+            "spellcheck:current".into(),
+            Some(scene),
+            "Spell Check".into(),
+            spelling_review_pane_text("Opening", "en-GB", &occurrences),
+        );
+        state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
+            document_title: "Opening".into(),
+            origin_pane_id,
+            origin_workspace: Workspace::Editor,
+            scene_id: Some(scene),
+            content_unit_id: None,
+            language: "en-GB".into(),
+            source_text: source.into(),
+            occurrences,
+            selected: 0,
+            jumped_to_source: false,
+            suggestions: vec![],
+            selected_suggestion: 0,
+            choosing_suggestion: false,
+            choosing_scope: false,
+            documents: Vec::new(),
+            selected_document: 0,
+        });
+        state.focus_other_pane();
+        let review_pane_id = state.focused_pane_id();
+        let buffer_id = format!("scene:{scene}");
+        for key in [KeyCode::Enter, KeyCode::Enter, KeyCode::Down, KeyCode::Up] {
+            handle(&mut state, KeyEvent::new(key, KeyModifiers::NONE)).unwrap();
+            assert_eq!(state.focused_pane_id(), review_pane_id);
+            assert_eq!(
+                state.editor.get_buffer(&buffer_id).unwrap().join("\n"),
+                source
+            );
+        }
+        let review = state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .spelling
+            .as_mut()
+            .unwrap();
+        review.suggestions = vec!["spelling".into()];
+        review.choosing_suggestion = true;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.focused_pane_id(), review_pane_id);
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().join("\n"),
+            "This is a spelling mistace. mistace\n"
+        );
+        let review = state
+            .focused_registered_pane()
+            .unwrap()
+            .spelling
+            .as_ref()
+            .unwrap();
+        assert_eq!(review.occurrences.len(), 2);
+        assert_eq!(
+            review
+                .source_text
+                .get(review.occurrences[0].byte_range.clone()),
+            Some("mistace")
+        );
+        let review = state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .spelling
+            .as_mut()
+            .unwrap();
+        review.suggestions = vec!["mistake".into()];
+        review.choosing_suggestion = true;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().join("\n"),
+            "This is a spelling mistake. mistace\n"
+        );
+        state
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .unwrap()
+            .replace_lines(vec!["Changed externally".into()]);
+        state
+            .apply_selected_spelling_replacement("mistake")
+            .unwrap();
+        assert!(state.message.contains("stale"));
+        assert_eq!(state.focused_pane_id(), review_pane_id);
+        assert_eq!(
+            state.editor.get_buffer(&buffer_id).unwrap().join("\n"),
+            "Changed externally"
         );
     }
 
@@ -59961,7 +61351,6 @@ mod tests {
             .replace_active(vec!["Scratch notes stay in pane two.".into()]);
         state.cursor = (0, 7);
         state.editor.dirty = true;
-        state.save().unwrap();
 
         handle(&mut state, decoded_ctrl_backslash).unwrap();
         handle(
@@ -59982,6 +61371,14 @@ mod tests {
                 .unwrap()
                 .join("\n"),
             "Scratch notes stay in pane two."
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&state.pane_states.additional()[0].source_key)
+                .unwrap()
+                .dirty,
+            "switching panes must retain the unsaved scratch buffer"
         );
 
         handle(&mut state, KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE)).unwrap();
@@ -60926,20 +62323,12 @@ mod tests {
         );
         assert_eq!(state.mode, Some('q'));
         assert!(state.prompt.contains("Quit Without Saving"));
-        assert!(
-            state
-                .message
-                .contains("Autosaved manuscript changes remain saved")
-        );
+        assert!(state.message.contains("last explicit Save"));
         state.mode = None;
         state.request_close_project().unwrap();
         assert_eq!(state.mode, Some('X'));
         assert!(state.prompt.contains("Close Without Saving"));
-        assert!(
-            state
-                .message
-                .contains("Autosaved manuscript changes remain saved")
-        );
+        assert!(state.message.contains("last explicit Save"));
     }
 
     #[test]
@@ -61053,6 +62442,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -61126,6 +62516,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -63181,7 +64572,10 @@ mod tests {
         let area = state.editor_screen_area;
         let caret = &terminal.backend().buffer()[(area.x + 6, area.y + 1)];
         assert!(caret.modifier.contains(Modifier::REVERSED));
-        assert_eq!(caret.symbol(), " ");
+        assert!(caret.symbol().chars().all(char::is_whitespace));
+        assert_eq!(UnicodeWidthStr::width(caret.symbol()), 1);
+        assert_eq!(state.cursor, (0, 3));
+        assert_eq!(state.focused_registered_buffer_text().unwrap(), "abc");
 
         assert!(state.focus_manual_pane(1));
         state.close_focused_window().unwrap();
@@ -63198,8 +64592,10 @@ mod tests {
         let marker = &terminal.backend().buffer()[(area.x + 1, area.y + 2)];
         let caret = &terminal.backend().buffer()[(area.x + 3, area.y + 2)];
         assert_eq!(marker.symbol(), ">");
-        assert_eq!(caret.symbol(), " ");
+        assert!(caret.symbol().chars().all(char::is_whitespace));
+        assert_eq!(UnicodeWidthStr::width(caret.symbol()), 1);
         assert!(caret.modifier.contains(Modifier::REVERSED));
+        assert_eq!(state.focused_registered_buffer_text().unwrap(), "abc\n");
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
@@ -63313,20 +64709,28 @@ mod tests {
             state.pane_states.get(1).unwrap(),
         )
         .unwrap();
+        let area = Rect::new(0, 0, 40, 2);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        ratatui::widgets::Widget::render(
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .scroll((1, 0)),
+            area,
+            &mut buffer,
+        );
+        let first = &buffer.content()[..40];
         assert_eq!(
-            lines[0]
-                .spans
+            first
                 .iter()
-                .map(|span| span.content.as_ref())
+                .map(|cell| cell.symbol())
                 .collect::<String>()
                 .trim(),
             "second line"
         );
         assert!(
-            lines[0]
-                .spans
+            first
                 .iter()
-                .any(|span| span.style.add_modifier.contains(Modifier::BOLD))
+                .any(|cell| cell.modifier.contains(Modifier::BOLD))
         );
     }
 
@@ -65399,6 +66803,8 @@ mod tests {
                 .last()
                 .unwrap()
                 .pane_view
+                .as_ref()
+                .unwrap()
                 .owner_pane_id,
             second,
             "shared document history records view restoration against its initiating pane"
@@ -65451,7 +66857,7 @@ mod tests {
 
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.cursor, (2, 2));
-        assert_eq!(state.scroll, 2);
+        assert_eq!(state.scroll, 0); // The narrowed view contains only one visual row.
         assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
@@ -67957,8 +69363,8 @@ mod tests {
         state.editor.dirty = true;
         state.open_scene(scene).unwrap();
         assert_eq!(state.editor.join("\n"), "The cat waits.");
-        assert!(state.save_all_dirty_buffers().is_err());
-        assert!(state.message.contains("assembly draft"));
+        state.save_all_dirty_buffers().unwrap();
+        state.save_session().unwrap();
         assert!(state.editor.get_buffer(&assembly_buffer).unwrap().dirty);
         state.open_assembly_draft(draft.id).unwrap();
         assert_eq!(state.editor.active_id(), assembly_buffer);
@@ -68464,6 +69870,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -68537,6 +69944,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -68646,6 +70054,7 @@ mod tests {
             app: WriterApp::create_project(tempfile::tempdir().unwrap().path().join("N"), "N")
                 .unwrap(),
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -68719,6 +70128,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -68860,7 +70270,18 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
 
-        assert!(screen.contains("beta "), "{screen}");
+        assert_eq!(state.cursor, (1, 4));
+        assert_eq!(state.editor_selection, None);
+        let area = state.editor_screen_area;
+        let buffer = terminal.backend().buffer();
+        let prose = (area.x + 3..area.x + 7)
+            .map(|column| buffer[(column, area.y + 2)].symbol())
+            .collect::<String>();
+        assert_eq!(prose, "beta", "{screen}");
+        let caret = &buffer[(area.x + 7, area.y + 2)];
+        assert!(caret.symbol().chars().all(char::is_whitespace));
+        assert_eq!(UnicodeWidthStr::width(caret.symbol()), 1);
+        assert!(caret.modifier.contains(Modifier::REVERSED));
         assert!(
             terminal
                 .backend()
@@ -68937,6 +70358,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -69010,6 +70432,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -69123,6 +70546,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes,
             selected_card_chapter: None,
@@ -69196,6 +70620,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -69460,10 +70885,11 @@ mod tests {
 
     #[test]
     fn keyboard_save_is_not_a_quit_or_workspace_command() {
+        let directory = tempfile::tempdir().unwrap();
         let mut state = AppState {
-            app: WriterApp::create_project(tempfile::tempdir().unwrap().path().join("N"), "N")
-                .unwrap(),
+            app: WriterApp::create_project(directory.path().join("N"), "N").unwrap(),
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -69537,6 +70963,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -69649,6 +71076,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes,
             selected_card_chapter: None,
@@ -69722,6 +71150,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -69816,7 +71245,7 @@ mod tests {
     }
 
     #[test]
-    fn quit_after_save_conflict_can_discard_without_touching_saved_copy() {
+    fn quit_discard_blocks_external_file_conflicts_without_touching_either_version() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -69866,12 +71295,16 @@ mod tests {
             .unwrap()
         );
         assert!(
-            handle(
+            !handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
             )
             .unwrap()
         );
+        assert!(state.message.starts_with("Discard stopped"));
+        assert_eq!(state.mode, Some('q'));
+        assert!(state.editor.dirty);
+        assert_eq!(state.editor.join("\n"), "My in-memory edit");
         assert_eq!(
             fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
             "Newer disk version"
@@ -69952,7 +71385,7 @@ mod tests {
     }
 
     #[test]
-    fn save_conflict_keeps_three_choice_quit_dialog_and_discard_exits() {
+    fn save_conflict_discard_restores_explicit_baseline_not_newer_working_commit() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -70010,10 +71443,7 @@ mod tests {
             )
             .unwrap()
         );
-        assert_eq!(
-            state.app.load_scene_text(scene).unwrap().0,
-            "Newer disk copy"
-        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Saved copy");
     }
 
     #[test]
@@ -70158,7 +71588,7 @@ mod tests {
         );
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
-            "Newer on-disk version"
+            "Original saved version"
         );
     }
 
@@ -70318,7 +71748,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn recovery_storage_failure_does_not_block_quit_without_saving() {
+    fn recovery_storage_failure_blocks_unsafe_discard_and_retains_memory() {
         use std::os::unix::fs::symlink;
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
@@ -70358,12 +71788,15 @@ mod tests {
         )
         .unwrap();
         assert!(
-            handle(
+            !handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
             )
             .unwrap()
         );
+        assert!(state.message.starts_with("Discard stopped"));
+        assert_eq!(state.mode, Some('q'));
+        assert_eq!(state.editor.join("\n"), "Unsaved memory");
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Disk version");
     }
 
@@ -70417,12 +71850,144 @@ mod tests {
     }
 
     #[test]
+    fn new_scratch_keeps_existing_buffer_and_close_offers_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .switch_view_in_focused_window(Workspace::Editor)
+            .unwrap();
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        let first = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        state
+            .editor
+            .get_buffer_mut(&first)
+            .unwrap()
+            .replace_lines(vec!["keep".into()]);
+        state.editor.get_buffer_mut(&first).unwrap().dirty = true;
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        let second = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        assert_ne!(first, second);
+        assert_eq!(state.editor.get_buffer(&first).unwrap().join("\n"), "keep");
+        state
+            .editor
+            .get_buffer_mut(&second)
+            .unwrap()
+            .replace_lines(vec!["save me".into()]);
+        state.editor.get_buffer_mut(&second).unwrap().dirty = true;
+        state.begin_close_buffer(false).unwrap();
+        assert!(state.prompt.contains("Save Buffer"));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().close_buffer_after_save,
+            Some(false)
+        );
+        assert!(state.editor.get_buffer(&second).unwrap().dirty);
+    }
+
+    #[test]
+    fn buffer_menu_and_contextual_help_preference_are_consistent() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let buffer_menu = MENU_CATEGORIES
+            .iter()
+            .position(|name| *name == "Buffer")
+            .unwrap();
+        assert!(visible_menu_category_indices(&state).contains(&buffer_menu));
+        state.open_menu_category(buffer_menu);
+        let ids = state
+            .menu_commands()
+            .iter()
+            .map(|command| command.id)
+            .collect::<Vec<_>>();
+        for id in [
+            "window.list-buffers",
+            "window.switch-buffer",
+            "window.previous-buffer",
+            "window.next-buffer",
+            "buffer.new-scratch",
+            "buffer.save",
+            "buffer.save-as",
+            "window.close-buffer",
+            "window.close-buffer-and-pane",
+        ] {
+            assert!(ids.contains(&id), "{id}");
+        }
+        assert_eq!(
+            command_by_id("file.save").unwrap().action,
+            CommandAction::Save
+        );
+        assert!(
+            command_by_id("buffer.save")
+                .unwrap()
+                .default_shortcuts
+                .is_empty()
+        );
+        assert!(
+            command_by_id("buffer.save-as")
+                .unwrap()
+                .default_shortcuts
+                .is_empty()
+        );
+        state.editor_preferences.contextual_help = false;
+        state.message = "Important status".into();
+        for top in visible_menu_category_indices(&state) {
+            state.open_menu_category(top);
+            let entries = state.menu_visible_entries();
+            if let Some(selected) = entries
+                .iter()
+                .position(|entry| state.command_disabled_reason(*entry).is_some())
+            {
+                state.menu.as_mut().unwrap().selected = selected;
+                let mut terminal =
+                    ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+                terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+                let screen = terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>();
+                assert!(!screen.contains("Unavailable:"), "{top}: {screen}");
+                assert!(!screen.contains("choose · Enter run"), "{top}: {screen}");
+                assert!(screen.contains("Important status"), "{top}: {screen}");
+            }
+        }
+        state.open_menu_category(buffer_menu);
+        state.menu.as_mut().unwrap().selected = state
+            .menu_visible_entries()
+            .iter()
+            .position(|entry| entry.id == "buffer.save")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.message.contains("unavailable"));
+    }
+
+    #[test]
     fn main_menu_uses_compact_writer_familiar_menu_roots_and_blank_dashboard_has_actions() {
         assert_eq!(
             MENU_CATEGORIES,
             [
                 "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish",
-                "Tools", "Help", "Outline", "Research",
+                "Tools", "Help", "Outline", "Research", "Buffer",
             ]
         );
         for category in MENU_CATEGORIES {
@@ -71659,6 +73224,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes,
             selected_card_chapter: None,
@@ -71732,6 +73298,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -72062,6 +73629,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -72135,6 +73703,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -73907,6 +75476,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: scenes.into_iter().take(1).collect(),
             selected_card_chapter: None,
@@ -73980,6 +75550,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -74103,6 +75674,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -74176,6 +75748,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -74351,6 +75924,7 @@ mod tests {
         let mut state = AppState {
             app,
             temporary_project: false,
+            project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
             selected_card_chapter: None,
@@ -74424,6 +75998,7 @@ mod tests {
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
+            pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
             revision_diff: None,
@@ -78944,7 +80519,12 @@ mod tests {
             .iter()
             .position(|category| *category == "Help")
             .unwrap();
-        for _ in 0..help_menu {
+        let visible_menus = visible_menu_category_indices(&state);
+        let help_position = visible_menus
+            .iter()
+            .position(|index| *index == help_menu)
+            .unwrap();
+        for _ in 0..help_position {
             handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
@@ -79007,8 +80587,6 @@ mod tests {
             "window.split-side-by-side",
             "window.split-top-bottom",
             "window.close",
-            "window.close-buffer",
-            "window.close-buffer-and-pane",
             "window.only",
             "window.next",
             "window.previous",
@@ -79016,6 +80594,9 @@ mod tests {
             "window.shrink",
         ] {
             assert!(has_action(&state, id), "single-pane View menu hides {id}");
+        }
+        for id in ["window.close-buffer", "window.close-buffer-and-pane"] {
+            assert!(!has_action(&state, id), "{id} belongs to the Buffer menu");
         }
         for id in ["window.close", "window.only", "window.next", "window.grow"] {
             let command = command_by_id(id).unwrap();
@@ -79031,6 +80612,14 @@ mod tests {
                     .is_none(),
                 "{id} should be available for the focused manuscript buffer"
             );
+        }
+        let buffer_index = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Buffer")
+            .unwrap();
+        state.open_menu_category(buffer_index);
+        for id in ["window.close-buffer", "window.close-buffer-and-pane"] {
+            assert!(has_action(&state, id), "Buffer menu hides {id}");
         }
 
         activate(&mut state, "view.reference-outline");
@@ -79385,6 +80974,173 @@ mod tests {
         assert!(!screen.contains("Other text"), "{screen}");
         assert!(screen.contains("[SAVED]"), "{screen}");
         assert!(!screen.contains("UNSAVED"), "{screen}");
+    }
+
+    #[test]
+    fn rendered_empty_lines_edit_and_refresh_both_shared_views() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let original = "**alpha**\n\n\n\nomega\n\n";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (1, 0);
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(peer));
+        state.open_scene(scene).unwrap();
+        state.cursor = (6, 0);
+        let key = |state: &mut AppState, code| {
+            handle(state, KeyEvent::new(code, KeyModifiers::NONE)).unwrap()
+        };
+        let id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        let before = state.editor.render_data(&id, true).unwrap().1.unwrap();
+        key(&mut state, KeyCode::Enter);
+        key(&mut state, KeyCode::Char('X'));
+        assert_eq!(state.cursor, (7, 1));
+        assert_eq!(
+            state.editor.get_buffer(&id).unwrap().join("\n"),
+            format!("{original}\nX")
+        );
+        let after = state.editor.render_data(&id, true).unwrap().1.unwrap();
+        assert!(!Arc::ptr_eq(&before, &after));
+        assert_eq!(after.text, "alpha\n\n\n\nomega\n\n\nX");
+        key(&mut state, KeyCode::Backspace);
+        key(&mut state, KeyCode::Backspace);
+        assert_eq!(state.editor.get_buffer(&id).unwrap().join("\n"), original);
+        key(&mut state, KeyCode::Up);
+        key(&mut state, KeyCode::Delete);
+        assert_eq!(
+            state.editor.get_buffer(&id).unwrap().join("\n"),
+            "**alpha**\n\n\n\nomega\n"
+        );
+        state.undo_edit();
+        state.redo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&id).unwrap().join("\n"),
+            "**alpha**\n\n\n\nomega\n"
+        );
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.cursor, (1, 0));
+        let lines = inactive_editor_render_lines(
+            &mut state.editor,
+            &state.editor_preferences,
+            state.pane_states.get(peer).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(lines.len(), 6);
+        state.save_all_dirty_buffers().unwrap();
+        drop(state);
+        assert_eq!(
+            WriterApp::open_project(directory.path().join("Novel"))
+                .unwrap()
+                .load_scene_text(scene)
+                .unwrap()
+                .0,
+            "**alpha**\n\n\n\nomega\n"
+        );
+    }
+
+    #[test]
+    fn editor_wrap_metrics_match_the_rendered_caret_and_word_wrapping() {
+        let prefs = EditorPreferences::default();
+        for (text, cursor, width) in [
+            ("one two three four five", (0, 17), 10),
+            ("12345678", (0, 8), 10),
+            ("12345678 abc", (0, 8), 10),
+            ("wide 界界 words", (0, 7), 8),
+            ("\tindent words", (0, 8), 8),
+        ] {
+            let lines = render_editor_lines(EditorRenderOptions {
+                text,
+                start: 0,
+                projection: None,
+                cursor,
+                selection: None,
+                spelling: None,
+                mentions: &[],
+                preferences: &prefs,
+                focused: true,
+                line_marker: true,
+                scroll: 0,
+            });
+            let (height, caret_row) = editor_wrapped_line_metrics(&lines[0], width, true);
+            let area = Rect::new(0, 0, width as u16, height as u16);
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            ratatui::widgets::Widget::render(
+                Paragraph::new(lines).wrap(Wrap { trim: false }),
+                area,
+                &mut buffer,
+            );
+            assert!(
+                buffer
+                    .content()
+                    .chunks(width)
+                    .nth(caret_row)
+                    .unwrap()
+                    .iter()
+                    .any(|cell| cell.modifier.contains(Modifier::REVERSED)),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn editor_scroll_follows_wrapped_semantic_text_and_empty_rows() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "**alpha beta gamma delta**\n\n\nlast";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_viewport_width = 10;
+        state.editor_viewport_height = 2;
+        state.cursor = (3, 4);
+        state.ensure_editor_cursor_visible();
+        let projection = story_document::SemanticDocument::parse(source).editable_projection();
+        let lines = render_editor_lines(EditorRenderOptions {
+            text: &projection.text,
+            start: 0,
+            projection: Some(&projection),
+            cursor: (3, 4),
+            selection: None,
+            spelling: None,
+            mentions: &[],
+            preferences: &state.editor_preferences,
+            focused: true,
+            line_marker: true,
+            scroll: 0,
+        });
+        let area = Rect::new(0, 0, 10, 2);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        ratatui::widgets::Widget::render(
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .scroll((state.scroll as u16, 0)),
+            area,
+            &mut buffer,
+        );
+        assert!(
+            buffer
+                .content()
+                .iter()
+                .any(|cell| cell.modifier.contains(Modifier::REVERSED))
+        );
+        assert!(
+            state.scroll >= 4,
+            "wrapped prose and empty paragraphs must count as visual rows"
+        );
     }
 
     #[test]

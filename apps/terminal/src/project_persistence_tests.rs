@@ -1,0 +1,277 @@
+use super::*;
+
+fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
+    handle_interactive_key(state, KeyEvent::new(code, modifiers))
+}
+
+#[test]
+fn project_save_dispatch_commits_hidden_documents_and_metadata_not_scratch() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let second = app.create_scene(chapter, "Second", 1).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(first).unwrap();
+    key(&mut state, KeyCode::Char('A'), KeyModifiers::NONE);
+    state.open_scene(second).unwrap();
+    key(&mut state, KeyCode::Char('B'), KeyModifiers::NONE);
+    state.app.create_character("Character").unwrap();
+    state
+        .dispatch_registered_command_id("buffer.new-scratch")
+        .unwrap();
+    key(&mut state, KeyCode::Char('S'), KeyModifiers::NONE);
+    let scratch = state
+        .focused_registered_buffer_identity()
+        .unwrap()
+        .to_owned();
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(!state.project_persistence_failed, "{}", state.message);
+    assert!(state.file_browser.is_none());
+    assert!(state.editor.get_buffer(&scratch).unwrap().dirty);
+    assert_eq!(state.app.load_scene_text(first).unwrap().0, "A");
+    assert_eq!(state.app.load_scene_text(second).unwrap().0, "B");
+    assert!(!state.project_has_unsaved_changes());
+    state.save_session().unwrap();
+    drop(state);
+    let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    reopened.restore_session().unwrap();
+    assert_eq!(
+        reopened.editor.get_buffer(&scratch).unwrap().join("\n"),
+        "S"
+    );
+    assert!(reopened.editor.get_buffer(&scratch).unwrap().dirty);
+    assert!(!reopened.app.project_has_unsaved_changes().unwrap());
+}
+
+#[test]
+fn quit_discard_dispatch_restores_baseline_after_recovery_and_cancel_preserves_work() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    key(&mut state, KeyCode::Char('A'), KeyModifiers::NONE);
+    key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    key(&mut state, KeyCode::Char('B'), KeyModifiers::NONE);
+    state.save_all_dirty_buffers().unwrap();
+    state.save_session().unwrap();
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "AB");
+    assert!(state.project_has_unsaved_changes());
+
+    assert!(!key(&mut state, KeyCode::Char('q'), KeyModifiers::CONTROL));
+    assert!(!key(&mut state, KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "AB");
+    assert!(!key(&mut state, KeyCode::Char('q'), KeyModifiers::CONTROL));
+    assert!(
+        key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE),
+        "{}",
+        state.message
+    );
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "A");
+    assert_eq!(state.cursor, (0, 1));
+    assert_eq!(
+        state
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .unwrap()
+            .join("\n"),
+        "A"
+    );
+    drop(state);
+    let reopened = WriterApp::open_project(root).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, "A");
+}
+
+#[test]
+fn project_save_keeps_assembly_identity_and_discard_restores_all_loaded_project_buffers() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original.")
+        .unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, scene, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let id = format!("assembly-draft:{}", draft.id);
+    let scene_id = format!("scene:{scene}");
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.open_assembly_draft(draft.id).unwrap();
+    let original = state.editor.get_buffer(&id).unwrap().join("\n");
+    state.editor.replace_active(
+        original
+            .replace("Original.", "First edit.")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+    key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert!(!state.project_persistence_failed, "{}", state.message);
+    assert_eq!(
+        state.focused_registered_buffer_identity(),
+        Some(id.as_str())
+    );
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "First edit.");
+    assert_eq!(
+        state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+        "First edit."
+    );
+    let undo = state.editor.get_buffer(&scene_id).unwrap().undo_stack.len();
+    state.open_scene(scene).unwrap();
+    state.cursor = (0, 5);
+    key(&mut state, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(
+        state.cursor,
+        (0, 5),
+        "assembly Save must not attribute the hidden scene edit to its own view"
+    );
+    key(&mut state, KeyCode::Char('y'), KeyModifiers::CONTROL);
+    state.open_assembly_draft(draft.id).unwrap();
+    key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert_eq!(
+        state.editor.get_buffer(&scene_id).unwrap().undo_stack.len(),
+        undo
+    );
+
+    state.editor.replace_active(
+        original
+            .replace("Original.", "Second edit.")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+    state.dispatch_registered_command_id("buffer.save").unwrap();
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Second edit.");
+    state.save_session().unwrap();
+    state.discard_project_changes().unwrap();
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "First edit.");
+    assert_eq!(
+        state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+        "First edit."
+    );
+    assert!(
+        state
+            .editor
+            .get_buffer(&id)
+            .unwrap()
+            .join("\n")
+            .contains("First edit.")
+    );
+    assert!(!state.editor.get_buffer(&id).unwrap().dirty);
+
+    let late = state.app.create_assembly_draft(assembly).unwrap();
+    let late_id = format!("assembly-draft:{}", late.id);
+    state.open_assembly_draft(late.id).unwrap();
+    state.discard_project_changes().unwrap();
+    assert!(state.editor.get_buffer(&late_id).is_none());
+    assert_eq!(state.workspace, Workspace::Outline);
+}
+
+#[test]
+fn scratch_save_browser_preserves_identity_undo_and_views_and_rejects_overwrite() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state
+        .dispatch_registered_command_id("buffer.new-scratch")
+        .unwrap();
+    key(&mut state, KeyCode::Char('A'), KeyModifiers::NONE);
+    let id = state
+        .focused_registered_buffer_identity()
+        .unwrap()
+        .to_owned();
+    let depth = state.editor.get_buffer(&id).unwrap().undo_stack.len();
+    state.dispatch_registered_command_id("buffer.save").unwrap();
+    assert!(state.file_browser.is_some());
+    key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(state.editor.get_buffer(&id).unwrap().dirty);
+    assert_eq!(
+        state.focused_registered_buffer_identity(),
+        Some(id.as_str())
+    );
+    state.dispatch_registered_command_id("buffer.save").unwrap();
+    let browser = state.file_browser.as_mut().unwrap();
+    browser.current_dir = directory.path().to_owned();
+    browser.name = "note.txt".into();
+    browser.name_cursor = 8;
+    key(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(state.file_browser.is_none(), "{}", state.message);
+    let destination = directory.path().join("note.txt");
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "A");
+    let buffer = state.editor.get_buffer(&id).unwrap();
+    assert_eq!(buffer.named_path.as_deref(), Some(destination.as_path()));
+    assert!(!buffer.dirty);
+    assert_eq!(buffer.undo_stack.len(), depth);
+    assert_eq!(
+        state.focused_registered_buffer_identity(),
+        Some(id.as_str())
+    );
+    state
+        .split_focused_window(pane_layout::Orientation::Vertical)
+        .unwrap();
+    let other = state.pane_layout.as_ref().unwrap().panes()[1];
+    assert!(state.focus_manual_pane(other));
+    let choice = state
+        .loaded_buffer_choices()
+        .into_iter()
+        .find(|choice| choice.id == id)
+        .unwrap();
+    state.switch_to_buffer(&choice).unwrap();
+    assert_eq!(
+        state
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| pane.source_key == id)
+            .count(),
+        2
+    );
+    key(&mut state, KeyCode::Char('B'), KeyModifiers::NONE);
+    state.dispatch_registered_command_id("buffer.save").unwrap();
+    assert!(state.file_browser.is_none());
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "BA");
+    state
+        .dispatch_registered_command_id("buffer.save-as")
+        .unwrap();
+    let browser = state.file_browser.as_mut().unwrap();
+    browser.current_dir = directory.path().to_owned();
+    browser.name = "note.txt".into();
+    key(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(state.file_browser.is_some());
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "BA");
+}
+
+#[test]
+fn new_project_and_import_use_the_same_save_discard_cancel_gate() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.app.create_character("Working character").unwrap();
+    state
+        .dispatch_registered_command_id("file.new-project")
+        .unwrap();
+    assert_eq!(state.mode, Some('X'));
+    assert!(state.file_browser.is_none());
+    key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(state.project_has_unsaved_changes());
+    assert!(state.pending_project_browser.is_none());
+    state
+        .dispatch_registered_command_id("file.import-scrivener")
+        .unwrap();
+    assert_eq!(state.mode, Some('X'));
+    key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+    assert_eq!(
+        state.file_browser.as_ref().unwrap().purpose,
+        FileBrowserPurpose::ImportScrivenerSource
+    );
+    assert!(!state.project_has_unsaved_changes());
+}

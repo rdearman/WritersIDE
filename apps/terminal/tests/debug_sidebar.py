@@ -156,6 +156,9 @@ def run(binary, project, home, debug, restore=False, crash=False):
             wait(lambda: state()["workspace"] == "Research" and visible_debug(), "sidebar disappeared in Research")
             send(b"\x10view.editor\r")
             wait(lambda: state()["workspace"] == "Editor" and visible_debug(), "Editor was not restored")
+            send(b"\x13")
+            wait(lambda: not state()["project_dirty"] and not state()["project_save_failed"],
+                 "project-wide explicit save did not clear current persistence state")
             send(b"\x11")
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -176,6 +179,13 @@ def run(binary, project, home, debug, restore=False, crash=False):
             sequences = [event["sequence"] for event in events]
             assert sequences == sorted(set(sequences))
             assert any(event["event"] == "shutdown" and event["result"] == "ok" for event in events)
+            assert any(event["event"] == "shutdown_initiated" for event in events)
+            assert any(event["event"] == "shutdown_authoring_completed" for event in events)
+            resources = [event["sample"] for event in events if event["event"] == "resources"]
+            assert resources and all("loaded_buffers" in sample and "source_cache_hits" in sample
+                                     and "event_queue_ready" in sample for sample in resources)
+            assert any(event["event"] == "render_sample" and event["duration_us"] >= 0 for event in events)
+            assert not any(event["event"] == "timings" for event in events), "stale timing snapshots returned"
             if not restore:
                 assert any(event["event"] == "database_transaction_entry" for event in events)
                 assert any(event["event"] == "database_commit_completed" and event["outcome"] == "ok" for event in events)
