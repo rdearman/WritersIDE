@@ -1705,6 +1705,21 @@ impl WriterApp {
     pub fn project_root(&self) -> &Path {
         self.store.project_root()
     }
+    pub fn cache_revision(&self) -> (uuid::Uuid, u64) {
+        self.store.cache_revision()
+    }
+    pub fn ensure_explicit_save(&mut self) -> Result<()> {
+        Ok(self.store.ensure_explicit_save()?)
+    }
+    pub fn save_project_state(&mut self) -> Result<()> {
+        Ok(self.store.save_project_state()?)
+    }
+    pub fn project_has_unsaved_changes(&self) -> Result<bool> {
+        Ok(self.store.project_has_unsaved_changes()?)
+    }
+    pub fn discard_project_changes(&mut self) -> Result<()> {
+        Ok(self.store.discard_project_changes()?)
+    }
     pub fn create_project(path: impl AsRef<Path>, title: &str) -> Result<Self> {
         let preferences = Self::user_preferences()?;
         Self::create_project_with_preferences(path, title, &preferences)

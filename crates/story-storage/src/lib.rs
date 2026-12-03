@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 mod diagnostic_transaction;
 use diagnostic_transaction::ObservedTransaction;
+mod project_save;
 
 const MIGRATION_1: &str = include_str!("../migrations/0001_initial.sql");
 const MIGRATION_2: &str = include_str!("../migrations/0002_links_queries.sql");
@@ -479,6 +480,8 @@ pub struct ProjectStore {
     // lock on the project directory.
     _project_lock: Option<std::sync::Arc<File>>,
     pre_upgrade_backup: Option<PathBuf>,
+    instance_id: Uuid,
+    explicit_revision: std::cell::Cell<Option<(u64, u64, bool)>>,
 }
 
 fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf> {
@@ -1678,6 +1681,8 @@ impl ProjectStore {
             conn,
             _project_lock: Some(project_lock),
             pre_upgrade_backup: None,
+            instance_id: Uuid::new_v4(),
+            explicit_revision: std::cell::Cell::new(None),
         })
     }
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -2008,6 +2013,8 @@ impl ProjectStore {
             conn,
             _project_lock: None,
             pre_upgrade_backup: None,
+            instance_id: Uuid::new_v4(),
+            explicit_revision: std::cell::Cell::new(None),
         };
         fs::create_dir_all(this.root.join("research/readings"))?;
         let _ = this
@@ -13347,7 +13354,7 @@ fn atomic_write(p: &Path, b: &[u8]) -> Result<()> {
     sync_dir(p.parent().unwrap())?;
     Ok(())
 }
-fn sha256_bytes(bytes: &[u8]) -> String {
+pub fn sha256_bytes(bytes: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(bytes);
     format!("{:x}", hash.finalize())
@@ -13365,6 +13372,7 @@ fn is_git_restore_path_allowed(relative: &str) -> bool {
             .components()
             .all(|component| matches!(component, std::path::Component::Normal(_)));
     safe && (relative == "story.db"
+        || project_save::explicit_config(relative)
         || relative == ".gitignore"
         || relative == "project.toml"
         || relative == "snapshots/database.sql"
