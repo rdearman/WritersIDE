@@ -24114,7 +24114,7 @@ impl AppState {
                     .map(str::trim)
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
-                let (scene_id, field_id) = {
+                let (scene_id, field_id, field_name) = {
                     let pending = self
                         .pending_custom_field_definition
                         .as_ref()
@@ -24122,6 +24122,7 @@ impl AppState {
                     (
                         pending.scene_id,
                         pending.field_id.ok_or("custom field identity is missing")?,
+                        pending.name.as_deref().unwrap_or("custom field").to_owned(),
                     )
                 };
                 if let Err(error) = self.app.update_custom_field_enum_values(field_id, &values) {
@@ -24137,7 +24138,7 @@ impl AppState {
                 self.prompt.clear();
                 self.refresh()?;
                 self.select_scene_in_current_outliner(scene_id);
-                self.message = format!("Updated choices for custom field {field_id}");
+                self.message = format!("Updated choices for {field_name}");
             }
             CustomFieldDefinitionStage::ReferenceKind => {
                 self.mode = None;

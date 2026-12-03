@@ -6159,7 +6159,7 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x7f" * len("Resolution;Revision") + b"Setup;Resolution;Revision\r")
-            if not wait_for_screen_fragments((b"Updated choices for custom field",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Updated choices for A Choice",), menu_start, timeout=3.0):
                 raise AssertionError("choice editing did not save the compatible option list")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
