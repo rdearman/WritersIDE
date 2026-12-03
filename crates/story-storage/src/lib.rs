@@ -13857,8 +13857,30 @@ fn prepare_backup_destination(root: &Path, destination: &Path) -> Result<()> {
     let parent = destination.parent().ok_or_else(|| {
         StorageError::Invalid("backup destination needs a parent directory".into())
     })?;
-    fs::create_dir_all(parent)?;
     let root = root.canonicalize()?;
+    let mut existing_parent = parent;
+    loop {
+        let candidate = if existing_parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            existing_parent
+        };
+        match candidate.canonicalize() {
+            Ok(path) => {
+                if path.starts_with(&root) {
+                    return Err(StorageError::Invalid(
+                        "backup must be outside the project directory".into(),
+                    ));
+                }
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                existing_parent = existing_parent.parent().ok_or(error)?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    fs::create_dir_all(parent)?;
     let parent = parent.canonicalize()?;
     if parent.starts_with(root) {
         return Err(StorageError::Invalid(
@@ -19075,6 +19097,12 @@ mod tests {
         assert!(project.backup_to(&nested_copy).is_err());
         assert!(!project_path.join("nested.wide.zip").exists());
         assert!(!project_path.join("nested-copy").exists());
+        assert!(
+            project
+                .backup_archive_to(alias.join("new/subdir/archive.zip"))
+                .is_err()
+        );
+        assert!(!project_path.join("new").exists());
 
         let dangling = directory.path().join("existing.wide.zip");
         symlink(directory.path().join("missing"), &dangling).unwrap();
@@ -19085,6 +19113,23 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+    }
+
+    #[test]
+    fn backup_rejects_missing_parent_inside_project_without_creating_it() {
+        let directory = tempdir().unwrap();
+        let project_path = directory.path().join("Book");
+        let mut project = ProjectStore::create(&project_path, "Book").unwrap();
+        assert!(
+            project
+                .backup_to(project_path.join("new/subdir/copy"))
+                .is_err()
+        );
+        assert!(!project_path.join("new").exists());
+
+        let outside = directory.path().join("backups/new/copy");
+        project.backup_to(&outside).unwrap();
+        assert!(ProjectStore::open(outside).unwrap().validate().is_ok());
     }
 
     #[test]
