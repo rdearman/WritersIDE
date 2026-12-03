@@ -152,6 +152,31 @@ impl RenderedProjection {
 }
 
 impl SemanticDocument {
+    /// Retains authored trailing line breaks for an editable display and cursor mapping.
+    pub fn editable_projection(&self) -> RenderedProjection {
+        let mut projection = self.rendered_projection();
+        if projection.mode == ProjectionMode::SourceFallback {
+            return projection;
+        }
+        let trailing_start = self.source.trim_end_matches('\n').len();
+        for source_start in trailing_start..self.source.len() {
+            let display_start = projection.text.len();
+            projection.text.push('\n');
+            projection.graphemes.push(ProjectionGrapheme {
+                display: SourceRange {
+                    start: display_start,
+                    end: display_start + 1,
+                },
+                source: SourceRange {
+                    start: source_start,
+                    end: source_start + 1,
+                },
+                style: ProjectionStyle::default(),
+            });
+        }
+        projection
+    }
+
     /// Builds a renderer-neutral display projection from the current Markdown
     /// source. Each visible grapheme retains a UTF-8 source range; delimiters
     /// are hidden and resolve to an adjacent visible position via `ProjectionBias`.
@@ -3451,6 +3476,38 @@ output = "exports/old.md"
             projection.display_to_source(projection.text.len(), ProjectionBias::After),
             Some(source.len())
         );
+    }
+
+    #[test]
+    fn editable_projection_preserves_authored_trailing_line_breaks_and_cursor_mapping() {
+        for source in ["", "\n", "\n\n", "prose\n", "prose\n\n", "**bold**\n\n"] {
+            let projection = SemanticDocument::parse(source).editable_projection();
+            let trailing = source
+                .bytes()
+                .rev()
+                .take_while(|byte| *byte == b'\n')
+                .count();
+            assert_eq!(
+                projection
+                    .text
+                    .bytes()
+                    .rev()
+                    .take_while(|byte| *byte == b'\n')
+                    .count(),
+                trailing,
+                "{source:?}"
+            );
+            for offset in source.len() - trailing..=source.len() {
+                let display = projection
+                    .source_to_display(offset, ProjectionBias::After)
+                    .unwrap();
+                assert_eq!(
+                    projection.display_to_source(display, ProjectionBias::Before),
+                    Some(offset),
+                    "{source:?} at {offset}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -107,7 +107,7 @@ impl DocumentBuffer {
         if render_markdown && cache.projection.is_none() {
             cache.projection = Some(Arc::new(
                 story_document::SemanticDocument::parse(cache.source.to_string())
-                    .rendered_projection(),
+                    .editable_projection(),
             ));
         }
         let projection = render_markdown

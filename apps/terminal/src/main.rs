@@ -33973,7 +33973,7 @@ impl AppState {
             return;
         }
         let source = buffer.lines().join("\n");
-        let projection = story_document::SemanticDocument::parse(source).rendered_projection();
+        let projection = story_document::SemanticDocument::parse(source).editable_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             return;
         }
@@ -33997,7 +33997,7 @@ impl AppState {
             return false;
         };
         let source = buffer.lines().join("\n");
-        let projection = story_document::SemanticDocument::parse(source).rendered_projection();
+        let projection = story_document::SemanticDocument::parse(source).editable_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             return false;
         }
@@ -34045,7 +34045,7 @@ impl AppState {
             return;
         };
         let source = buffer.lines().join("\n");
-        let projection = story_document::SemanticDocument::parse(&source).rendered_projection();
+        let projection = story_document::SemanticDocument::parse(&source).editable_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             self.move_editor_cursors(motion, selecting);
             return;
@@ -36573,7 +36573,7 @@ fn draw_manual_pane_layout(
         let lines = if pane_workspace != Workspace::Editor {
             pane_content.lines().map(str::to_owned).collect::<Vec<_>>()
         } else {
-            pane_content.lines().map(str::to_owned).collect()
+            pane_content.split('\n').map(str::to_owned).collect()
         };
         let content = if pane.source_key.starts_with("external-text:") {
             let text = pane_text_buffer(&state.editor, pane);
@@ -36980,12 +36980,32 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 )
             } else {
                 let text = pane_text_buffer(&s.editor, pane);
+                let editable = is_editable_buffer_key(&pane.source_key);
                 (
-                    text.lines()
+                    text.split('\n')
                         .enumerate()
                         .map(|(row, line)| {
-                            let prefix = if row == pane.cursor.0 { "> " } else { "  " };
-                            Line::from(format!("{prefix}{line}"))
+                            let prefix = if row == main_cursor.0 { "> " } else { "  " };
+                            let mut spans = vec![Span::raw(prefix)];
+                            for (column, grapheme) in line.graphemes(true).enumerate() {
+                                let style = if editable && (row, column) == main_cursor {
+                                    Style::default().add_modifier(Modifier::REVERSED)
+                                } else {
+                                    Style::default()
+                                };
+                                push_coalesced_editor_span(&mut spans, grapheme, style);
+                            }
+                            if editable
+                                && row == main_cursor.0
+                                && main_cursor.1 >= grapheme_count(line)
+                            {
+                                push_coalesced_editor_span(
+                                    &mut spans,
+                                    " ",
+                                    Style::default().add_modifier(Modifier::REVERSED),
+                                );
+                            }
+                            Line::from(spans)
                         })
                         .collect::<Vec<_>>(),
                     title,
@@ -37284,27 +37304,18 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         } else {
                             Style::default()
                         };
-                        if s.pane_states.focused_is_root()
-                            && row == view_cursor.0
-                            && col == view_cursor.1
-                        {
+                        if row == view_cursor.0 && col == view_cursor.1 {
                             style = style.add_modifier(Modifier::REVERSED);
                         }
                         push_coalesced_editor_span(&mut spans, &shown, style);
                         display_column += tab_cells.unwrap_or_else(|| UnicodeWidthStr::width(ch));
                         byte_offset += ch.len() as u64;
                     }
-                    if s.pane_states.focused_is_root()
-                        && row == view_cursor.0
-                        && view_cursor.1 >= grapheme_count(line)
-                    {
+                    if row == view_cursor.0 && view_cursor.1 >= grapheme_count(line) {
                         push_coalesced_editor_span(
                             &mut spans,
                             " ",
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::White)
-                                .add_modifier(Modifier::REVERSED),
+                            Style::default().add_modifier(Modifier::REVERSED),
                         );
                     }
                     if s.editor_preferences.show_formatting_marks
@@ -40107,7 +40118,7 @@ fn mouse_position_in_editor(state: &AppState, mouse: MouseEvent) -> Option<(usiz
     let text = state.focused_registered_buffer()?.lines().join("\n");
     let projection = if state.renders_manuscript_markdown() {
         let projection =
-            story_document::SemanticDocument::parse(text.clone()).rendered_projection();
+            story_document::SemanticDocument::parse(text.clone()).editable_projection();
         (projection.mode == story_document::ProjectionMode::Rendered).then_some(projection)
     } else {
         None
@@ -62499,6 +62510,62 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "abcdef");
         state.save().unwrap();
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "abcdef");
+    }
+
+    #[test]
+    fn focused_surviving_pane_shows_caret_and_newline_immediately() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "abc").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(peer));
+        state.open_scene(scene).unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let area = state.editor_screen_area;
+        let caret = &terminal.backend().buffer()[(area.x + 6, area.y + 1)];
+        assert!(caret.modifier.contains(Modifier::REVERSED));
+        assert_eq!(caret.symbol(), " ");
+
+        assert!(state.focus_manual_pane(1));
+        state.close_focused_window().unwrap();
+        assert_eq!(state.pane_states.focused_id, peer);
+        handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.cursor, (1, 0));
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let area = state.editor_screen_area;
+        let marker = &terminal.backend().buffer()[(area.x + 1, area.y + 2)];
+        let caret = &terminal.backend().buffer()[(area.x + 3, area.y + 2)];
+        assert_eq!(marker.symbol(), ">");
+        assert_eq!(caret.symbol(), " ");
+        assert!(caret.modifier.contains(Modifier::REVERSED));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.focused_registered_buffer_text().unwrap(), "abc");
     }
 
     #[test]

@@ -4217,6 +4217,29 @@ def main():
                 2, ("PEER-HEADER-", "PEER-EDI"), timeout=3.0
             ):
                 raise AssertionError("shared undo/redo moved pane 2's independent caret from the document start")
+
+            for number, suffix in ((1, b" P1"), (2, b" P2"), (1, b" P3")):
+                os.write(master, b"\x1c" + str(number).encode())
+                if not wait_for_screen_fragments((f"Pane {number}".encode(), b"focused"), timeout=3.0):
+                    raise AssertionError(f"pane {number} did not receive focus")
+                os.write(master, b"\x1b[F" + suffix)
+                expected = suffix.decode().strip()
+                if not all(wait_for_pane_fragments(pane, (expected,), timeout=3.0) for pane in (1, 2)):
+                    raise AssertionError(f"shared text diverged after editing pane {number}: {expected}")
+
+            os.write(master, b"\x1cx")  # Close original pane 1, keeping its shared buffer.
+            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+                raise AssertionError("pane 2 did not survive closure of pane 1")
+            os.write(master, b"\x1b[F\r")
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                region = current_pane_text(2) or ""
+                if any(line.strip() == ">" for line in region.splitlines()):
+                    break
+                read_for(0.1)
+            else:
+                raise AssertionError("Enter did not immediately show the new empty line in pane 2: " + repr(region))
+            os.write(master, b"FINAL")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("Save did not persist the peer-pane edit")

@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## Editor feedback after pane changes
+
+The focused manuscript pane now renders its insertion caret regardless of
+pane identity, including an empty line or end of line. Editable Markdown
+projection preserves authored trailing line breaks and their source mappings,
+so Enter immediately displays the new line and Backspace can remove it.
+Scratch views retain trailing empty lines and show their own caret. An
+automated production PTY alternated edits across two views of one buffer,
+closed the original pane, checked immediate newline feedback, and verified the
+exact saved text after reopening. Terminal rendering and projection regressions
+also passed. These checks do not establish human acceptance or resolve all
+shared-pane rendering and #79 architecture work.
+
 ## Recoverable scene custom-field deletion
 
 The Outline metadata actions can delete a custom field after confirmation and
