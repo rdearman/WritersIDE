@@ -103,8 +103,21 @@ parallel workspace run passed. Its transient cause was not established.
 Corrective commits: explicit baselines `90732fa`, editable empty-row projection
 `7cfaa73`, retained assembly/history and generation refinements `4325c55`, and
 terminal authoring/persistence/performance/diagnostic integration `c665223`.
-Alpha 87 package identity and launch details will be recorded after isolated
-packaging succeeds. The published bundle must not be overwritten or reused
+Alpha 87 was built from committed source
+`cff41a811cceb84522e083b12d9ed8590a7a1ff4` using the isolated packaging
+script's fresh offline release build. Checksums, two synthetic project database
+integrity checks, normal/debug chooser startup and orderly shutdown, legacy
+and enhanced prefix navigation, pane/session restoration, diagnostics and
+forced-termination log flushing passed. Startup/navigation were checked before
+and after relocation, before the bundle was atomically published.
+
+Launch from the repository root, without a project argument:
+
+```bash
+./test-builds/alpha-uat-87-cff41a8/run.sh --debug
+```
+
+The published bundle must not be overwritten or reused
 for subsequent development tests; later work uses separate disposable copies
 and sequential packages. Human acceptance of these corrective changes is
 pending, including sustained Windows PowerShell SSH use, Save/Discard/Cancel,
