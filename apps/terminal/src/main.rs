@@ -23747,6 +23747,14 @@ impl AppState {
             lines.push("Edit choices…".into());
         }
         lines.push("Rename field…".into());
+        lines.push(
+            if definition.required {
+                "Make field optional…"
+            } else {
+                "Require a value…"
+            }
+            .into(),
+        );
         let options = lines.join(" · ");
         self.help_panel = Some(HelpPanel {
             title: "Edit Custom Metadata Value".into(),
@@ -23794,6 +23802,24 @@ impl AppState {
         }
         if selected == next_index {
             self.start_scene_custom_field_rename(scene_id, definition);
+            return Ok(());
+        }
+        if selected == next_index + 1 {
+            let required = !definition.required;
+            if let Err(error) = self.app.update_custom_field_required(field_id, required) {
+                self.open_scene_custom_field_actions(scene_id, field_id)?;
+                self.message = format!("Field requirement was not changed: {error}");
+                return Ok(());
+            }
+            self.pending_scene_custom_field = None;
+            self.help_panel = None;
+            self.refresh()?;
+            self.select_scene_in_current_outliner(scene_id);
+            self.message = if required {
+                format!("{} now requires a value", definition.name)
+            } else {
+                format!("{} is now optional", definition.name)
+            };
             return Ok(());
         }
         if definition.required && selected > 0 {

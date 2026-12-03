@@ -141,22 +141,29 @@ value-actions menu. The update is transactional, retains the field identity,
 rejects duplicate/blank options, and prevents removal of choices used by scene
 values or the field default. Storage tests verify rejected updates are atomic;
 the Outline PTY exercises editing, rejection of a used choice, preservation of
-the current value, and reopen persistence. All 114 storage tests and 82
+the current value, and reopen persistence. All 116 storage tests and 82
 application-service tests passed; the focused metadata unit test and production
-PTY passed after the final input-validation refinement. Warnings-denied Clippy,
-formatting and diff checks passed.
+PTY passed after the final input-validation refinement. Workspace
+warnings-denied Clippy, formatting and diff checks also passed.
+
+Authors can now change whether an existing custom field is required. Enabling
+the constraint is atomic and refuses to proceed when any existing scene lacks
+both a value and a default; storage regression covers rejection, successful
+change after values are supplied, default-backed enablement, and persistence.
+The production Outline PTY enables the requirement and verifies it after
+reopening.
 
 The most recent complete terminal suite passed 510 unit tests, 3 author
 workflows, and 101 production PTYs; 1 protected-corpus PTY was ignored because
-its private fixture was unavailable. That full run preceded this choice-editing
-increment; the focused production PTY passed after it. Human UAT remains
+its private fixture was unavailable. That full run preceded these metadata
+increments; focused production PTYs passed after each. Human UAT remains
 pending.
 
 This is a partial #68 implementation, not completion: editing field
-definitions (required/default values and recoverable field deletion; choice
-editing now supports additions and removal of unused options, while used or
-default options are protected),
-character arc associations, chronology, a dedicated
+definitions (default-value editing and recoverable field deletion; choice
+editing now supports additions/removal of unused options, while used/default
+options are protected, and requiredness can be safely toggled), character arc
+associations, chronology, a dedicated
 private-notes workflow, chapter/document metadata, configurable columns/views,
 sorting/filtering and human UAT remain outstanding.
 

@@ -11940,6 +11940,44 @@ impl ProjectStore {
         }
         Ok(())
     }
+    pub fn update_custom_field_required(&mut self, field: FieldId, required: bool) -> Result<()> {
+        let transaction = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let has_default: bool = transaction
+            .query_row(
+                "SELECT default_text IS NOT NULL OR default_integer IS NOT NULL
+                        OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL
+                 FROM custom_field_definition WHERE id=?1",
+                [field.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if required && !has_default {
+            let missing_values: i64 = transaction.query_row(
+                "SELECT COUNT(*) FROM scene s
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM custom_field_value v
+                     WHERE v.scene_id=s.id AND v.field_id=?1
+                 )",
+                [field.to_string()],
+                |row| row.get(0),
+            )?;
+            if missing_values > 0 {
+                return Err(StorageError::Invalid(
+                    "every scene needs a value or field default before this field can be required"
+                        .into(),
+                ));
+            }
+        }
+        transaction.execute(
+            "UPDATE custom_field_definition SET required=?1 WHERE id=?2",
+            params![required, field.to_string()],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
     pub fn update_custom_field_enum_values(
         &mut self,
         field: FieldId,
@@ -16034,6 +16072,91 @@ mod tests {
                 .unwrap()
                 .1,
             Some(FieldValue::Enum("Final".into()))
+        );
+    }
+
+    #[test]
+    fn required_custom_fields_cannot_be_enabled_until_existing_scenes_are_populated() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Required Metadata");
+        let mut store = ProjectStore::create(&project, "Required Metadata").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Review status".into(),
+                field_type: FieldType::Text,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            })
+            .unwrap();
+
+        assert!(store.update_custom_field_required(field, true).is_err());
+        assert!(
+            !store
+                .list_custom_field_definitions()
+                .unwrap()
+                .into_iter()
+                .find(|definition| definition.id == field)
+                .unwrap()
+                .required
+        );
+        store
+            .set_custom_field(first, field, &FieldValue::Text("Reviewed".into()))
+            .unwrap();
+        assert!(store.update_custom_field_required(field, true).is_err());
+        store
+            .set_custom_field(second, field, &FieldValue::Text("Pending".into()))
+            .unwrap();
+        store.update_custom_field_required(field, true).unwrap();
+        store.update_custom_field_required(field, false).unwrap();
+        let defaulted = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: defaulted,
+                name: "Default review status".into(),
+                field_type: FieldType::Text,
+                required: false,
+                default_value: Some(FieldValue::Text("Not started".into())),
+                enum_values: Vec::new(),
+                reference_kind: None,
+            })
+            .unwrap();
+        store.update_custom_field_required(defaulted, true).unwrap();
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        let definition = reopened
+            .list_custom_field_definitions()
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .unwrap();
+        assert!(!definition.required);
+        assert!(
+            reopened
+                .list_custom_field_definitions()
+                .unwrap()
+                .into_iter()
+                .find(|definition| definition.id == defaulted)
+                .unwrap()
+                .required
+        );
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(first)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1,
+            Some(FieldValue::Text("Reviewed".into()))
         );
     }
 

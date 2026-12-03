@@ -6161,6 +6161,19 @@ def main():
             os.write(master, b"\x7f" * len("Resolution;Revision") + b"Setup;Resolution;Revision\r")
             if not wait_for_screen_fragments((b"Updated choices for A Choice",), menu_start, timeout=3.0):
                 raise AssertionError("choice editing did not save the compatible option list")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            for _ in range(10):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            for _ in range(4):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"A Choice now requires a value",), menu_start, timeout=3.0):
+                raise AssertionError("the author-facing required-field action did not save")
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

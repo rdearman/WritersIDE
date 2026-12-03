@@ -6609,6 +6609,9 @@ impl WriterApp {
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
         Ok(self.store.rename_custom_field(field, name)?)
     }
+    pub fn update_custom_field_required(&mut self, field: FieldId, required: bool) -> Result<()> {
+        Ok(self.store.update_custom_field_required(field, required)?)
+    }
     pub fn update_custom_field_enum_values(
         &mut self,
         field: FieldId,

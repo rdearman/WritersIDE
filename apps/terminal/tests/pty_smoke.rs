@@ -1733,6 +1733,7 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         choice_field.enum_values,
         ["Setup", "Resolution", "Revision"]
     );
+    assert!(choice_field.required);
     assert_eq!(
         reopened
             .scene_custom_field_values(scene)
