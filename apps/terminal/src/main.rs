@@ -15451,7 +15451,7 @@ impl AppState {
     fn clear_focused_manuscript_identity(&mut self) {
         let pane_id = self.focused_pane_id();
         if let Some(pane) = self.pane_states.get_mut(pane_id) {
-            pane.source_key = format!("scratch-buffer:{pane_id}:{}", uuid::Uuid::new_v4());
+            pane.source_key = self.editor.create_scratch_buffer();
             pane.scene_id = None;
             pane.shared_scene = false;
             pane.workspace = Workspace::Editor;
@@ -15460,9 +15460,7 @@ impl AppState {
             .focused_registered_pane()
             .map(|pane| pane.source_key.clone());
         if let Some(buffer_id) = buffer_id {
-            self.editor
-                .seed_loaded_buffer(buffer_id.clone(), vec![String::new()]);
-            self.editor.ensure_buffer(buffer_id.clone());
+            debug_assert!(self.editor.get_buffer(&buffer_id).is_some());
             #[cfg(test)]
             self.editor.activate(buffer_id);
             self.cursor = (0, 0);
@@ -15887,7 +15885,7 @@ impl AppState {
             workspace: Workspace::Editor,
             selected: focused_selected,
             selection_key: None,
-            source_key: format!("scratch-buffer:{new_id}"),
+            source_key: self.editor.create_scratch_buffer(),
             scene_id: None,
             title: "Scratch buffer".into(),
             content: String::new(),
@@ -16132,7 +16130,7 @@ impl AppState {
 
         let mut focused_scratch = None;
         for (pane_id, _) in affected_panes {
-            let scratch_id = format!("scratch-buffer:{pane_id}:{}", uuid::Uuid::new_v4());
+            let scratch_id = self.editor.create_scratch_buffer();
             let pane = self
                 .pane_states
                 .get_mut(pane_id)
@@ -16153,8 +16151,6 @@ impl AppState {
             pane.text_selection_anchor = None;
             pane.selection_key = None;
             pane.return_contexts.clear();
-            self.editor
-                .seed_loaded_buffer(scratch_id.clone(), vec![String::new()]);
             if pane_id == focused_pane_id {
                 focused_scratch = Some(scratch_id);
             }
@@ -19596,7 +19592,7 @@ impl AppState {
                 .map(|pane| pane.pane_id)
                 .collect::<Vec<_>>();
             for pane_id in affected_panes {
-                let scratch_key = format!("scratch-buffer:{pane_id}:{}", uuid::Uuid::new_v4());
+                let scratch_key = self.editor.create_scratch_buffer();
                 if let Some(pane) = self.pane_states.get_mut(pane_id) {
                     pane.source_key = scratch_key.clone();
                     pane.scene_id = None;
@@ -19613,8 +19609,6 @@ impl AppState {
                         pane.text_selection_anchor = None;
                     }
                 }
-                self.editor
-                    .seed_loaded_buffer(scratch_key.clone(), vec![String::new()]);
                 if pane_id == self.focused_pane_id() {
                     self.editor.ensure_buffer(scratch_key.clone());
                     #[cfg(test)]
@@ -20639,8 +20633,7 @@ impl AppState {
                 .get_buffer(id)
                 .ok_or("saved buffer is no longer loaded")?
                 .clone();
-            let new_id = format!("scratch-buffer:{}", uuid::Uuid::new_v4());
-            self.editor.ensure_buffer(new_id.clone());
+            let new_id = self.editor.create_scratch_buffer();
             *self
                 .editor
                 .get_buffer_mut(&new_id)
@@ -25419,7 +25412,14 @@ impl AppState {
         if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
-        if workspace == self.workspace && workspace != Workspace::Editor {
+        if workspace == self.workspace
+            && (workspace != Workspace::Editor
+                || self
+                    .pane_buffer_identity(self.focused_pane_id())
+                    .is_some_and(|id| {
+                        is_editable_buffer_key(id) && self.editor.get_buffer(id).is_some()
+                    }))
+        {
             self.message = format!("{} is already open in this pane", workspace.title());
             return Ok(());
         }
@@ -25433,11 +25433,15 @@ impl AppState {
             self.switch(Workspace::Editor);
             let focused_id = self.pane_states.focused_id;
             let Some(scene) = scene else {
-                let scratch_key = format!("scratch-buffer:{focused_id}");
-                let already_scratch = self
+                let existing_scratch = self
                     .pane_states
                     .get(focused_id)
-                    .is_some_and(|pane| pane.source_key == scratch_key);
+                    .map(|pane| pane.source_key.clone())
+                    .filter(|id| id.starts_with("scratch-buffer:"))
+                    .filter(|id| self.editor.get_buffer(id).is_some());
+                let already_scratch = existing_scratch.is_some();
+                let scratch_key =
+                    existing_scratch.unwrap_or_else(|| self.editor.create_scratch_buffer());
                 if let Some(pane) = self.pane_states.get_mut(focused_id) {
                     pane.workspace = Workspace::Editor;
                     pane.source_key = scratch_key.clone();
@@ -25696,13 +25700,7 @@ impl AppState {
             CommandAction::WindowClose => self.close_focused_window()?,
             CommandAction::WindowCloseBuffer(close_pane) => self.begin_close_buffer(close_pane)?,
             CommandAction::NewScratchBuffer => {
-                let id = format!(
-                    "scratch-buffer:{}:{}",
-                    self.focused_pane_id(),
-                    uuid::Uuid::new_v4()
-                );
-                self.editor
-                    .seed_loaded_buffer(id.clone(), vec![String::new()]);
+                let id = self.editor.create_scratch_buffer();
                 let choice = self
                     .loaded_buffer_choices()
                     .into_iter()
@@ -65850,10 +65848,14 @@ mod tests {
         assert_eq!(focused.scroll, 1);
         assert_eq!(focused.editor_selection, Some((1, 2)));
         assert_eq!(focused.narrowed_passage, Some((17, 24)));
-        assert_eq!(
-            state.pane_states.for_layout(3).unwrap().source_key,
-            "scratch-buffer:3"
-        );
+        let scratch = state.pane_states.for_layout(3).unwrap();
+        assert!(scratch.source_key.starts_with("scratch-buffer:"));
+        assert!(state.pane_states.panes.iter().all(|pane| {
+            pane.pane_id == scratch.pane_id || pane.source_key != scratch.source_key
+        }));
+        let scratch_buffer = state.editor.get_buffer(&scratch.source_key).unwrap();
+        assert_eq!(scratch_buffer.as_slice(), [""]);
+        assert!(!scratch_buffer.dirty);
         assert_eq!(
             state.pane_states.get(1).unwrap().source_key,
             format!("scene:{scene}")

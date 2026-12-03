@@ -224,6 +224,17 @@ impl DocumentBuffers {
         }
     }
 
+    pub(super) fn create_scratch_buffer(&mut self) -> String {
+        let id = loop {
+            let id = format!("scratch-buffer:{}", uuid::Uuid::new_v4());
+            if !self.documents.contains_key(&id) {
+                break id;
+            }
+        };
+        self.seed_loaded_buffer(id.clone(), vec![String::new()]);
+        id
+    }
+
     #[cfg(test)]
     pub(super) fn activate(&mut self, id: impl Into<String>) {
         let id = id.into();

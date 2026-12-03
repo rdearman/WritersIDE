@@ -165,6 +165,7 @@ def main():
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
+    scratch_view_identity = modes == ["scratch-view-identity"]
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -339,6 +340,7 @@ def main():
         or temporary_project_open_confirmation
         or latency_probe
         or project_save_recovery
+        or scratch_view_identity
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -873,6 +875,76 @@ def main():
             os.write(master, b"s")
 
     try:
+        if scratch_view_identity:
+            def palette(command):
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
+                    raise AssertionError("command palette did not open")
+                os.write(master, command.encode() + b"\r")
+                read_for(0.3)
+
+            open_global_menu_category("Buffer")
+            select_visible_menu_item("New Scratch Buffer")
+            os.write(master, b"\r")
+            read_for(0.3)
+            marker = b"INDEPENDENT-SCRATCH-HISTORY"
+            os.write(master, b"\x1b[200~" + marker + b"\x1b[201~")
+            if not wait_for_screen_fragments((marker,), timeout=3.0):
+                raise AssertionError("new scratch editing did not render")
+            palette("view.editor")
+            if not wait_for_screen_fragments((marker,), timeout=3.0):
+                raise AssertionError("Show Editor replaced the current scratch buffer")
+            os.write(master, b"\x1a")
+            read_for(0.3)
+            if marker.decode() in "\n".join(terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("scratch undo history did not survive Show Editor")
+            os.write(master, b"\x19")
+            if not wait_for_screen_fragments((marker,), timeout=3.0):
+                raise AssertionError("scratch redo history did not survive Show Editor")
+            palette("buffer.save")
+            if not wait_for_screen_fragments((b"Save Buffer As",), timeout=3.0):
+                raise AssertionError("scratch first Save did not request a destination")
+            os.write(master, b"\x1bp\x15" + project.encode() + b"\r")
+            read_for(0.3)
+            os.write(master, b"\x01scratch-view.txt\r")
+            destination = pathlib.Path(project) / "scratch-view.txt"
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                if destination.is_file() and destination.read_bytes() == marker:
+                    break
+            else:
+                raise AssertionError("scratch contents were not saved to the chosen file")
+            palette("view.editor")
+            os.write(master, b"\x1a")
+            read_for(0.3)
+            palette("buffer.save")
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                if destination.read_bytes() == b"":
+                    break
+            else:
+                raise AssertionError("named buffer identity/history changed on Show Editor")
+            os.write(master, b"\x19")
+            read_for(0.3)
+            palette("buffer.save")
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                if destination.read_bytes() == marker:
+                    break
+            else:
+                raise AssertionError("named-buffer redo was not persisted")
+            request_saved_quit()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                finished, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished:
+                    return os.waitstatus_to_exitcode(status)
+            raise AssertionError("scratch view regression did not exit normally")
+
         if project_save_recovery:
             def palette(command):
                 read_for(0.2)

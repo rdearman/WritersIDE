@@ -32,6 +32,17 @@ file save and does not advance the explicit project baseline. The optional
 protected import-to-publication corpus gate and wider v1.0 requirements remain
 open; this corrective cycle does not constitute Beta 1 acceptance.
 
+### Post-Alpha 87 development
+
+The frozen Alpha 87 package still has a newly reproduced #79 defect: requesting
+Show Editor again in a scratch or scratch-derived named buffer can change its
+association to a pane-number-based scratch buffer, hiding the original text
+and history. This is corrected on the subsequent development branch with
+production text/history/file-persistence coverage and independent scratch
+allocation. It is not a correction applied to the immutable Alpha 87 package.
+The remaining equal-pane migration and all nine overnight workstream gates
+remain open.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

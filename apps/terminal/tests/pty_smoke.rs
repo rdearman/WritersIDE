@@ -4520,6 +4520,44 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn showing_editor_preserves_scratch_and_named_buffer_identity_and_history_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scratch view identity");
+    let mut app = story_app::WriterApp::create_project(&project, "Scratch view identity").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Unrelated manuscript.")
+        .unwrap();
+    drop(app);
+    let result = std::process::Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("scratch-view-identity")
+        .output()
+        .expect("run production scratch-view identity regression");
+    assert!(
+        result.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read(project.join("scratch-view.txt")).unwrap(),
+        b"INDEPENDENT-SCRATCH-HISTORY"
+    );
+    let reopened = story_app::WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Unrelated manuscript."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn edit_menu_is_visible_and_selection_commands_dispatch_from_writing_mode_in_a_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

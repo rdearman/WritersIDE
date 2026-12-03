@@ -123,6 +123,33 @@ and sequential packages. Human acceptance of these corrective changes is
 pending, including sustained Windows PowerShell SSH use, Save/Discard/Cancel,
 scratch lifecycle, caret/selection, Outline insertion and proofreading.
 
+## Overnight continuation after frozen Alpha 87
+
+Priority 1 (#79/#77/#13/#25/#47) remains in progress. A new production PTY
+reproduction showed that Show Editor, when already editing a UUID-backed
+scratch buffer, replaced its association with a pane-number-derived scratch
+buffer. The original text remained hidden, but the displayed text and undo
+history appeared lost. Named scratch-derived files could be affected too.
+
+The working development branch now preserves an already-loaded editable
+buffer when its Editor view is requested again. Explicit conversion of an
+unloaded scene reference still uses the existing document-opening handler.
+Scratch allocation is consolidated in the document registry using independent
+UUID identities, not layout slots, across split/new/close/removal/Save As.
+Legacy scratch IDs remain readable. The production regression verifies text,
+undo/redo, first filename Save, subsequent named Save and an unrelated
+manuscript's unchanged bytes. It failed on Alpha 87 code and passes after the
+correction. The Alpha 87 persistence/recovery and three-pane journeys pass;
+four compatibility regressions pass after narrowing the no-op to loaded
+buffers and replacing a layout-derived ID assertion with independent-buffer
+and empty-content checks. The other 537 terminal tests passed the preceding
+sweep; strict terminal all-target Clippy and formatting pass.
+
+These post-baseline corrections are not in Alpha 87. Its binaries,
+preferences and synthetic project files remain untouched. Further primary
+rendering/dispatch assumptions and focus-time restoration paths still require
+incremental migration; neither #79 nor the wider release gates are closed.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
