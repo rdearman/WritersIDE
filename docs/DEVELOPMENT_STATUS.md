@@ -32,6 +32,8 @@ post-relocation launcher and production PTY smokes and checksum verification.
 It is available at `test-builds/alpha-uat-78-300d428`; launch with
 `test-builds/alpha-uat-78-300d428/run.sh`. It includes the overnight backup,
 metadata and saved-query improvements; human acceptance remains outstanding.
+The package has a known first-Save defect for temporary projects: archive
+filtering removes the staging marker that project promotion still expects.
 The intermittent earlier startup failures remain unexplained.
 
 ## Whole-project copy preservation
@@ -54,7 +56,11 @@ instead of loading whole assets into memory; a multi-megabyte attachment is
 covered by the archive restore regression.
 On Linux, project-copy and archive-restore directory publication now also
 reject concurrently created destinations atomically; other platforms still
-need equivalent race-free handling. Scheduled backups and the other #70
+need equivalent race-free handling. Terminal Save As now uses the same
+Linux no-clobber publication. First Save of a temporary project also handles
+the intentionally omitted staging markers in the restored archive; its
+production PTY now creates, saves and reopens a fiction project successfully.
+Scheduled backups and the other #70
 lifecycle requirements remain open. Archives currently include Git history
 and arbitrary regular project files, which may contain secrets; a safe,
 author-visible exclusion policy is still required before automated backups.

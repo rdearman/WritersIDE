@@ -13659,7 +13659,8 @@ fn publish_backup_archive(source: &Path, destination: &Path) -> Result<()> {
     }
 }
 #[cfg(target_os = "linux")]
-fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
+/// Publish a prepared project directory without replacing an existing destination.
+pub fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let source = std::ffi::CString::new(source.as_os_str().as_bytes())
         .map_err(|_| StorageError::Invalid("invalid source directory path".into()))?;
@@ -13682,7 +13683,8 @@ fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
     }
 }
 #[cfg(not(target_os = "linux"))]
-fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
+/// Publish a prepared project directory. Atomic no-replace is not yet available on this platform.
+pub fn publish_project_directory(source: &Path, destination: &Path) -> Result<()> {
     fs::rename(source, destination)?;
     Ok(())
 }

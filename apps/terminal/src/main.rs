@@ -12117,10 +12117,12 @@ impl AppState {
         let prepared = staging.path().join("project");
         WriterApp::restore_project_archive(&archive, &prepared)?;
         if promoting_staged_project {
-            fs::remove_file(prepared.join(STAGED_PROJECT_MARKER))?;
-            let copied_intent = prepared.join(STAGED_PROMOTION_INTENT);
-            if copied_intent.is_file() {
-                fs::remove_file(copied_intent)?;
+            for path in [STAGED_PROJECT_MARKER, STAGED_PROMOTION_INTENT] {
+                match fs::remove_file(prepared.join(path)) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
         }
         let copied = WriterApp::open_project(&prepared)?;
@@ -12130,7 +12132,7 @@ impl AppState {
         // lock file inode, so keeping this handle alive would make the reopen
         // look like a competing WIDE writer.
         drop(copied);
-        fs::rename(&prepared, destination)?;
+        story_storage::publish_project_directory(&prepared, destination)?;
         fs::File::open(parent)?.sync_all()?;
         let copied = WriterApp::open_project(destination)?;
         copied.validate_project()?;
@@ -75678,7 +75680,7 @@ mod tests {
             .unwrap();
 
         let destination = parent.join("Saved Novel");
-        assert_eq!(state.app.project_root(), destination);
+        assert_eq!(state.app.project_root(), destination, "{}", state.message);
         assert!(!state.temporary_project);
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
