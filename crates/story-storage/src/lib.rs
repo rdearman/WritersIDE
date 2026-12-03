@@ -13665,13 +13665,24 @@ const ARCHIVE_ESCAPED_COMPONENT_PREFIX: &str = "~wide-os~";
 
 fn archive_relative_name(path: &Path) -> Result<String> {
     let mut components = Vec::new();
-    for component in path.components() {
+    for (index, component) in path.components().enumerate() {
         let std::path::Component::Normal(component) = component else {
             return Err(StorageError::Invalid(
                 "project backup path contains a non-relative component".into(),
             ));
         };
-        components.push(archive_component_name(component)?);
+        if index == 0 && component == "manifest.json" {
+            components.push(format!(
+                "{ARCHIVE_ESCAPED_COMPONENT_PREFIX}{}",
+                "manifest.json"
+                    .as_bytes()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            ));
+        } else {
+            components.push(archive_component_name(component)?);
+        }
     }
     if components.is_empty() {
         return Err(StorageError::Invalid("project backup path is empty".into()));
@@ -19281,6 +19292,40 @@ mod tests {
             );
         }
         assert!(ProjectStore::restore_archive_to(&archive, &relocated).is_err());
+    }
+
+    #[test]
+    fn backup_preserves_root_manifest_file_and_directory() {
+        let directory = tempdir().unwrap();
+        for is_directory in [false, true] {
+            let project_path = directory
+                .path()
+                .join(if is_directory { "Dir" } else { "File" });
+            let mut project = ProjectStore::create(&project_path, "Book").unwrap();
+            let manifest_path = project_path.join("manifest.json");
+            let relative = if is_directory {
+                fs::create_dir(&manifest_path).unwrap();
+                Path::new("manifest.json/notes.txt")
+            } else {
+                Path::new("manifest.json")
+            };
+            fs::write(project_path.join(relative), b"author-owned data").unwrap();
+            let archive = directory
+                .path()
+                .join(if is_directory { "dir.zip" } else { "file.zip" });
+            project.backup_archive_to(&archive).unwrap();
+            drop(project);
+            let restored = directory.path().join(if is_directory {
+                "dir-restored"
+            } else {
+                "file-restored"
+            });
+            ProjectStore::restore_archive_to(&archive, &restored).unwrap();
+            assert_eq!(
+                fs::read(restored.join(relative)).unwrap(),
+                b"author-owned data"
+            );
+        }
     }
 
     #[test]

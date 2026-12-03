@@ -1910,6 +1910,7 @@ fn whole_project_backup_is_available_from_the_file_menu_and_restores_after_reope
         b"asset survives",
     )
     .unwrap();
+    std::fs::write(project.join("manifest.json"), b"author manifest").unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -1945,6 +1946,10 @@ fn whole_project_backup_is_available_from_the_file_menu_and_restores_after_reope
     assert_eq!(
         std::fs::read(restored_path.join("attachments/cover-note.txt")).unwrap(),
         b"asset survives"
+    );
+    assert_eq!(
+        std::fs::read(restored_path.join("manifest.json")).unwrap(),
+        b"author manifest"
     );
     assert_eq!(
         std::fs::read(project.join("attachments/cover-note.txt")).unwrap(),

@@ -96,6 +96,8 @@ WIDE compares the copied file and directory inventory and file hashes with the
 source, detecting changed or missing assets during copying and refusing the
 copy. This is not a filesystem-wide atomic snapshot: external changes after a
 file's comparison can still race it, and additional I/O is required.
+Archive paths escape a project-owned root `manifest.json` so it cannot collide
+with the backup manifest; file and directory cases round-trip through restore.
 On Linux, project-copy and archive-restore directory publication now also
 reject concurrently created destinations atomically; other platforms still
 need equivalent race-free handling. Terminal Save As now uses the same
