@@ -886,7 +886,26 @@ non-fiction section-label assertion was updated to include the intentional
 section word total, and strengthened to check its five-word prose roll-up;
 no assertion was relaxed. This is not a full rerun of every production PTY.
 
-Optimised retained-project measurements and human UAT remain outstanding.
+Correction source is committed and pushed as
+`e2698d5a587817e00d0a5c70f0795baa5b1d012b`.
+The optimised production image SHA-256 is
+`6d5a75069cfa7673300e3d70727b5ddab25da2b9bc3f94974877cb8f5fe55776`.
+Four serial production PTY measurements used separate disposable copies of
+the retained 66-scene imported project, editing its 7,585-byte largest scene.
+Each run sampled 25 navigation and 40 insertion events and asserted exact
+edited/surrounding persisted bytes:
+
+| Optimised scenario | Navigation median / p95 / max (ms) | Editing median / p95 / max (ms) |
+|---|---|---|
+| Normal | 8.6 / 10.3 / 14.6 | 12.4 / 21.9 / 39.2 |
+| Diagnostic | 9.3 / 14.3 / 14.5 | 12.2 / 22.1 / 35.3 |
+| Inactive Cards peer | 10.5 / 11.8 / 12.3 | 14.7 / 22.1 / 36.8 |
+| Diagnostic plus inactive Cards peer | 10.1 / 15.8 / 16.1 | 13.8 / 26.7 / 44.1 |
+
+Explicit saves ranged from 67.8 to 220.0 ms and exits from 18.5 to 30.0 ms.
+Raw evidence/private copies are retained outside Git. These are local,
+shared-host PTY samples, not sustained SSH or human acceptance. No frozen
+UAT package was changed; human UAT remains outstanding.
 Separate effective-publication counts/profile-policy completeness remains
 existing scope; correcting displayed written counts does not certify it.
 

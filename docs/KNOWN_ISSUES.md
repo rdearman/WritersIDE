@@ -306,7 +306,11 @@ Strict workspace Clippy/formatting, all 446 non-terminal tests, all 564 terminal
 units, three author-workflow integrations, the diagnostic/privacy integration,
 nine preserved production journeys and the new normal/debug count journey
 pass. This is targeted production coverage, not a full PTY-suite rerun.
-Optimised retained-project measurements, human acceptance and separate
+Correction source is `e2698d5`. Optimised retained-project measurements now
+cover all four normal/debug/inactive-Cards combinations with exact-byte
+assertions: editing p95 21.9–26.7 ms and navigation p95 10.3–15.8 ms, with
+details in the development handover. These local shared-host samples do not
+replace human/SSH acceptance. Human acceptance and separate
 effective-publication-count completeness remain outstanding.
 Frozen Alpha 89 does not contain this correction.
 

@@ -181,9 +181,14 @@ policies and cache reuse. Metadata lookup is tested with the file absent.
 The existing exact section-label assertion now checks the intentional total
 and subsequent prose roll-up, rather than removing its equality assertion.
 
+Correction source `e2698d5` also has retained optimised 66-scene production
+measurements, including normal/debug and inactive Cards peers, with exact-byte
+assertions. Editing p95 is 21.9–26.7 ms and navigation p95 10.3–15.8 ms in these
+local shared-host samples; sustained SSH/human acceptance remains open.
+
 Classification remains **Partially implemented** for OUT-02/OUT-07 as a whole:
 the reported stale written-count path is automated-verified, but separate
-effective-publication/profile counts, optimised measurements and human UAT
+effective-publication/profile counts and human UAT
 remain outstanding. Contextual help must be updated alongside each shipped
 #81 editor workflow; unimplemented ruler/table/preview controls must not be
 presented as available.
