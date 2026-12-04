@@ -455,8 +455,10 @@ hidden-pane access, restored ordering, exact menu inventory and semantic
 rendering. Production journeys verify resize/focus in both shared-buffer
 display modes, exact saved bytes, normal Outline/metadata operations and
 Reference Library identity through resize and repeated idle Escape.
-The final serial full-workspace, production PTY, strict Clippy and formatting
-gate is in progress; this section is not yet a claim that it passed.
+Source `b19779e79bf3d54d449cd297147df5376c7fb8d2` passes the final serial
+full-workspace gate: 1,115 tests, including all 553 terminal units and 113
+active production PTYs. One protected corpus gate remains ignored. Strict
+workspace all-target Clippy and formatting also pass for this source.
 
 The completed broad sweep passed all 553 terminal units, author-workflow and
 diagnostic integrations, and 109 production PTYs, with four PTY failures.
@@ -467,7 +469,10 @@ bytes; empty annotation boxes no longer clip manual thesaurus results; and
 the tmux probe reads the multiplexer's actual screen. Permanent diagnostics
 confirmed successful numbered-pane dispatch with no dropped events before
 the latter harness correction. Accepted input bytes and bindings were not
-changed. A clean complete rerun remains pending.
+changed. The clean complete rerun above passes all four alongside the rest
+of the workspace. Its production executable checksum was unchanged between
+the post-build observation and completion; subsequent Rust-only migration
+edits were not compiled into this gate.
 
 Alpha 87 and Alpha 88 remain immutable: both complete 28-file inventories
 match their frozen hashes. This source is not in either package. #44, #76,

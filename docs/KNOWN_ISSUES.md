@@ -133,12 +133,15 @@ Further development removes the duplicate primary/reference editor renderer
 and temporarily collapses undersized recursive layouts without unregistering
 hidden panes or rewriting their tree. Narrow bootstrap, focus-mode exit and
 80x24 metadata visibility have focused production evidence. Common headings
-preserve source/rendered mode and Reference Library identity. The final broad
-workspace/PTY gate is still running; no complete-gate claim is made yet.
+preserve source/rendered mode and Reference Library identity. Source
+`b19779e79bf3d54d449cd297147df5376c7fb8d2` passes the final serial workspace
+gate: 1,115 tests, including 553 terminal units and all 113 active production
+PTYs; one protected corpus gate remains ignored. Strict workspace all-target
+Clippy and formatting pass.
 Its first complete sweep passed 109 PTYs and exposed four failures, all now
 passing focused reruns. These included clipped manual thesaurus results and
 redraw-stream assertions that did not reflect the visible confirmations or
-tmux screen; the clean full rerun remains pending.
+tmux screen; the clean full rerun passes all four and the remaining workspace.
 Neither frozen package is changed. Equal-pane migration still includes global
 Outline expansion/navigation state, inactive non-editor projections and legacy
 reference layout/visibility/swap controls. Long metadata details still need
