@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `6ce6ab4`;
-this checkpoint improves chapter progress and target reporting.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `80dec12`;
+this checkpoint fixes writing-session counts for prose documents.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -55,6 +55,12 @@ dataset/content-unit reads report Analysis unavailable rather than an empty
 report. Section/front/back matter are included in the overall total but not
 chapter rows. Other Analysis data, derived target semantics and long-running
 live refresh behaviour remain unverified.
+
+Writing sessions started from a prose document now use project-wide scene and
+prose counts, including unsaved loaded buffers, even when scenes also exist.
+On a final-count or persistence failure the session remains active for retry
+instead of recording a fabricated zero delta. Per-document prose session scope
+and other writing-goal/report semantics remain incomplete.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -137,7 +143,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 9 progress-filtered tests and terminal all-target
+This checkpoint passed 3 writing-session tests, including non-fiction prose
+with and without scenes and a final-count failure/retry, plus terminal
+all-target Clippy with warnings denied, formatting and diff checks.
+The preceding checkpoint passed 9 progress-filtered tests and terminal all-target
 Clippy with warnings denied, formatting and diff checks. An initial strict
 Clippy failure on checked division was corrected and the tests rerun.
 The preceding checkpoint passed 2 Writing Progress tests covering unsaved scene/prose,

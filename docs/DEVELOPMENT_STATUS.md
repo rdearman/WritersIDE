@@ -39,6 +39,8 @@ via `writing.stats`; other #102 reports and #68 metadata work remain incomplete.
 Its overall word count uses live scene and prose buffers plus unopened saved
 documents. Chapter progress includes chapter prose, uses titles, and reports
 missing/zero targets and over-target percentages explicitly.
+Writing sessions started from prose now count project scene and prose buffers;
+failed final counts leave the session active instead of recording a false delta.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

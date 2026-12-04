@@ -791,7 +791,6 @@ struct ChallengeDraftFile {
 struct ActiveWritingSession {
     id: String,
     scene_id: Option<SceneId>,
-    initial_words: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -9373,7 +9372,6 @@ impl AppState {
             .map(|session| ActiveWritingSession {
                 id: session.id,
                 scene_id: session.scene_id,
-                initial_words: session.start_words,
             });
         let selected_series_root = story_series::SeriesStore::open_for_book(app.project_root())
             .ok()
@@ -14645,10 +14643,16 @@ impl AppState {
             let text = self.app.load_scene_text(scene_id)?.0;
             return Ok(self.count_words_for_scene(&text, Some(scene_id)));
         }
-        let total = self
-            .scenes
+        let scenes = self.app.list_scenes(false)?;
+        let units = self.app.list_content_units(false)?;
+        let total = scenes
             .iter()
-            .map(|row| u64::from(self.displayed_scene_words(row.0, row.3)))
+            .map(|row| u64::from(self.displayed_scene_words(row.scene.id, row.actual_words)))
+            .chain(
+                units
+                    .iter()
+                    .map(|unit| u64::from(self.displayed_content_unit_words(unit))),
+            )
             .sum::<u64>();
         Ok(total.min(u64::from(u32::MAX)) as u32)
     }
@@ -28602,26 +28606,28 @@ impl AppState {
             match value.trim() {
                 "on" => {
                     if self.writing_session.is_none() {
-                        let scene_id = self.focused_scene_id().or_else(|| self.active_scene());
+                        let scene_id = if self
+                            .focused_registered_buffer_identity()
+                            .is_some_and(|id| id.starts_with("content-unit:"))
+                        {
+                            None
+                        } else {
+                            self.focused_scene_id().or_else(|| self.active_scene())
+                        };
                         let initial_words = self.current_writing_words(scene_id)?;
                         let id = self.app.start_writing_session(scene_id, initial_words)?;
-                        self.writing_session = Some(ActiveWritingSession {
-                            id,
-                            scene_id,
-                            initial_words,
-                        });
+                        self.writing_session = Some(ActiveWritingSession { id, scene_id });
                     }
                     self.writing_stats_enabled = true;
                     self.message =
                         "Local writing session started; manuscript text is never logged".into();
                 }
                 "off" => {
-                    if let Some(session) = self.writing_session.take() {
-                        let end_words = self
-                            .current_writing_words(session.scene_id)
-                            .unwrap_or(session.initial_words);
+                    if let Some(session) = self.writing_session.as_ref() {
+                        let end_words = self.current_writing_words(session.scene_id)?;
                         self.app
                             .finish_writing_session(&session.id, end_words, false)?;
+                        self.writing_session = None;
                     }
                     self.writing_stats_enabled = false;
                     self.message = "Writing statistics disabled; session words recorded".into();
@@ -60165,6 +60171,98 @@ mod tests {
             daily_session_rows(&sessions)
                 .iter()
                 .any(|row| row.contains("cumulative"))
+        );
+    }
+
+    #[test]
+    fn writing_session_counts_unsaved_nonfiction_prose() {
+        for with_scene in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = WriterApp::create_project_with_type(
+                root.path().join("Book"),
+                "Book",
+                story_core::BookType::Nonfiction,
+            )
+            .unwrap();
+            let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+            if with_scene {
+                let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+                let (_, hash) = app.load_scene_text(scene).unwrap();
+                app.save_scene_text(scene, Some(&hash), "one saved scene")
+                    .unwrap();
+            }
+            let unit = app
+                .create_content_unit(
+                    story_core::ContentUnitKind::ChapterBody,
+                    "Prose",
+                    Some(chapter),
+                    0,
+                    None,
+                )
+                .unwrap();
+            let (_, hash) = app.load_content_unit_text(unit).unwrap();
+            app.save_content_unit_text(unit, Some(&hash), "first draft")
+                .unwrap();
+            let mut state = AppState::new(app, default_bindings());
+            state.open_content_unit(unit).unwrap();
+            state
+                .execute_legacy_palette_command("writing-stats on")
+                .unwrap();
+            state.cursor = (0, 0);
+            state.insert_text_at_cursor("new words ").unwrap();
+            state
+                .execute_legacy_palette_command("writing-stats off")
+                .unwrap();
+            let sessions = state.app.list_writing_sessions().unwrap();
+            assert_eq!(sessions.len(), 1);
+            assert_eq!(sessions[0].scene_id, None);
+            let initial = if with_scene { 5 } else { 2 };
+            assert_eq!(sessions[0].start_words, initial);
+            assert_eq!(sessions[0].end_words, Some(initial + 2));
+            assert_eq!(sessions[0].words_delta, Some(2));
+            assert_eq!(
+                state.app.load_content_unit_text(unit).unwrap().0,
+                "first draft"
+            );
+        }
+    }
+
+    #[test]
+    fn writing_session_remains_active_when_final_word_count_fails() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.scenes = vec![(scene, "Scene".into(), SceneStatus::Idea, 0)];
+        state
+            .execute_legacy_palette_command("writing-stats on")
+            .unwrap();
+        let path = fs::read_dir(project.join("manuscript"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(
+            state
+                .execute_legacy_palette_command("writing-stats off")
+                .is_err()
+        );
+        assert!(state.writing_session.is_some());
+        assert!(state.writing_stats_enabled);
+        fs::write(path, bytes).unwrap();
+        state
+            .execute_legacy_palette_command("writing-stats off")
+            .unwrap();
+        assert!(state.writing_session.is_none());
+        assert!(!state.writing_stats_enabled);
+        assert_eq!(
+            state.app.list_writing_sessions().unwrap()[0].status,
+            "completed"
         );
     }
 
