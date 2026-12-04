@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `762dc58`.
+WIDE is **not Beta 1**. The previously pushed baseline is `6dcb0d1`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -267,6 +267,10 @@ compatibility clearance.
    optional numbering/captions, imported fields and publication fidelity.
    Complete proofreading and publication workflows and repeat the end-to-end
    author journey.
+5. **#41:** investigate tutorial entry from the disposable startup project:
+   switching projects drops its temporary-directory guard while tutorial
+   preferences retain its path as the return project. Verify restart and
+   exit behaviour before implementing a durable recovery-safe correction.
 
 Collections (#90), individual document templates/autocomplete (#98),
 typewriter scrolling (#99), advanced expressions (#100), multiple subject
@@ -285,8 +289,10 @@ The isolated full workspace regression of `59d47b3` passed: terminal units
 616 passed and 4 ignored; PTY 119 passed and 1 ignored. The protected corpus
 test was ignored. The log is `files/workspace-full-59d47b3.log` in this
 session's state directory. This does not verify subsequent commits; rerun
-the full suite on a newer exact committed revision. Human acceptance remains
-outstanding.
+the full suite on a newer exact committed revision. An isolated full workspace
+run of `6dcb0d1` is running in this session's `files/integration-6dcb0d1`;
+inspect `files/workspace-full-6dcb0d1.log` for its result. Human acceptance
+remains outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
 8 project-save tests (including one PTY workflow), 4 close-project tests,
