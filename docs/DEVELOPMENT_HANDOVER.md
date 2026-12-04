@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `dd3abee`;
+WIDE is **not Beta 1**. The previously verified pushed baseline is `0e5a7e8`;
 an isolated full regression of `10a8125` is running.
 Newly saved sessions carry their project identity; foreign sessions and
 unreadable or malformed session files return explicit errors before restoration.
@@ -246,7 +246,9 @@ assumed a checkout-local `target` directory despite an external Cargo target.
 A test fix passed individually with an external target. An isolated workspace
 regression of `10a8125` is running; inspect
 `files/workspace-full-10a8125.log` in the session workspace for its result.
-Do not package until the regression and other release gates pass.
+The PTY phase has already reported a failure in the last-scene-cards return
+journey; await its full diagnostic and investigate before packaging. The newer
+session changes are not part of this regression.
 The preceding checkpoint passed 21 session tests and the refocused cached-document
 regression, strict terminal Clippy, formatting and diff checks. An initial
 session failure exposed the legacy migration dependency; that path retained
