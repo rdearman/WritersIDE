@@ -12570,13 +12570,7 @@ impl AppState {
         &mut self,
         destination: &Path,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_manuscript_buffers()
-            || self
-                .editor
-                .dirty_buffer_ids()
-                .iter()
-                .any(|id| id.starts_with("assembly-draft:"))
-        {
+        if self.editor.has_dirty_project_buffers() {
             return Err(
                 "save all manuscript and assembly buffers before copying the project".into(),
             );
@@ -14158,8 +14152,10 @@ impl AppState {
         path: PathBuf,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_manuscript_buffers() {
-            return Err("save all manuscript buffers before changing books".into());
+        if self.editor.has_dirty_project_buffers() {
+            return Err(
+                "save or discard all project document buffers before changing books".into(),
+            );
         }
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
@@ -14219,8 +14215,10 @@ impl AppState {
         app: WriterApp,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_manuscript_buffers() {
-            return Err("save all manuscript buffers before changing books".into());
+        if self.editor.has_dirty_project_buffers() {
+            return Err(
+                "save or discard all project document buffers before changing books".into(),
+            );
         }
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
@@ -26728,8 +26726,10 @@ impl AppState {
     }
 
     fn close_project_to_start_screen(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_manuscript_buffers() {
-            return Err("save or discard the manuscript buffer before closing the project".into());
+        if self.editor.has_dirty_project_buffers() {
+            return Err(
+                "save or discard project document buffers before closing the project".into(),
+            );
         }
         if self.active_challenge.is_some() {
             return Err(

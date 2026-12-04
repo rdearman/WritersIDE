@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Project switch and close now reject dirty assembly buffers at their low-level
+boundaries, preventing unsaved drafts from being discarded by a direct
+transition (#38/#46/#88).
+
 Save As now preflights and checkpoints dirty assembly drafts before copying
 and switching projects. Cancelling does not advance the source explicit
 baseline; later write failures and races remain possible (#38/#88).

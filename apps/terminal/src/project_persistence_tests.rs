@@ -368,6 +368,60 @@ fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
 }
 
 #[test]
+fn project_switch_and_close_guard_dirty_assembly_buffers() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("source");
+    let target = directory.path().join("target");
+    let mut app = WriterApp::create_project(&root, "Source").unwrap();
+    let other = WriterApp::create_project(&target, "Target").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original").unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, scene, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let id = format!("assembly-draft:{}", draft.id);
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_assembly_draft(draft.id).unwrap();
+    let text = state.editor.get_buffer(&id).unwrap().join("\n");
+    state.editor.replace_active(
+        text.replace("Original", "Unsaved draft")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+
+    assert!(
+        state
+            .switch_to_project(target.clone(), "Open".into())
+            .is_err()
+    );
+    assert!(
+        state
+            .switch_to_open_project(target.clone(), other, "Open".into())
+            .is_err()
+    );
+    assert!(state.close_project_to_start_screen().is_err());
+    assert_eq!(state.app.project_root(), root);
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Original");
+    assert!(state.editor.get_buffer(&id).unwrap().dirty);
+    assert!(
+        state
+            .editor
+            .get_buffer(&id)
+            .unwrap()
+            .join("\n")
+            .contains("Unsaved draft")
+    );
+    state.request_open_project(target).unwrap();
+    assert_eq!(state.mode, Some('X'));
+    assert!(state.editor.get_buffer(&id).unwrap().dirty);
+}
+
+#[test]
 fn failed_quit_save_reports_possible_partial_writes() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");
