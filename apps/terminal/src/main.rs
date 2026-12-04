@@ -51012,7 +51012,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     if let Err(error) = s.save_project() {
                         s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
-                            "Save failed: your changes were not saved, the on-disk manuscript was not replaced, and your in-memory text is still unsaved: {error}. Review the versions, save a separate recovery copy, retry, discard and quit, or return to editing. {}",
+                            "Project Save failed: some changes may already be written while others remain unsaved. The last explicit Save may not reflect your working changes. Review your documents and the error, make a recovery copy if needed, or return to editing before retrying or discarding: {error}. {}",
                             s.save_conflict_context()
                         );
                         return Ok(false);
@@ -51021,7 +51021,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         let reason = s.message.clone();
                         s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
-                            "The manuscript was not saved, so you are still in the quit choices. Your in-memory text remains unsaved and the on-disk version remains intact. Review the versions, save a separate recovery copy, retry, discard and quit, or return to editing. {reason} {}",
+                            "Some document buffers remain unsaved; other changes may already be written. Review your documents, make a recovery copy if needed, or return to editing before retrying or discarding. {reason} {}",
                             s.save_conflict_context()
                         );
                         return Ok(false);
@@ -75811,6 +75811,7 @@ mod tests {
         state.cursor = (0, 0);
         state.scroll = 0;
         state.editor_selection = None;
+        state.app.ensure_explicit_save().unwrap();
         assert!(
             !handle(
                 &mut state,
@@ -76242,7 +76243,7 @@ mod tests {
         .unwrap();
         assert_eq!(state.mode, Some('q'));
         assert!(state.editor.dirty);
-        assert!(state.message.contains("not saved"));
+        assert!(state.message.contains("remain unsaved"));
         assert!(state.message.contains("Project: Novel"));
 
         let mut terminal =

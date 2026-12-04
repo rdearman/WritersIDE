@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Quit-after-save failure no longer incorrectly promises that no manuscript
+was written; it warns that working changes may have been partially saved.
+An injected session-write failure reproduces that condition (#38/#45).
+
 Missing or malformed explicit-save manifests now block project Save before
 dirty buffers are flushed. Baseline initialization preserves existing
 generations if the manifest is missing rather than deleting them (#38/#70).

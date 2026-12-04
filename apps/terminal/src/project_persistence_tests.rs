@@ -297,6 +297,44 @@ fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
 }
 
 #[test]
+fn failed_quit_save_reports_possible_partial_writes() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("New work").unwrap();
+    let session = state.session_path();
+    fs::remove_file(&session).unwrap();
+    fs::create_dir(&session).unwrap();
+
+    assert!(!key(&mut state, KeyCode::Char('q'), KeyModifiers::CONTROL));
+    assert_eq!(state.mode, Some('q'));
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::NONE));
+    assert_eq!(state.mode, Some('q'));
+    assert!(state.project_persistence_failed);
+    assert!(
+        state
+            .message
+            .contains("some changes may already be written")
+    );
+    assert!(
+        !state
+            .message
+            .contains("on-disk manuscript was not replaced")
+    );
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "New work");
+    assert_eq!(
+        fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+        baseline
+    );
+}
+
+#[test]
 fn quit_discard_dispatch_restores_baseline_after_recovery_and_cancel_preserves_work() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

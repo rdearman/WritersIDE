@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `0400821`.
+WIDE is **not Beta 1**. The previously pushed baseline is `d9237fc`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -41,6 +41,8 @@ buffers are flushed. If a manifest is missing while saved generations remain,
 baseline initialization also stops instead of deleting those generations.
 Preserve the project and recover from a known good backup; automatic baseline
 reconstruction is not implemented.
+Quit-after-save failure now warns that some working changes may already be
+written instead of incorrectly promising the manuscript was untouched.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
@@ -279,6 +281,12 @@ still leave partial working-state writes.
 The baseline-loss increment passed 19 project-persistence tests, 7 storage
 baseline tests, strict affected-crate all-target Clippy, formatting and diff
 checks. Recovery of a lost baseline identity remains outstanding.
+
+A session-write failure regression reproduces an earlier manuscript flush
+and verifies the corrected quit warning. A manually constructed test fixture
+was updated to initialize its baseline. The quit increment passed 13
+quit-filtered tests and 20 project-persistence tests, strict terminal
+all-target Clippy, formatting and diff checks.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken
