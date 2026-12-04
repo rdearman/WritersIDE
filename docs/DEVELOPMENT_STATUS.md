@@ -1089,6 +1089,69 @@ following each selected finding, editable replacement/Change All design and
 actual shared-two-author-pane PTY/human acceptance remain outstanding; this is
 not #33 completion. Full-suite status above predates this increment.
 
+### Author-approved menu review — 4 December 2026
+
+The author has approved **File, Edit, Insert, Format, Navigate, View, Buffer,
+Review, Publish, Tools and Help** in the dated [#31 comments](https://github.com/rdearman/WritersIDE/issues/31).
+Outline and Research remain under review. These decisions supersede conflicting
+earlier designs and individual assignments in the existing review-only
+`docs/default-keybindings-v1.0.proposed.toml` and generated reference. Those
+files are **not an approved default**; do not activate them or treat their
+registry-derived two-letter menu sequences as approved visible menus.
+Do not begin wholesale menu/keymap refactoring before review completion and a
+separate consolidated implementation issue.
+
+| Menu | Approved visible mnemonic/action sequence |
+|---|---|
+| File | N New Project, O Open Project, R Recent Projects, T Open Text File, I Import, S Series, P Project Properties, V Save Project, A Save As, B Backup, C Close Project, Q Quit, / Search |
+| Edit | U Undo, R Redo, T Cut, C Copy, P Paste, S Paste Special, A Append Selection To, D Duplicate, J Join Paragraphs, L Select All, F Find and Replace, N Find Next, B Find Previous, V Convert Case, / Search |
+| Insert | D Date and Time, F File, C Special Character, S Snippet, P Picture, T Table, N Footnote, L Link, B Break, / Search |
+| Format | B Bold, I Italic, U Underline, S Strikethrough, C Character Style, F Clear Formatting, T Block Style, P Paragraph, A Alignment, L List, K Keep Together, R Reflow, M Remove Link, / Search |
+| Navigate | M Manuscript, O Outline, R Reference, L Go to Line, G Go To, S Open Scene, P Previous Document, N Next Document, B Previous Position, F Next Position, H Last Search, K Bookmarks, / Search |
+| View | W Switch Workspace, C Scene Cards/Outline Tree, F Formatting Marks, S Source, N Line Numbers, D Display Settings, R Open Reference Pane, P Pane Management, L Layouts, M Maximise/Restore, / Search |
+| Buffer | L List, B Switch, P Previous, N Next, T New Scratch, S Save, A Save As, C Close, X Close Buffer and Pane, O Close Other Buffers, / Search |
+| Review | S Spell Check, G Grammar, T Thesaurus, L Language, C Comments, I Writing Issues, D Track Changes, A Review Changes, H Revision History, N Snapshots, W Writing Analysis, F Resolve Save Conflict, / Search |
+| Publish | C Compile, E Export, P Publication Profiles, I Document Inclusions, A Page Layout, S Publication Styles, M Publication Metadata, V Preview, R Compile Results, / Search |
+| Tools | P Preferences, K Keybinding Manager, U Unicode Tools, E Text Expansion, S Snippets, M Manuscript Statuses, Q Quick Capture, N Name Generator, W Writing Statistics, G Goals and Targets, C Challenges, D Write or Die, V Version Control, A Automation, L Local AI, / Search |
+| Help | H Context Help, T Tutorial, U User Guide, K Shortcut Reference, D Diagnostics, A About, / Search |
+
+This table is an index, not a substitute for the detailed issue comments:
+their dialogues, semantics, persistence, security and acceptance remain in
+scope. The Format approval moves Convert Case to Edit and separates semantic
+manuscript formatting from publication page settings. Find/Replace is one
+dialogue with distinct Ctrl+F/Ctrl+H focus and non-destructive Append Selection
+To destinations. Keep pane-local display state and the accepted
+Ctrl+Backslash pane prefix; no F6 or arrow-based pane navigation. Insert
+toggles insert/overtype in Editor and creates a scene in Outline. Navigation
+between documents follows outline order, not buffer order. F1 becomes context
+help, with Dashboard still available via View. Preserve the existing
+underlying commands when consolidating menus into dialogues.
+
+The later [publication/import correction](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417160973)
+**supersedes** the preceding MOBI-output requirement: MOBI/KF8 output is no
+longer required, but legacy import remains required; PDF publication remains
+required, while PDF manuscript import is not mandatory. The complete
+Scrivener Windows/macOS compile/export baseline must still be verified against
+the official manuals. Distinguish manuscript import, structured metadata/
+outline import, reference attachments and publication output; document
+platform, dependency and fidelity gaps. Native Scrivener project export
+remains deferred under #75. The later separate #82 approves post-v1.0 plugin
+work; it does not add a Plugins menu or runtime to the current release.
+
+Implementation dependencies to carry into the consolidated issue:
+registry IDs and dispatch for the new consolidated dialogues and missing
+actions; flat, single-letter menu mnemonic dispatch including `/` and rapid
+input, distinct from the full command palette; context-sensitive handling of
+Insert and menu actions, safe dialog focus and correct disabled reasons;
+keymap/schema support for effective contextual bindings, conflicts, unbinding
+and individual bookmark commands without inventing IDs for absent actions.
+Reconcile F1 Dashboard, Ctrl+G, F3/Cards, Ctrl+H/Backspace, Ctrl+V delivery,
+Ctrl+W/Close Project, Ctrl+PgUp/PgDn and terminal/SSH/tmux encoding. The
+author requires **100% keyboard routes for visible contextual menu items**
+and **100% custom-bindable registry actions**; the separate 80% default
+shortcut target must not inflate visible menus or count proposed routes as
+implemented. Preserve #44/#76/#77/#79 acceptance gates.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

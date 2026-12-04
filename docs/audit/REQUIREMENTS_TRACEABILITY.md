@@ -238,6 +238,22 @@ the startup, Recent, live-count and pane-prefix debug journeys pass. Terminal
 units, workspace Clippy and formatting pass. One earlier intermittent Recent
 initial-input readiness failure remains unexplained.
 
+The 4 December author decisions on [#31](https://github.com/rdearman/WritersIDE/issues/31)
+supersede conflicting earlier menu designs and proposed shortcut assignments.
+Eleven menus are approved; Outline and Research are not yet final. The
+review-only TOML/reference are not approved or activated. Visible-menu
+keyboard routes, custom-bindable registry actions and the 80% default shortcut
+target are distinct acceptance measures. Registry, context-aware dispatch,
+mnemonic handling, dialogue and keymap-schema gaps remain implementation work;
+the consolidated issue and human acceptance are outstanding.
+
+Publication correction: the later [author comment](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417160973)
+withdraws mandatory MOBI/KF8 **output**, superseding earlier output scope;
+legacy import remains required. PDF publication remains required; PDF
+manuscript import is not mandatory. Verify the complete Scrivener-supported
+compile/export matrix against official Windows/macOS manuals and separately
+track manuscript imports, structured imports and reference attachments.
+
 ED-13 / #33 remains **Partially implemented**. A narrow lifecycle increment
 checks successful application-owned pane allocation before attaching spelling
 state, closes the temporary review on Escape and restores the originating
