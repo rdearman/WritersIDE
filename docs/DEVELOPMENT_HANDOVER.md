@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `86a42aa`;
-this checkpoint begins production Analysis menu integration.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `2cbe401`;
+this checkpoint improves live Writing Progress counts.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -43,7 +43,16 @@ through normal menu navigation and configurable as `menu.analysis`; the
 proposed Alt+Y binding is **not activated**. The menu bar omits shortcut labels
 when necessary to fit category names, then falls back to a compact prompt at
 smaller widths. Dashboard accuracy with live unsaved buffers and the remaining
-approved reports are not established.
+approved reports are not established beyond the counts described below.
+
+Writing Progress now uses loaded shared scene and prose buffers for its word
+total, and saved counts for unopened documents; scratch buffers are excluded.
+The total includes excluded scenes and prose documents and is labelled
+accordingly. Scene-based chapter progress also uses live scene counts. Failed
+dataset/content-unit reads report Analysis unavailable rather than an empty
+report. Chapter progress still excludes prose documents, exposes structural
+IDs and has incomplete target/unknown semantics; other Analysis data and
+long-running live refresh behaviour remain unverified.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -87,9 +96,9 @@ menu specification, proposal and generated reference now include the amended
 rows: 224 specified, 99 candidate mappings, and working coverage unknown.
 Most Analysis and metadata menu commands remain missing or partial; no Alt+Y
 default is activated. Implement and test functionality, not placeholder rows.
-Next incremental task: verify dashboard data against live shared buffers and
-implement real approved reports and drill-down, rather than relabelling the
-existing Analytics workspace as complete.
+Next incremental task: fix chapter progress to include prose, show chapter
+titles and distinguish missing targets; then implement real approved reports
+and drill-down rather than relabelling the Analytics workspace as complete.
 Static Alt+Y inspection found no literal assignment in terminal source or
 proposal, but configured global/context bindings can claim it, and modal and
 terminal-protocol delivery still require testing. This is not a collision or
@@ -126,7 +135,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 58 menu-filtered tests, the Analysis dashboard and
+This checkpoint passed 2 Writing Progress tests covering unsaved scene/prose,
+an unopened scene, scratch isolation and unchanged saved files; terminal
+all-target Clippy with warnings denied, formatting and diff checks also passed.
+The preceding checkpoint passed 58 menu-filtered tests, the Analysis dashboard and
 80-column layout tests, 2 proposal tests, terminal all-target Clippy with
 warnings denied, formatting and diff checks. It regenerated the unmapped
 annotations, reference and registry inventory using an isolated target.

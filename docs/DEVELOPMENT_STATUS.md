@@ -36,6 +36,8 @@ The workspace library/binary suite passed on `7e0fe22`; the full regression
 for integration revision `6b71885` is running.
 The permanent Analysis menu now exposes the existing Writing Progress dashboard
 via `writing.stats`; other #102 reports and #68 metadata work remain incomplete.
+Its overall word count now uses live scene and prose buffers plus unopened
+saved documents; chapter progress still lacks prose and clear target semantics.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

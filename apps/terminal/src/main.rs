@@ -45356,7 +45356,7 @@ fn analytics_report_rows(
         .collect::<BTreeMap<_, _>>();
     let mut rows = vec![
         format!("{} scenes", data.len()),
-        format!("{actual_words} actual words"),
+        format!("{actual_words} actual words · all scenes and prose documents, including excluded"),
         format!("{drafted_scenes} drafted or complete scenes"),
         format!("{} characters", character_names.len()),
         format!("{} plotlines", plotline_names.len()),
@@ -46556,13 +46556,36 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             }
         }
         Workspace::Analytics => {
-            let total = s.scenes.iter().map(|x| x.3).sum::<u32>();
+            let mut data = match s.app.analytics_dataset() {
+                Ok(data) => data,
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
+            for scene in &mut data {
+                let id = match uuid::Uuid::parse_str(&scene.scene_id) {
+                    Ok(id) => SceneId(id),
+                    Err(error) => return vec![format!("Analysis unavailable: {error}")],
+                };
+                scene.actual_words = s.displayed_scene_words(id, scene.actual_words);
+            }
+            let units = match s.app.list_content_units(false) {
+                Ok(units) => units,
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
+            let total = data
+                .iter()
+                .map(|scene| u64::from(scene.actual_words))
+                .chain(
+                    units
+                        .iter()
+                        .map(|unit| u64::from(s.displayed_content_unit_words(unit))),
+                )
+                .sum::<u64>()
+                .min(u64::from(u32::MAX)) as u32;
             let draft = s
                 .scenes
                 .iter()
                 .filter(|x| matches!(x.2, SceneStatus::DraftComplete | SceneStatus::Complete))
                 .count();
-            let data = s.app.analytics_dataset().unwrap_or_default();
             let target = s.app.get_project().ok().and_then(|p| p.target_words);
             let chronology_enabled = s
                 .app
@@ -78670,6 +78693,62 @@ mod tests {
         assert!(
             rows.iter().any(|row| row.contains("word")),
             "the statistics dashboard should show manuscript counts: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn writing_progress_counts_unsaved_scene_and_prose_buffers_once() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let unopened = app.create_scene(chapter, "Unopened", 1).unwrap();
+        let unit = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "old scene")
+            .unwrap();
+        let (_, hash) = app.load_scene_text(unopened).unwrap();
+        app.save_scene_text(unopened, Some(&hash), "saved unopened words")
+            .unwrap();
+        let (_, hash) = app.load_content_unit_text(unit).unwrap();
+        app.save_content_unit_text(unit, Some(&hash), "old prose")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 0);
+        state.insert_text_at_cursor("new ").unwrap();
+        state.open_content_unit(unit).unwrap();
+        state.cursor = (0, 0);
+        state.insert_text_at_cursor("extra new ").unwrap();
+        state
+            .editor
+            .seed_loaded_buffer("scratch-buffer:unrelated", vec!["not counted here".into()]);
+
+        state
+            .dispatch_registered_command_id("writing.stats")
+            .unwrap();
+        let rows = workspace_items(&state);
+        assert!(
+            rows.iter().any(|row| row.starts_with("10 actual words")),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Chapter progress") && row.contains("6/")),
+            "{rows:?}"
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "old scene");
+        assert_eq!(
+            state.app.load_content_unit_text(unit).unwrap().0,
+            "old prose"
         );
     }
 
