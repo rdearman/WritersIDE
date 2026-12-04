@@ -2,9 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `7e0fe22`;
-this checkpoint strengthens production PTY coverage for pane resizing and
-corrects a scratch-save test destination.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `6b71885`;
+this documentation checkpoint records the regression gate.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -133,7 +132,10 @@ against `8baa6a5` failed one test (588 passed, 4 ignored): its empty document
 fixture asserted that out-of-range view coordinates remained unchanged.
 The fixture now contains enough text for those independent coordinates and
 passes individually. Repeat the workspace run on the committed revision.
-Another core run against `7e0fe22` is in progress. No PTY swap/bridge test or new UAT package was
+The workspace library/binary run against `7e0fe22` passed; `6b71885` changes
+only PTY tests and documentation relative to that revision. The full workspace
+regression for `6b71885` is running; no result is yet available. No PTY
+swap/bridge test or new UAT package was
 run. Individual keyboard routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in

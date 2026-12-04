@@ -32,6 +32,8 @@ isolated challenge and corrected scratch-destination workflows pass. Pane
 prefix G/R is now exercised through the production PTY.
 A library/binary run on `8baa6a5` found a focus-state test using empty text
 with invalid coordinates; its corrected valid-text fixture now passes alone.
+The workspace library/binary suite passed on `7e0fe22`; the full regression
+for integration revision `6b71885` is running.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.
