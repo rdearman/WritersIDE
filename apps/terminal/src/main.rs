@@ -26154,7 +26154,7 @@ impl AppState {
                 self.window_prefix_active = true;
                 self.menu = None;
                 self.command_palette = None;
-                self.message = r"Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into();
+                self.message = r"Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancels".into();
             }
             CommandAction::WindowResize(grow) => self.resize_focused_window(grow)?,
             CommandAction::WindowFocusNext(reverse) => self.focus_window_next(reverse)?,
@@ -39886,7 +39886,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             {
                 format!(" Active:{focus}")
             } else if s.window_prefix_active {
-                r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
+                r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
                     " Active:{focus} · Save {} · {tutorial}",
@@ -40017,7 +40017,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             };
             f.render_widget(Paragraph::new(format!(" {breadcrumb}")), footer_rows[0]);
             let pane_hint: String = if s.window_prefix_active {
-                r"Pane prefix · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
+                r"Pane prefix · 1–4 pane · Tab/Shift+Tab · H/V split · G/R resize · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
                 if s.focused_registered_pane()
                     .is_some_and(|pane| pane.unicode.is_some())
@@ -48264,6 +48264,8 @@ fn handle_window_prefix_key(
         KeyCode::Char('x' | 'X') => "window.close",
         KeyCode::Char('m' | 'M') => "window.maximize",
         KeyCode::Char('p' | 'P') => "window.layouts",
+        KeyCode::Char('g' | 'G') => "window.grow",
+        KeyCode::Char('r' | 'R') => "window.shrink",
         KeyCode::Char('?') => "window.help",
         KeyCode::Esc => "window.cancel-prefix",
         _ => "window.unsupported",
@@ -48303,6 +48305,8 @@ fn handle_window_prefix_key(
                     state.open_window_layout_picker();
                     Ok(())
                 }
+                'g' => state.dispatch_registered_command_id("window.grow"),
+                'r' => state.dispatch_registered_command_id("window.shrink"),
                 '?' => {
                     state.help_panel = Some(HelpPanel {
                         title: "Window Management".into(),
@@ -48313,6 +48317,7 @@ fn handle_window_prefix_key(
                             "Tab / Shift+Tab focuses the next / previous pane".into(),
                             "H / V splits horizontally / vertically".into(),
                             "X closes the focused pane · M maximises/restores it".into(),
+                            "G grows and R reduces the focused pane".into(),
                             "P selects a saved workspace layout · Esc cancels the prefix".into(),
                             "Click a pane to focus it; pane numbers remain stable while open".into(),
                             "On conventional terminals Ctrl+\\ arrives as Ctrl+4; those two physical chords share byte 0x1C".into(),
@@ -67826,6 +67831,52 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("requires two panes"));
         assert_eq!(reopened.pane_layout, before);
+    }
+
+    #[test]
+    fn pane_prefix_grow_and_reduce_preserve_focus_and_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let original_layout = state.pane_layout.take();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.message.contains("Split the view before resizing"));
+        assert!(!state.window_prefix_active);
+        state.pane_layout = original_layout;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let before = state.pane_layout.clone();
+        let pane = state.focused_pane_id();
+        let buffer = state.focused_registered_pane().unwrap().source_key.clone();
+        for (suffix, modifiers) in [('g', KeyModifiers::NONE), ('R', KeyModifiers::SHIFT)] {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL),
+            )
+            .unwrap();
+            assert!(state.window_prefix_active);
+            handle(&mut state, KeyEvent::new(KeyCode::Char(suffix), modifiers)).unwrap();
+            assert!(!state.window_prefix_active);
+            assert_eq!(state.focused_pane_id(), pane);
+            assert_eq!(state.focused_registered_pane().unwrap().source_key, buffer);
+            if suffix == 'g' {
+                assert_ne!(state.pane_layout, before);
+            }
+        }
+        assert_eq!(state.pane_layout, before);
     }
 
     #[test]

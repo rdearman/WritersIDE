@@ -2,10 +2,15 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `5f5bb44`;
-this checkpoint prevents configured menu sequences expiring while their menu
-remains open. Use `git log -1` for the checkpoint's actual commit. The
+WIDE is **not Beta 1**. The previously verified pushed baseline is `fe14127`;
+this checkpoint adds pane-prefix resizing. Use `git log -1` for the
+checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
+
+Ctrl+Backslash followed by G/R invokes the existing focused-pane grow/reduce
+commands; the prefix help and generated keymap inventory now show the route.
+The regression checks geometry, focus, buffer identity, shifted input and
+unavailability without a split. S/L and the general swap dialogue remain open.
 
 The configured menu bridge no longer falls back to the production menu's
 unrelated mnemonic after the normal sequence timeout. The bridge retains its
@@ -76,15 +81,18 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed the menu bridge regression, 5 keybinding-filtered tests,
-terminal all-target Clippy with warnings denied, `cargo fmt --all -- --check`
-and `git diff --check`. The preceding swap checkpoint passed 13 pane-layout
+This checkpoint passed 2 pane-prefix tests, 2 keymap proposal tests, terminal
+all-target Clippy with warnings denied, `cargo fmt --all -- --check` and
+`git diff --check`. A no-split assertion initially expected the wrong error
+wording; it was corrected to check the actual actionable availability message.
+Production PTY tests for pane prefix, three-pane authoring and Compile
+configuration passed on an earlier checkpoint. The preceding swap checkpoint passed 13 pane-layout
 tests, 2 swap-filtered tests and the reference/session-restoration test. The
 assembly checkpoint passed 8 project-persistence and 10
 assembly-filtered unit tests. Earlier checkpoints passed pane-content,
 View-menu and keybinding regressions and keymap proposal validation.
 A full workspace regression was started on an earlier checkpoint and is
-not yet verified for this one. No PTY swap/bridge test or new UAT package was
+not yet verified for this one. No PTY resize/swap/bridge test or new UAT package was
 run. Individual keyboard routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in

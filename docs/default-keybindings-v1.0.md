@@ -312,7 +312,7 @@ Further baseline conflicts/constraints: F3 names both Cards and Find Next in the
 
 ## Preserved pane commands and ordinary controls
 
-Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. The newly approved S/G/R/L controls still need implementation and contextual dispatch. These suffixes are not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as subsequent chords. No F6 or arrow-based pane focus is introduced.
+Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. G/R resize the focused pane through the existing prefix; S/L still need implementation and contextual dispatch. These suffixes are not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as subsequent chords. No F6 or arrow-based pane focus is introduced.
 
 Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse interaction remain native controls, not falsely counted registry commands. Shift+Insert remains chapter creation in Outline/Cards, not a global reassignment of terminal paste. Ctrl+Insert/Shift+Insert clipboard alternatives need capability/context resolution rather than overriding accepted structural insertion silently.
 
@@ -614,7 +614,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Close Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, X` | `window.close` — Close the focused pane without deleting its buffer or project document |
 | Follow Scene Card | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.follow-scene-card` — Open a scene-card reference that follows the active scene |
-| Grow Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.grow` — Move the nearest divider to give the focused pane more room |
+| Grow Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, G` | `window.grow` — Move the nearest divider to give the focused pane more room |
 | Hide or Show Reference Panes | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.toggle-references` — Temporarily hide reference panes without closing their buffers |
 | Load Layout… | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.load-layout` — Restore a named window arrangement for currently open views |
 | Maximize Current Window | **UNBOUND — no explicit proposal; author allocation needed** | `F12`; `Ctrl+\, M` | `window.maximize` — Expand the currently focused editor or reference pane |
@@ -633,7 +633,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Return to Writing | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.return-to-writing` — Return focus to the manuscript editor |
 | Save Layout… | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.save-layout` — Save the current recursive window arrangement under a name |
 | Set Reference Split Layout | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `view.reference-layout` — Choose automatic, side-by-side, or stacked editor/reference panes |
-| Shrink Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.shrink` — Move the nearest divider to give the focused pane less room |
+| Shrink Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, R` | `window.shrink` — Move the nearest divider to give the focused pane less room |
 | Single View | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.only` — Keep the focused view and close the other panes |
 | Split side-by-side | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, V` | `window.split-side-by-side` — Add an empty scratch buffer to the right of the focused pane |
 | Split top-to-bottom | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, H` | `window.split-top-bottom` — Add an empty scratch buffer below the focused pane |

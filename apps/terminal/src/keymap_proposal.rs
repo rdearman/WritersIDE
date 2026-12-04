@@ -110,6 +110,8 @@ fn inherited_bindings(
         "window.split-side-by-side" => Some(r"Ctrl+\, V"),
         "window.close" => Some(r"Ctrl+\, X"),
         "window.maximize" => Some(r"Ctrl+\, M"),
+        "window.grow" => Some(r"Ctrl+\, G"),
+        "window.shrink" => Some(r"Ctrl+\, R"),
         _ => None,
     };
     if let Some(key) = contextual {
@@ -467,7 +469,8 @@ fn reference(config: &KeymapFile) -> String {
          Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, \
          X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical \
          split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. \
-         The newly approved S/G/R/L controls still need implementation and contextual dispatch. These suffixes are \
+         G/R resize the focused pane through the existing prefix; S/L still need \
+         implementation and contextual dispatch. These suffixes are \
          not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as \
          subsequent chords. No F6 or arrow-based pane focus is introduced.\n\n\
          Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse \

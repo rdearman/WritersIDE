@@ -15,6 +15,8 @@ rather than only updating an unused flag. For more than two panes it reports
 that limitation; the approved general swap-selection dialogue remains open.
 Configured menu-opener sequences remain active while their menu is open;
 waiting to choose a mnemonic no longer falls back to an unrelated menu action.
+Ctrl+Backslash then G/R now grows/reduces the focused pane through the
+existing resize commands; the approved S/L dialogues are still outstanding.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.
