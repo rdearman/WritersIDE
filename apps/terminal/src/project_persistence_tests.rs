@@ -141,6 +141,61 @@ fn project_save_dispatch_commits_hidden_documents_and_metadata_not_scratch() {
 }
 
 #[test]
+fn external_asset_changes_require_confirmation_before_leaving_project() {
+    for change in ["modify", "delete", "add"] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let app = WriterApp::create_project(&root, "Project").unwrap();
+        let asset = root.join("attachments/asset.txt");
+        fs::create_dir_all(asset.parent().unwrap()).unwrap();
+        fs::write(&asset, "Saved asset").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.save_project().unwrap();
+        match change {
+            "modify" => fs::write(&asset, "External edit").unwrap(),
+            "delete" => fs::remove_file(&asset).unwrap(),
+            "add" => fs::write(root.join("attachments/added.txt"), "External asset").unwrap(),
+            _ => unreachable!(),
+        }
+
+        assert!(!state.project_has_unsaved_changes(), "{change}");
+        state.request_quit();
+        assert_eq!(state.mode, Some('q'), "{change}");
+        assert!(!state.quit_requested, "{change}");
+        key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+        state.request_close_project().unwrap();
+        assert_eq!(state.mode, Some('X'), "{change}");
+        key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+        state
+            .dispatch_registered_command_id("file.new-project")
+            .unwrap();
+        assert_eq!(state.mode, Some('X'), "{change}");
+        key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+        let target = directory.path().join("target");
+        drop(WriterApp::create_project(&target, "Target").unwrap());
+        state.request_open_project(target).unwrap();
+        assert_eq!(state.mode, Some('X'), "{change}");
+        assert_eq!(state.app.project_root(), root);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn quit_reports_failure_to_inspect_project_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let app = WriterApp::create_project(&root, "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    fs::create_dir_all(root.join("attachments")).unwrap();
+    std::os::unix::fs::symlink(directory.path(), root.join("attachments/link")).unwrap();
+    state.request_quit();
+    assert!(!state.quit_requested);
+    assert!(state.message.contains("Could not check project changes"));
+    assert!(state.request_close_project().is_err());
+}
+
+#[test]
 fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
     for conflict in ["manuscript", "reference", "revision"] {
         let directory = tempfile::tempdir().unwrap();

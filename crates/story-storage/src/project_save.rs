@@ -96,32 +96,25 @@ impl ProjectStore {
         let previous = prior.as_ref().map(|manifest| manifest.generation);
         if let Some(prior) = &prior
             && !self.project_has_unsaved_changes()?
+            && self.owned_files_match_explicit_save(prior)?
         {
-            let current = self.explicit_owned_files()?;
-            let mut unchanged = current.len() == prior.files.len();
-            for path in &current {
-                unchanged &= prior.files.get(path)
-                    == Some(&sha256_bytes(&fs::read(self.safe_path(Path::new(path))?)?));
-            }
-            if unchanged {
-                let base = self.safe_path(Path::new(&format!(
-                    ".writers-ide/explicit/{}",
-                    prior.generation
-                )))?;
-                for (path, expected) in &prior.files {
-                    if sha256_bytes(&fs::read(base.join(path))?) != *expected {
-                        return Err(StorageError::RecoveryConflict(
-                            "explicit save file checksum mismatch".into(),
-                        ));
-                    }
-                }
-                if sha256_bytes(&fs::read(base.join("story.db"))?) != prior.database_file_hash {
+            let base = self.safe_path(Path::new(&format!(
+                ".writers-ide/explicit/{}",
+                prior.generation
+            )))?;
+            for (path, expected) in &prior.files {
+                if sha256_bytes(&fs::read(base.join(path))?) != *expected {
                     return Err(StorageError::RecoveryConflict(
-                        "explicit database checksum mismatch".into(),
+                        "explicit save file checksum mismatch".into(),
                     ));
                 }
-                return Ok(());
             }
+            if sha256_bytes(&fs::read(base.join("story.db"))?) != prior.database_file_hash {
+                return Err(StorageError::RecoveryConflict(
+                    "explicit database checksum mismatch".into(),
+                ));
+            }
+            return Ok(());
         }
         let generations = self.safe_path(Path::new(".writers-ide/explicit"))?;
         if generations.is_dir() {
@@ -249,6 +242,29 @@ impl ProjectStore {
         self.explicit_revision
             .set(Some((revision, config_revision, dirty)));
         Ok(dirty)
+    }
+
+    pub fn project_has_unsaved_changes_including_files(&self) -> Result<bool> {
+        if self.project_has_unsaved_changes()? {
+            return Ok(true);
+        }
+        let manifest = self.explicit_manifest()?.ok_or_else(|| {
+            StorageError::Invalid("explicit project baseline is unavailable".into())
+        })?;
+        Ok(!self.owned_files_match_explicit_save(&manifest)?)
+    }
+
+    fn owned_files_match_explicit_save(&self, manifest: &ExplicitSave) -> Result<bool> {
+        let current = self.explicit_owned_files()?;
+        if current.len() != manifest.files.len() {
+            return Ok(false);
+        }
+        for path in current {
+            if manifest.files.get(&path) != Some(&hash_file(&self.safe_path(Path::new(&path))?)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn discard_project_changes(&mut self) -> Result<()> {

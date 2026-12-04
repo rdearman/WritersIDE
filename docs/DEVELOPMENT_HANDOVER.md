@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `aa9462c`.
+WIDE is **not Beta 1**. The previously pushed baseline is `762dc58`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -57,12 +57,15 @@ other documents; independent Save All retains its partial-success behaviour.
 During an active isolated writing challenge, Ctrl+S now checkpoints the
 challenge draft rather than trying to save the project or opening Save As.
 This does not make the legacy assembly draft a shared continuous editor.
-The cached project dirty indicator tracks database, selected configuration and
-explicit-save manifest metadata changes, not arbitrary managed-file changes.
-External asset edits can therefore
-leave `[SAVED]` displayed and bypass the normal quit/close confirmation; design
-an efficient, error-reporting file-change check without hashing large projects
-on every redraw (#38/#42/#70).
+Close, quit and project replacement now compare all project-owned files with
+the explicit Save when the fast dirty check is clean. External additions,
+deletions and edits require confirmation, and inspection failures block the
+transition. Files are hashed in bounded memory but a large project can delay
+the transition. The cached on-screen indicator still tracks only database,
+selected configuration and manifest metadata; external asset edits can leave
+`[SAVED]` displayed until a transition (#38/#42/#70). This check does not
+identify which asset changed or prevent explicitly discarding an external
+asset edit; external writers can still race it.
 The manifest metadata check detects missing files and ordinary size/mtime
 changes; it is not a content-integrity check against same-size modifications
 with a preserved timestamp.
@@ -218,14 +221,11 @@ not add missing menu rows, implement Table, change the defaults or establish
 full keyboard coverage. Current menu layouts and semantics still differ from
 the approved design. Some approved actions lack commands or complete handlers.
 
-Latest existing UAT bundle: `test-builds/alpha-uat-89-d627096`, source
-`d627096`. It predates this checkpoint and is not evidence that these changes
-have been exercised by an author. Retain all prior bundles. Alpha 89 diagnostic
-review found no recorded persistence failures, but did not establish
-manuscript integrity or acceptance. No newer package has been produced for
-this checkpoint. A new package from verified `59d47b3` is being built; it
-will not include subsequent persistence changes. Inspect the package log in
-this session's `files/package-59d47b3.log` before claiming it exists.
+Latest UAT bundle: `test-builds/alpha-uat-90-59d47b3`, source `59d47b3`;
+launch with its `run.sh`. Packaging verified checksums, synthetic project
+databases and production PTY/debug/prefix smoke journeys. It predates the
+later persistence changes and does not resolve the reported Alpha 82 pane
+regression or constitute human acceptance. Retain all prior bundles.
 
 ## Active work and next actions
 
@@ -296,6 +296,10 @@ Clippy, formatting and diff checks. No change makes multi-buffer saves atomic.
 The assembly conflict increment passed all 15 project-persistence tests,
 the production Save-key conflict regression, strict terminal all-target
 Clippy, formatting and diff checks.
+
+The external-file transition check passed 30 terminal project-persistence
+tests, 12 storage project-save tests, strict affected-crate all-target Clippy,
+formatting and diff checks.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.

@@ -14195,7 +14195,7 @@ impl AppState {
             target.get_project()?.id,
         )?;
         drop(target);
-        if self.project_replacement_requires_confirmation() {
+        if self.project_replacement_requires_confirmation()? {
             self.pending_project_open = Some(path.clone());
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
@@ -21555,10 +21555,12 @@ impl AppState {
             || self.app.project_has_unsaved_changes().unwrap_or(true)
     }
 
-    fn project_replacement_requires_confirmation(&self) -> bool {
-        self.project_has_unsaved_changes()
-            || self.editor.has_dirty_buffers()
+    fn project_replacement_requires_confirmation(
+        &self,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        Ok(self.editor.has_dirty_buffers()
             || (self.temporary_project && self.scratch_guard.is_none())
+            || self.app.project_has_unsaved_changes_including_files()?)
     }
 
     fn validate_dirty_manuscript_revisions(&self) -> Result<(), Box<dyn std::error::Error>> {
@@ -26682,10 +26684,14 @@ impl AppState {
             self.mode = Some('c');
             self.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
             self.message = "Choose whether to keep the isolated challenge draft".into();
-        } else if self.project_has_unsaved_changes()
-            || self.editor.has_dirty_buffers()
-            || self.temporary_project
-        {
+        } else if match self.project_replacement_requires_confirmation() {
+            Ok(dirty) => dirty || self.temporary_project,
+            Err(error) => {
+                self.quit_requested = false;
+                self.message = format!("Could not check project changes; quit cancelled: {error}");
+                return;
+            }
+        } {
             self.quit_requested = false;
             self.mode = Some('q');
             self.prompt = if self.temporary_project {
@@ -26711,9 +26717,9 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish the active writing challenge before changing projects".into());
         }
-        if self.project_replacement_requires_confirmation() {
+        if self.project_replacement_requires_confirmation()? {
             self.pending_project_browser = Some(purpose);
-            self.request_close_project()?;
+            self.show_project_close_confirmation();
             self.prompt = "Save Current Project and Continue (s) · Discard Project Changes and Continue (d) · Cancel (Esc)".into();
             return Ok(());
         }
@@ -26726,25 +26732,30 @@ impl AppState {
                 "Finish or save the active writing challenge before closing this project".into();
             return Ok(());
         }
-        self.menu = None;
-        self.command_palette = None;
-        self.help_panel = None;
-        if self.project_replacement_requires_confirmation() {
-            self.mode = Some('X');
-            self.prompt = if self.temporary_project {
-                "Save Project and Close (s) · Discard and Close (d) · Cancel (Esc)".into()
-            } else {
-                "Save and Close (s) · Close Without Saving (d) · Cancel (Esc)".into()
-            };
-            self.message = if self.temporary_project {
-                "This temporary project will be removed when closed unless you save a permanent copy.".into()
-            } else {
-                "Choose whether to commit working changes or restore the last explicit Save. Recovery checkpoints do not change that baseline."
-                    .into()
-            };
+        if self.project_replacement_requires_confirmation()? {
+            self.show_project_close_confirmation();
             return Ok(());
         }
         self.close_project_to_start_screen()
+    }
+
+    fn show_project_close_confirmation(&mut self) {
+        self.menu = None;
+        self.command_palette = None;
+        self.help_panel = None;
+        self.mode = Some('X');
+        self.prompt = if self.temporary_project {
+            "Save Project and Close (s) · Discard and Close (d) · Cancel (Esc)".into()
+        } else {
+            "Save and Close (s) · Close Without Saving (d) · Cancel (Esc)".into()
+        };
+        self.message = if self.temporary_project {
+            "This temporary project will be removed when closed unless you save a permanent copy."
+                .into()
+        } else {
+            "Choose whether to commit working changes or restore the last explicit Save. Recovery checkpoints do not change that baseline."
+                .into()
+        };
     }
 
     fn close_project_to_start_screen(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -63916,7 +63927,7 @@ mod tests {
         let broken = b"{broken recovery";
         fs::write(&session_path, broken).unwrap();
 
-        assert!(state.project_replacement_requires_confirmation());
+        assert!(state.project_replacement_requires_confirmation().unwrap());
         let error = state
             .request_open_project(target_path)
             .unwrap_err()
