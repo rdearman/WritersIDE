@@ -2,10 +2,15 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `fe14127`;
-this checkpoint adds pane-prefix resizing. Use `git log -1` for the
+WIDE is **not Beta 1**. The previously verified pushed baseline is `832e8a9`;
+this checkpoint corrects resize-limit handling. Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
+
+Pane resizing now reports its limit instead of claiming a divider moved.
+For valid saved ratios beyond the normal resize range, an outward resize no
+longer moves the divider in the opposite direction; inward resizing remains
+available. Layout and production-handler regressions cover both cases.
 
 Ctrl+Backslash followed by G/R invokes the existing focused-pane grow/reduce
 commands; the prefix help and generated keymap inventory now show the route.
@@ -81,9 +86,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 2 pane-prefix tests, 2 keymap proposal tests, terminal
+This checkpoint passed 14 pane-layout and 2 pane-prefix tests, terminal
 all-target Clippy with warnings denied, `cargo fmt --all -- --check` and
-`git diff --check`. A no-split assertion initially expected the wrong error
+`git diff --check`. The preceding checkpoint passed 2 keymap proposal tests.
+A no-split assertion initially expected the wrong error
 wording; it was corrected to check the actual actionable availability message.
 Production PTY tests for pane prefix, three-pane authoring and Compile
 configuration passed on an earlier checkpoint. The preceding swap checkpoint passed 13 pane-layout

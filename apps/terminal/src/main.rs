@@ -67877,6 +67877,26 @@ mod tests {
             }
         }
         assert_eq!(state.pane_layout, before);
+        let layout = state.pane_layout.as_mut().unwrap();
+        let limit = if layout.panes()[0] == pane {
+            9_000
+        } else {
+            1_000
+        };
+        layout.resize_parent_split(pane, limit).unwrap();
+        let at_limit = state.pane_layout.clone();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.message.contains("resize limit"), "{}", state.message);
+        assert_eq!(state.pane_layout, at_limit);
     }
 
     #[test]

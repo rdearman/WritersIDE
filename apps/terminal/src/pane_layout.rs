@@ -50,6 +50,7 @@ pub enum LayoutError {
     InsufficientSpace,
     CannotCloseOnlyPane,
     NoParentSplit,
+    ResizeLimitReached,
     PaneIdExhausted,
     PaneLimitReached,
 }
@@ -61,6 +62,7 @@ impl std::fmt::Display for LayoutError {
             Self::InsufficientSpace => "the terminal area is too small for another split",
             Self::CannotCloseOnlyPane => "there is only one window open",
             Self::NoParentSplit => "the focused window has no divider to resize",
+            Self::ResizeLimitReached => "the focused window has reached its resize limit",
             Self::PaneIdExhausted => "no more window identifiers are available",
             Self::PaneLimitReached => "WIDE supports up to four visible windows",
         };
@@ -307,12 +309,11 @@ impl PaneLayout {
     /// Adjusts the nearest divider so the focused pane grows or shrinks by a
     /// small deterministic step. The ratio is stored in basis points.
     pub fn resize_focused_parent(&mut self, grow: bool) -> Result<(), LayoutError> {
-        if resize_focused_parent(&mut self.root, self.focused, grow) {
-            Ok(())
-        } else if contains(&self.root, self.focused) {
-            Err(LayoutError::NoParentSplit)
-        } else {
-            Err(LayoutError::UnknownPane)
+        match resize_focused_parent(&mut self.root, self.focused, grow) {
+            Some(true) => Ok(()),
+            Some(false) => Err(LayoutError::ResizeLimitReached),
+            None if contains(&self.root, self.focused) => Err(LayoutError::NoParentSplit),
+            None => Err(LayoutError::UnknownPane),
         }
     }
 
@@ -570,7 +571,7 @@ fn resize_parent(node: &mut PaneNode, id: u64, ratio: u16) -> bool {
     }
 }
 
-fn resize_focused_parent(node: &mut PaneNode, id: u64, grow: bool) -> bool {
+fn resize_focused_parent(node: &mut PaneNode, id: u64, grow: bool) -> Option<bool> {
     let PaneNode::Split {
         ratio,
         first,
@@ -578,23 +579,19 @@ fn resize_focused_parent(node: &mut PaneNode, id: u64, grow: bool) -> bool {
         ..
     } = node
     else {
-        return false;
+        return None;
     };
-    if matches!(first.as_ref(), PaneNode::Leaf(child) if *child == id) {
-        *ratio = if grow {
-            ratio.saturating_add(500).min(9_000)
-        } else {
-            ratio.saturating_sub(500).max(1_000)
-        };
-        return true;
-    }
-    if matches!(second.as_ref(), PaneNode::Leaf(child) if *child == id) {
-        *ratio = if grow {
-            ratio.saturating_sub(500).max(1_000)
-        } else {
-            ratio.saturating_add(500).min(9_000)
-        };
-        return true;
+    let first_focused = matches!(first.as_ref(), PaneNode::Leaf(child) if *child == id);
+    let second_focused = matches!(second.as_ref(), PaneNode::Leaf(child) if *child == id);
+    if first_focused || second_focused {
+        let previous = *ratio;
+        let increase = first_focused == grow;
+        if increase && *ratio < 9_000 {
+            *ratio = ratio.saturating_add(500).min(9_000);
+        } else if !increase && *ratio > 1_000 {
+            *ratio = ratio.saturating_sub(500).max(1_000);
+        }
+        return Some(*ratio != previous);
     }
     if contains(first, id) {
         resize_focused_parent(first, id, grow)
@@ -908,6 +905,32 @@ mod tests {
         );
         assert_eq!(layout.focused(), first);
         assert!(second > first);
+    }
+
+    #[test]
+    fn resize_at_or_beyond_limits_never_moves_in_the_wrong_direction() {
+        let mut layout = PaneLayout::default();
+        let first = layout.focused();
+        let second = layout
+            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        for (ratio, focus, grow) in [
+            (9_000, first, true),
+            (9_500, second, false),
+            (1_000, first, false),
+            (500, second, true),
+        ] {
+            layout.resize_parent_split(first, ratio).unwrap();
+            layout.focus(focus).unwrap();
+            let before = layout.clone();
+            assert_eq!(
+                layout.resize_focused_parent(grow),
+                Err(LayoutError::ResizeLimitReached)
+            );
+            assert_eq!(layout, before);
+            layout.resize_focused_parent(!grow).unwrap();
+            assert_ne!(layout, before);
+        }
     }
 
     #[test]

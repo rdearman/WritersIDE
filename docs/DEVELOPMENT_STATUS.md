@@ -17,6 +17,8 @@ Configured menu-opener sequences remain active while their menu is open;
 waiting to choose a mnemonic no longer falls back to an unrelated menu action.
 Ctrl+Backslash then G/R now grows/reduces the focused pane through the
 existing resize commands; the approved S/L dialogues are still outstanding.
+Resize limits now produce feedback rather than a false success or a divider
+movement opposite to the requested direction for extreme saved ratios.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.
