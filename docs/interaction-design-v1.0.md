@@ -16,6 +16,15 @@ resolve outstanding UAT defects, authorise a rewrite or relax release gates.
 Illustrative font sizes and the proposed 80-column editing default are not
 mandated defaults.
 
+The later [#83 keyboard scope amendment](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418867752)
+supersedes references below and in #81 requiring a bundled WordStar profile or
+WordStar-specific emulation. Standard and configurable, loadable user profiles
+remain mandatory. [Further multi-cursor development](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418729328)
+is deferred to v1.1; existing working operations remain custom-bindable, while
+ordinary selection and find/replace remain v1.0 requirements. Other approved
+#83 keyboard and contextual Table amendments take precedence over conflicting
+earlier assignments; see [menu-design-v1.0.md](menu-design-v1.0.md).
+
 ## 2. Manuscript hierarchy (HIER)
 
 HIER-01: Flexible typed tree, with Book root, Part, Section, Chapter, Scene, Document and Folder. Parts/sections/chapters can contain prose and children; Documents can contain prose and children; Folders organise children without compulsory headings. Scenes are leaves with narrative metadata. Arbitrary applicable structural depth, no cycles. Front matter, back matter, research and unplaced scenes are logical collections with distinct publication policies.

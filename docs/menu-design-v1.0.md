@@ -69,6 +69,8 @@ the following mnemonic immediately invokes its row, including when input
 arrives before rendering. `/` opens Search All Commands, also available via
 Ctrl+P. Ctrl+/ and F10 continue to access the main menu. Outline is contextual
 to Outline/Scene Cards; Research is contextual to Research/Reference.
+The contextual Table menu below is the fourteenth menu, added by the later
+[#83 decision](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418631764).
 Contextual variants must remain keyboard accessible, and disabled actions
 explain why. Preserve underlying registered actions for search and custom
 binding rather than removing them when visible rows consolidate operations.
@@ -81,9 +83,14 @@ arbitrary invented mnemonic allocations and inaccessible routes do not count.
 Report the actual denominator, exclusions and uncovered actions, separately
 from proposed, implemented, automated-tested and human-accepted coverage.
 
-Enter activates or confirms, Esc cancels or returns without destructive side
-effects, Tab/Shift+Tab traverse controls, and arrows and Space operate relevant
-choices. No essential operation may require an F-key. Menus and dialogues
+Enter activates or confirms except in multiline entry, Esc cancels or returns
+without destructive side effects, Tab/Shift+Tab traverse controls, arrows and
+Space operate relevant choices, Home/End and PgUp/PgDn navigate contextually,
+and typing searches lists outside text fields. Fields provide contextual
+Ctrl+A/C/X/V/Z/Y; Alt plus underlined mnemonic activates a control. F1 help
+has a non-function-key alternative. Invalid input is retained with focus on
+the field; destructive defaults are safe. No essential operation may require
+an F-key. Menus and dialogues
 preserve the originating pane, document, focus and unsaved content except for
 the explicit action. Respect terminal aliases, host interception and fallback
 routes; verify traditional and enhanced protocols and SSH/tmux/screen.
@@ -91,8 +98,17 @@ routes; verify traditional and enhanced protocols and SSH/tmux/screen.
 The accepted Ctrl+Backslash prefix remains: 1–4 focus numbered panes,
 Tab/Shift+Tab cycle, H/V split, X closes, M maximises/restores, P selects
 layouts, `?` shows help and Esc cancels. No F6 or arrow-based pane focus.
+The later approval adds S swap via a selection dialogue, G grow, R reduce,
+and L linked/pinned/independent context dialogue.
 Document buffers share content and undo; pane cursors, selections and scroll
 remain independent. See #77 and #79 for lifecycle and acceptance invariants.
+
+The [later scope amendment](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418867752)
+removes mandatory bundled WordStar compatibility and emulation; user-defined,
+loadable and shareable profiles with contextual multi-stroke bindings,
+inheritance/reset and conflict checking remain mandatory. Further multi-cursor
+development is deferred to v1.1; existing working commands remain
+custom-bindable, without new defaults or visible menu entries.
 
 ## File — Alt+F
 
@@ -151,7 +167,13 @@ provides undo for project-owned destinations. One Find/Replace dialogue offers
 search and replacement fields, scope, case, whole word, regex, wrap, next,
 previous, replace and replace all. Ctrl+F focuses search, Ctrl+H replacement,
 subject to terminal compatibility; search needs no replacement text. Convert
-Case offers uppercase, lowercase, title, sentence and invert case. Dedicated
+Case offers uppercase, lowercase, title, sentence and invert case. The approved
+Alt+C prefix followed by U/L/T/S/I invokes the corresponding operation.
+Selection is transformed; otherwise transform the word at the caret and
+advance. Title/capitalise lowercases the other letters; use Unicode and document
+language, and make the operation a single undo step. Current uppercase,
+lowercase and title-case handlers use a current paragraph when no selection,
+so they require correction before these bindings are usable. Dedicated
 Delete and granular Select rows are not visible; retain their commands and
 standard selection/deletion/navigation. Keep Together belongs in Format and
 comments in Review.
@@ -166,7 +188,7 @@ Source: [Insert approval](https://github.com/rdearman/WritersIDE/issues/31#issue
 | F | File… | |
 | C | Special Character… | |
 | S | Snippet… | |
-| P | Picture… | |
+| P | Figure… (replaces Picture; mnemonic pending review) | |
 | T | Table… | |
 | N | Footnote… | |
 | L | Link… | |
@@ -277,8 +299,13 @@ publication preview. Named and numbered 0–9 bookmarks persist per project
 across documents/sessions and track edits; set/replace/rename/clear/jump are
 manageable, and Alt+N then digit jumps. Register individually bindable
 set/jump/clear markers and screen/selection/paragraph boundaries.
+Alt+N,K opens the Bookmarks dialogue; a digit sets/replaces its numbered
+bookmark at the originating manuscript caret, with confirmation as needed.
+Enter jumps, A adds named, R renames, D deletes and Esc closes. Orphaned
+targets are identifiable and jumps update navigation history; Alt+Left returns.
+Consolidate passage bookmarks and temporary marks into one author-facing system.
 Previous/next document follows outline order within the focused pane, not
-buffer order. Preserve standard cursor navigation and WordStar conventions.
+buffer order. Preserve standard cursor navigation and configurable user profiles.
 
 ## View — Alt+V
 
@@ -473,6 +500,12 @@ workflows; optional local AI includes configuration/connection/privacy and is
 not a core dependency. Statistics is distinct from Review analysis. #82 is
 post-v1.0 and adds no current Plugins menu or runtime.
 
+Challenges and Write or Die open the applicable active session controls when
+running. Dialogues offer start/pause/resume/finish, permitted breaks and
+settings, progress/time and confirmed abandonment; respect difficulty and
+break allowances. Menus must not silently suspend timers. No additional global
+challenge shortcuts were approved.
+
 ## Help — Alt+H
 
 Source: [Help approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417362591).
@@ -537,6 +570,17 @@ Presentation never reorders the manuscript. Unified recovery displays type,
 title, original location, deletion date and descendant count, with restoration
 to the original or valid alternative location.
 
+In both Outline and Scene Cards use Up/Down previous/next, Left collapse or
+parent, Right expand or first child, Home/End first/last visible, PgUp/PgDn
+screen navigation; Shift+Up/Down reorder, Shift+Left/Right promote/demote;
+Enter open; Insert/Shift+Insert/Ctrl+Shift+Insert create scene/chapter/section;
+Delete recoverable deletion, Ctrl+R rename, Space inclusion, Ctrl+Space toggle
+selection membership, Ctrl+A select all visible and Esc clear selection or
+return. Ctrl+Left/Right recursively collapse/expand; Ctrl+Shift+Left/Right
+collapse/expand all; Ctrl+G group, Ctrl+Shift+G ungroup and Ctrl+D duplicate.
+Ctrl+G remains Go to Line in the manuscript editor. Selected/current/included
+states are visibly distinct, and batch actions operate on the selected set.
+
 ## Research — Alt+S, contextual
 
 Source: [Research approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417741051).
@@ -572,3 +616,45 @@ edits, deletes and jumps; bookmarks browse, rename, delete and jump; glossary
 browses, searches, edits and cross-references. Research search covers content,
 notes, annotations, metadata and glossary. No additional global shortcuts
 were approved for Research.
+
+Reference navigation uses arrows, Enter open, Ctrl+F search, F3/Shift+F3
+next/previous, Ctrl+G line/page, Ctrl+C copy, Ctrl+Home/End boundaries,
+PgUp/PgDn scroll, Alt+Left/Right history and Esc contextual return.
+Ctrl+Alt+H highlights, Ctrl+Alt+M annotates (or comments on manuscript text),
+and Ctrl+Enter follows the link at the caret. These are contextual; terminal
+aliases and host interception need alternatives. Reference sources remain
+unchanged.
+
+## Table — Alt+A, contextual
+
+Source: [#83 Table approval](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418631764).
+This flat menu appears only in table context. Its opener, commands and table
+context are not yet registered in the current native keymap schema.
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| I | Insert Row… | |
+| C | Insert Column… | |
+| R | Delete Row | |
+| D | Delete Column | |
+| M | Merge Cells | |
+| S | Split Cell… | |
+| H | Header Settings… | |
+| P | Table Properties… | |
+| L | Cell Alignment… | |
+| W | Select Row | |
+| O | Select Column | |
+| T | Select Table | |
+| X | Delete Table | |
+| / | Search All Commands… | Ctrl+P |
+
+Insertion offers before/after. Properties cover caption, numbering, style,
+borders and dimensions. Tab/Shift+Tab moves cells; Tab at the last cell
+appends a row. Arrows navigate cells outside edit, Enter edits/confirms, optional
+F2 edits, Esc cancels edit or clears selection, Shift+Enter inserts a soft
+break, Ctrl+Home/End selects first/last cell in grid navigation, and
+Shift+arrows extends cell selection. Ctrl+A selects cell text in edit or the
+whole table in grid navigation. Delete clears selected cells without altering
+structure; deleting a selected whole table is one undoable operation with safe
+confirmation as appropriate. Maintain editable semantic data and terminal
+fallbacks; do not make an F-key mandatory.

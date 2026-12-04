@@ -1,6 +1,6 @@
 # Proposed Standard keybindings — v1.0
 
-**Review only. Not activated.** Edit [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), not this generated reference. No active defaults, user preferences or project keymaps are changed. The thirteen menus are approved; this incomplete native proposal requires separate author review before default activation under #83.
+**Review only. Not activated.** Edit [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), not this generated reference. No active defaults, user preferences or project keymaps are changed. Thirteen menus and the contextual Table menu are approved; this incomplete native proposal requires separate author review before default activation under #83.
 
 ## Regenerate and validate
 
@@ -17,7 +17,17 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 Registry: **417 IDs**, **414 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
-**Explicit proposal allocation: 100/414 (24.2%)** distinct registry actions have a proposed route, of which **44/414 (10.6%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+| Measure | Evidence |
+|---|---|
+| Visible menu rows with specified mnemonic | 187/187 (100%) of 187 rows in the current approved-row table have a target sequence; Figure and other #84/#85 additions without approved mnemonics are excluded. This is specification coverage, not working accessibility. |
+| Visible rows with candidate native mapping | 99/187 (52.9%); some candidates are partial and the menu bridge is not implemented. |
+| Visible rows with verified working keyboard routes | Unknown; every contextual route and effect still needs production verification. |
+| Distinct author-facing commands with usable default shortcuts | Unknown; the author-facing denominator, runtime precedence and effects are not fully verified. The minimum remains 80%; generic palette access does not count. |
+| Author-facing commands custom-bindable | Unknown; the 100% target remains open pending dispatcher, contexts, implicit operations and argument-dialogue audit. |
+| Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
+| Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
+
+**Explicit proposal allocation: 103/414 (24.9%)** distinct registry actions have a proposed route, of which **45/414 (10.9%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -46,6 +56,7 @@ Unspecified bindings inherit Standard, then user overrides, then project overrid
 | Help | `Alt+H` | `menu.help` |
 | Outline | `Alt+U` | `menu.scene` |
 | Research | `Alt+S` | `menu.research` |
+| Table | `Alt+A` (target only) | **Requires registration** |
 
 ## Approved visible rows and candidate registry mappings
 
@@ -85,7 +96,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Insert | `F` | File… |  | `edit.insert-file` |
 | Insert | `C` | Special Character… |  | `edit.insert-special-character` |
 | Insert | `S` | Snippet… |  | `edit.snippet-insert` |
-| Insert | `P` | Picture… |  | **Unmapped** |
+| Insert | `P` | Figure… (replaces Picture; mnemonic pending review) |  | **Unmapped** |
 | Insert | `T` | Table… |  | **Unmapped** |
 | Insert | `N` | Footnote… |  | **Unmapped** |
 | Insert | `L` | Link… |  | **Unmapped** |
@@ -191,18 +202,18 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Outline | `N` | New Scene | Insert | `scene.create` |
 | Outline | `I` | Insert Other Item… |  | **Unmapped** |
 | Outline | `B` | Insert Multiple Items… |  | `document.insert-multiple` |
-| Outline | `O` | Open Item | Enter | **Unmapped** |
+| Outline | `O` | Open Item | Enter | `scene.open` |
 | Outline | `R` | Rename | Ctrl+R | `document.rename-heading` |
 | Outline | `E` | Edit Metadata… |  | `scene.field` |
-| Outline | `T` | Change Item Type… |  | **Unmapped** |
+| Outline | `T` | Change Item Type… |  | `document.convert-heading` |
 | Outline | `D` | Duplicate Item |  | **Unmapped** |
-| Outline | `X` | Delete Item | Delete | **Unmapped** |
-| Outline | `M` | Move To… |  | **Unmapped** |
+| Outline | `X` | Delete Item | Delete | `document.delete-selected` |
+| Outline | `M` | Move To… |  | `scene.move` |
 | Outline | `U` | Move Earlier | Shift+Up | `outline.move-up` |
 | Outline | `L` | Move Later | Shift+Down | `outline.move-down` |
 | Outline | `P` | Promote Item | Shift+Left | `outline.promote` |
 | Outline | `G` | Demote Item | Shift+Right | `outline.demote` |
-| Outline | `A` | Include/Exclude | Space | **Unmapped** |
+| Outline | `A` | Include/Exclude | Space | `scene.toggle-inclusion` |
 | Outline | `V` | Set Status… |  | `scene.status` |
 | Outline | `H` | Hoist Selected Item |  | `outline.hoist` |
 | Outline | `W` | Widen Outline |  | `outline.widen` |
@@ -227,8 +238,22 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Research | `G` | View Glossary… |  | **Unmapped** |
 | Research | `S` | Search Research… |  | **Unmapped** |
 | Research | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
+| Table | `I` | Insert Row… |  | **Unmapped** |
+| Table | `C` | Insert Column… |  | **Unmapped** |
+| Table | `R` | Delete Row |  | **Unmapped** |
+| Table | `D` | Delete Column |  | **Unmapped** |
+| Table | `M` | Merge Cells |  | **Unmapped** |
+| Table | `S` | Split Cell… |  | **Unmapped** |
+| Table | `H` | Header Settings… |  | **Unmapped** |
+| Table | `P` | Table Properties… |  | **Unmapped** |
+| Table | `L` | Cell Alignment… |  | **Unmapped** |
+| Table | `W` | Select Row |  | **Unmapped** |
+| Table | `O` | Select Column |  | **Unmapped** |
+| Table | `T` | Select Table |  | **Unmapped** |
+| Table | `X` | Delete Table |  | **Unmapped** |
+| Table | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 
-The single-letter menu mnemonics are approved in [the consolidated design](menu-design-v1.0.md); this proposal includes only rows with candidate existing registry IDs. Some IDs are partial implementations, not equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. Menus must be visibly labelled and accept rapid input before rendering. The table above reflects the original #31 rows: #84/#85 additionally replace Picture with Figure and add object, index, cross-reference and generated-content actions; their placement, mnemonics and registry mappings remain to be reviewed. See the consolidated design. They are not represented in this TOML or its counts. The #88–#93 amendments add continuous editing, structural operations, collections, individual templates, semantic editing and publication controls. Their missing commands and any new bindings are likewise not represented or approved; related existing IDs are not proof of equivalent workflows.
+The single-letter menu mnemonics are approved in [the consolidated design](menu-design-v1.0.md); this proposal includes only rows with candidate existing registry IDs. Some IDs are partial implementations, not equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. Menus must be visibly labelled and accept rapid input before rendering. The table above reflects the #31 rows and the #83 Table decision: #84/#85 replace Picture with Figure and add object, index, cross-reference and generated-content actions; their placement, mnemonics and registry mappings remain to be reviewed. See the consolidated design. They are not represented in this TOML or its counts. The #88–#93 amendments add continuous editing, structural operations, collections, individual templates, semantic editing and publication controls. Their missing commands and any new bindings are likewise not represented or approved; related existing IDs are not proof of equivalent workflows.
 
 ## Required implementation and conflict audit
 
@@ -255,17 +280,21 @@ Further baseline conflicts/constraints: F3 names both Cards and Find Next in the
 
 | Requirement | Proposal / reason not assigned in TOML |
 |---|---|
-| Underline | Ctrl+U proposed; no registered underline command, so no fictitious ID is emitted. |
+| Table menu and cells | Alt+A and the approved contextual Table rows/grid controls require a table context, registered commands and dispatcher support. No fictitious IDs are emitted. |
+| Case conversion | Alt+C then U/L/T/S/I is approved. U/L/T use candidate existing IDs; their paragraph fallback is wrong and must change to word-at-caret/advance. Sentence and invert lack IDs; all require correct Unicode, language and undo semantics. |
+| Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered commands and a menu-prefix bridge; existing passage bookmarks are not equivalent. |
+| Outline and Cards | Ctrl+G/group, Ctrl+Shift+G/ungroup, Ctrl+D/duplicate, branch expansion, bare navigation/selection and fine-grained context require additional IDs, reserved-key and dispatcher changes. |
+| Underline | Ctrl+U approved; no registered underline command, so no fictitious ID is emitted. |
 | Insert in Editor | Toggle insert/overtype (thin underline/block caret); no registered command and bare first-stroke Insert is rejected by the native parser. |
 | Insert in Outline/Cards | Existing create-scene behavior retained; bare Insert cannot be restated in native TOML. Editor/Outline reuse needs finer contexts. |
 | Forward word deletion | Ctrl+Delete proposed; current `edit.delete-word` does not distinguish backward/forward actions in its registry identity. Verify/add the directional operation rather than bind the wrong action. |
-| Cut/copy current line | Ctrl+K / Ctrl+Shift+C proposed, subject to terminal interception; no distinct registered line commands. Preserve selection precedence; do not silently relabel selection-only actions. |
+| Cut/copy current line | No new default assigned; no distinct registered line commands. Ctrl+K conflicts with the approved hyperlink intention. |
 | Paste Special, paragraph alignment and other #81 additions | Not represented unless a corresponding registry command exists; no invented IDs or claim of scope completion. |
 | Unbinding / scoped Outline-only entries | Native override schema has no explicit unbind, inheritance reset or Outline-specific context. Requires implementation before claiming an authoritative replacement default map. |
 
 ## Preserved pane commands and ordinary controls
 
-Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, X, M, P, ?, Esc** remains unchanged: next/previous pane, numbered pane, horizontal/vertical split, close pane, maximise/restore, layouts, help, cancel. These built-in suffixes are not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as subsequent chords. No F6 or arrow-based pane focus is introduced.
+Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. The newly approved S/G/R/L controls still need implementation and contextual dispatch. These suffixes are not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as subsequent chords. No F6 or arrow-based pane focus is introduced.
 
 Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse interaction remain native controls, not falsely counted registry commands. Shift+Insert remains chapter creation in Outline/Cards, not a global reassignment of terminal paste. Ctrl+Insert/Shift+Insert clipboard alternatives need capability/context resolution rather than overriding accepted structural insertion silently.
 
@@ -279,7 +308,7 @@ This proposal makes **no new target-terminal verification claim**. Local Linux P
 - Ctrl+Shift+letter may collapse to Ctrl+letter without an enhanced keyboard protocol. Ctrl+Shift+C/V is often intercepted by the terminal clipboard; prefer ordinary Ctrl+C/V when delivered and keep menus usable.
 - Ctrl+Backspace/Delete, Shift+Insert, Ctrl+Shift+Insert and shifted arrows vary by terminal. Test byte/event decoding and focused-context routing separately. Ctrl+Backslash/Ctrl+4 and Ctrl+//Ctrl+7 aliases must remain safe.
 - Verify global/context/inherited precedence, approved overrides, ambiguous prefixes, unavailable commands, invalid-config recovery and guaranteed menu/palette access.
-- Verify Standard, WordStar and user/project override isolation; proposal tests never write those locations. Check manuscript typing, Unicode, selection, clipboard, undo/recovery and form controls remain unchanged.
+- Verify Standard and user/project override isolation; bundled WordStar compatibility is no longer mandatory. Check manuscript typing, Unicode, selection, clipboard, undo/recovery and form controls remain unchanged.
 - Exercise every proposed menu route and direct shortcut through the production event loop; confirm visible mnemonic/action equivalence, no cascading menus, shared-pane safety and unchanged accepted pane prefix.
 
 ## Complete registry reference
@@ -337,7 +366,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Delete Sentence | `Ctrl+Shift+Delete` (editor) |  | `edit.delete-sentence` — Delete the sentence at the cursor; Undo restores it |
 | Delete Word | `Ctrl+Backspace` (editor) | `Ctrl+Backspace` | `edit.delete-word` — Delete the word at the cursor; Undo restores it |
 | Duplicate Selection or Paragraph | `Ctrl+D` (editor); `Alt+E, d` (menu) |  | `edit.duplicate-selection` — Duplicate selected text or the paragraph containing the cursor |
 
@@ -357,6 +385,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
+| Change Outline Type… | `Alt+U, t` (menu) |  | `document.convert-heading` — Change a structural item's type when its contents are compatible |
 | Find Next | `Alt+E, n` (menu) | `F3` | `search.find-next` — Move to the next match in the active search |
 | Find Previous | `Alt+E, b` (menu) | `Shift+F3` | `search.find-previous` — Move to the previous match in the active search |
 | Insert Multiple Items… | `Alt+U, b` (menu) |  | `document.insert-multiple` — Add a numbered run of chapters or sections in outline order |
@@ -370,13 +399,13 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Accept or Reject DOCX Revisions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `review.docx` — Choose a tracked-changes view and three-way merge it into a scene |
 | Add Multi-cursor | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.cursor-add` — Add an editing cursor at grapheme row and column |
-| Change Outline Type… | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.convert-heading` — Change a structural item's type when its contents are compatible |
 | Clear Multi-cursors | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.cursor-clear` — Return to the primary editor cursor |
 | Clear Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-clear` — Remove a session-only manuscript mark |
 | Cycle Previous Yank | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.yank-pop` — Replace the last yank with the next retained kill-ring entry |
 | Define Edit Macro | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.macro-define` — Save a reusable, data-only edit macro |
 | Delete Paragraph | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.delete-paragraph` — Delete the paragraph at the cursor; Undo restores it |
 | Delete Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.delete-selection` — Delete selected manuscript text; Undo restores it |
+| Delete Sentence | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.delete-sentence` — Delete the sentence at the cursor; Undo restores it |
 | Edit Assembly Scenes | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `assembly.edit` — Open an editable buffer spanning every scene in an assembly |
 | Insert Editor Register | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.register-insert` — Insert a named editor register |
 | Insert Kill Ring Entry | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.kill-ring-insert` — Insert a retained text entry by its number |
@@ -455,9 +484,9 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Bold Selection | `Ctrl+B` (editor); `Alt+O, b` (menu) |  | `edit.bold-selection` — Apply or remove bold formatting on the selected prose |
 | Italic Selection | `Ctrl+I` (editor); `Alt+O, i` (menu) |  | `edit.italic-selection` — Apply or remove italic formatting on the selected prose |
-| Title Case | `Ctrl+Shift+T` (editor) |  | `edit.title-case` — Capitalise the first letter of each word in the selected text or current paragraph |
-| UPPERCASE | `Ctrl+Shift+A` (editor) |  | `edit.uppercase` — Change the selected text or current paragraph to uppercase |
-| lowercase | `Ctrl+Shift+L` (editor) |  | `edit.lowercase` — Change the selected text or current paragraph to lowercase |
+| Title Case | `Alt+C, t` (editor) |  | `edit.title-case` — Capitalise the first letter of each word in the selected text or current paragraph |
+| UPPERCASE | `Alt+C, u` (editor) |  | `edit.uppercase` — Change the selected text or current paragraph to uppercase |
+| lowercase | `Alt+C, l` (editor) |  | `edit.lowercase` — Change the selected text or current paragraph to lowercase |
 
 #### global
 
@@ -486,6 +515,8 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Open Navigate Menu | `Alt+N` (global) |  | `menu.navigate` — Open this top-level menu directly |
+| Return to Next Position | `Alt+Right` (global); `Alt+N, f` (menu) |  | `search.next-position` — Return to the manuscript location left by Return to Previous Position |
+| Return to Previous Position | `Alt+Left` (global); `Alt+N, b` (menu) |  | `search.return-position` — Return to the editor location before the last manuscript jump |
 
 #### menu
 
@@ -493,12 +524,10 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Demote Selected Item | `Alt+U, g` (menu); `Shift+Right` (navigation) | `Shift+Right (Outline/Cards)` | `outline.demote` — Nest a section or chapter under the preceding section |
 | Manuscript | `Alt+N, m` (menu) | `F4` | `view.editor` — Write and revise manuscript text |
-| Open Scene in Focused Pane… | `Alt+N, s` (menu) |  | `scene.open` — Choose a manuscript scene to open in the focused editor pane |
+| Open Scene in Focused Pane… | `Alt+N, s` (menu); `Alt+U, o` (menu) |  | `scene.open` — Choose a manuscript scene to open in the focused editor pane |
 | Outline | `Alt+N, o` (menu) | `F2` | `view.outline` — View and organise chapters and scenes |
 | Promote Selected Item | `Alt+U, p` (menu); `Shift+Left` (navigation) | `Shift+Left (Outline/Cards)` | `outline.promote` — Move a section or chapter one level towards the manuscript root |
 | Reference | `Alt+N, r` (menu) | `F13` | `view.reading` — Browse imported reference materials |
-| Return to Next Position | `Alt+N, f` (menu) |  | `search.next-position` — Return to the manuscript location left by Return to Previous Position |
-| Return to Previous Position | `Alt+N, b` (menu) |  | `search.return-position` — Return to the editor location before the last manuscript jump |
 
 #### unbound
 
@@ -736,7 +765,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Command Palette | `Ctrl+P` (global); `Alt+B, /` (menu); `Alt+E, /` (menu); `Alt+F, /` (menu); `Alt+H, /` (menu); `Alt+I, /` (menu); `Alt+N, /` (menu); `Alt+O, /` (menu); `Alt+P, /` (menu); `Alt+R, /` (menu); `Alt+S, /` (menu); `Alt+T, /` (menu); `Alt+U, /` (menu); `Alt+V, /` (menu) | global defaults replaced by proposed aliases | `command.palette-open` — Search the registered command set and dispatch an action |
+| Command Palette | `Ctrl+P` (global); `Alt+A, /` (menu); `Alt+B, /` (menu); `Alt+E, /` (menu); `Alt+F, /` (menu); `Alt+H, /` (menu); `Alt+I, /` (menu); `Alt+N, /` (menu); `Alt+O, /` (menu); `Alt+P, /` (menu); `Alt+R, /` (menu); `Alt+S, /` (menu); `Alt+T, /` (menu); `Alt+U, /` (menu); `Alt+V, /` (menu) | global defaults replaced by proposed aliases | `command.palette-open` — Search the registered command set and dispatch an action |
 | Main Menu | `Alt+M` (global); `Ctrl+/` (global) | global defaults replaced by proposed aliases | `menu.main` — Open the hierarchical command menu |
 | Open Tools Menu | `Alt+T` (global) |  | `menu.tools` — Open this top-level menu directly |
 
@@ -865,9 +894,12 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
+| Delete | `Alt+U, x` (menu) |  | `document.delete-selected` — Safely remove the selected manuscript item while retaining recoverable content |
 | Edit Metadata… | `Alt+U, e` (menu) |  | `scene.field` — Edit planning metadata for the selected scene |
 | Move Outline Item Down | `Alt+U, l` (menu); `Shift+Down` (navigation) | `Shift+Down (Outline/Cards)` | `outline.move-down` — Move the selected chapter or section after its sibling |
 | Move Outline Item Up | `Alt+U, u` (menu); `Shift+Up` (navigation) | `Shift+Up (Outline/Cards)` | `outline.move-up` — Move the selected chapter or section before its sibling |
+| Move Scene Between Included and Excluded | `Alt+U, a` (menu) |  | `scene.toggle-inclusion` — Keep a scene safely while excluding it from the planned manuscript and compile |
+| Move Scene to Chapter… | `Alt+U, m` (menu) |  | Arguments/author form required; `scene.move` — Move a scene to a chapter and position |
 | Narrow Outline to Selection | `Alt+U, h` (menu) |  | `outline.hoist` — Show only the selected branch in this pane |
 | New Chapter | `Alt+U, c` (menu); `Shift+Insert` (navigation) | `Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |
@@ -881,13 +913,10 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Create Direct Prose Unit | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `document.new-content-unit` — Add chapter or section prose without creating scenes |
-| Delete | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.delete-selected` — Safely remove the selected manuscript item while retaining recoverable content |
 | Edit Scene Chronology | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.edit-time` — Set optional start and end story-time intervals for a scene |
 | Move Prose Document to Removed | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.remove-content-unit` — Reversibly remove selected chapter or section prose while retaining its identity and text |
-| Move Scene Between Included and Excluded | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.toggle-inclusion` — Keep a scene safely while excluding it from the planned manuscript and compile |
 | Move Scene Earlier | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-earlier` — Move the selected scene one position earlier in the manuscript |
 | Move Scene Later | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-later` — Move the selected scene one position later in the manuscript |
-| Move Scene to Chapter… | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.move` — Move a scene to a chapter and position |
 | Move Scene to Removed | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.remove` — Reversibly remove the selected scene while preserving its prose and relationships |
 | New Chapter in Section | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.subchapter` — Create a chapter under a section |
 | Remove Selected Section or Chapter… | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.remove-empty-node` — Choose how to retain, rehome or recoverably remove its contents |

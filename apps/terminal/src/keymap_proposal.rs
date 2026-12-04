@@ -3,7 +3,11 @@ use std::fmt::Write as _;
 
 const CONFIG: &str = "docs/default-keybindings-v1.0.proposed.toml";
 const REFERENCE: &str = "docs/default-keybindings-v1.0.md";
-const MENUS: [(&str, &str, &str); 13] = [
+const INVENTORY: &str = "docs/non-menu-keybindings-v1.0.proposed.md";
+const INVENTORY_HEADING: &str = "## Complete registry disposition inventory\n";
+const UNMAPPED_START: &str = "# BEGIN UNMAPPED MENU TARGETS\n";
+const UNMAPPED_END: &str = "# END UNMAPPED MENU TARGETS";
+const MENUS: [(&str, &str, &str); 14] = [
     ("File", "Alt+F", "menu.file"),
     ("Edit", "Alt+E", "menu.edit"),
     ("Insert", "Alt+I", "menu.insert"),
@@ -17,6 +21,7 @@ const MENUS: [(&str, &str, &str); 13] = [
     ("Help", "Alt+H", "menu.help"),
     ("Outline", "Alt+U", "menu.scene"),
     ("Research", "Alt+S", "menu.research"),
+    ("Table", "Alt+A", ""),
 ];
 
 fn path(relative: &str) -> PathBuf {
@@ -165,7 +170,14 @@ fn validate(config: &KeymapFile) {
         .expect("native effective context validation");
     function_bindings(config);
     for (_, chord, id) in MENUS {
-        assert_eq!(config.commands.get(chord).map(String::as_str), Some(id));
+        if id.is_empty() {
+            assert!(
+                !config.commands.contains_key(chord),
+                "an unregistered menu must not use a fictitious ID"
+            );
+        } else {
+            assert_eq!(config.commands.get(chord).map(String::as_str), Some(id));
+        }
     }
     assert!(
         !config.commands.iter().any(|(key, id)| {
@@ -247,12 +259,25 @@ fn reference(config: &KeymapFile) -> String {
         })
         .map(action_identity)
         .collect::<BTreeSet<_>>();
+    let rows = approved_menu_rows();
+    let approved_rows = rows
+        .iter()
+        .filter(|(_, _, _, label, _)| !label.contains("mnemonic pending review"))
+        .collect::<Vec<_>>();
+    let mapped_rows = approved_rows
+        .iter()
+        .filter(|(_, opener, key, _, _)| {
+            config.contexts.get("menu").is_some_and(|bindings| {
+                bindings.contains_key(&format!("{opener}, {}", key.to_ascii_lowercase()))
+            })
+        })
+        .count();
     let mut out = String::from(
         "# Proposed Standard keybindings — v1.0\n\n\
          **Review only. Not activated.** Edit \
          [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), \
          not this generated reference. No active defaults, user preferences or project keymaps \
-         are changed. The thirteen menus are approved; this incomplete native proposal \
+         are changed. Thirteen menus and the contextual Table menu are approved; this incomplete native proposal \
          requires separate author review before default activation under #83.\n\n\
          ## Regenerate and validate\n\n\
          From the repository root:\n\n\
@@ -276,6 +301,28 @@ fn reference(config: &KeymapFile) -> String {
          Palette aliases and alternative shortcuts do not increase the denominator.\n",
         registry.len(),
         identities.len()
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "| Measure | Evidence |\n|---|---|\n\
+         | Visible menu rows with specified mnemonic | {0}/{0} (100%) of {0} rows in the \
+         current approved-row table have a target sequence; Figure and other #84/#85 additions without \
+         approved mnemonics are excluded. This is specification coverage, not working accessibility. |\n\
+         | Visible rows with candidate native mapping | {mapped_rows}/{0} ({1:.1}%); \
+         some candidates are partial and the menu bridge is not implemented. |\n\
+         | Visible rows with verified working keyboard routes | Unknown; every contextual route and effect still needs production verification. |\n\
+         | Distinct author-facing commands with usable default shortcuts | Unknown; \
+         the author-facing denominator, runtime precedence and effects are not fully verified. \
+         The minimum remains 80%; generic palette access does not count. |\n\
+         | Author-facing commands custom-bindable | Unknown; the 100% target remains \
+         open pending dispatcher, contexts, implicit operations and argument-dialogue audit. |\n\
+         | Contextual dialogue accessibility | Not measured; field precedence, modal \
+         navigation and individual actions require production and human checks. |\n\
+         | Proposed / implemented / tested | Candidate mappings are listed below. Native \
+         parse/conflict tests do not establish production delivery or human acceptance. |\n",
+        approved_rows.len(),
+        100.0 * mapped_rows as f64 / approved_rows.len() as f64,
     )
     .unwrap();
     writeln!(
@@ -321,13 +368,23 @@ fn reference(config: &KeymapFile) -> String {
          | Menu | Opener | Stable command |\n\
          |---|---|---|\n",
     );
-    for (menu, _, id) in MENUS {
-        let keys = bindings_for(config, id)
-            .into_iter()
-            .map(|(_, key)| format!("`{key}`"))
-            .collect::<Vec<_>>()
-            .join("; ");
-        writeln!(out, "| {menu} | {keys} | `{id}` |").unwrap();
+    for (menu, opener, id) in MENUS {
+        let (keys, command) = if id.is_empty() {
+            (
+                format!("`{opener}` (target only)"),
+                "**Requires registration**".into(),
+            )
+        } else {
+            (
+                bindings_for(config, id)
+                    .into_iter()
+                    .map(|(_, key)| format!("`{key}`"))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+                format!("`{id}`"),
+            )
+        };
+        writeln!(out, "| {menu} | {keys} | {command} |").unwrap();
     }
     out.push_str(
         "\n## Approved visible rows and candidate registry mappings\n\n\
@@ -360,7 +417,7 @@ fn reference(config: &KeymapFile) -> String {
          with candidate existing registry IDs. Some IDs are partial implementations, not \
          equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. \
          Menus must be visibly labelled and accept rapid input before rendering. The table \
-         above reflects the original #31 rows: #84/#85 additionally replace Picture with \
+         above reflects the #31 rows and the #83 Table decision: #84/#85 replace Picture with \
          Figure and add object, index, cross-reference and generated-content actions; \
          their placement, mnemonics and registry mappings remain to be reviewed. See \
          the consolidated design. They are not represented in this TOML or its counts. \
@@ -390,17 +447,28 @@ fn reference(config: &KeymapFile) -> String {
          ## Unregistered or not natively expressible\n\n\
          | Requirement | Proposal / reason not assigned in TOML |\n\
          |---|---|\n\
-         | Underline | Ctrl+U proposed; no registered underline command, so no fictitious ID is emitted. |\n\
+         | Table menu and cells | Alt+A and the approved contextual Table rows/grid controls \
+         require a table context, registered commands and dispatcher support. No fictitious IDs are emitted. |\n\
+         | Case conversion | Alt+C then U/L/T/S/I is approved. U/L/T use candidate existing IDs; \
+         their paragraph fallback is wrong and must change to word-at-caret/advance. Sentence \
+         and invert lack IDs; all require correct Unicode, language and undo semantics. |\n\
+         | Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered \
+         commands and a menu-prefix bridge; existing passage bookmarks are not equivalent. |\n\
+         | Outline and Cards | Ctrl+G/group, Ctrl+Shift+G/ungroup, Ctrl+D/duplicate, \
+         branch expansion, bare navigation/selection and fine-grained context require \
+         additional IDs, reserved-key and dispatcher changes. |\n\
+         | Underline | Ctrl+U approved; no registered underline command, so no fictitious ID is emitted. |\n\
          | Insert in Editor | Toggle insert/overtype (thin underline/block caret); no registered command and bare first-stroke Insert is rejected by the native parser. |\n\
          | Insert in Outline/Cards | Existing create-scene behavior retained; bare Insert cannot be restated in native TOML. Editor/Outline reuse needs finer contexts. |\n\
          | Forward word deletion | Ctrl+Delete proposed; current `edit.delete-word` does not distinguish backward/forward actions in its registry identity. Verify/add the directional operation rather than bind the wrong action. |\n\
-         | Cut/copy current line | Ctrl+K / Ctrl+Shift+C proposed, subject to terminal interception; no distinct registered line commands. Preserve selection precedence; do not silently relabel selection-only actions. |\n\
+         | Cut/copy current line | No new default assigned; no distinct registered line commands. Ctrl+K conflicts with the approved hyperlink intention. |\n\
          | Paste Special, paragraph alignment and other #81 additions | Not represented unless a corresponding registry command exists; no invented IDs or claim of scope completion. |\n\
          | Unbinding / scoped Outline-only entries | Native override schema has no explicit unbind, inheritance reset or Outline-specific context. Requires implementation before claiming an authoritative replacement default map. |\n\n\
          ## Preserved pane commands and ordinary controls\n\n\
          Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, \
-         X, M, P, ?, Esc** remains unchanged: next/previous pane, numbered pane, horizontal/vertical \
-         split, close pane, maximise/restore, layouts, help, cancel. These built-in suffixes are \
+         X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical \
+         split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. \
+         The newly approved S/G/R/L controls still need implementation and contextual dispatch. These suffixes are \
          not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as \
          subsequent chords. No F6 or arrow-based pane focus is introduced.\n\n\
          Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse \
@@ -418,7 +486,7 @@ fn reference(config: &KeymapFile) -> String {
          - Ctrl+Shift+letter may collapse to Ctrl+letter without an enhanced keyboard protocol. Ctrl+Shift+C/V is often intercepted by the terminal clipboard; prefer ordinary Ctrl+C/V when delivered and keep menus usable.\n\
          - Ctrl+Backspace/Delete, Shift+Insert, Ctrl+Shift+Insert and shifted arrows vary by terminal. Test byte/event decoding and focused-context routing separately. Ctrl+Backslash/Ctrl+4 and Ctrl+//Ctrl+7 aliases must remain safe.\n\
          - Verify global/context/inherited precedence, approved overrides, ambiguous prefixes, unavailable commands, invalid-config recovery and guaranteed menu/palette access.\n\
-         - Verify Standard, WordStar and user/project override isolation; proposal tests never write those locations. Check manuscript typing, Unicode, selection, clipboard, undo/recovery and form controls remain unchanged.\n\
+         - Verify Standard and user/project override isolation; bundled WordStar compatibility is no longer mandatory. Check manuscript typing, Unicode, selection, clipboard, undo/recovery and form controls remain unchanged.\n\
          - Exercise every proposed menu route and direct shortcut through the production event loop; confirm visible mnemonic/action equivalence, no cascading menus, shared-pane safety and unchanged accepted pane prefix.\n\n\
          ## Complete registry reference\n\n\
          Within each menu, rows are grouped by proposed context; alternatives share a row. \
@@ -427,7 +495,6 @@ fn reference(config: &KeymapFile) -> String {
          Unbound registry entries, if any after author edits, are explicitly marked.\n",
     );
     for (menu, _, _) in MENUS {
-        writeln!(out, "\n### {menu}\n").unwrap();
         let mut rows = registry
             .iter()
             .filter(|command| category(command) == menu)
@@ -442,6 +509,10 @@ fn reference(config: &KeymapFile) -> String {
                 (context, command, assigned)
             })
             .collect::<Vec<_>>();
+        if rows.is_empty() {
+            continue;
+        }
+        writeln!(out, "\n### {menu}\n").unwrap();
         rows.sort_by(|left, right| {
             (&left.0, left.1.label, left.1.id).cmp(&(&right.0, right.1.label, right.1.id))
         });
@@ -497,6 +568,173 @@ fn reference(config: &KeymapFile) -> String {
     out
 }
 
+fn registry_disposition_inventory(config: &KeymapFile) -> String {
+    let functions = function_bindings(config);
+    let mut identities = BTreeMap::<String, Vec<CommandSpec>>::new();
+    for command in command_registry() {
+        identities
+            .entry(action_identity(&command))
+            .or_default()
+            .push(command);
+    }
+    let mut categories = BTreeMap::<String, Vec<Vec<CommandSpec>>>::new();
+    for commands in identities.into_values() {
+        let representative = commands
+            .iter()
+            .find(|command| !bindings_for(config, command.id).is_empty())
+            .unwrap_or(&commands[0]);
+        categories
+            .entry(category(representative).to_owned())
+            .or_default()
+            .push(commands);
+    }
+    let mut out = String::from(
+        "## Complete registry disposition inventory\n\n\
+         Generated from `command_registry()` and the review-only TOML. Each row represents \
+         one distinct dispatch identity; IDs sharing an identity are shown together. \
+         The category is a registry label, not a proven runtime context. A declared or \
+         proposed binding does not prove accessibility or functional equivalence. \
+         “Custom-bindable” below means the native validator accepts the registered ID; \
+         actual dispatch, scope, argument forms and side effects still need verification. \
+         Missing required operations are listed in the contextual tables above and \
+         the generated reference; they cannot be bound until registered. Multi-cursor \
+         development is deferred, not ordinary selection or find/replace. Generic \
+         command search is infrastructure, not a shortcut for other commands.\n\n\
+         Regenerate this section with `cargo test --offline -p writers-ide-terminal \
+         --bin writers-ide-terminal keymap_proposal::regenerate_disposition_inventory \
+         -- --ignored --exact`. Validate both generated documents with \
+         `keymap_proposal::proposal_and_reference_are_valid`.\n",
+    );
+    for (category, mut groups) in categories {
+        groups
+            .sort_by(|left, right| (left[0].label, left[0].id).cmp(&(right[0].label, right[0].id)));
+        writeln!(
+            out,
+            "\n### {}\n\n| Command ID / aliases | Operation | Context | Current binding | Proposed binding | Disposition | Conflict / implementation status |\n|---|---|---|---|---|---|---|",
+            markdown_cell(&category)
+        )
+        .unwrap();
+        for commands in groups {
+            let ids = commands
+                .iter()
+                .map(|command| format!("`{}`", command.id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut current = BTreeSet::new();
+            let mut proposed = BTreeSet::new();
+            for command in &commands {
+                current.extend(inherited_bindings(config, command, &functions));
+                proposed.extend(bindings_for(config, command.id));
+            }
+            let internal = commands.iter().all(|command| {
+                command.id.starts_with("menu.") || command.id == "command.palette-open"
+            });
+            let deferred = commands.iter().any(|command| {
+                matches!(
+                    command.id,
+                    "edit.cursor-add"
+                        | "edit.cursor-clear"
+                        | "edit.multi-insert"
+                        | "edit.multi-replace"
+                )
+            });
+            let has_direct = proposed.iter().any(|(context, _)| context != "menu");
+            let has_menu = proposed.iter().any(|(context, _)| context == "menu");
+            let disposition = if internal {
+                "Internal menu/search infrastructure or alias"
+            } else if deferred {
+                "Custom-bindable; further multi-cursor work deferred"
+            } else if has_direct {
+                "Direct default candidate"
+            } else if has_menu {
+                "Menu mnemonic candidate"
+            } else if !current.is_empty() {
+                "Declared/inherited default; unverified"
+            } else {
+                "Custom-bindable without explicit default; unverified"
+            };
+            let conflict = if internal {
+                "Infrastructure; not counted as coverage for other actions"
+            } else if deferred {
+                "Existing behavior only; no default or visible entry"
+            } else if commands.iter().any(|command| {
+                matches!(
+                    command.id,
+                    "edit.uppercase" | "edit.lowercase" | "edit.title-case"
+                )
+            }) {
+                "Current paragraph fallback differs from approved word/advance behavior"
+            } else if has_menu {
+                "Menu bridge and equivalent dialogue/effects require verification"
+            } else if commands.iter().any(|command| command.takes_arguments) {
+                "Argument dialogue, contextual availability and effects require verification"
+            } else {
+                "Precedence, terminal delivery and actual effects require verification"
+            };
+            let current = if current.is_empty() {
+                "None declared; implicit handlers unreviewed".to_owned()
+            } else {
+                format!(
+                    "{} (declared/inherited; reachability unverified)",
+                    current.into_iter().collect::<Vec<_>>().join("; ")
+                )
+            };
+            let proposed = if proposed.is_empty() {
+                "None explicit".to_owned()
+            } else {
+                proposed
+                    .into_iter()
+                    .map(|(context, key)| format!("{key} ({context})"))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
+            writeln!(
+                out,
+                "| {ids} | {} | {} | {} | {} | {disposition} | {conflict} |",
+                markdown_cell(commands[0].label),
+                markdown_cell(&category),
+                markdown_cell(&current),
+                markdown_cell(&proposed),
+            )
+            .unwrap();
+        }
+    }
+    out
+}
+
+fn inventory_document(config: &KeymapFile) -> String {
+    let document = fs::read_to_string(path(INVENTORY)).expect("read inventory");
+    let prefix = document
+        .split_once(INVENTORY_HEADING)
+        .or_else(|| document.split_once("## Registered non-menu operation inventory\n"))
+        .expect("inventory section");
+    format!("{}{}", prefix.0, registry_disposition_inventory(config))
+}
+
+fn proposal_with_unmapped_targets(config: &KeymapFile) -> String {
+    let source = fs::read_to_string(path(CONFIG)).expect("read proposal");
+    let (before, remainder) = source.split_once(UNMAPPED_START).expect("start marker");
+    let (_, after) = remainder.split_once(UNMAPPED_END).expect("end marker");
+    let mut output = format!("{before}{UNMAPPED_START}");
+    output.push_str(
+        "# Review targets only: not valid bindings until registered and supported.\n\
+         # Existing row mnemonics are approved except where explicitly marked pending.\n",
+    );
+    for (menu, opener, key, label, _) in approved_menu_rows() {
+        let sequence = format!("{opener}, {}", key.to_ascii_lowercase());
+        if !config
+            .contexts
+            .get("menu")
+            .is_some_and(|bindings| bindings.contains_key(&sequence))
+        {
+            writeln!(output, "# {sequence} — {menu}: {label}").unwrap();
+        }
+    }
+    output.push_str(UNMAPPED_END);
+    output.push_str(after);
+    output
+}
+
 #[test]
 fn proposal_and_reference_are_valid() {
     let config = proposal();
@@ -533,6 +771,42 @@ fn proposal_and_reference_are_valid() {
         fs::read_to_string(path(REFERENCE)).unwrap(),
         reference(&config)
     );
+    assert_eq!(
+        fs::read_to_string(path(INVENTORY)).unwrap(),
+        inventory_document(&config)
+    );
+    assert_eq!(
+        fs::read_to_string(path(CONFIG)).unwrap(),
+        proposal_with_unmapped_targets(&config)
+    );
+}
+
+#[test]
+fn disposition_inventory_includes_each_registered_id_once() {
+    let registry = command_registry();
+    let expected = registry
+        .iter()
+        .map(|command| command.id.to_owned())
+        .collect::<BTreeSet<_>>();
+    let generated = registry_disposition_inventory(&proposal());
+    let mut actual = BTreeSet::new();
+    let mut rows = 0;
+    for line in generated.lines().filter(|line| line.starts_with("| `")) {
+        rows += 1;
+        let ids = line.split('|').nth(1).unwrap();
+        for id in ids.split('`').skip(1).step_by(2) {
+            assert!(actual.insert(id.to_owned()), "duplicate registry ID {id}");
+        }
+    }
+    assert_eq!(actual, expected);
+    assert_eq!(
+        rows,
+        registry
+            .iter()
+            .map(action_identity)
+            .collect::<BTreeSet<_>>()
+            .len()
+    );
 }
 
 #[test]
@@ -541,6 +815,22 @@ fn regenerate_reference() {
     let config = proposal();
     validate(&config);
     fs::write(path(REFERENCE), reference(&config)).unwrap();
+}
+
+#[test]
+#[ignore = "explicitly regenerate the registry disposition inventory"]
+fn regenerate_disposition_inventory() {
+    let config = proposal();
+    validate(&config);
+    fs::write(path(INVENTORY), inventory_document(&config)).unwrap();
+}
+
+#[test]
+#[ignore = "refresh review-only annotations for unmapped approved menu rows"]
+fn regenerate_unmapped_targets() {
+    let config = proposal();
+    validate(&config);
+    fs::write(path(CONFIG), proposal_with_unmapped_targets(&config)).unwrap();
 }
 
 #[test]

@@ -288,6 +288,16 @@ The [menu target](../menu-design-v1.0.md) and
 [non-menu inventory](../non-menu-keybindings-v1.0.proposed.md) record
 unassigned operations; no proposed keymap is activated. Each row remains open.
 
+The later [keyboard scope amendment](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418867752)
+supersedes historical KEY-01/WordStar release obligations: bundled WordStar
+compatibility and emulation are not required. Standard and configurable,
+loadable user profiles remain required. Further multi-cursor development is
+deferred to v1.1; preserve existing working commands as custom-bindable without
+defaults, while ordinary selection and find/replace remain mandatory. The
+approved contextual Table menu, case prefix, bookmarks, pane controls, outline,
+dialogue and reference bindings are recorded in the menu and keymap review
+documents; registry/schema/dispatcher gaps and human acceptance remain open.
+
 | Requirement / source | Status and production access | Existing evidence and automated tests | Human acceptance / remaining work |
 |---|---|---|---|
 | Continuous multi-document editing [#88](https://github.com/rdearman/WritersIDE/issues/88) | Partially implemented; existing `assembly.edit` opens a separate scene-only draft, not the required shared-buffer continuous view. Individual scenes and content units use document buffers in `apps/terminal/src/pane_registry.rs`. | `open_assembly_draft`, `format_assembly_draft`, `parse_assembly_draft` and `save_assembly_buffer` in `apps/terminal/src/main.rs`; `create_assembly_draft` and `commit_assembly_draft_impl` in `crates/story-storage/src/lib.rs` persist a marker-delimited snapshot with hashes and resumable journaled scene writes. Project-persistence tests cover the existing draft and independently dirty buffer guard. | No human acceptance. Implement chapter/section/collection projection over originals; preserve IDs, revisions, metadata, independent pane state, cross-boundary selection/search/proofing, transactional undo, explicit saves, conflict detection and restart recovery. Do not equate the separate assembly snapshot with #88. |
