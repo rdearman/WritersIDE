@@ -13,6 +13,8 @@ shared-buffer continuous editor required by #88.
 The existing Swap Sides action now changes and persists two-pane geometry,
 rather than only updating an unused flag. For more than two panes it reports
 that limitation; the approved general swap-selection dialogue remains open.
+Configured menu-opener sequences remain active while their menu is open;
+waiting to choose a mnemonic no longer falls back to an unrelated menu action.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.

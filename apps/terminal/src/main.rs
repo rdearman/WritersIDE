@@ -25483,6 +25483,18 @@ impl AppState {
         }
     }
 
+    fn is_configured_opener_for_current_menu(&self, key: KeyEvent) -> bool {
+        self.menu.is_some_and(|menu| {
+            self.command_bindings.iter().any(|(event, id)| {
+                same_keycode(event.code, key.code)
+                    && event.modifiers == key.modifiers
+                    && command_by_id(id).is_some_and(|command| {
+                        command.action == CommandAction::OpenMenuCategory(menu.top)
+                    })
+            })
+        })
+    }
+
     fn handle_context_command_key(
         &mut self,
         key: KeyEvent,
@@ -25493,7 +25505,12 @@ impl AppState {
         let mut prefix = Vec::new();
         if let Some(pending) = pending
             && pending.context == context
-            && pending.started.elapsed() < KEY_SEQUENCE_TIMEOUT
+            && (pending.started.elapsed() < KEY_SEQUENCE_TIMEOUT
+                || (context == "menu"
+                    && pending
+                        .sequence
+                        .first()
+                        .is_some_and(|first| self.is_configured_opener_for_current_menu(*first))))
         {
             prefix = pending.sequence;
         }
@@ -25545,15 +25562,7 @@ impl AppState {
             let command_id = binding.command_id.clone();
             let menu_bridge = context == "menu"
                 && prefix.len() > 1
-                && self.menu.is_some_and(|menu| {
-                    self.command_bindings.iter().any(|(event, id)| {
-                        same_keycode(event.code, prefix[0].code)
-                            && event.modifiers == prefix[0].modifiers
-                            && command_by_id(id).is_some_and(|command| {
-                                command.action == CommandAction::OpenMenuCategory(menu.top)
-                            })
-                    })
-                });
+                && self.is_configured_opener_for_current_menu(prefix[0]);
             if menu_bridge {
                 if let Some(index) = self
                     .menu_visible_entries()
@@ -56699,6 +56708,8 @@ mod tests {
         assert_eq!(state.cursor, cursor);
 
         handle(&mut state, opener).unwrap();
+        state.pending_command_sequence.as_mut().unwrap().started =
+            Instant::now() - KEY_SEQUENCE_TIMEOUT - Duration::from_secs(1);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT),

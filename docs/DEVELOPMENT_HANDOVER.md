@@ -2,10 +2,15 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `f6717e6`;
-this checkpoint fixes the existing two-pane Swap Sides action. Use `git log -1`
-for the checkpoint's actual commit. The Standard proposal is **not activated or
-approved**.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `5f5bb44`;
+this checkpoint prevents configured menu sequences expiring while their menu
+remains open. Use `git log -1` for the checkpoint's actual commit. The
+Standard proposal is **not activated or approved**.
+
+The configured menu bridge no longer falls back to the production menu's
+unrelated mnemonic after the normal sequence timeout. The bridge retains its
+opener only while the matching menu remains open; other configured sequences
+retain their timeout. An automated regression covers delayed shifted input.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -71,10 +76,11 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 13 pane-layout tests, 2 swap-filtered tests and the
-existing reference/session-restoration test, terminal all-target Clippy with
-warnings denied, `cargo fmt --all -- --check` and `git diff --check`. The
-preceding assembly checkpoint passed 8 project-persistence and 10
+This checkpoint passed the menu bridge regression, 5 keybinding-filtered tests,
+terminal all-target Clippy with warnings denied, `cargo fmt --all -- --check`
+and `git diff --check`. The preceding swap checkpoint passed 13 pane-layout
+tests, 2 swap-filtered tests and the reference/session-restoration test. The
+assembly checkpoint passed 8 project-persistence and 10
 assembly-filtered unit tests. Earlier checkpoints passed pane-content,
 View-menu and keybinding regressions and keymap proposal validation.
 A full workspace regression was started on an earlier checkpoint and is
