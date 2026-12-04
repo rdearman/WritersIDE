@@ -34,6 +34,8 @@ A library/binary run on `8baa6a5` found a focus-state test using empty text
 with invalid coordinates; its corrected valid-text fixture now passes alone.
 The workspace library/binary suite passed on `7e0fe22`; the full regression for `6b71885` completed successfully but used mixed inputs;
 an exact-revision regression for `fe4da6b` is running in an isolated worktree.
+That run has reported PTY failures for empty-chapter persistence and returning
+from the last scene-cards pane; investigate and rerun before packaging.
 The permanent Analysis menu now exposes the existing Writing Progress dashboard
 via `writing.stats`; other #102 reports and #68 metadata work remain incomplete.
 Its overall word count uses live scene and prose buffers plus unopened saved
@@ -54,8 +56,8 @@ canonical editor text; the change is automatically verified, not human accepted.
 Indexed mention preview and legacy mention-jump now translate CRLF offsets and
 refuse stale content. Highlighting also maps saved offsets into the editor,
 with a bounded, memory-accounted source cache rather than per-redraw reads.
-Entity-mention navigation skips externally changed open buffers; already
-created search results still need general revision/staleness guards.
+Entity-mention navigation skips externally changed open buffers; existing
+find and mention results reject navigation after their source text changes.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

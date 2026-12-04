@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `a28bdbc`;
-this checkpoint skips indexed jumps into externally changed open buffers.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `ce45113`;
+this checkpoint prevents navigation to stale search results.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -92,8 +92,10 @@ coordinates. Grammar and other saved-offset consumers require separate review;
 external changes after a highlight cache is populated are detected by the
 normal external-change workflow, not by each redraw.
 Entity-mention results also skip loaded buffers whose saved hashes no longer
-match disk; existing result lists can still become stale after subsequent
-edits and need a general search-result revision guard.
+match disk. Find and indexed-mention results retain a text fingerprint and
+refuse navigation if their source changes; rerun the search. An assembly
+snapshot differing from its underlying scene is also refused rather than
+selecting the wrong passage. This is not the #88 continuous editor.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -176,7 +178,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 2 entity-mention tests, strict terminal Clippy,
+This checkpoint passed 16 find-filtered, 10 assembly-filtered, 2 entity-mention,
+and 2 stale-search tests, strict terminal Clippy, formatting and diff checks.
+An initial test compilation failure from tuple arity was corrected. The preceding
+checkpoint passed 2 entity-mention tests, strict terminal Clippy,
 formatting and diff checks. The preceding checkpoint passed the bounded-cache
 test, 3 mention-filtered tests,
 strict terminal Clippy, formatting and diff checks. An initial missing test
@@ -215,9 +220,11 @@ annotations, reference and registry inventory using an isolated target.
 The first menu run exposed loss of visible roots at 80 columns; the layout
 was corrected and the affected test passed. The earlier full workspace
 regression completed successfully but had mixed inputs and cannot certify a
-revision. A clean full regression on isolated committed revision `fe4da6b`
-is running; newer production changes have not had a full regression or PTY
-acceptance.
+revision. A clean full regression on isolated committed revision `fe4da6b` is running and has reported
+PTY failures in `empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty`
+and `last_scene_cards_pane_can_return_to_interactive_outline_in_a_real_pty`;
+inspect the completed log and rerun those exact-revision tests before packaging.
+Newer production changes have not had a full regression or PTY acceptance.
 The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed
 the previously failing focus test and 5 shared-document tests, and terminal

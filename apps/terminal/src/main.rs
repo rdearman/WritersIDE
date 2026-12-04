@@ -555,7 +555,7 @@ struct AppState {
     revision_index: usize,
     revision_hunk: usize,
     search_hits: Vec<story_storage::ProjectSearchHit>,
-    search_locations: Vec<(SceneId, usize, usize)>,
+    search_locations: Vec<(SceneId, usize, usize, u64)>,
     search_result_rows: Vec<String>,
     search_location_index: usize,
     last_compile_diagnostic: Option<usize>,
@@ -6493,6 +6493,13 @@ fn manuscript_editor_offset(text: &str, offset: usize) -> Option<usize> {
                 .filter(|pair| *pair == b"\r\n")
                 .count(),
     )
+}
+
+fn search_source_fingerprint(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn editor_position_byte(lines: &[String], row: usize, column: usize) -> usize {
@@ -14837,9 +14844,14 @@ impl AppState {
                 panel.accent_sensitive,
             )?;
             if !matches.is_empty() {
+                let fingerprint = search_source_fingerprint(&text);
                 for matched in &matches {
-                    self.search_locations
-                        .push((record.scene.id, matched.start, matched.end));
+                    self.search_locations.push((
+                        record.scene.id,
+                        matched.start,
+                        matched.end,
+                        fingerprint,
+                    ));
                     self.search_result_rows.push(format_search_result_row(
                         &record.scene.title,
                         &text,
@@ -19062,21 +19074,32 @@ impl AppState {
             (self.search_location_index + self.search_locations.len() - 1)
                 % self.search_locations.len()
         };
-        let (scene, start, end) = self.search_locations[index];
-        self.search_location_index = index;
+        let (scene, start, end, fingerprint) = self.search_locations[index];
         let buffer_key = format!("scene:{scene}");
+        let source = if let Some(buffer) = self.editor.get_buffer(&buffer_key) {
+            buffer.join("\n")
+        } else {
+            self.app.load_scene_text(scene)?.0.replace("\r\n", "\n")
+        };
+        if search_source_fingerprint(&source) != fingerprint {
+            return Err("Search results are stale; run the search again before navigating".into());
+        }
         if self.focused_scene_id() != Some(scene) || self.editor.get_buffer(&buffer_key).is_none() {
             self.open_scene(scene)?;
         }
-        let text = self
+        let opened = self
             .editor
             .get_buffer(&buffer_key)
             .ok_or("search result scene buffer is not loaded")?
             .join("\n");
-        let (start_row, start_col) = editor_position_from_byte(&text, start)
+        if search_source_fingerprint(&opened) != fingerprint {
+            return Err("Search results are stale; run the search again before navigating".into());
+        }
+        let (start_row, start_col) = editor_position_from_byte(&source, start)
             .ok_or("match no longer aligns with manuscript UTF-8")?;
-        let (end_row, end_col) = editor_position_from_byte(&text, end)
+        let (end_row, end_col) = editor_position_from_byte(&source, end)
             .ok_or("match no longer aligns with manuscript UTF-8")?;
+        self.search_location_index = index;
         self.editor_selection = Some((start_row, start_col));
         self.move_cursor(end_row, end_col, true);
         self.switch(Workspace::Editor);
@@ -29696,8 +29719,12 @@ impl AppState {
                     stale += 1;
                     continue;
                 };
-                self.search_locations
-                    .push((row.scene_id, editor_start, editor_end));
+                self.search_locations.push((
+                    row.scene_id,
+                    editor_start,
+                    editor_end,
+                    search_source_fingerprint(&text.replace("\r\n", "\n")),
+                ));
                 self.search_result_rows.push(format_search_result_row(
                     &row.scene_title,
                     &text,
@@ -32942,9 +32969,14 @@ impl AppState {
                 let text = self.find_navigation_text(record.scene.id, scope)?;
                 let matches = story_core::find_matches(&text, pattern, mode)?;
                 if !matches.is_empty() {
+                    let fingerprint = search_source_fingerprint(&text);
                     for matched in &matches {
-                        self.search_locations
-                            .push((record.scene.id, matched.start, matched.end));
+                        self.search_locations.push((
+                            record.scene.id,
+                            matched.start,
+                            matched.end,
+                            fingerprint,
+                        ));
                         self.search_result_rows.push(format_search_result_row(
                             &record.scene.title,
                             &text,
@@ -71723,6 +71755,60 @@ mod tests {
     }
 
     #[test]
+    fn find_navigation_rejects_results_after_the_source_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "needle one needle")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .execute_legacy_palette_command("find normal all needle")
+            .unwrap();
+        assert_eq!(state.selected_text().as_deref(), Some("needle"));
+        let id = format!("scene:{scene}");
+        let buffer = state.editor.get_buffer_mut(&id).unwrap();
+        buffer.replace_lines(vec!["changed one needle".into()]);
+        buffer.dirty = true;
+        let cursor = state.cursor;
+        let selection = state.editor_selection;
+        let error = state.navigate_search_match(true).unwrap_err();
+        assert!(error.to_string().contains("stale"));
+        assert_eq!(state.cursor, cursor);
+        assert_eq!(state.editor_selection, selection);
+    }
+
+    #[test]
+    fn find_navigation_rejects_an_unopened_changed_source() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "needle").unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .execute_legacy_palette_command("find normal all needle")
+            .unwrap();
+        let (_, hash) = state.app.load_scene_text(second).unwrap();
+        state
+            .app
+            .save_scene_text(second, Some(&hash), "new needle")
+            .unwrap();
+        let error = state.navigate_search_match(true).unwrap_err();
+        assert!(error.to_string().contains("stale"));
+        assert_eq!(state.focused_scene_id(), Some(first));
+        assert_eq!(state.selected_text().as_deref(), Some("needle"));
+    }
+
+    #[test]
     fn manuscript_editor_offset_rejects_split_crlf_and_utf8_boundaries() {
         let text = "é\r\nneedle";
         assert_eq!(manuscript_editor_offset(text, 4), Some(3));
@@ -72018,7 +72104,7 @@ mod tests {
             state
                 .search_locations
                 .iter()
-                .map(|(scene, _, _)| *scene)
+                .map(|(scene, _, _, _)| *scene)
                 .collect::<Vec<_>>(),
             [last, first]
         );
@@ -72472,7 +72558,7 @@ mod tests {
             state
                 .search_locations
                 .iter()
-                .map(|(scene, _, _)| *scene)
+                .map(|(scene, _, _, _)| *scene)
                 .collect::<Vec<_>>(),
             [first]
         );
@@ -72483,7 +72569,7 @@ mod tests {
             state
                 .search_locations
                 .iter()
-                .map(|(scene, _, _)| *scene)
+                .map(|(scene, _, _, _)| *scene)
                 .collect::<Vec<_>>(),
             [first, second]
         );
