@@ -51,6 +51,7 @@ use pane_registry::{
 };
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
+type SceneCardRow = (Option<SceneId>, Option<NodeId>, String);
 type OutlineMoveDestinations = Vec<(Option<NodeId>, String)>;
 
 const MAX_OSC52_PAYLOAD_BYTES: usize = 100 * 1024;
@@ -478,7 +479,6 @@ struct AppState {
     project_persistence_failed: bool,
     scratch_guard: Option<tempfile::TempDir>,
     scenes: Vec<(SceneId, String, SceneStatus, u32)>,
-    selected_card_chapter: Option<(story_core::NodeId, bool)>,
     scene_move_target: Option<SceneId>,
     structural_move_target: Option<NodeId>,
     prose_move_target: Option<story_core::ContentUnitId>,
@@ -9424,7 +9424,6 @@ impl AppState {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -10984,6 +10983,14 @@ impl AppState {
         };
         let legacy_collapsed_outline_nodes =
             restore_outline_expansion(&snapshot.collapsed_outline_nodes);
+        let restore_card_chapter = |key: Option<&str>| {
+            key.and_then(parse_card_chapter_selection_key)
+                .filter(|(id, _)| {
+                    structural_nodes
+                        .iter()
+                        .any(|node| node.id == *id && node.kind == "chapter")
+                })
+        };
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
         self.reference_layout = snapshot.reference_layout;
@@ -11057,6 +11064,7 @@ impl AppState {
             let mut panes = self.pane_states.panes.clone();
             for pane in &mut panes {
                 pane.collapsed_outline_nodes = legacy_collapsed_outline_nodes.clone();
+                pane.selected_card_chapter = restore_card_chapter(pane.selection_key.as_deref());
             }
             panes
         } else {
@@ -11167,10 +11175,10 @@ impl AppState {
                     .split(':')
                     .next()
                     .and_then(|title| {
-                        Workspace::ALL
-                            .iter()
-                            .copied()
-                            .find(|workspace| workspace.title().eq_ignore_ascii_case(title))
+                        Workspace::ALL.iter().copied().find(|workspace| {
+                            format!("{workspace:?}").eq_ignore_ascii_case(title)
+                                || workspace.title().eq_ignore_ascii_case(title)
+                        })
                     })
                     .map(|workspace| {
                         (
@@ -11358,8 +11366,19 @@ impl AppState {
                 } else {
                     requested.min(content.lines().count().saturating_sub(1))
                 };
+                let selection_key = saved_view.map_or_else(
+                    || {
+                        snapshot
+                            .reference_selection_keys
+                            .get(index)
+                            .cloned()
+                            .flatten()
+                    },
+                    |pane| pane.selection_key.clone(),
+                );
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
+                    selected_card_chapter: restore_card_chapter(selection_key.as_deref()),
                     collapsed_outline_nodes: saved_view
                         .and_then(|pane| pane.collapsed_outline_nodes.as_ref())
                         .map_or_else(
@@ -11393,16 +11412,7 @@ impl AppState {
                         },
                         |pane| pane.selected,
                     ),
-                    selection_key: saved_view.map_or_else(
-                        || {
-                            snapshot
-                                .reference_selection_keys
-                                .get(index)
-                                .cloned()
-                                .flatten()
-                        },
-                        |pane| pane.selection_key.clone(),
-                    ),
+                    selection_key,
                     source_key: value.clone(),
                     scene_id,
                     title,
@@ -11844,14 +11854,35 @@ impl AppState {
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
         }
-        if let Some((chapter, _)) = self.selected_card_chapter
-            && !self
+        if self
+            .pane_states
+            .panes
+            .iter()
+            .any(|pane| pane.selected_card_chapter.is_some())
+        {
+            let chapters = self
                 .app
                 .list_structural_nodes()?
-                .iter()
-                .any(|node| node.id == chapter && node.kind == "chapter")
-        {
-            self.selected_card_chapter = None;
+                .into_iter()
+                .filter(|node| node.kind == "chapter")
+                .map(|node| node.id)
+                .collect::<BTreeSet<_>>();
+            for pane in &mut self.pane_states.panes {
+                if pane
+                    .selected_card_chapter
+                    .is_some_and(|(chapter, _)| !chapters.contains(&chapter))
+                {
+                    pane.selected_card_chapter = None;
+                    if pane
+                        .selection_key
+                        .as_deref()
+                        .and_then(parse_card_chapter_selection_key)
+                        .is_some()
+                    {
+                        pane.selection_key = None;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -15986,6 +16017,7 @@ impl AppState {
             pane_id,
             layout_id: Some(outline_layout_id),
             collapsed_outline_nodes,
+            selected_card_chapter: None,
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
@@ -16067,6 +16099,7 @@ impl AppState {
         let new_pane = PaneState {
             pane_id: new_pane_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            selected_card_chapter: None,
             layout_id: Some(new_id),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
@@ -18021,25 +18054,13 @@ impl AppState {
                 self.selected = row;
             }
         } else if self.workspace == Workspace::Cards {
-            if let Some(rest) = key.strip_prefix("card-chapter:") {
-                if let Some((id, included)) = rest.rsplit_once(':')
-                    && let (Ok(id), Some(included)) = (
-                        id.parse::<uuid::Uuid>(),
-                        match included {
-                            "included" => Some(true),
-                            "excluded" => Some(false),
-                            _ => None,
-                        },
-                    )
-                {
-                    let node_id = story_core::NodeId(id);
-                    if self.app.list_structural_nodes().is_ok_and(|nodes| {
-                        nodes
-                            .iter()
-                            .any(|node| node.id == node_id && node.kind == "chapter")
-                    }) {
-                        self.selected_card_chapter = Some((node_id, included));
-                    }
+            if let Some((node_id, included)) = parse_card_chapter_selection_key(key) {
+                if self.app.list_structural_nodes().is_ok_and(|nodes| {
+                    nodes
+                        .iter()
+                        .any(|node| node.id == node_id && node.kind == "chapter")
+                }) {
+                    self.selected_card_chapter = Some((node_id, included));
                 }
             } else if kind == "scene"
                 && let Ok(id) = identity.parse::<uuid::Uuid>()
@@ -18386,9 +18407,11 @@ impl AppState {
                 let focused_layout_id = pane.layout_id;
                 let display = pane.display;
                 let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
+                let selected_card_chapter = pane.selected_card_chapter;
                 *pane = PaneState {
                     pane_id: focused,
                     collapsed_outline_nodes,
+                    selected_card_chapter,
                     layout_id: focused_layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18462,6 +18485,7 @@ impl AppState {
             let scroll = existing.scroll;
             let display = existing.display;
             let collapsed_outline_nodes = existing.collapsed_outline_nodes.clone();
+            let selected_card_chapter = existing.selected_card_chapter;
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18471,6 +18495,7 @@ impl AppState {
                 *existing = PaneState {
                     pane_id,
                     collapsed_outline_nodes,
+                    selected_card_chapter,
                     layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18510,6 +18535,7 @@ impl AppState {
             self.pane_states.push(PaneState {
                 pane_id,
                 collapsed_outline_nodes: BTreeSet::new(),
+                selected_card_chapter: None,
                 layout_id,
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
@@ -37165,37 +37191,52 @@ fn scrivener_mapping_error(
     )
 }
 
-fn scene_card_rows(
+fn scene_card_rows(s: &AppState, included: bool) -> Vec<SceneCardRow> {
+    scene_card_rows_result(s, included)
+        .unwrap_or_else(|error| vec![(None, None, format!("Scene Cards unavailable: {error}"))])
+}
+
+fn scene_card_rows_result(
     s: &AppState,
     included: bool,
-) -> Vec<(Option<SceneId>, Option<story_core::NodeId>, String)> {
+) -> Result<Vec<SceneCardRow>, Box<dyn std::error::Error>> {
+    let placements = s
+        .app
+        .list_scene_placements(s.removed_scenes_list)?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let nodes = s.app.list_structural_nodes()?;
     if s.removed_scenes_list {
-        let nodes = s.app.list_structural_nodes().unwrap_or_default();
-        return s
+        return Ok(s
             .scenes
             .iter()
-            .filter_map(|(id, _, _, _)| {
-                let record = s.app.get_scene(*id).ok()?;
-                let chapter = record
-                    .chapter_id
+            .map(|(id, _, _, _)| {
+                let chapter = placements
+                    .get(id)
+                    .copied()
+                    .flatten()
                     .and_then(|chapter| nodes.iter().find(|node| node.id == chapter))
                     .map(|node| (node.id, node.title.clone()));
-                Some((*id, chapter))
+                (*id, chapter)
             })
             .map(|(id, chapter)| match chapter {
                 Some((chapter, title)) => (Some(id), Some(chapter), title),
                 None => (Some(id), None, "Unplaced".into()),
             })
-            .collect();
+            .collect());
     }
     let excluded = s
         .app
-        .list_excluded_scene_ids()
-        .unwrap_or_default()
+        .list_excluded_scene_ids()?
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let mut nodes = s.app.list_structural_nodes().unwrap_or_default();
-    let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
+    let mut nodes = nodes;
+    let status_definitions = s.app.list_manuscript_statuses()?;
+    let synopses = s
+        .app
+        .list_scene_synopses(s.removed_scenes_list)?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
     let node_positions = nodes
         .iter()
         .map(|node| (node.id, (node.parent_id, node.position)))
@@ -37205,22 +37246,26 @@ fn scene_card_rows(
         .scenes
         .iter()
         .filter(|(id, _, _, _)| excluded.contains(id) != included)
-        .filter_map(|(id, title, status, words)| {
-            let record = s.app.get_scene(*id).ok()?;
-            let chapter = record
-                .chapter_id
+        .map(|(id, title, status, words)| {
+            let synopsis = synopses
+                .get(id)
+                .ok_or_else(|| format!("Scene metadata is unavailable for “{title}”"))?;
+            let chapter = placements
+                .get(id)
+                .copied()
+                .flatten()
                 .and_then(|chapter| nodes.iter().find(|node| node.id == chapter))
                 .map(|node| (node.id, node.title.clone()));
-            Some((
+            Ok((
                 *id,
                 chapter,
                 title,
                 manuscript_status_label(*status, &status_definitions),
                 *words,
-                record.scene.synopsis,
+                synopsis.clone(),
             ))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     let mut rows = Vec::new();
     let mut card_number = 0;
     let unplaced = scenes
@@ -37292,7 +37337,7 @@ fn scene_card_rows(
             ));
         }
     }
-    rows
+    Ok(rows)
 }
 
 fn manuscript_status_label(
@@ -37394,7 +37439,12 @@ fn draw_scene_card_collection(
     );
 }
 
-fn draw_scene_cards_workspace(frame: &mut ratatui::Frame<'_>, state: &AppState, area: Rect) {
+fn draw_scene_cards_workspace(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+) {
     if state.removed_scenes_list {
         let rows = scene_card_rows(state, true);
         draw_scene_card_collection(
@@ -37402,15 +37452,15 @@ fn draw_scene_cards_workspace(frame: &mut ratatui::Frame<'_>, state: &AppState, 
             area,
             "Removed Scenes · Restore from Outline menu",
             &rows,
-            selected_scene_for_workspace(state),
+            selected_scene_for_pane(state, pane),
             None,
         );
         return;
     }
     let included = scene_card_rows(state, true);
     let excluded = scene_card_rows(state, false);
-    let selected = selected_scene_for_workspace(state);
-    let selected_chapter = state.selected_card_chapter;
+    let selected = selected_scene_for_pane(state, pane);
+    let selected_chapter = pane.selected_card_chapter;
     if area.width >= 100 {
         let columns = Layout::default()
             .direction(Direction::Horizontal)
@@ -37765,6 +37815,19 @@ fn pane_frame(number: u8, title: &str, focused: bool) -> Block<'static> {
         } else {
             Style::default()
         })
+}
+
+fn draw_scene_cards_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+) {
+    let block = pane_frame(number, Workspace::Cards.pane_title(), false);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    draw_scene_cards_workspace(frame, state, pane, inner);
 }
 
 fn draw_outline_preview(
@@ -38168,6 +38231,10 @@ fn draw_manual_pane_layout(
             draw_outline_preview(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
             continue;
         }
+        if pane.workspace == Workspace::Cards {
+            draw_scene_cards_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
+            continue;
+        }
         let pane_workspace = pane.workspace;
         let pane_content = if pane_workspace != Workspace::Editor {
             workspace_reference_text(state, pane_workspace)
@@ -38295,6 +38362,16 @@ fn draw_inactive_workspace_panes(
             .find(|pane| pane.layout_id == Some(pane_id));
         if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Outline) {
             draw_outline_preview(
+                f,
+                state,
+                pane,
+                pane_area,
+                layout.number(pane_id).unwrap_or(0),
+            );
+            continue;
+        }
+        if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Cards) {
+            draw_scene_cards_pane(
                 f,
                 state,
                 pane,
@@ -38545,7 +38622,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         }
     }
     if s.workspace == Workspace::Cards {
-        draw_scene_cards_workspace(f, s, active_workspace_area);
+        draw_scene_cards_workspace(f, s, s, active_workspace_area);
     } else if s.workspace == Workspace::Editor {
         let main_cursor = s.cursor;
         let mention_ranges = (!s.focused_pane_buffer_is_dirty())
@@ -45078,22 +45155,26 @@ fn next_list_selection(selected: usize, item_count: usize) -> usize {
 }
 
 fn selected_scene_for_workspace(s: &AppState) -> Option<SceneId> {
-    match s.workspace {
-        Workspace::Outline => match outline_rows(s).get(s.selected) {
+    selected_scene_for_pane(s, s)
+}
+
+fn selected_scene_for_pane(s: &AppState, pane: &PaneState) -> Option<SceneId> {
+    match pane.workspace {
+        Workspace::Outline => match outline_rows_for_pane(s, pane).get(pane.selected) {
             Some(OutlineRow::Scene(scene)) => Some(*scene),
             _ => None,
         },
-        Workspace::Cards if s.selected_card_chapter.is_none() => {
-            scene_card_ids(s).get(s.selected).copied()
+        Workspace::Cards if pane.selected_card_chapter.is_none() => {
+            scene_card_ids(s).get(pane.selected).copied()
         }
         Workspace::Cards => None,
         Workspace::Search if !s.search_hits.is_empty() => s
             .search_hits
-            .get(s.selected)
+            .get(pane.selected)
             .filter(|hit| hit.entity_kind == "scene")
             .and_then(|hit| hit.entity_id.parse::<uuid::Uuid>().ok())
             .map(SceneId),
-        Workspace::Search => s.scenes.get(s.selected).map(|scene| scene.0),
+        Workspace::Search => s.scenes.get(pane.selected).map(|scene| scene.0),
         _ => None,
     }
 }
@@ -45117,6 +45198,16 @@ fn outliner_selection_key(s: &AppState) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn parse_card_chapter_selection_key(key: &str) -> Option<(NodeId, bool)> {
+    let (id, collection) = key.strip_prefix("card-chapter:")?.rsplit_once(':')?;
+    let included = match collection {
+        "included" => true,
+        "excluded" => false,
+        _ => return None,
+    };
+    Some((NodeId(id.parse::<uuid::Uuid>().ok()?), included))
 }
 
 fn outline_row_selection_key(row: &OutlineRow) -> String {
@@ -62429,7 +62520,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -63711,6 +63801,106 @@ mod tests {
         )
         .unwrap();
         assert_eq!(workspace_items(&reopened).len(), 4);
+    }
+
+    #[test]
+    fn scene_cards_panes_keep_chapter_selection_and_rendering_after_restore() {
+        fn assert_selected_card(
+            terminal: &ratatui::Terminal<ratatui::backend::TestBackend>,
+            state: &AppState,
+            pane_id: u64,
+            title: &str,
+        ) {
+            let pane = state.pane_states.get(pane_id).unwrap();
+            let (_, rect) = state
+                .pane_layout
+                .as_ref()
+                .unwrap()
+                .rectangles(state.pane_bounds, 18, 6)
+                .into_iter()
+                .find(|(id, _)| Some(*id) == pane.layout_id)
+                .unwrap();
+            let rows = (rect.y..rect.y + rect.height)
+                .map(|y| {
+                    (rect.x..rect.x + rect.width)
+                        .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>();
+            let text = rows.join("\n");
+            assert!(text.contains("Included"), "{text}");
+            assert!(text.contains("Excluded"), "{text}");
+            assert!(text.contains("Opening") && text.contains("Later"), "{text}");
+            assert!(text.contains("Second synopsis"), "{text}");
+            assert!(
+                rows.iter()
+                    .any(|row| row.contains(title) && row.contains("▸")),
+                "{text}"
+            );
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let first = app.create_chapter(None, "First chapter", 0).unwrap();
+        let second = app.create_chapter(None, "Second chapter", 1).unwrap();
+        app.create_scene(first, "Opening", 0).unwrap();
+        let later = app.create_scene(second, "Later", 0).unwrap();
+        let mut later_record = app.get_scene(later).unwrap();
+        later_record.scene.synopsis = "Second synopsis".into();
+        app.update_scene_metadata(&later_record.scene).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Cards);
+        state.selected_card_chapter = Some((first, true));
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
+        state.selected_card_chapter = Some((second, true));
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.selected_card_chapter, Some((first, true)));
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 50)).unwrap();
+        let manuscript = state
+            .app
+            .project_root()
+            .join("manuscript")
+            .join(format!("{later}.md"));
+        let held = manuscript.with_extension("held");
+        fs::rename(&manuscript, &held).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        assert_selected_card(&terminal, &state, 1, "First chapter");
+        assert_selected_card(&terminal, &state, 2, "Second chapter");
+        fs::rename(&held, &manuscript).unwrap();
+        state.save_session().unwrap();
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(reopened.pane_states.focused_id, 1);
+        terminal.draw(|frame| draw(frame, &mut reopened)).unwrap();
+        assert_selected_card(&terminal, &reopened, 1, "First chapter");
+        assert_selected_card(&terminal, &reopened, 2, "Second chapter");
+        assert!(reopened.focus_manual_pane(2));
+        assert_eq!(reopened.selected_card_chapter, Some((second, true)));
+        reopened.open_scene(later).unwrap();
+        terminal.draw(|frame| draw(frame, &mut reopened)).unwrap();
+        assert_selected_card(&terminal, &reopened, 1, "First chapter");
+        reopened.app.archive_structural_subtree(first).unwrap();
+        reopened.refresh().unwrap();
+        assert_eq!(
+            reopened.pane_states.get(1).unwrap().selected_card_chapter,
+            None
+        );
+        assert_eq!(
+            reopened.pane_states.get(2).unwrap().selected_card_chapter,
+            Some((second, true))
+        );
     }
 
     #[test]
@@ -70820,7 +71010,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71003,7 +71192,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71306,7 +71494,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71493,7 +71680,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes,
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71835,7 +72021,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -72021,7 +72206,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes,
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -74169,7 +74353,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes,
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -74573,7 +74756,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -76419,7 +76601,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: scenes.into_iter().take(1).collect(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -76616,7 +76797,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -76865,7 +77045,6 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
-            selected_card_chapter: None,
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -82321,6 +82500,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: reference_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            selected_card_chapter: None,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82433,6 +82613,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: second_pane,
             collapsed_outline_nodes: BTreeSet::new(),
+            selected_card_chapter: None,
             layout_id: Some(second_pane),
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
@@ -82503,6 +82684,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: reference_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            selected_card_chapter: None,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82594,6 +82776,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: peer_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            selected_card_chapter: None,
             layout_id: Some(peer_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,

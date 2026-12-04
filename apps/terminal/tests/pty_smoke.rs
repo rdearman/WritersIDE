@@ -4219,6 +4219,11 @@ fn last_scene_cards_pane_can_return_to_interactive_outline_in_a_real_pty() {
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "PANE-LINE-00\nThe harbour was quiet.")
         .unwrap();
+    let second_chapter = app.create_chapter(None, "Chapter Seven", 1).unwrap();
+    let morning = app.create_scene(second_chapter, "Morning", 0).unwrap();
+    let mut record = app.get_scene(morning).unwrap().scene;
+    record.synopsis = "Daybreak synopsis".into();
+    app.update_scene_metadata(&record).unwrap();
     drop(app);
 
     if Command::new("python3").arg("--version").output().is_err() {
@@ -4251,6 +4256,11 @@ fn last_scene_cards_pane_can_return_to_interactive_outline_in_a_real_pty() {
             .unwrap()
             .iter()
             .any(|node| node.title == "Chapter Six")
+    );
+    assert_eq!(reopened.load_scene_text(morning).unwrap().0, "");
+    assert_eq!(
+        reopened.get_scene(morning).unwrap().scene.synopsis,
+        "Daybreak synopsis"
     );
 }
 

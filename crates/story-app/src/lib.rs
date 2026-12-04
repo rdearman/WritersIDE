@@ -2531,6 +2531,9 @@ impl WriterApp {
     ) -> Result<Vec<(SceneId, Option<NodeId>)>> {
         Ok(self.store.list_scene_placements(include_archived)?)
     }
+    pub fn list_scene_synopses(&self, include_archived: bool) -> Result<Vec<(SceneId, String)>> {
+        Ok(self.store.list_scene_synopses(include_archived)?)
+    }
     pub fn list_manuscript_statuses(&self) -> Result<Vec<story_core::ManuscriptStatusDefinition>> {
         Ok(self.store.list_manuscript_statuses()?)
     }

@@ -176,6 +176,19 @@ is still required. This is automated evidence, not human focus-frame acceptance 
 completion of the remaining equal-pane migration; both frozen packages remain
 unchanged.
 
+The next Cards increment makes chapter/collection selection pane-owned and
+uses the full Included/Excluded renderer for inactive peers. A restoration
+regression found that persisted `workspace:Cards` did not match its display
+title and the pane was skipped; variant and historical-title identities now
+restore. Card construction uses bulk placement/synopsis metadata rather than
+reading/counting manuscripts. Missing-manuscript storage/rendering tests, 103
+Cards/pane units, four production PTYs and strict workspace Clippy/formatting
+pass. The production journey verifies different selected chapters in two
+Cards panes and the retained manuscript buffer. Full workspace/performance
+verification and human acceptance remain pending. Global bulk selection,
+removed-scene/filter projections and other inactive-view parity are not fixed
+by this increment. Neither frozen package is changed.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

@@ -4802,6 +4802,23 @@ impl ProjectStore {
         })
         .collect()
     }
+    /// Return card synopses without opening manuscript files or counting words.
+    pub fn list_scene_synopses(&self, include_archived: bool) -> Result<Vec<(SceneId, String)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id,synopsis FROM scene WHERE (?1=1 OR archived=0) ORDER BY created_at,id",
+        )?;
+        let rows = statement.query_map([include_archived], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, synopsis) = row?;
+            let id = Uuid::parse_str(&id)
+                .map(SceneId)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            Ok((id, synopsis))
+        })
+        .collect()
+    }
     pub fn list_manuscript_statuses(&self) -> Result<Vec<story_core::ManuscriptStatusDefinition>> {
         let mut statement = self.conn.prepare(
             "SELECT status_code,label,position,enabled FROM project_scene_status ORDER BY position",
@@ -14612,10 +14629,33 @@ mod tests {
             .create_node(None, NodeKind::Chapter, "Chapter", 0)
             .unwrap();
         let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        let archived = store.create_scene(chapter, 1, "Archived").unwrap();
+        for (id, synopsis) in [(scene, "Active synopsis"), (archived, "Archived synopsis")] {
+            let mut record = store.get_scene(id).unwrap().scene;
+            record.synopsis = synopsis.into();
+            store.update_scene(&record).unwrap();
+        }
+        store.archive_scene(archived).unwrap();
         fs::remove_file(store.root.join(format!("manuscript/{scene}.md"))).unwrap();
+        fs::remove_file(store.root.join(format!("manuscript/{archived}.md"))).unwrap();
         assert_eq!(
             store.list_scene_placements(false).unwrap(),
             vec![(scene, Some(chapter))]
+        );
+        assert_eq!(
+            store.list_scene_synopses(false).unwrap(),
+            vec![(scene, "Active synopsis".into())]
+        );
+        assert_eq!(
+            store
+                .list_scene_synopses(true)
+                .unwrap()
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            std::collections::BTreeMap::from([
+                (scene, "Active synopsis".into()),
+                (archived, "Archived synopsis".into()),
+            ])
         );
     }
 

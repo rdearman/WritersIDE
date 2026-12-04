@@ -4797,6 +4797,9 @@ def main():
         if last_scene_card_pane:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            read_for(0.3)
             if not wait_for_screen_fragments((b"PANE-LINE-00",), timeout=5.0):
                 raise AssertionError("opening scene was not visible before pane recovery test")
 
@@ -4824,6 +4827,73 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Scene Cards", b"Harbour"), start, timeout=3.0):
                 raise AssertionError("scene-card view did not appear in the focused pane")
+
+            def assert_card_pane(number, chapter):
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    region = current_pane_text(number) or ""
+                    if all(
+                        marker in region
+                        for marker in ("Included", "Excluded", "Harbour", "Morning", "Daybreak synopsis")
+                    ) and any(
+                        "▸" in row and chapter in row
+                        for row in region.splitlines()
+                    ):
+                        return
+                    read_for(0.1)
+                raise AssertionError(
+                    f"pane {number} lost its full Cards view or selected chapter {chapter!r}: "
+                    + repr(current_pane_text(number))
+                )
+
+            def choose_pane_view(number, title):
+                start = open_global_menu_category("View")
+                select_visible_menu_item("Switch View…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
+                    raise AssertionError("Switch View did not open its named view chooser")
+                os.write(master, title.encode("utf-8") + b"\r")
+                if not wait_for_screen_absence(b"Switch View >", timeout=3.0):
+                    raise AssertionError("Switch View did not accept the requested view")
+                if not wait_for_focused_pane(number, (title,), timeout=3.0):
+                    raise AssertionError(f"pane {number} did not open {title!r}")
+
+            choose_pane_view(2, "Outline")
+            if not move_outline_selection_until_in_pane(
+                2, lambda row: "Chapter Seven" in row, "down"
+            ):
+                raise AssertionError("pane 2 could not select Chapter Seven")
+            choose_pane_view(2, "Scene Cards")
+            assert_card_pane(2, "Chapter Seven")
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                raise AssertionError("pane 1 could not receive focus before opening Cards")
+            choose_pane_view(1, "Outline")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Chapter Six" in row, "up"
+            ):
+                raise AssertionError("pane 1 could not select Chapter Six")
+            choose_pane_view(1, "Scene Cards")
+            assert_card_pane(1, "Chapter Six")
+            assert_card_pane(2, "Chapter Seven")
+            os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(2, ("Scene Cards",), timeout=3.0):
+                raise AssertionError("pane 2 lost its Cards association after focus changed")
+            assert_card_pane(1, "Chapter Six")
+            assert_card_pane(2, "Chapter Seven")
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Scene Cards",), timeout=3.0):
+                raise AssertionError("pane 1 lost its Cards association after focus changed")
+            choose_pane_view(1, "Editor")
+            if not wait_for_focused_pane(1, ("PANE-LINE-00",), timeout=3.0):
+                raise AssertionError("pane 1 did not retain its manuscript buffer behind Cards")
+            os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(2, ("Scene Cards",), timeout=3.0):
+                raise AssertionError("pane 2 lost Cards when its peer returned to editing")
+            assert_card_pane(2, "Chapter Seven")
+            set_size(master, 24, 80)
+            screen_rows, screen_columns = 24, 80
+            read_for(0.3)
 
             # Keep only the Scene Cards pane, reproducing U47-11. The remaining
             # view must offer a named route back to the interactive outline.

@@ -568,6 +568,43 @@ Neither Alpha 87 nor Alpha 88 is changed. Remaining global navigation state,
 inactive-view functional parity, legacy reference commands and human acceptance
 still prevent claiming the equal-pane migration or Beta 1 complete.
 
+### Pane-local Scene Cards and metadata-only rendering
+
+Scene Cards chapter/collection selection now belongs to each pane rather than
+AppState. Session restoration reconstructs it from the existing stable
+selection key, without adding another serialized identity. Structural refresh
+clears removed chapter selections in every pane, including inactive views,
+without clearing another pane's valid selection.
+
+Inactive Cards panes now use the same complete Included/Excluded renderer as
+the focused pane, retaining chapter boundaries, synopses and selection. The new
+restoration regression also reproduced an existing identity mismatch: view
+switching persisted `workspace:Cards`, but restoration matched only the
+display title. The loader now accepts the persisted workspace variant as well
+as historical titles, preventing the inactive Cards pane from disappearing.
+
+Full peer rendering exposed another manuscript-I/O path: Cards repeatedly
+called `get_scene`, which reads and counts the entire manuscript. Bulk
+placement and synopsis projections replace those calls in card construction.
+Storage coverage verifies active/archived filtering with both manuscript files
+absent. The renderer regression temporarily removes a manuscript before cold
+rendering both panes, then verifies independent selection/session restoration,
+an editor peer and removal of a selected chapter.
+
+Automated evidence: the storage projection regression, 103 Cards/pane-filtered
+units and four production PTYs pass; strict workspace all-target Clippy and
+formatting pass. The extended production Cards journey uses the named Switch
+View chooser, selects different chapters through each pane's Outline, verifies
+both complete Cards views across focus changes, returns to the retained
+manuscript buffer, and continues the existing last-pane recovery workflow.
+Exact original manuscript content and synopsis remain unchanged.
+
+A fresh full workspace gate and optimized retained-import measurements remain
+required for this increment. Bulk selection, removed-scene/filter projections,
+other inactive workspaces and legacy reference controls remain outstanding;
+this is not completion of #79 or human acceptance. Frozen Alpha 87/88 packages
+are unchanged.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
