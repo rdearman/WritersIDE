@@ -40,6 +40,14 @@ association to a pane-number-based scratch buffer, hiding the original text
 and history. This is corrected on the subsequent development branch with
 production text/history/file-persistence coverage and independent scratch
 allocation. It is not a correction applied to the immutable Alpha 87 package.
+Alpha 87 also has a reproduced restored-pane focus crash when an inactive
+manuscript's external file changes after startup: its buffer is not initialized
+until focus, and a failed load leaves the renderer on an unloaded buffer.
+The first restored pane can also show the previously active document's title.
+Subsequent development corrects these through common pane reconstruction,
+canonical buffer initialization and rejection without focus mutation. Production
+coverage checks cached text, headings, cursor/revision and external-file
+preservation. This correction is likewise not in the frozen package.
 The remaining equal-pane migration and all nine overnight workstream gates
 remain open.
 

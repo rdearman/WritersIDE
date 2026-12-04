@@ -147,8 +147,45 @@ sweep; strict terminal all-target Clippy and formatting pass.
 
 These post-baseline corrections are not in Alpha 87. Its binaries,
 preferences and synthetic project files remain untouched. Further primary
-rendering/dispatch assumptions and focus-time restoration paths still require
-incremental migration; neither #79 nor the wider release gates are closed.
+rendering/dispatch assumptions still require incremental migration; neither
+#79 nor the wider release gates are closed.
+
+A second production reproduction reopened three different manuscript panes,
+changed an inactive document's file externally, and focused that pane through
+the accepted Ctrl+Backslash prefix. Alpha 87's restoration put its text in the
+pane but left its document buffer unloaded. Focus then attempted a disk reload;
+the conflict left focus on the unloaded view and the renderer panicked.
+The same journey independently exposed the first restored pane displaying
+another document's title.
+
+Session restoration now reconstructs every modern saved pane through the
+same source loader, including the first pane. Manuscript text is registered
+in its document buffer rather than duplicated in pane content. Recovery
+inventory is restored before view reconstruction, and loaded recovered text,
+dirty state and named-file hash are not overwritten by inline legacy copies.
+Modern view records override conflicting legacy scene-context fields, including
+an explicitly absent scene identity in a scratch view.
+Assembly-draft peers are also reconstructed through this loader. Focus validates
+the target's loaded buffer and layout before changing view state; a rejection
+restores the previous geometry focus and records a controlled diagnostic reason.
+Focus and inactive rendering no longer load manuscript files. Missing editable
+buffers display an explicit unavailable-document message, never stale pane text.
+
+Automated evidence comprises the preceding 541-test terminal sweep, all 49
+restoration-selected unit regressions after the common-loader change, the new
+remapped-identity rejection test, and all 12 pane-related production journeys
+in a final combined run. The new
+journey verifies all three document headings, cached content despite the
+external change, actual logged focus, loaded revision and independent cursor
+movement, and unchanged external/unrelated files after termination. Strict
+terminal all-target Clippy and formatting pass. A menu-navigation harness
+off-by-one was corrected: it now checks the result of its final arrow, without
+relaxing the required menu or subsequent author operations. The new setup waits
+for actual dispatch/focus rather than assuming fixed sleeps completed them.
+Broader milestone verification and sustained human UAT remain outstanding.
+Prefix actions still synchronously checkpoint session/recovery metadata;
+removing that focus-path I/O and remaining privileged presentation routes
+are the next architectural work, not claims of completed #79 acceptance.
 
 ## Alpha 82 keyboard navigation investigation
 

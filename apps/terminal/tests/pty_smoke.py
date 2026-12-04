@@ -3,6 +3,7 @@
 
 import atexit
 import fcntl
+import gzip
 import json
 import math
 import os
@@ -166,6 +167,7 @@ def main():
     external_conflict = modes == ["external-conflict"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     scratch_view_identity = modes == ["scratch-view-identity"]
+    cached_pane_focus = modes in (["cached-pane-focus-create"], ["cached-pane-focus-restore"])
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -341,6 +343,7 @@ def main():
         or latency_probe
         or project_save_recovery
         or scratch_view_identity
+        or cached_pane_focus
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -384,13 +387,13 @@ def main():
         environment["WIDE_RENDER_TRACE"] = render_trace
     os.makedirs(environment["SCREENDIR"], exist_ok=True)
     os.chmod(environment["SCREENDIR"], 0o700)
-    if input_diagnostic:
+    if input_diagnostic or cached_pane_focus:
         environment["WIDE_DEBUG_LOG_DIR"] = os.path.join(isolated_home, "diagnostics")
     child_pid, master = pty.fork()
     if child_pid == 0:
         application = (
             [binary, "--diagnose-input", project]
-            if input_diagnostic
+            if input_diagnostic or cached_pane_focus
             else [binary] if project == "-" else [binary, project]
         )
         if pty_wrapper == "tmux":
@@ -845,6 +848,8 @@ def main():
                 return start
             os.write(master, b"\x1b[C")
             read_for(0.22)
+        if wait_for_screen_fragments((marker,), start, timeout=0.2):
+            return start
         raise AssertionError(
             f"global {name} menu was not reachable; screen: "
             + repr(terminal_snapshot(output, 24, 80))
@@ -875,6 +880,130 @@ def main():
             os.write(master, b"s")
 
     try:
+        if cached_pane_focus:
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            read_for(0.5)
+
+            directory = pathlib.Path(environment["WIDE_DEBUG_LOG_DIR"])
+
+            def state():
+                paths = list(directory.glob("debug-*.jsonl*"))
+                if not paths:
+                    return None
+                session = max(path.name.split(".", 1)[0] for path in paths)
+                records = []
+                for path in sorted(path for path in paths if path.name.split(".", 1)[0] == session):
+                    text = gzip.open(path, "rt").read() if path.suffix == ".gz" else path.read_text()
+                    records.extend(json.loads(line) for line in text.splitlines(keepends=True) if line.endswith("\n"))
+                records.sort(key=lambda event: event["sequence"])
+                states = [event["after"] for event in records if event["event"] == "state_transition"]
+                return states[-1] if states else None
+
+            def palette(command):
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3):
+                    raise AssertionError("command palette did not open")
+                os.write(master, command.encode() + b"\r")
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    if not any("Command Palette" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                        return
+                raise AssertionError(f"command palette did not dispatch {command}; state={state()}")
+
+            def focus(number):
+                os.write(master, b"\x1c" + str(number).encode())
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    current = state()
+                    pane = next((pane for pane in (current or {}).get("panes", []) if pane["number"] == number), None)
+                    if pane and current["focus"]["pane_id"] == pane["pane_id"]:
+                        return
+                raise AssertionError(f"pane {number} did not receive focus; state={state()}")
+
+            def open_scene(index):
+                palette("scene.open")
+                if not wait_for_screen_fragments((b"Open Scene in Focused Pane",), timeout=3):
+                    raise AssertionError("scene chooser did not open")
+                os.write(master, b"\x1b[A" * 5 + b"\x1b[B" * index + b"\r")
+                current = state()
+                pane = next(pane for pane in current["panes"] if pane["pane_id"] == current["focus"]["pane_id"])
+                number = pane["number"] if pane["number"] is not None else pane["layout_id"]
+                marker = f"CACHED-DOC-{('ONE', 'TWO', 'THREE')[index]}"
+                if not wait_for_pane_fragments(number, (marker,), timeout=3):
+                    raise AssertionError(f"scene {index + 1} did not open; state={state()}")
+
+            if modes == ["cached-pane-focus-create"]:
+                palette("view.editor")
+                open_scene(0)
+                palette("window.split-side-by-side")
+                focus(2)
+                open_scene(1)
+                palette("window.split-top-bottom")
+                focus(3)
+                open_scene(2)
+                for number, marker in ((1, "CACHED-DOC-ONE"), (2, "CACHED-DOC-TWO"), (3, "CACHED-DOC-THREE")):
+                    if not wait_for_pane_fragments(number, (marker,), timeout=3):
+                        raise AssertionError(f"document view {number} was not independently established; state={state()}; screen={terminal_snapshot(output, screen_rows, screen_columns)}")
+                os.write(master, b"\x13")
+                read_for(0.5)
+                request_saved_quit()
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    finished, status = os.waitpid(child_pid, os.WNOHANG)
+                    if finished:
+                        return os.waitstatus_to_exitcode(status)
+                raise AssertionError("cached-pane setup did not exit normally")
+
+            if not wait_for_pane_fragments(2, ("CACHED-DOC-TWO",), timeout=3):
+                raise AssertionError("restored inactive document was not visible")
+            for number in (1, 2, 3):
+                if not wait_for_pane_title(number, f"Document {number}", timeout=2):
+                    raise AssertionError(
+                        f"restored document {number} has another document's heading; "
+                        f"screen={terminal_snapshot(output, screen_rows, screen_columns)}"
+                    )
+            pathlib.Path(os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]).write_text("EXTERNAL-DOC-TWO")
+            focus(2)
+
+            deadline = time.monotonic() + 3
+            current = None
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                current = state()
+                numbered = next((pane for pane in (current or {}).get("panes", []) if pane["number"] == 2), None)
+                if numbered and current["focus"]["pane_id"] == numbered["pane_id"]:
+                    break
+            else:
+                raise AssertionError(
+                    f"restored pane 2 did not receive the approved prefix focus; state={current}; "
+                    f"screen={terminal_snapshot(output, screen_rows, screen_columns)}"
+                )
+            expected = os.environ["WIDE_PTY_EXTERNAL_DOCUMENT_ID"]
+            if current["buffer_id"] != f"scene:{expected}" or current["revision"] is None:
+                raise AssertionError("focus did not retain an already-loaded document-owned buffer")
+            if not wait_for_pane_fragments(2, ("CACHED-DOC-TWO",), timeout=2):
+                raise AssertionError("focus implicitly reloaded the changed manuscript file")
+            cursor = current["cursor"]
+            revision = current["revision"]
+            os.write(master, b"\x1b[C")
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                current = state()
+                if current and current["cursor"] == [cursor[0], cursor[1] + 1]:
+                    break
+            else:
+                raise AssertionError("the restored document buffer was not actually navigable")
+            if current["revision"] != revision or current["buffer_id"] != f"scene:{expected}":
+                raise AssertionError("cursor navigation changed the document or its revision")
+            os.kill(child_pid, signal.SIGTERM)
+            os.waitpid(child_pid, 0)
+            return
+
         if scratch_view_identity:
             def palette(command):
                 os.write(master, b"\x10")

@@ -6547,11 +6547,20 @@ fn is_editable_buffer_key(key: &str) -> bool {
         || key.starts_with("challenge:")
 }
 
+const UNAVAILABLE_DOCUMENT_BUFFER: &str =
+    "This document buffer is unavailable. Open it again or recover it.";
+
 fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
     buffers
         .get_buffer(&pane.source_key)
         .map(|buffer| buffer.join("\n"))
-        .unwrap_or_else(|| pane.content.clone())
+        .unwrap_or_else(|| {
+            if is_editable_buffer_key(&pane.source_key) {
+                UNAVAILABLE_DOCUMENT_BUFFER.into()
+            } else {
+                pane.content.clone()
+            }
+        })
 }
 
 fn pane_text_lines<'a>(
@@ -6562,7 +6571,11 @@ fn pane_text_lines<'a>(
         .get_buffer(&pane.source_key)
         .map(|buffer| std::borrow::Cow::Borrowed(buffer.lines()))
         .unwrap_or_else(|| {
-            std::borrow::Cow::Owned(pane.content.lines().map(str::to_owned).collect())
+            std::borrow::Cow::Owned(if is_editable_buffer_key(&pane.source_key) {
+                vec![UNAVAILABLE_DOCUMENT_BUFFER.into()]
+            } else {
+                pane.content.lines().map(str::to_owned).collect()
+            })
         })
 }
 
@@ -10576,7 +10589,7 @@ impl AppState {
         let Ok(bytes) = fs::read(&path) else {
             return Ok(());
         };
-        let snapshot: SessionSnapshot = match serde_json::from_slice(&bytes) {
+        let mut snapshot: SessionSnapshot = match serde_json::from_slice(&bytes) {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 self.message = format!("Previous session could not be restored: {error}");
@@ -10584,6 +10597,8 @@ impl AppState {
             }
         };
         self.refresh()?;
+        self.editor
+            .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
         let mut stale_reference = false;
         let externally_changed_documents = self
             .app
@@ -10812,6 +10827,7 @@ impl AppState {
         }
         if let Some(contents) =
             restored_base_view.and_then(|pane| pane.transient_buffer_contents.as_ref())
+            && self.editor.get_buffer(&restored_source).is_none()
         {
             self.editor.seed_loaded_buffer(
                 restored_source.clone(),
@@ -10953,7 +10969,6 @@ impl AppState {
             snapshot
                 .pane_view_states
                 .iter()
-                .filter(|pane| Some(pane.pane_id) != restored_base_view.map(|view| view.pane_id))
                 .map(|pane| (pane.pane_id, pane.source_key.clone()))
                 .collect::<Vec<_>>()
         };
@@ -10972,6 +10987,11 @@ impl AppState {
                 .unwrap_or(2);
             saved_references.push((pane_id, format!("scene:{legacy}")));
         }
+        let mut restored_panes = if legacy_reference_snapshot {
+            self.pane_states.panes.clone()
+        } else {
+            Vec::new()
+        };
         for (index, (saved_pane_id, value)) in saved_references.iter().enumerate() {
             let saved_view = snapshot
                 .pane_view_states
@@ -10979,6 +10999,9 @@ impl AppState {
                 .find(|pane| pane.pane_id == *saved_pane_id);
             let (source_kind, source_id) = value.split_once(':').unwrap_or(("scene", value));
             let loaded = match source_kind {
+                "scene" if value == "manuscript-editor" => {
+                    Some((None, "Manuscript".into(), String::new()))
+                }
                 "scene" => source_id
                     .parse::<uuid::Uuid>()
                     .map(SceneId)
@@ -11014,11 +11037,26 @@ impl AppState {
                         .and_then(|pane| pane.transient_buffer_contents.clone())
                         .or_else(|| snapshot.reference_buffer_contents.get(index).cloned())
                         .unwrap_or_default();
-                    self.editor.seed_loaded_buffer(
-                        value.clone(),
-                        content.split('\n').map(str::to_owned).collect(),
-                    );
+                    if self.editor.get_buffer(value).is_none() {
+                        self.editor.seed_loaded_buffer(
+                            value.clone(),
+                            content.split('\n').map(str::to_owned).collect(),
+                        );
+                    }
                     Some((None, "Scratch buffer".into(), String::new()))
+                }
+                "assembly-draft" => source_id
+                    .parse::<uuid::Uuid>()
+                    .ok()
+                    .map(story_core::AssemblyDraftId)
+                    .and_then(|id| {
+                        let draft = self.app.load_assembly_draft(id).ok()?;
+                        let title = self.assembly_title(draft.assembly_id);
+                        let content = serde_json::to_string_pretty(&draft).ok()?;
+                        Some((None, title, content))
+                    }),
+                "challenge" if self.editor.get_buffer(value).is_some() => {
+                    Some((None, "Writing challenge draft".into(), String::new()))
                 }
                 "external-text" => {
                     let content = saved_view
@@ -11187,13 +11225,29 @@ impl AppState {
                 _ => None,
             };
             if let Some((loaded_scene_id, title, content)) = loaded {
+                let document_owned =
+                    is_editable_buffer_key(value) || source_kind == "external-text";
+                if document_owned && self.editor.get_buffer(value).is_none() {
+                    self.editor.seed_loaded_buffer(
+                        value.clone(),
+                        content.split('\n').map(str::to_owned).collect(),
+                    );
+                    if matches!(source_kind, "scene" | "content-unit") {
+                        self.editor
+                            .get_buffer_mut(value)
+                            .ok_or("restored manuscript buffer was not initialized")?
+                            .saved_hash = story_storage::sha256_bytes(content.as_bytes());
+                    }
+                }
                 // Workspace panes keep their selected manuscript item as
                 // context, independently from the view used to reconstruct
                 // their contents after reopening.
                 let scene_id = loaded_scene_id.or_else(|| {
                     saved_view
-                        .and_then(|pane| pane.scene_id.as_ref())
-                        .or_else(|| snapshot.reference_scenes.get(index))
+                        .map_or_else(
+                            || snapshot.reference_scenes.get(index).map(String::as_str),
+                            |pane| pane.scene_id.as_deref(),
+                        )
                         .and_then(|value| value.parse::<uuid::Uuid>().ok())
                         .map(SceneId)
                 });
@@ -11212,8 +11266,12 @@ impl AppState {
                     },
                     |pane| pane.scroll,
                 );
-                let scroll = requested.min(content.lines().count().saturating_sub(1));
-                self.pane_states.push(PaneState {
+                let scroll = if document_owned {
+                    requested
+                } else {
+                    requested.min(content.lines().count().saturating_sub(1))
+                };
+                restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
                     layout_id: saved_view.map_or_else(
                         || snapshot.reference_layout_ids.get(index).copied().flatten(),
@@ -11252,7 +11310,11 @@ impl AppState {
                     source_key: value.clone(),
                     scene_id,
                     title,
-                    content,
+                    content: if document_owned {
+                        String::new()
+                    } else {
+                        content
+                    },
                     scroll,
                     follow_context: saved_view.map_or_else(
                         || {
@@ -11342,6 +11404,26 @@ impl AppState {
             } else {
                 stale_reference = true;
             }
+        }
+        if restored_panes.is_empty() {
+            let mut fallback = self
+                .pane_states
+                .panes
+                .first()
+                .cloned()
+                .ok_or("session restoration has no registered fallback view")?;
+            fallback.workspace = Workspace::Outline;
+            fallback.source_key = "outline:project".into();
+            fallback.scene_id = None;
+            fallback.title = "Outline".into();
+            fallback.content.clear();
+            restored_panes.push(fallback);
+            stale_reference = true;
+        }
+        self.pane_states.panes = restored_panes;
+        if self.pane_states.get(self.pane_states.focused_id).is_none() {
+            self.pane_states.focused_id = self.pane_states.panes[0].pane_id;
+            stale_reference = true;
         }
         if snapshot.pane_layout.is_none() {
             if snapshot.pane_view_states.is_empty() && self.pane_states.panes.len() > 1 {
@@ -11602,8 +11684,6 @@ impl AppState {
                 self.extra_cursors = saved.extra_cursors.clone();
             }
         }
-        self.editor
-            .restore_transient_recovery(snapshot.buffer_recovery);
         for pane in &mut self.pane_states.panes {
             if let Some(path) = self
                 .editor
@@ -15642,28 +15722,27 @@ impl AppState {
         }
     }
     fn sync_focused_window(&mut self, pane_id: u64) {
-        if let Some((identity, workspace, source_key)) = self
+        let previous = self.pane_states.focused_id;
+        if let Some(identity) = self
             .pane_states
             .for_layout(pane_id)
             .or_else(|| self.pane_states.get(pane_id))
-            .map(|pane| (pane.pane_id, pane.workspace, pane.source_key.clone()))
+            .map(|pane| pane.pane_id)
         {
             // Layout IDs may be remapped when a saved layout reconnects to
             // currently open views. Keep the stable pane identity used for
             // input routing, not the transient geometry slot number.
             self.pane_states.focused_id = identity;
-            if self
-                .pane_states
-                .panes
-                .first()
-                .is_some_and(|root| root.pane_id != identity)
-            {
-                self.pane_states.preferred_other_pane_id = Some(identity);
+            if previous != identity {
+                self.pane_states.preferred_other_pane_id = Some(previous);
             }
-            if workspace == Workspace::Editor && is_editable_buffer_key(&source_key) {
-                self.editor.ensure_buffer(source_key.clone());
-                #[cfg(test)]
-                self.editor.activate(source_key);
+            #[cfg(test)]
+            if let Some(pane) = self.pane_states.get(identity)
+                && pane.workspace == Workspace::Editor
+                && is_editable_buffer_key(&pane.source_key)
+                && self.editor.get_buffer(&pane.source_key).is_some()
+            {
+                self.editor.activate(pane.source_key.clone());
             }
         }
     }
@@ -15954,8 +16033,9 @@ impl AppState {
                 .focused_registered_pane()
                 .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
                 .unwrap_or(self.pane_states.focused_id);
-            self.focus_manual_pane(pane_id);
-            self.message = "Focused pane 1 · manuscript".into();
+            if self.focus_manual_pane(pane_id) {
+                self.message = "Focused pane 1 · manuscript".into();
+            }
             return Ok(());
         }
         if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
@@ -17866,11 +17946,51 @@ impl AppState {
             .get(previous_pane)
             .and_then(|pane| pane.layout_id)
             .unwrap_or(previous_pane);
-        if self.active_challenge.is_some() && previous_layout_id != pane_id {
-            self.message = "Finish the active writing challenge before changing panes".into();
-            return false;
+        let target = self
+            .pane_states
+            .for_layout(pane_id)
+            .or_else(|| self.pane_states.get(pane_id))
+            .map(|pane| {
+                (
+                    pane.layout_id.unwrap_or(pane.pane_id),
+                    pane.workspace,
+                    pane.source_key.clone(),
+                )
+            });
+        let Some((target_layout_id, target_workspace, target_source)) = target else {
+            return self.reject_pane_focus(
+                previous_layout_id,
+                "pane-unavailable",
+                "This pane is unavailable; reopen its view",
+            );
+        };
+        if target_workspace == Workspace::Editor
+            && is_editable_buffer_key(&target_source)
+            && self.editor.get_buffer(&target_source).is_none()
+        {
+            return self.reject_pane_focus(
+                previous_layout_id,
+                "document-buffer-unavailable",
+                "This document is unavailable; open it again or recover it",
+            );
         }
-        if previous_layout_id != pane_id {
+        if self.active_challenge.is_some() && previous_layout_id != target_layout_id {
+            return self.reject_pane_focus(
+                previous_layout_id,
+                "writing-challenge-active",
+                "Finish the active writing challenge before changing panes",
+            );
+        }
+        if let Some(layout) = self.pane_layout.as_mut()
+            && layout.focus(target_layout_id).is_err()
+        {
+            return self.reject_pane_focus(
+                previous_layout_id,
+                "pane-not-in-layout",
+                "This pane is not in the current layout; restore its workspace",
+            );
+        }
+        if previous_layout_id != target_layout_id {
             let selection_key =
                 is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
             if is_manuscript_outliner(previous_workspace)
@@ -17882,70 +18002,27 @@ impl AppState {
                 pane.selection_key = selection_key.flatten();
             }
         }
-        if let Some(layout) = self.pane_layout.as_mut() {
-            let _ = layout.focus(pane_id);
-        }
-        self.sync_focused_window(pane_id);
+        self.sync_focused_window(target_layout_id);
         let focused_pane = self.pane_states.get(self.pane_states.focused_id);
-        let target_workspace = focused_pane.map_or(Workspace::Editor, |pane| pane.workspace);
         let target_selection_key = focused_pane.and_then(|pane| pane.selection_key.clone());
         self.restore_outliner_selection_key(target_selection_key.as_deref());
-        // Focus changes select an already registered view. They do not copy
-        // editor state between panes or reload a cached document. A missing
-        // buffer is initialized only as a recovery path for an incomplete
-        // restored session.
-        if target_workspace == Workspace::Editor && previous_layout_id != pane_id {
-            if self
-                .pane_states
-                .get(self.pane_states.focused_id)
-                .filter(|pane| pane.source_key.starts_with("scratch-buffer:"))
-                .is_some()
-            {
-                return true;
-            }
-            let focused_view = self.pane_states.get(self.pane_states.focused_id);
-            let target_content_unit = focused_view
-                .and_then(|pane| pane.source_key.strip_prefix("content-unit:"))
-                .and_then(|value| value.parse::<uuid::Uuid>().ok())
-                .map(story_core::ContentUnitId);
-            if let Some(content_unit) = target_content_unit
-                && self
-                    .editor
-                    .get_buffer(&format!("content-unit:{content_unit}"))
-                    .is_none()
-            {
-                let content_unit_buffer = format!("content-unit:{content_unit}");
-                if let Err(error) = self.open_content_unit(content_unit) {
-                    self.message = format!("Could not restore this pane's manuscript: {error}");
-                    return false;
-                }
-                debug_assert!(self.editor.get_buffer(&content_unit_buffer).is_some());
-                return true;
-            }
-            // Scene identity and view state come from the focused registry
-            // entry, regardless of whether its layout leaf was created first.
-            let scene_view = focused_view
-                .filter(|pane| pane.shared_scene || pane.source_key.starts_with("scene:"));
-            let scene = scene_view.and_then(|pane| {
-                pane.scene_id.or_else(|| {
-                    pane.source_key
-                        .strip_prefix("scene:")
-                        .and_then(|value| value.parse::<uuid::Uuid>().ok())
-                        .map(SceneId)
-                })
-            });
-            if let Some(scene) = scene
-                && self.editor.get_buffer(&format!("scene:{scene}")).is_none()
-            {
-                let scene_buffer = format!("scene:{scene}");
-                if let Err(error) = self.open_scene(scene) {
-                    self.message = format!("Could not restore this pane's manuscript: {error}");
-                    return false;
-                }
-                debug_assert!(self.editor.get_buffer(&scene_buffer).is_some());
-            }
-        }
         true
+    }
+    fn reject_pane_focus(
+        &mut self,
+        previous_layout_id: u64,
+        reason: &'static str,
+        message: &'static str,
+    ) -> bool {
+        if let Some(layout) = self.pane_layout.as_mut()
+            && layout.focus(previous_layout_id).is_err()
+        {
+            diagnostics::lifecycle("pane-focus-rejected", "previous-layout-focus-unavailable");
+        }
+        diagnostics::rejected(reason);
+        diagnostics::lifecycle("pane-focus-rejected", reason);
+        self.message = message.into();
+        false
     }
     fn cycle_reference(&mut self, forward: bool) {
         if self.pane_states.panes.len() < 2 {
@@ -18122,15 +18199,26 @@ impl AppState {
         ownership: PaneOwnership,
         reuse_focused_author_pane: bool,
     ) {
-        let content = if source_key.starts_with("external-text:") {
-            self.editor.seed_loaded_buffer(
-                source_key.clone(),
-                content.split('\n').map(str::to_owned).collect(),
-            );
-            String::new()
-        } else {
-            content
-        };
+        let content =
+            if source_key.starts_with("external-text:") || is_editable_buffer_key(&source_key) {
+                if source_key.starts_with("external-text:")
+                    || self.editor.get_buffer(&source_key).is_none()
+                {
+                    self.editor.seed_loaded_buffer(
+                        source_key.clone(),
+                        content.split('\n').map(str::to_owned).collect(),
+                    );
+                    if source_key.starts_with("scene:") || source_key.starts_with("content-unit:") {
+                        self.editor
+                            .get_buffer_mut(&source_key)
+                            .expect("explicitly opened buffer was initialized")
+                            .saved_hash = story_storage::sha256_bytes(content.as_bytes());
+                    }
+                }
+                String::new()
+            } else {
+                content
+            };
         let activity_id = match &ownership {
             PaneOwnership::Author => None,
             PaneOwnership::ApplicationTemporary { activity_id } => Some(activity_id.as_str()),
@@ -37923,10 +38011,8 @@ fn draw_manual_pane_layout(
         let pane_workspace = pane.workspace;
         let pane_content = if pane_workspace != Workspace::Editor {
             workspace_reference_text(state, pane_workspace)
-        } else if let Some(buffer) = state.editor.get_buffer(&pane.source_key) {
-            buffer.join("\n")
         } else {
-            pane.content.clone()
+            pane_text_buffer(&state.editor, pane)
         };
         let lines = if pane_workspace != Workspace::Editor {
             pane_content.lines().map(str::to_owned).collect::<Vec<_>>()
@@ -38068,12 +38154,8 @@ fn draw_inactive_workspace_panes(
             Some(pane) => {
                 let content = if pane.workspace != Workspace::Editor {
                     workspace_reference_text(state, pane.workspace)
-                } else if state.editor.get_buffer(&pane.source_key).is_some() {
-                    pane_text_buffer(&state.editor, pane)
                 } else {
-                    pane.scene_id
-                        .and_then(|id| state.app.load_scene_text(id).ok().map(|(text, _)| text))
-                        .unwrap_or_else(|| pane.content.clone())
+                    pane_text_buffer(&state.editor, pane)
                 };
                 (pane.workspace, pane.title.clone(), content, pane.scroll)
             }
@@ -38426,6 +38508,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     Line::from("Use the Outline menu to create chapters, or choose File → Import."),
                 ],
                 "Start Writing".into(),
+            )
+        } else if s.focused_registered_buffer_identity().is_none() {
+            (
+                vec![Line::from(UNAVAILABLE_DOCUMENT_BUFFER)],
+                "Unavailable document".into(),
             )
         } else if maximized_reference {
             let reference = s
@@ -65553,6 +65640,116 @@ mod tests {
         assert_eq!(state.pane_states.focused_id, 23);
         assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 8);
         assert_eq!(state.pane_states.for_layout(8).unwrap().pane_id, 23);
+    }
+
+    #[test]
+    fn unavailable_buffer_focus_restores_layout_without_changing_document_or_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let mut layout = state.pane_layout.take().unwrap();
+        layout.remap_panes(&[(1, 7), (2, 8)]).unwrap();
+        let retained = state.pane_states.get_mut(1).unwrap();
+        retained.pane_id = 17;
+        retained.layout_id = Some(7);
+        retained.cursor = (0, 3);
+        retained.scroll = 4;
+        retained.editor_selection = Some((0, 1));
+        let unavailable = state.pane_states.get_mut(2).unwrap();
+        unavailable.pane_id = 23;
+        unavailable.layout_id = Some(8);
+        unavailable.workspace = Workspace::Editor;
+        unavailable.source_key = format!("scene:{second}");
+        unavailable.scene_id = Some(second);
+        unavailable.content = "Stale duplicated manuscript text".into();
+        state.pane_states.focused_id = 17;
+        state.pane_layout = Some(layout);
+        let source = format!("scene:{first}");
+        let revision = state.editor.get_buffer(&source).unwrap().revision;
+        let text = state.editor.get_buffer(&source).unwrap().join("\n");
+        state.pane_layout.as_mut().unwrap().focus(8).unwrap();
+
+        assert!(!state.focus_manual_pane(8));
+
+        assert_eq!(state.pane_states.focused_id, 17);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(state.cursor, (0, 3));
+        assert_eq!(state.scroll, 4);
+        assert_eq!(state.editor_selection, Some((0, 1)));
+        assert_eq!(state.editor.get_buffer(&source).unwrap().revision, revision);
+        assert_eq!(state.editor.get_buffer(&source).unwrap().join("\n"), text);
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{second}"))
+                .is_none()
+        );
+        assert!(state.message.contains("open it again or recover it"));
+        let unavailable = state.pane_states.get(23).unwrap();
+        assert_eq!(
+            pane_text_buffer(&state.editor, unavailable),
+            UNAVAILABLE_DOCUMENT_BUFFER
+        );
+        assert_eq!(
+            pane_text_lines(&state.editor, unavailable).as_ref(),
+            [UNAVAILABLE_DOCUMENT_BUFFER]
+        );
+    }
+
+    #[test]
+    fn modern_session_restore_does_not_invent_a_scratch_scene_from_legacy_fields() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let scratch = state.editor.create_scratch_buffer();
+        state.set_focused_pane_source_key(scratch.clone());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state.open_scene(scene).unwrap();
+        state.save_session().unwrap();
+        let mut snapshot: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        snapshot["reference_scenes"] = serde_json::json!([scene.to_string()]);
+        fs::write(state.session_path(), serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+
+        reopened.restore_session().unwrap();
+
+        assert_eq!(reopened.pane_states.get(1).unwrap().source_key, scratch);
+        assert_eq!(reopened.pane_states.get(1).unwrap().scene_id, None);
+        assert!(reopened.focus_manual_pane(1));
+        assert_eq!(reopened.focused_scene_id(), None);
+        assert_eq!(
+            reopened.focused_registered_buffer_identity(),
+            Some(scratch.as_str())
+        );
     }
 
     #[test]

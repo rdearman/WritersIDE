@@ -4520,6 +4520,66 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Cached pane focus");
+    let mut app = story_app::WriterApp::create_project(&project, "Cached pane focus").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let mut scenes = Vec::new();
+    for (position, marker) in ["CACHED-DOC-ONE", "CACHED-DOC-TWO", "CACHED-DOC-THREE"]
+        .into_iter()
+        .enumerate()
+    {
+        let scene = app
+            .create_scene(
+                chapter,
+                &format!("Document {}", position + 1),
+                u32::try_from(position).unwrap(),
+            )
+            .unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), marker).unwrap();
+        scenes.push(scene);
+    }
+    drop(app);
+    let changed = project.join("manuscript").join(format!("{}.md", scenes[1]));
+    for mode in ["cached-pane-focus-create", "cached-pane-focus-restore"] {
+        let result = std::process::Command::new("python3")
+            .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &changed)
+            .env("WIDE_PTY_EXTERNAL_DOCUMENT_ID", scenes[1].to_string())
+            .output()
+            .expect("run restored document-owned focus regression");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(changed).unwrap(),
+        "EXTERNAL-DOC-TWO"
+    );
+    for (scene, expected) in [
+        (scenes[0], "CACHED-DOC-ONE"),
+        (scenes[2], "CACHED-DOC-THREE"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(project.join("manuscript").join(format!("{scene}.md")))
+                .unwrap(),
+            expected
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn showing_editor_preserves_scratch_and_named_buffer_identity_and_history_in_a_real_pty() {
     let _guard = lock_pty_test();
     let root = tempfile::tempdir().unwrap();
