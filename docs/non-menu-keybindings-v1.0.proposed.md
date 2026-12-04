@@ -6,6 +6,8 @@ not evidence that #83's keyboard coverage requirements are met. The approved
 [native proposal](default-keybindings-v1.0.proposed.toml) and the
 [generated registry reference](default-keybindings-v1.0.md) remain separate.
 No new shortcut below is authorised for activation by this document.
+The [complete 320-row registered-command table](#registered-non-menu-operation-inventory)
+follows the contextual tables; it is part of this committed file.
 
 The registry inventory below is exported from `command_registry()` and grouped
 by `CommandAction` identity, with legacy palette targets distinguished.
@@ -136,6 +138,58 @@ custom binding. No shortcut or mnemonic is assigned here without review.
 | Register as needed | Insert/edit cross-reference to supported target | Editor/reference dialogue | No verified default | None | Detect missing or excluded targets; stable identity | Not verified |
 | Register as needed | Configure/regenerate TOC, index and figure/table lists | Generated-content dialogue/Publish | No verified default | None | Resolve pages and links per output/profile; no stale static text | Not verified |
 | Register as needed | Insert/edit footnote or endnote | Editor/note dialogue | No verified default | None | Preserve semantics, numbering and output links | Existing footnote parsing does not establish full workflow |
+
+### Required object and publication operations: registry reconciliation
+
+These are separate author operations, not invented registry IDs. **Required
+new command** means the reviewed registry export does not identify a
+corresponding complete operation; an existing lower-level service may still
+be reusable. Named operations may share a dialogue, but that does not make
+them individually custom-bindable today.
+
+| Command ID | Operation | Context | Current binding | Proposed binding | Conflict or terminal limitation | Implementation status |
+|---|---|---|---|---|---|---|
+| Required new command | Create figure | Insert / semantic editor | None identified | None | Mnemonic pending; image placeholder required | Missing registered figure workflow |
+| Required new command | Edit figure | Selected figure | None identified | None | Object selection and dialogue focus required | Missing registered figure workflow |
+| Required new command | Duplicate figure | Selected figure | None identified | None | New identity; one undoable operation | Missing registered figure workflow |
+| Required new command | Delete figure | Selected figure | None identified | None | Preserve references, undo and recovery | Missing registered figure workflow |
+| Required new command | Replace figure image | Selected figure | None identified | None | Preserve stable figure identity and metadata | Missing registered figure workflow |
+| Required new command | Create/edit/duplicate/delete text box | Selected container | None identified | None | Reusable keyboard-accessible properties and undo | No matching registered semantic box action identified |
+| Required new command | Create/edit/duplicate/delete custom box | Selected container | None identified | None | Reusable named container style; not a plugin object | No matching registered semantic box action identified |
+| Required new command | Create/edit/duplicate/delete equation | Selected equation | None identified | None | Inline/display LaTeX; no visual editor required | No matching registered equation action identified |
+| Required new command | Create/edit/duplicate/delete horizontal or vertical rule | Selected rule | None identified | None | Preserve distinction between horizontal rule and vertical decoration | Markdown horizontal-rule parsing exists; no complete registered object workflow identified |
+| Required new command | Insert/edit table | Semantic editor | None identified | None | Tab/Shift+Tab context; no mandatory mouse | Markdown table parsing and simple RTF extraction exist; editable grid workflow open |
+| Required new command | Insert/delete table row | Table grid | None identified | None | Undo and row selection must remain local | No matching registered action identified |
+| Required new command | Insert/delete table column | Table grid | None identified | None | Undo and cell content preservation required | No matching registered action identified |
+| Required new command | Configure table headers, alignment and borders | Table grid/properties | None identified | None | Terminal width and format support must be diagnosed | No matching registered action identified |
+| Required new command | Configure object caption | Object properties | None identified | None | Figure/table lists must update on regeneration | No matching registered action identified |
+| Required new command | Configure object alt text | Object properties | None identified | None | Accessible keyboard field; distinguish decorative objects as applicable | No matching registered action identified |
+| Required new command | Configure object dimensions and alignment | Object properties | None identified | None | Preserve source dimensions; support format-specific limitations | No matching registered action identified |
+| Required new command | Configure object borders, padding and background | Object properties | None identified | None | Explicit diagnostics where output cannot represent properties | No matching registered action identified |
+| Required new command | Configure object positioning and text wrapping | Object properties | None identified | None | No arbitrary graphical page positioning required in v1.0 | No matching registered action identified |
+| Required new command | Set object list inclusion | Object properties / publication | None identified | None | Profile-specific generated lists | No matching registered action identified |
+| Required new command | Create/edit/rename reusable box or object style | Style dialogue | None identified | None | Preserve named styles without implementing extensible object plugins | No matching registered action identified |
+| Required new command | Set object numbering scheme and scope | Numbering dialogue | None identified | None | Document/chapter/section scopes and stable references | No matching registered action identified |
+| Required new command | Override object number | Object properties | None identified | None | Confirm conflicts and preserve cross-references | No matching registered action identified |
+| Required new command | Renumber objects and update references | Publication / editor | None identified | None | Must remain undoable where editing stored state; explicit diagnostics | No matching registered action identified |
+| Required new command | Mark index entry with subentry/alternate term | Manuscript selection | None identified | None | Do not conflate research terms with publication index entries | No matching registered publication-index action identified |
+| Required new command | Edit/remove index entry | Manuscript/index dialogue | None identified | None | Stable marks and undo required | No matching registered publication-index action identified |
+| Required new command | Insert/edit/remove semantic cross-reference | Manuscript/reference dialogue | None identified | None | Distinguish story links from publication references; diagnose excluded targets | `link.create` exists for story entities, not the complete publication cross-reference operation |
+| Required new command | Configure hierarchy/heading TOC | Publication settings | None identified | None | Honour profile inclusion and pagination | No matching registered generated-TOC action identified |
+| Required new command | Configure alphabetical index | Publication settings | None identified | None | Preserve subentries and alternate terms | No matching registered publication-index action identified |
+| Required new command | Configure figure/table lists | Publication settings | None identified | None | Use semantic captions and profile inclusion | No matching registered generated-list action identified |
+| Required new command | Regenerate references and generated content | Publication/editor | None identified | None | Resolve page numbers for paginated output and links for EPUB/HTML | No matching registered regeneration action identified |
+| Required new command | Insert/edit/remove footnote | Editor/note dialogue | None identified | None | Preserve note identity, numbering and links | Markdown footnote parsing exists; complete registered editing workflow not identified |
+| Required new command | Insert/edit/remove endnote | Editor/note dialogue | None identified | None | Output-specific numbering and reference diagnostics | Complete registered editing workflow not identified |
+
+Existing registry actions relevant but **not substitutes** for the missing
+features include `link.create` (story-entity link), `research.term` and
+`reading.list-terms` (reference terminology), `edit.bookmark-save`,
+`edit.bookmark-list` and `edit.bookmark-jump` (passage bookmarks), and
+`object.create` (story object for mention detection). Their actual registry
+rows are listed below where they are not candidate direct menu entries.
+They do not establish publication indexing, cross-references or semantic
+graphical objects.
 
 ## Outline navigation, expansion and Scene Cards
 
