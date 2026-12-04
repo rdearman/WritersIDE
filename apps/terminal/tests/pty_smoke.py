@@ -1328,10 +1328,10 @@ def main():
             palette("buffer.save")
             if not wait_for_screen_fragments((b"Save Buffer As",), timeout=3.0):
                 raise AssertionError("scratch first Save did not request a destination")
-            os.write(master, b"\x1bp\x15" + project.encode() + b"\r")
+            os.write(master, b"\x1bp\x15" + isolated_home.encode() + b"\r")
             read_for(0.3)
             os.write(master, b"\x01scratch-view.txt\r")
-            destination = pathlib.Path(project) / "scratch-view.txt"
+            destination = pathlib.Path(isolated_home) / "scratch-view.txt"
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline:
                 read_for(0.1)
@@ -1943,6 +1943,27 @@ def main():
                 os.write(master, b"\x1c\t")
                 expect_focus(2, ())
                 os.write(master, b"RELEASE-SCRATCH")
+                expect_focus(2, ("RELEASE-SCRATCH",))
+                rows = terminal_snapshot(output, screen_rows, screen_columns)
+                _, start, end = pane_frame_bounds(2, rows)
+                initial_width = end - start
+
+                def wait_for_width(predicate):
+                    deadline = time.monotonic() + 4.0
+                    while time.monotonic() < deadline:
+                        rows = terminal_snapshot(output, screen_rows, screen_columns)
+                        row, left, right = pane_frame_bounds(2, rows)
+                        if row is not None and predicate(right - left) and pane_is_focused(2, rows):
+                            return True
+                        read_for(0.1)
+                    return False
+
+                os.write(master, b"\x1cg")
+                if not wait_for_width(lambda width: width > initial_width):
+                    raise AssertionError("pane prefix G did not grow the focused pane")
+                os.write(master, b"\x1cr")
+                if not wait_for_width(lambda width: width == initial_width):
+                    raise AssertionError("pane prefix R did not restore the focused pane width")
                 expect_focus(2, ("RELEASE-SCRATCH",))
                 os.write(master, b"\x1cV")
                 if not wait_for_pane_title(3, "Scratch buffer", timeout=4.0):

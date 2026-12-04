@@ -5053,7 +5053,7 @@ fn showing_editor_preserves_scratch_and_named_buffer_identity_and_history_in_a_r
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(
-        std::fs::read(project.join("scratch-view.txt")).unwrap(),
+        std::fs::read(root.path().join("scratch-view.txt")).unwrap(),
         b"INDEPENDENT-SCRATCH-HISTORY"
     );
     let reopened = story_app::WriterApp::open_project(&project).unwrap();

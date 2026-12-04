@@ -2,8 +2,9 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `9c78f8e`;
-this checkpoint corrects an invalid pane-focus regression fixture.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `7e0fe22`;
+this checkpoint strengthens production PTY coverage for pane resizing and
+corrects a scratch-save test destination.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -101,8 +102,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed the previously failing focus test, 5 shared-document
-tests, terminal
+This checkpoint passed production PTY tests for pane prefix resizing/navigation,
+scratch view identity and writing challenges. The preceding checkpoint passed
+the previously failing focus test and 5 shared-document tests, and terminal
 all-target Clippy with warnings denied, `cargo fmt --all -- --check` and
 `git diff --check`. The preceding checkpoint passed 11 project-persistence
 tests. A production PTY scratch/recovery test initially failed because it
@@ -120,18 +122,18 @@ tests, 2 swap-filtered tests and the reference/session-restoration test. The
 assembly checkpoint passed 8 project-persistence and 10
 assembly-filtered unit tests. Earlier checkpoints passed pane-content,
 View-menu and keybinding regressions and keymap proposal validation.
-A full workspace regression was started on an earlier checkpoint and is
-not yet verified for this one. Its running PTY suite has reported failures
-in contextual Research and external text in pane one; both passed when rerun
-individually on `8baa6a5`. Original failure details remain outstanding. Its
-binary predates this checkpoint, and its Python harness was modified while it
-was running, so it cannot certify this revision. A workspace library/binary run
+A full workspace regression started on an earlier checkpoint failed five PTY
+tests (114 passed, 1 ignored): Research and external-reference startup,
+scratch save/recovery, scratch identity, and writing challenge input. The first
+two and the challenge passed isolated reruns; both scratch tests passed after
+updating their project-local destinations to match the new safety restriction.
+The executable and Python harness changed while that run was active, so its
+results cannot certify one revision. A workspace library/binary run
 against `8baa6a5` failed one test (588 passed, 4 ignored): its empty document
 fixture asserted that out-of-range view coordinates remained unchanged.
 The fixture now contains enough text for those independent coordinates and
 passes individually. Repeat the workspace run on the committed revision.
-No PTY resize/swap/bridge
-test or new UAT package was
+Another core run against `7e0fe22` is in progress. No PTY swap/bridge test or new UAT package was
 run. Individual keyboard routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in

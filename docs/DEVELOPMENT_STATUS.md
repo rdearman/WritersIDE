@@ -25,8 +25,11 @@ Already-closed legacy scratch files still need manual protection.
 Missing scratch parent directories do not block project Discard.
 Refocusing a shared editor view clamps cursor, selection and narrowed-range
 coordinates left outside the document after another pane shortens it.
-Two PTY workflows that failed in an earlier in-progress workspace run passed
-individually on `8baa6a5`; the original failure details are still pending.
+Two PTY workflows that failed in an earlier workspace run passed individually
+on `8baa6a5`; both failures occurred while waiting for initial views.
+A completed mixed-revision full run also failed three other PTY workflows;
+isolated challenge and corrected scratch-destination workflows pass. Pane
+prefix G/R is now exercised through the production PTY.
 A library/binary run on `8baa6a5` found a focus-state test using empty text
 with invalid coordinates; its corrected valid-text fixture now passes alone.
 The latest author-approved scope amendments are reconciled
