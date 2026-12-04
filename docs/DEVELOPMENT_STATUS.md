@@ -562,7 +562,8 @@ three harness paths. All three journeys then passed against that unchanged
 executable, retaining manuscript-order and source-preservation checks.
 The reference-removal assertion now requires its actual success message.
 Cargo stopped before doctests after the failed PTY target; this is not claimed
-as a clean end-to-end workspace run. A complete rerun remains required.
+as a clean end-to-end workspace run. The subsequent Cards increment below
+records the clean complete rerun.
 
 Neither Alpha 87 nor Alpha 88 is changed. Remaining global navigation state,
 inactive-view functional parity, legacy reference commands and human acceptance
@@ -599,7 +600,16 @@ both complete Cards views across focus changes, returns to the retained
 manuscript buffer, and continues the existing last-pane recovery workflow.
 Exact original manuscript content and synopsis remain unchanged.
 
-A fresh full workspace gate remains required for this increment. Optimized
+The complete serial workspace gate on
+`d6270968d9c3aa0a204328625fae622e1f2742f2` passed **1,119 tests**, including
+557 terminal units and all 113 active production PTYs; one protected corpus
+gate remains ignored. All workspace doctest targets completed. The post-build
+production executable SHA-256 remained unchanged throughout the run:
+`543c0bc30c529f0ef2885a5bf702b6570e1563625d10f68c7c6f1e78fc30ce8c`.
+This verifies the committed Cards/frame/Outline increments, not subsequent
+uncommitted bulk-selection work or human acceptance.
+
+Optimized
 source `2e3d22e535b62265c7049f7993b6b3099ccb70a9` was measured sequentially
 on disposable copies of the retained 66-scene import (7,585-byte edited scene).
 The executable SHA-256 was
@@ -624,6 +634,58 @@ Bulk selection, removed-scene/filter projections,
 other inactive workspaces and legacy reference controls remain outstanding;
 this is not completion of #79 or human acceptance. Frozen Alpha 87/88 packages
 are unchanged.
+
+### Immutable Alpha 89 development package
+
+Alpha 89 is separately frozen at `test-builds/alpha-uat-89-d627096`, from exact
+source `d6270968d9c3aa0a204328625fae622e1f2742f2`. Launch with diagnostics:
+
+```bash
+./test-builds/alpha-uat-89-d627096/run.sh --debug
+```
+
+The established packager built a clean Git archive with a private release
+target, generated fresh synthetic projects using the bundled CLI, and verified
+both project databases. Launcher/startup/exit, diagnostic capture and pane
+creation/restoration passed before and after relocation. The production
+diagnostic sidebar also passed initial/restored sessions and forced-termination
+log flushing. Published checksums pass; a complete 28-file frozen inventory is
+retained with private regression evidence outside Git.
+
+The source-pinned 1,119-test workspace result and optimized measurements above
+apply to this source. Strict workspace Clippy/formatting passed for its code.
+Corrections include pane-local expansion and Cards selection, common focus
+frames, inactive Cards rendering and Cards session identity restoration.
+Global bulk selection, removed-scene/filter projections, other inactive-view
+parity and legacy reference controls remain limitations of this package.
+All wider v1.0 and sustained human authoring/SSH acceptance gates remain open.
+It is not Beta 1, and does not contain the subsequent bulk-selection increment.
+Alpha 87 remains the author's next baseline; Alpha 87/88 were not overwritten
+or used as writable fixtures.
+
+### Pane-owned bulk scene selection
+
+Following the Alpha 89 freeze, bulk scene selection moves from AppState into
+PaneState. Each Outline's marks and presentation-cache key use that pane's
+selection, while Selected-scope operations use the focused pane's set. Existing
+pane replacements retain it; new panes start independently. Session snapshots
+persist each set by stable scene identity, validate restored identities without
+reading manuscripts and report skipped invalid/unknown references. Older
+sessions, which did not persist these sets, restore an absent field as empty.
+
+Automated evidence: 128 pane/Outline/selected-scope units, two production PTYs,
+strict workspace all-target Clippy and formatting pass. The new unit covers
+Ctrl+Space, different cached marks, scoped commands, reopen, absent historical
+fields and malformed/unknown snapshot identities. The extended production split journey
+uses actual Ctrl+Space events to select Arrival and Later independently, checks
+focused and inactive marks, then continues structural insertion, movement and
+document editing/persistence. Existing search-to-Outline restoration also passes.
+
+This increment is not included in frozen Alpha 89 or its full-workspace gate.
+A later broader integration gate and human multi-pane/scoped-operation
+acceptance remain required. Removed-scene/filter projection ownership, other
+inactive workspaces and legacy reference controls remain priority-1 work;
+#79 and the wider release gates stay open.
 
 ## Alpha 82 keyboard navigation investigation
 

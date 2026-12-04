@@ -1,6 +1,6 @@
 # Outstanding v1.0 requirements and known defects
 
-Status snapshot: 2 December 2026. This is an implementation handover, not a
+Status snapshot: 4 December 2026. This is an implementation handover, not a
 change to scope. “Automated evidence” is not author acceptance; #44 and other
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
@@ -171,8 +171,8 @@ frame glyphs, not colour or a replacement status string. Its source-pinned
 one protected gate ignored. The three repaired journeys passed against the
 unchanged executable: current-screen checks replace redraw-stream checks and
 the remaining Outline-shortcut path inspects the actual double focus frame.
-Cargo did not reach doctests after that failed target; a clean complete rerun
-is still required. This is automated evidence, not human focus-frame acceptance or
+Cargo did not reach doctests after that failed target; the subsequent Cards
+increment records the clean complete rerun. This is automated evidence, not human focus-frame acceptance or
 completion of the remaining equal-pane migration; both frozen packages remain
 unchanged.
 
@@ -188,9 +188,31 @@ Cards panes and the retained manuscript buffer. Optimized `2e3d22e` retained-
 import runs verify exact bytes: navigation p95 9.8/10.0 ms and editing p95
 24.4/21.6 ms normally/debug; with an inactive Cards peer, 11.5/15.4 ms and
 28.2/23.3 ms respectively. These are local samples, not human SSH acceptance.
-Full workspace verification and human acceptance remain pending. Global bulk selection,
+The complete serial `d627096` workspace gate passes 1,119 tests, including
+557 terminal units, all 113 active production PTYs and completed doctest
+targets; one protected corpus gate is ignored. Human acceptance remains
+pending. Global bulk selection,
 removed-scene/filter projections and other inactive-view parity are not fixed
 by this increment. Neither frozen package is changed.
+
+Alpha 89 is now separately frozen at `test-builds/alpha-uat-89-d627096`
+(exact source `d6270968d9c3aa0a204328625fae622e1f2742f2`).
+Use `./test-builds/alpha-uat-89-d627096/run.sh --debug` for diagnostics.
+Isolated clean-source release packaging, fresh sample databases, pre/post
+relocation launcher/pane checks, production diagnostics and published checksums
+pass. All 28 files have a retained frozen inventory. Alpha 87 remains the next
+author baseline; Alpha 87/88 are unchanged. Alpha 89 is not Beta 1 and retains
+the global bulk-selection limitation described above.
+
+The post-freeze bulk-selection increment makes selection sets pane-owned,
+renders/caches each Outline's own marks and uses the focused set for Selected
+scope. Session recovery validates/preserves per-pane sets; missing historical
+fields restore empty, invalid/unknown references are skipped with notification.
+All 128 focused units, the extended production split/selection journey,
+search-to-Outline production regression and strict workspace Clippy/formatting
+pass. The Alpha 89 full gate does not cover this newer increment. Broader
+integration and human acceptance remain pending, together with removed-scene/
+filter projection ownership, other inactive workspaces and legacy controls.
 
 ## Priority blockers and acceptance dependencies
 

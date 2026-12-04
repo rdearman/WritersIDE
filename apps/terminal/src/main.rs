@@ -560,7 +560,6 @@ struct AppState {
     search_result_rows: Vec<String>,
     search_location_index: usize,
     last_compile_diagnostic: Option<usize>,
-    selected_scenes: BTreeSet<SceneId>,
     query_view: Option<story_core::QueryId>,
     proposal_review_active: bool,
     proposal_review_rows: Vec<String>,
@@ -1602,6 +1601,8 @@ struct PaneViewSnapshot {
     display: Option<EditorDisplay>,
     #[serde(default)]
     collapsed_outline_nodes: Option<Vec<String>>,
+    #[serde(default)]
+    selected_scenes: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -9517,7 +9518,6 @@ impl AppState {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -10586,6 +10586,11 @@ impl AppState {
                                 .map(ToString::to_string)
                                 .collect(),
                         ),
+                        selected_scenes: pane
+                            .selected_scenes
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect(),
                     }
                 })
                 .collect(),
@@ -10970,6 +10975,12 @@ impl AppState {
             None => None,
         };
         let structural_nodes = self.app.list_structural_nodes()?;
+        let valid_scene_ids = self
+            .app
+            .list_scene_placements(true)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<BTreeSet<_>>();
         let restore_outline_expansion = |values: &[String]| {
             values
                 .iter()
@@ -11376,8 +11387,23 @@ impl AppState {
                     },
                     |pane| pane.selection_key.clone(),
                 );
+                let selected_scenes = saved_view
+                    .map(|pane| {
+                        let scenes = pane
+                            .selected_scenes
+                            .iter()
+                            .filter_map(|id| id.parse::<uuid::Uuid>().ok().map(SceneId))
+                            .filter(|id| valid_scene_ids.contains(id))
+                            .collect::<BTreeSet<_>>();
+                        if scenes.len() != pane.selected_scenes.len() {
+                            stale_reference = true;
+                        }
+                        scenes
+                    })
+                    .unwrap_or_default();
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
+                    selected_scenes,
                     selected_card_chapter: restore_card_chapter(selection_key.as_deref()),
                     collapsed_outline_nodes: saved_view
                         .and_then(|pane| pane.collapsed_outline_nodes.as_ref())
@@ -16018,6 +16044,7 @@ impl AppState {
             layout_id: Some(outline_layout_id),
             collapsed_outline_nodes,
             selected_card_chapter: None,
+            selected_scenes: BTreeSet::new(),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
@@ -16100,6 +16127,7 @@ impl AppState {
             pane_id: new_pane_id,
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
+            selected_scenes: BTreeSet::new(),
             layout_id: Some(new_id),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
@@ -18408,10 +18436,12 @@ impl AppState {
                 let display = pane.display;
                 let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
                 let selected_card_chapter = pane.selected_card_chapter;
+                let selected_scenes = std::mem::take(&mut pane.selected_scenes);
                 *pane = PaneState {
                     pane_id: focused,
                     collapsed_outline_nodes,
                     selected_card_chapter,
+                    selected_scenes,
                     layout_id: focused_layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18486,6 +18516,7 @@ impl AppState {
             let display = existing.display;
             let collapsed_outline_nodes = existing.collapsed_outline_nodes.clone();
             let selected_card_chapter = existing.selected_card_chapter;
+            let selected_scenes = existing.selected_scenes.clone();
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18496,6 +18527,7 @@ impl AppState {
                     pane_id,
                     collapsed_outline_nodes,
                     selected_card_chapter,
+                    selected_scenes,
                     layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18536,6 +18568,7 @@ impl AppState {
                 pane_id,
                 collapsed_outline_nodes: BTreeSet::new(),
                 selected_card_chapter: None,
+                selected_scenes: BTreeSet::new(),
                 layout_id,
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
@@ -45587,7 +45620,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     };
                     format!(
                         "  {}{}{exclusion}   {}   {} words{placement}",
-                        if s.selected_scenes.contains(&id) {
+                        if pane.selected_scenes.contains(&id) {
                             "[x] "
                         } else {
                             "[ ] "
@@ -62601,7 +62634,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -63801,6 +63833,121 @@ mod tests {
         )
         .unwrap();
         assert_eq!(workspace_items(&reopened).len(), 4);
+    }
+
+    #[test]
+    fn outline_bulk_selections_are_pane_local_and_restore_with_scoped_commands() {
+        fn assert_marks(state: &AppState, pane_id: u64, selected: &str, unselected: &str) {
+            let items =
+                outline_workspace_items_for_pane(state, state.pane_states.get(pane_id).unwrap());
+            assert!(
+                items
+                    .iter()
+                    .any(|row| row.contains(selected) && row.contains("[x]")),
+                "{items:?}"
+            );
+            assert!(
+                items
+                    .iter()
+                    .any(|row| row.contains(unselected) && row.contains("[ ]")),
+                "{items:?}"
+            );
+        }
+
+        fn selected_ids(state: &AppState) -> Vec<SceneId> {
+            state
+                .scenes_for_scope("selected")
+                .unwrap()
+                .into_iter()
+                .map(|record| record.scene.id)
+                .collect()
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let opening = app.create_scene(chapter, "Opening", 0).unwrap();
+        let later = app.create_scene(chapter, "Later", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Outline);
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(opening))
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        assert!(state.selected_scenes.is_empty());
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(later))
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(selected_ids(&state), [later]);
+        assert_marks(&state, 1, "Opening", "Later");
+        assert_marks(&state, 2, "Later", "Opening");
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(selected_ids(&state), [opening]);
+        assert_marks(&state, 1, "Opening", "Later");
+        assert_marks(&state, 2, "Later", "Opening");
+        state.save_session().unwrap();
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(selected_ids(&reopened), [opening]);
+        assert_marks(&reopened, 1, "Opening", "Later");
+        assert_marks(&reopened, 2, "Later", "Opening");
+        assert!(reopened.focus_manual_pane(2));
+        assert_eq!(selected_ids(&reopened), [later]);
+        reopened.save_session().unwrap();
+        let mut snapshot: serde_json::Value =
+            serde_json::from_slice(&fs::read(reopened.session_path()).unwrap()).unwrap();
+        for pane in snapshot["pane_view_states"].as_array_mut().unwrap() {
+            if pane["pane_id"] == 1 {
+                pane["selected_scenes"].as_array_mut().unwrap().extend([
+                    serde_json::json!("invalid"),
+                    serde_json::json!(uuid::Uuid::new_v4().to_string()),
+                ]);
+            } else {
+                pane.as_object_mut().unwrap().remove("selected_scenes");
+            }
+        }
+        fs::write(
+            reopened.session_path(),
+            serde_json::to_vec(&snapshot).unwrap(),
+        )
+        .unwrap();
+        let mut recovered = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        recovered.restore_session().unwrap();
+        assert!(
+            recovered.message.contains("skipped"),
+            "{}",
+            recovered.message
+        );
+        assert!(recovered.selected_scenes.is_empty());
+        assert!(recovered.scenes_for_scope("selected").is_err());
+        assert!(recovered.focus_manual_pane(1));
+        assert_eq!(selected_ids(&recovered), [opening]);
     }
 
     #[test]
@@ -71091,7 +71238,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -71273,7 +71419,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -71575,7 +71720,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -71761,7 +71905,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -72102,7 +72245,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -72287,7 +72429,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -74434,7 +74575,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -74837,7 +74977,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -76682,7 +76821,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -76878,7 +77016,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -77126,7 +77263,6 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             last_compile_diagnostic: None,
-            selected_scenes: BTreeSet::new(),
             query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
@@ -82501,6 +82637,7 @@ mod tests {
             pane_id: reference_id,
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
+            selected_scenes: BTreeSet::new(),
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82614,6 +82751,7 @@ mod tests {
             pane_id: second_pane,
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
+            selected_scenes: BTreeSet::new(),
             layout_id: Some(second_pane),
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
@@ -82685,6 +82823,7 @@ mod tests {
             pane_id: reference_id,
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
+            selected_scenes: BTreeSet::new(),
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82777,6 +82916,7 @@ mod tests {
             pane_id: peer_id,
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
+            selected_scenes: BTreeSet::new(),
             layout_id: Some(peer_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,

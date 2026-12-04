@@ -2839,6 +2839,27 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
+            os.write(master, b"\x00")  # Ctrl+Space selects Arrival only in pane 1.
+            if not wait_for_pane_fragments(1, ("[x] Arrival", "[ ] Later"), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not mark Arrival in pane 1")
+            if not wait_for_pane_fragments(2, ("[ ] Arrival", "[ ] Later"), timeout=3.0):
+                raise AssertionError("pane 1's bulk selection leaked into pane 2")
+            os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(2, ("Outline",), timeout=3.0):
+                raise AssertionError("pane 2 could not receive focus for its own bulk selection")
+            os.write(master, b"\x00")
+            if not wait_for_pane_fragments(2, ("[ ] Arrival", "[x] Later"), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not independently mark Later in pane 2")
+            if not wait_for_pane_fragments(1, ("[x] Arrival", "[ ] Later"), timeout=3.0):
+                raise AssertionError("pane 2's selection changed inactive pane 1's marks")
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Outline",), timeout=3.0):
+                raise AssertionError("pane 1 lost focus after independent bulk selections")
+            if not wait_for_pane_fragments(1, ("[x] Arrival", "[ ] Later"), timeout=3.0):
+                raise AssertionError("returning to pane 1 lost its own bulk selection")
+            if not wait_for_pane_fragments(2, ("[ ] Arrival", "[x] Later"), timeout=3.0):
+                raise AssertionError("inactive pane 2 lost its own bulk selection")
+
             insertion_start = len(output)
             menu_start = open_outline_menu()
             select_visible_menu_item("New Scene")
