@@ -6475,6 +6475,14 @@ def main():
                 return
             if not wait_for_screen_fragments((b"Unicode Inspection", b"U+00A0", b"U+200B"), menu_start, timeout=5.0):
                 raise AssertionError("Tools > Inspect Unicode did not show findings: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x1c")
+            if not wait_for_screen_fragments((b"Prefix:", "1–4".encode(), b"Tab/Shift+Tab"), timeout=3.0):
+                raise AssertionError("review actions hid the pending pane-prefix controls")
+            if "↑↓←→ focus" in "\n".join(terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("pane-prefix help advertised rejected arrow navigation")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence(b"Prefix:", timeout=3.0):
+                raise AssertionError("Escape did not dismiss pane-prefix help in the review pane")
             os.write(master, b"n")
             if not wait_for_screen_fragments((b"Unicode change preview", b"Current:", b"Proposed:"), timeout=3.0):
                 raise AssertionError("selected Unicode occurrence did not open a preview")

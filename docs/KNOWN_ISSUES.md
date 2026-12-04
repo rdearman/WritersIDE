@@ -123,6 +123,12 @@ numbers/focus, buffer state and restored geometry. The legacy Swap Editor
 and Reference Sides action still only controls the compatibility layout and
 requires migration; no claim is made that all pane commands are equivalent.
 
+Later source also removes first-pane restrictions from review-footer controls
+and lets pending pane-prefix help take precedence over review instructions.
+It removes the misleading arrow-focus hint without changing accepted bindings.
+Actual review/prefix production coverage and first/non-first render checks
+pass; these corrections are not in Alpha 87 or Alpha 88.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

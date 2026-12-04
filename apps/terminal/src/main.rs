@@ -39536,7 +39536,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             );
             let focus = if s.menu.is_some() {
                 "menu"
-            } else if !s.pane_states.focused_is_root() {
+            } else if s.workspace == Workspace::Editor
+                && !s.focused_pane_is_editable_manuscript_buffer()
+            {
                 "reference"
             } else if s.workspace == Workspace::Editor {
                 "manuscript"
@@ -39544,23 +39546,22 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "navigation"
             };
             let pane_hint: String = if s.workspace == Workspace::Editor {
-                if !s.pane_states.focused_is_root()
-                    && s.focused_registered_pane()
-                        .is_some_and(|pane| pane.unicode.is_some())
+                if s.focused_registered_pane()
+                    .is_some_and(|pane| pane.unicode.is_some())
                 {
                     "↑/↓ finding · Enter jump · N normalise preview · Esc manuscript".into()
-                } else if !s.pane_states.focused_is_root()
-                    && s.focused_registered_pane()
-                        .is_some_and(|pane| pane.spelling.is_some())
+                } else if s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
-                } else if !s.pane_states.focused_is_root()
-                    && s.focused_registered_pane()
-                        .is_some_and(|pane| pane.proofreading.is_some())
+                } else if s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.proofreading.is_some())
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
                 } else {
-                    "Esc outline".into()
+                    "Esc cancels pending action · idle Esc keeps this view".into()
                 }
             } else {
                 workspace_action_hint(s)
@@ -39681,7 +39682,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 let focus = if s.menu.is_some() {
                     "menu"
-                } else if !s.pane_states.focused_is_root() {
+                } else if s.workspace == Workspace::Editor
+                    && !s.focused_pane_is_editable_manuscript_buffer()
+                {
                     "reference"
                 } else if s.workspace == Workspace::Editor {
                     "manuscript"
@@ -39791,21 +39794,20 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 top[1],
             );
             let pane_hint: String = if s.window_prefix_active {
-                r"Prefix: ↑↓←→ focus · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
+                r"Prefix: 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
-                if !s.pane_states.focused_is_root()
-                    && s.focused_registered_pane()
-                        .is_some_and(|pane| pane.unicode.is_some())
+                if s.focused_registered_pane()
+                    .is_some_and(|pane| pane.unicode.is_some())
                 {
                     "↑/↓ findings · Enter: jump · N: normalise preview · Esc: manuscript".into()
-                } else if !s.pane_states.focused_is_root()
-                    && s.focused_registered_pane()
-                        .is_some_and(|pane| pane.spelling.is_some())
+                } else if s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.spelling.is_some())
                 {
                     "↑/↓ occurrence · Enter jump · Esc manuscript".into()
-                } else if !s.pane_states.focused_is_root()
-                    && s.focused_registered_pane()
-                        .is_some_and(|pane| pane.proofreading.is_some())
+                } else if s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.proofreading.is_some())
                 {
                     "↑/↓ finding · a apply · i ignore · Esc manuscript".into()
                 } else {
@@ -39814,14 +39816,18 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 workspace_action_hint(s)
             };
-            let pane_hint = if s.pane_states.panes.len() > 1 && !s.secondary_panes_hidden {
+            let pane_hint = if s.pane_states.panes.len() > 1
+                && !s.secondary_panes_hidden
+                && !s.window_prefix_active
+            {
                 format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
             } else {
                 pane_hint
             };
             let menu_hint = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
-            let actions = if !s.pane_states.focused_is_root()
-                && let Some(pane) = s.focused_registered_pane()
+            let actions = if s.window_prefix_active {
+                pane_hint.clone()
+            } else if let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.unicode.as_ref()
             {
                 if review.preview.is_some() {
@@ -39832,8 +39838,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         review.findings.len()
                     )
                 }
-            } else if !s.pane_states.focused_is_root()
-                && let Some(pane) = s.focused_registered_pane()
+            } else if let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.thesaurus.as_ref()
             {
                 if review.selected_range.is_some() && review.replacement.is_some() {
@@ -39844,16 +39849,14 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     "Thesaurus · Esc manuscript".into()
                 }
-            } else if !s.pane_states.focused_is_root()
-                && let Some(pane) = s.focused_registered_pane()
+            } else if let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
                     "Spell {} · I ignore once · B scope · N/P doc · S sugg · C fix · R replace · A all · D add",
                     review.occurrences.len(),
                 )
-            } else if !s.pane_states.focused_is_root()
-                && let Some(pane) = s.focused_registered_pane()
+            } else if let Some(pane) = s.focused_registered_pane()
                 && let Some(review) = pane.proofreading.as_ref()
             {
                 format!(
@@ -60159,6 +60162,45 @@ mod tests {
                 .content
                 .contains("U+200B")
         );
+        state.editor_preferences.contextual_help = true;
+        let review_index = state
+            .pane_states
+            .panes
+            .iter()
+            .position(|pane| pane.pane_id == state.pane_states.focused_id)
+            .unwrap();
+        for put_review_first in [false, true, false] {
+            if put_review_first || state.pane_states.focused_is_root() {
+                state.pane_states.panes.swap(0, review_index);
+            }
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 30)).unwrap();
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            let footer = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .skip(180 * 28)
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(footer.contains("Unicode 3 finding(s)"), "{footer}");
+            state.window_prefix_active = true;
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            let footer = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .skip(180 * 28)
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(footer.contains("Prefix:"), "{footer}");
+            assert!(footer.contains("1–4"), "{footer}");
+            assert!(footer.contains("Tab/Shift+Tab"), "{footer}");
+            assert!(!footer.contains("↑↓←→ focus"), "{footer}");
+            state.window_prefix_active = false;
+        }
 
         handle(
             &mut state,

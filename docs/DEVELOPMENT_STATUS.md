@@ -401,6 +401,27 @@ all-target Clippy and formatting pass. These changes are subsequent source,
 not part of either frozen package. Remaining equal-pane and human gates stay
 open; the legacy Swap Editor and Reference Sides action still needs migration.
 
+### Pane-local review controls and global prefix help
+
+The review footer still depended on first-versus-other registry position.
+It now resolves Unicode, thesaurus, spelling and grammar controls solely from
+the focused pane's review state. Focus classification likewise uses the
+displayed buffer type rather than registry position.
+
+A separate red regression showed review instructions masking a pending
+Ctrl+Backslash prefix. Pending prefix controls now take precedence, including
+inside reviews, and no longer advertise rejected arrow navigation. Accepted
+bindings and actual arrow rejection are unchanged. Idle Escape help no longer
+incorrectly promises an implicit return to Outline.
+
+The Unicode workflow unit renders review/prefix controls with the same stable
+review pane both first and non-first in the registry, then exercises the
+original jump/preview/cancel/apply flow. The production Unicode journey
+verifies prefix controls, cancellation and continued normalisation through
+the actual event loop. Both pass, alongside the footer regression, strict
+workspace all-target Clippy and formatting. Neither frozen package contains
+this later correction; sustained human acceptance remains open.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
