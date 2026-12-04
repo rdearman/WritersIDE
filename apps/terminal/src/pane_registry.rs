@@ -33,6 +33,14 @@ pub(super) struct DocumentBuffer {
     pub(super) redo_stack: Vec<EditorSnapshot>,
     render_cache: Option<BufferRenderCache>,
     word_count_cache: std::cell::RefCell<Option<BufferWordCounts>>,
+    pub(super) mention_source_cache: Option<MentionSourceCache>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct MentionSourceCache {
+    pub(super) hash: String,
+    pub(super) text: String,
+    pub(super) crlf_starts: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +107,7 @@ impl Default for DocumentBuffer {
             redo_stack: Vec::new(),
             render_cache: None,
             word_count_cache: std::cell::RefCell::new(None),
+            mention_source_cache: None,
         }
     }
 }
@@ -107,6 +116,7 @@ impl DocumentBuffer {
     fn invalidate_text_caches(&mut self) {
         self.revision = self.revision.saturating_add(1);
         self.render_cache = None;
+        self.mention_source_cache = None;
         if let Some(cache) = self.word_count_cache.get_mut().as_mut() {
             cache.valid = false;
         }

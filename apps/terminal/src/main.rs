@@ -15568,6 +15568,76 @@ impl AppState {
             Ok(text.replace("\r\n", "\n"))
         }
     }
+    fn editor_mention_ranges(&mut self) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error>> {
+        if self.focused_pane_buffer_is_dirty() {
+            return Ok(Vec::new());
+        }
+        let Some(scene) = self.focused_scene_id() else {
+            return Ok(Vec::new());
+        };
+        let mentions = self.app.list_scene_mentions(scene)?;
+        if mentions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let buffer_id = format!("scene:{scene}");
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("mention source buffer is not loaded")?;
+        if !buffer
+            .mention_source_cache
+            .as_ref()
+            .is_some_and(|cache| cache.hash == buffer.saved_hash)
+        {
+            let (text, hash) = self.app.load_scene_text(scene)?;
+            if hash != buffer.saved_hash {
+                return Err("scene changed on disk; reload before displaying mentions".into());
+            }
+            let crlf_starts = text.match_indices("\r\n").map(|(index, _)| index).collect();
+            self.editor
+                .get_buffer_mut(&buffer_id)
+                .ok_or("mention source buffer is not loaded")?
+                .mention_source_cache = Some(pane_registry::MentionSourceCache {
+                hash,
+                text,
+                crlf_starts,
+            });
+        }
+        let cache = self
+            .editor
+            .get_buffer(&buffer_id)
+            .and_then(|buffer| buffer.mention_source_cache.as_ref())
+            .ok_or("mention source cache is unavailable")?;
+        let editor_offset = |offset: usize| {
+            if !cache.text.is_char_boundary(offset)
+                || offset > cache.text.len()
+                || (offset > 0
+                    && cache.text.as_bytes().get(offset - 1) == Some(&b'\r')
+                    && cache.text.as_bytes().get(offset) == Some(&b'\n'))
+            {
+                return None;
+            }
+            let count = cache
+                .crlf_starts
+                .partition_point(|start| *start + 1 < offset);
+            Some(offset - count)
+        };
+        Ok(mentions
+            .into_iter()
+            .filter(|mention| matches!(mention.state.as_str(), "detected" | "confirmed"))
+            .filter_map(|mention| {
+                let start = usize::try_from(mention.start_byte).ok()?;
+                let end = usize::try_from(mention.end_byte).ok()?;
+                if cache.text.get(start..end)? != mention.quote {
+                    return None;
+                }
+                Some((
+                    u64::try_from(editor_offset(start)?).ok()?,
+                    u64::try_from(editor_offset(end)?).ok()?,
+                ))
+            })
+            .collect())
+    }
     /// Retire only application-owned panes whose activity has ended. Author
     /// panes are never candidates, and dirty manuscript buffers remain
     /// registered independently of their temporary pane.
@@ -39242,15 +39312,13 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         draw_search_workspace(f, s, s, active_workspace_area);
     } else if s.workspace == Workspace::Editor {
         let main_cursor = s.cursor;
-        let mention_ranges = (!s.focused_pane_buffer_is_dirty())
-            .then_some(s.focused_scene_id())
-            .flatten()
-            .and_then(|scene| s.app.list_scene_mentions(scene).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|mention| matches!(mention.state.as_str(), "detected" | "confirmed"))
-            .map(|mention| (mention.start_byte, mention.end_byte))
-            .collect::<Vec<_>>();
+        let mention_ranges = match s.editor_mention_ranges() {
+            Ok(ranges) => ranges,
+            Err(error) => {
+                s.message = format!("Mention highlighting unavailable: {error}");
+                Vec::new()
+            }
+        };
         let has_open_document = s.focused_scene_id().is_some()
             || s.focused_content_unit_id().is_some()
             || s.focused_assembly_draft_id().is_some()
@@ -65551,6 +65619,28 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         let text = state.editor.join("\n");
+        let ranges = state.editor_mention_ranges().unwrap();
+        let mention_start = text.find("Silver Key").unwrap();
+        assert_eq!(
+            ranges,
+            vec![(
+                mention_start as u64,
+                (mention_start + "Silver Key".len()) as u64
+            )]
+        );
+        assert_eq!(state.editor_mention_ranges().unwrap(), ranges);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let highlighted = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .filter(|cell| cell.fg == Color::Cyan && cell.modifier.contains(Modifier::UNDERLINED))
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(highlighted.contains("Silver Key"), "{highlighted}");
         let scene_cursor =
             editor_position_from_byte(&text, text.find("Silver Key").unwrap()).unwrap();
         let focused_pane_id = state.focused_pane_id();

@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `6dab809`;
-this checkpoint hardens indexed-mention jumps.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `308a4c0`;
+this checkpoint aligns indexed-mention highlighting with CRLF editor text.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -82,10 +82,14 @@ spelling checks now compare unopened scene and prose sources as canonical LF;
 an automated workflow navigates to and corrects an unopened scene while
 leaving its saved file untouched until Save. Indexed-mention preview now
 maps validated saved offsets into the editor and refuses externally changed
-files. Editor mention highlighting still uses raw indexed offsets and may be
-misplaced after CRLF. Legacy mention-jump now validates its quote and disk
-hash, rejects dirty buffers, and uses grapheme-aware canonical coordinates.
-Grammar and other saved-offset consumers require separate review.
+files. Mention highlighting now maps validated raw offsets to canonical
+editor text, caching saved source and CRLF positions per buffer to avoid
+reading the manuscript file on every redraw. The cache is invalidated on
+edits or a changed saved hash. Legacy mention-jump validates its quote and
+disk hash, rejects dirty buffers, and uses grapheme-aware canonical
+coordinates. Grammar and other saved-offset consumers require separate review;
+external changes after a highlight cache is populated are detected by the
+normal external-change workflow, not by each redraw.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -168,7 +172,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed mention-preview/jump and dirty-buffer tests, strict
+This checkpoint passed 3 mention-filtered tests, including a rendered CRLF
+highlight, strict terminal Clippy, formatting and diff checks. The preceding
+checkpoint passed mention-preview/jump and dirty-buffer tests, strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed
 mention-preview and dirty-buffer tests, strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed
