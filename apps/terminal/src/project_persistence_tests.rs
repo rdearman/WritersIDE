@@ -162,9 +162,11 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
         state.request_quit();
         assert_eq!(state.mode, Some('q'), "{change}");
         assert!(!state.quit_requested, "{change}");
+        assert!(state.message.contains("changed outside WIDE"), "{change}");
         key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
         state.request_close_project().unwrap();
         assert_eq!(state.mode, Some('X'), "{change}");
+        assert!(state.message.contains("changed outside WIDE"), "{change}");
         key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
         state
             .dispatch_registered_command_id("file.new-project")
@@ -175,6 +177,7 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
         drop(WriterApp::create_project(&target, "Target").unwrap());
         state.request_open_project(target).unwrap();
         assert_eq!(state.mode, Some('X'), "{change}");
+        assert!(state.message.contains("changed outside WIDE"), "{change}");
         assert_eq!(state.app.project_root(), root);
     }
 }

@@ -14205,12 +14205,17 @@ impl AppState {
                 "Save and Open Selected (s) · Discard Changes and Open Selected (d) · Cancel (Esc)"
                     .into()
             };
-            self.message = format!(
-                "Open {}? Your current project remains active until you choose.",
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("the selected project")
-            );
+            let target = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("the selected project");
+            self.message = if self.temporary_project {
+                format!("Open {target}? Discard removes the temporary project.")
+            } else {
+                format!(
+                    "Open {target}? Discard restores the last Save and may replace files changed outside WIDE."
+                )
+            };
             return Ok(());
         }
         self.switch_to_project(path.clone(), format!("Opened project: {}", path.display()))
@@ -26715,7 +26720,7 @@ impl AppState {
                 "This temporary project has no permanent location. Save Project opens the destination browser."
                     .into()
             } else {
-                "Choose whether to commit working changes or restore the last explicit Save. Recovery checkpoints do not change that baseline."
+                "Discard restores the last Save and may replace files changed outside WIDE. Esc keeps the current project."
                     .into()
             };
         } else {
@@ -26765,7 +26770,7 @@ impl AppState {
             "This temporary project will be removed when closed unless you save a permanent copy."
                 .into()
         } else {
-            "Choose whether to commit working changes or restore the last explicit Save. Recovery checkpoints do not change that baseline."
+            "Discard restores the last Save and may replace files changed outside WIDE. Esc keeps the current project."
                 .into()
         };
     }

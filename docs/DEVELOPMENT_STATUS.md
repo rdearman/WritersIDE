@@ -2,6 +2,9 @@
 
 ## Current checkpoint
 
+Close, quit and open-project confirmation warn that Discard may replace files
+changed outside WIDE; this does not yet prevent such loss (#38).
+
 Starting the tutorial from the disposable startup project now preserves its
 working state and explicit baseline in recoverable staging, so tutorial exit
 still returns to that project after restarting (#41). Human acceptance remains
