@@ -153,8 +153,10 @@ pane projection, with four bounded cached contexts. Legacy global expansion
 migrates, including sections and pre-registry sessions; explicit per-pane empty
 state remains authoritative. Forty Outline-filtered units, 90 pane-filtered
 units, the extended production split-workspace journey, strict workspace Clippy
-and formatting pass. The full 1,115-test gate above predates this increment;
-optimized remeasurement is pending. Bulk selection, Scene Cards navigation,
+and formatting pass. The full 1,115-test gate above predates this increment.
+Optimized `6aca1fe` retained-import measurements verify exact manuscript bytes:
+navigation p95 9.9/15.1 ms and editing p95 20.5/26.5 ms normally/debug. These are
+local PTY samples, not SSH or sustained human acceptance. Bulk selection, Scene Cards navigation,
 inactive projection parity, legacy reference controls, focused-frame styling
 and human acceptance remain outstanding. Alpha 87 and Alpha 88 are unchanged.
 

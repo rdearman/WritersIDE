@@ -505,7 +505,22 @@ original and continues the existing insertion/reordering/edit/save workflow.
 Its added waits observe actual focus and restored rows before subsequent input;
 without them the test could navigate past Arrival before observing its frame.
 The preceding complete workspace gate above applies to `b19779e`, not this
-subsequent increment. Optimized retained-import remeasurement remains pending.
+subsequent increment.
+
+Optimized source `6aca1fe` was measured sequentially using disposable copies
+of the same retained 66-scene import and a 7,585-byte manuscript document:
+
+| Local PTY measurement | Normal median / p95 / max (ms) | Debug median / p95 / max (ms) |
+|---|---|---|
+| Outline navigation, 25 samples | 8.6 / 9.9 / 17.5 | 9.7 / 15.1 / 15.3 |
+| Editing, 40 samples | 12.2 / 20.5 / 39.3 | 13.0 / 26.5 / 39.7 |
+
+Both runs verified the exact inserted bytes with all surrounding manuscript
+bytes unchanged and reaped their production process. Durable Save after the
+edits measured 215/212 ms normally/debug; unchanged Save 69/71 ms, and orderly
+exit 28/32 ms. These are local input-read-to-render samples, not sustained
+authoring or SSH measurements. The original retained import and both frozen
+packages were not used as writable test projects.
 
 Neither frozen UAT package changes. Bulk selection, Scene Cards and other
 workspace navigation still have global state; inactive non-editor projection
