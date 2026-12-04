@@ -16465,6 +16465,17 @@ impl AppState {
         &mut self,
         scope: UnicodeInspectionScope,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let executable = std::env::var_os("WIDE_ASPELL")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| "aspell".into());
+        self.start_spelling_review_with_engine(scope, &executable)
+    }
+
+    fn start_spelling_review_with_engine(
+        &mut self,
+        scope: UnicodeInspectionScope,
+        executable: &Path,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let previous_focus = self.focused_pane_id();
         let origin_workspace = self
             .focused_registered_pane()
@@ -16483,9 +16494,6 @@ impl AppState {
         }
         let result = (|| {
             let documents = self.unicode_inspection_documents(scope)?;
-            let executable = std::env::var_os("WIDE_ASPELL")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| "aspell".into());
             let mut reviews = Vec::new();
             for mut document in documents {
                 let buffer_id = document
@@ -16541,6 +16549,16 @@ impl AppState {
             "Spell Check".into(),
             spelling_review_pane_text(&document.title, &document.language, &occurrences),
         );
+        if !self.focused_registered_pane().is_some_and(|pane| {
+            pane.source_key == "spellcheck:current"
+                && matches!(
+                    &pane.ownership,
+                    PaneOwnership::ApplicationTemporary { activity_id }
+                        if activity_id == "review-language-tools"
+                )
+        }) {
+            return Err(format!("Could not open Spell Check: {}", self.message).into());
+        }
         if let Some(pane) = self.focused_registered_pane_mut() {
             pane.spelling = Some(SpellCheckReview {
                 document_title: document.title,
@@ -21571,6 +21589,12 @@ impl AppState {
         }
     }
     fn selected_scene(&self) -> String {
+        if let Some(review) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+        {
+            return format!("Spell Check > {}", review.document_title);
+        }
         if let Some(id) = self.focused_content_unit_id() {
             let Ok(unit) = self.app.get_content_unit(id) else {
                 return "Manuscript document unavailable".into();
@@ -39866,7 +39890,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
-                    "Spell {} · I ignore once · B scope · N/P doc · S sugg · C fix · R replace · A all · D add",
+                    "Spell {} · Esc Close · I ignore once · A ignore all · D add · R replace · S suggestions · C first suggestion · B scope · N/P document",
                     review.occurrences.len(),
                 )
             } else if let Some(pane) = s.focused_registered_pane()
@@ -50652,10 +50676,31 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .and_then(|review| s.pane_states.get(review.origin_pane_id))
                     .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
                 if let Some(target) = target {
+                    let temporary_review = s.focused_registered_pane().is_some_and(|pane| {
+                        matches!(
+                            &pane.ownership,
+                            PaneOwnership::ApplicationTemporary { activity_id }
+                                if activity_id == "review-language-tools"
+                        )
+                    });
+                    if temporary_review {
+                        if let Some(mut restored) = s.restore_pane_layout.clone() {
+                            let review_layout = s
+                                .focused_registered_pane()
+                                .and_then(|pane| pane.layout_id)
+                                .ok_or("Spell Check pane is not attached to its layout")?;
+                            restored.focus(review_layout)?;
+                            s.pane_layout = Some(restored);
+                            s.restore_pane_layout = None;
+                            s.editor_focus_mode = false;
+                        }
+                        s.close_focused_window()?;
+                    }
                     if !s.focus_manual_pane(target) {
                         s.message = "The originating manuscript pane is no longer available".into();
                     } else if let Some(workspace) = origin_workspace {
                         s.switch(workspace);
+                        s.message = "Spell Check closed · returned to the originating pane".into();
                     }
                 } else {
                     s.message = "The originating manuscript pane is no longer available".into();
@@ -59971,6 +60016,163 @@ mod tests {
         state.save_all_dirty_buffers().unwrap();
         assert!(state.editor.get_buffer(hidden_buffer_id).unwrap().dirty);
         assert!(!state.project_persistence_failed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spelling_activity_closes_without_replacing_author_panes_and_refuses_a_full_layout() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("mock-aspell");
+        fs::write(&executable, "#!/bin/sh\ncat >/dev/null\nprintf 'Baad\\n'\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Baad weather.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 240,
+            height: 60,
+        };
+        let origin = state.focused_pane_id();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let peer = state
+            .pane_states
+            .panes
+            .iter_mut()
+            .find(|pane| pane.pane_id != origin)
+            .unwrap();
+        peer.source_key = format!("scene:{scene}");
+        peer.scene_id = Some(scene);
+        peer.cursor = (0, 4);
+        peer.editor_selection = Some((0, 2));
+        let original_panes = state
+            .pane_states
+            .panes
+            .iter()
+            .map(|pane| {
+                (
+                    pane.pane_id,
+                    pane.source_key.clone(),
+                    pane.cursor,
+                    pane.editor_selection,
+                )
+            })
+            .collect::<Vec<_>>();
+        let original_layout = state.pane_layout.clone().unwrap();
+
+        for maximize in [false, true] {
+            state
+                .start_spelling_review_with_engine(
+                    UnicodeInspectionScope::CurrentDocument,
+                    &executable,
+                )
+                .unwrap();
+            let review = state.focused_registered_pane().unwrap();
+            assert_ne!(review.pane_id, origin);
+            assert!(review.spelling.is_some());
+            assert_eq!(state.selected_scene(), "Spell Check > Opening");
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(screen.contains("Spell Check > Opening"), "{screen}");
+            assert!(screen.contains("Esc Close"), "{screen}");
+            assert!(!screen.contains("No manuscript open"), "{screen}");
+            if maximize {
+                state
+                    .execute_legacy_palette_command("window-maximize")
+                    .unwrap();
+            }
+            handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+            assert_eq!(state.focused_pane_id(), origin);
+            let layout = state.pane_layout.as_ref().unwrap();
+            assert_eq!(layout.panes(), original_layout.panes());
+            assert_eq!(
+                layout.rectangles(state.pane_bounds, 18, 6),
+                original_layout.rectangles(state.pane_bounds, 18, 6)
+            );
+            for pane in original_layout.panes() {
+                assert_eq!(layout.number(pane), original_layout.number(pane));
+            }
+            assert_eq!(
+                state
+                    .pane_states
+                    .panes
+                    .iter()
+                    .map(|pane| {
+                        (
+                            pane.pane_id,
+                            pane.source_key.clone(),
+                            pane.cursor,
+                            pane.editor_selection,
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+                original_panes
+            );
+            assert_eq!(
+                state
+                    .editor
+                    .get_buffer(&format!("scene:{scene}"))
+                    .unwrap()
+                    .join("\n"),
+                "Baad weather."
+            );
+        }
+
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let author_panes = state
+            .pane_states
+            .panes
+            .iter()
+            .map(|pane| (pane.pane_id, pane.source_key.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(author_panes.len(), 4);
+        let error = state
+            .start_spelling_review_with_engine(UnicodeInspectionScope::CurrentDocument, &executable)
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("Could not open Spell Check"),
+            "{error}"
+        );
+        assert_eq!(state.focused_pane_id(), origin);
+        assert_eq!(
+            state
+                .pane_states
+                .panes
+                .iter()
+                .map(|pane| (pane.pane_id, pane.source_key.clone()))
+                .collect::<Vec<_>>(),
+            author_panes
+        );
+        assert!(
+            state
+                .pane_states
+                .panes
+                .iter()
+                .all(|pane| pane.spelling.is_none())
+        );
     }
 
     #[test]

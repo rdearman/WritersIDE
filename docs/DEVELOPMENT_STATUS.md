@@ -1067,6 +1067,28 @@ legacy key aliases and the proposed Ctrl+W role change are explicitly recorded,
 not silently implemented. Individual assignments await author review and a
 separate implementation issue; other authorised development continues.
 
+### Spell Check activity safety increment
+
+The checker now verifies that its application-owned activity pane actually
+opened before attaching review state. A full four-author-pane workspace
+returns an actionable error instead of attaching the checker to, or reporting
+success over, an author pane. Escape closes only the temporary spelling
+activity and returns to its originating pane; a maximised review first
+restores its split layout. The breadcrumb names the review's source document
+instead of saying "No manuscript open", and the footer puts **Esc Close**
+before the abbreviated secondary actions.
+
+An engine-injected unit covers successful and maximised dismissal, exact
+surviving pane identities/geometry and a shared manuscript peer's cursor and
+selection, plus four-pane failure without author-pane replacement. Production
+Spell Check PTYs cover correction, ignore, undo/redo, save/reopen and now
+Escape closing the temporary pane; three other existing scope/suggestion/
+ignore-all journeys also passed. Eight spelling units, strict workspace Clippy
+and formatting passed. The full Word-style review controls, automatically
+following each selected finding, editable replacement/Change All design and
+actual shared-two-author-pane PTY/human acceptance remain outstanding; this is
+not #33 completion. Full-suite status above predates this increment.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

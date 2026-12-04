@@ -4610,6 +4610,14 @@ def main():
                 os.write(master, b"Bad\r")
                 if not wait_for_screen_fragments((b"Changed 'Baad' to 'Bad'",), timeout=3.0):
                     raise AssertionError("custom spelling correction was not applied; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                    raise AssertionError("Escape did not restore the originating manuscript pane")
+                rows = terminal_snapshot(output, screen_rows, screen_columns)
+                if pane_frame_bounds(2, rows)[0] is not None:
+                    raise AssertionError(
+                        "Escape left the temporary Spell Check pane open; screen: " + repr(rows)
+                    )
             if not (review_spellcheck_dictionary_add or review_spellcheck_dictionary_recheck or review_spellcheck_no_suggestions or review_spellcheck_scope):
                 os.write(master, b"\x1c1")
                 if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):

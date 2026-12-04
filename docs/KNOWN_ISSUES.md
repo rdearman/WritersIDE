@@ -369,6 +369,15 @@ Frozen Alpha 89 does not contain this correction.
 | P0 | [#70](https://github.com/rdearman/WritersIDE/issues/70), [#63](https://github.com/rdearman/WritersIDE/issues/63), [#46](https://github.com/rdearman/WritersIDE/issues/46) | Durable save/autosave, bounded loss window, temporary project promotion, recovery, atomic recoverable structural removal and safe project lifecycle. | Two-second bounded editor autosave, temporary project promotion and Unix exclusive writer lock are implemented with focused tests. Whole-project archives preserve author configuration/recovery data and omit locks, generated processing cache/output, and temporary lifecycle markers. Archives are read back before publication; entry sets and file hashes are checked with bounded-memory streaming. Asset inventories and hashes are compared against the source, but this is not an atomic filesystem snapshot. Archives can contain secrets and Git history; the manual backup UI warns authors, while safe exclusions remain outstanding. Storage and File-menu PTY restore regressions pass. Scheduled backups, preferences, retention, close/exit behavior, retry handling and full continuous-typing/crash/reopen/recovery drills remain required; migration rollback needs restore verification. |
 | P1 | [#33](https://github.com/rdearman/WritersIDE/issues/33), [#15](https://github.com/rdearman/WritersIDE/issues/15) | Offline multilingual spelling/grammar and compiler-style manuscript diagnostics. Spell review must retain focus while the manuscript follows/highlights the finding; correction, ignore, dictionary and next/previous actions belong in the interactive workflow. | PTY covers selected spelling navigation/correction and focus retention, but the approved Word-style review pane, suggestions/count/language workflow remains incomplete. |
 
+Spell Check lifecycle increment: an attempted review in a full author-pane
+layout now reports failure without attaching state to an author pane. Escape
+closes the application-owned review and restores origin/layout, including a
+maximised review; the breadcrumb identifies its source, and the footer exposes
+Escape. Shared-document peer identity, cursor and selection are covered by a
+unit; production PTY covers a single author pane plus review. Word-style
+controls, automatic source-following on selection, a shared-author-pane
+production journey and human acceptance remain open.
+
 ## Independent audit findings to carry into implementation
 
 The eight reports in [`audit/`](audit/) review committed revision

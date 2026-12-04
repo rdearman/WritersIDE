@@ -237,3 +237,13 @@ status row. The no-project diagnostic harness sentinel was also corrected;
 the startup, Recent, live-count and pane-prefix debug journeys pass. Terminal
 units, workspace Clippy and formatting pass. One earlier intermittent Recent
 initial-input readiness failure remains unexplained.
+
+ED-13 / #33 remains **Partially implemented**. A narrow lifecycle increment
+checks successful application-owned pane allocation before attaching spelling
+state, closes the temporary review on Escape and restores the originating
+pane/layout, including a maximised review. The breadcrumb now identifies the
+source and the footer exposes Escape. A focused unit preserves two shared
+document views' identities/cursor/selection and rejects a four-author-pane
+allocation; a production correction/undo/save/reopen PTY verifies Escape
+closes the review. Word-style controls, automatic source-following,
+shared-author-pane production interaction and human acceptance remain open.
