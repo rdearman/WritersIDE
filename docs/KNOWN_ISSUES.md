@@ -109,6 +109,13 @@ not document End. Ordinary Down/End navigation was used for the display-state
 journey's exact-byte insertion; document-boundary keyboard behavior still needs
 a focused correction rather than treating that journey as its acceptance.
 
+Alpha 88 has subsequently been built and verified separately at
+`6c39bbdd224aaa9f2ef7e9d7886891c0a954442b`; see the
+[immutable checkpoint evidence](DEVELOPMENT_STATUS.md#immutable-alpha-88-overnight-checkpoint).
+Both Alpha 87 and Alpha 88 inventories remain unchanged after disposable-copy
+performance runs. Alpha 87 remains the author's next UAT baseline. Neither
+package constitutes complete equal-pane migration or Beta 1 acceptance.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

@@ -321,6 +321,60 @@ exact Save/reopen assertions. Five menu units, the semantic rendering unit,
 the updated production journey, strict workspace Clippy and formatting pass.
 A separate Alpha 88 package remains pending at this source checkpoint.
 
+### Immutable Alpha 88 overnight checkpoint
+
+Alpha 88 is packaged from exact pushed source
+`6c39bbdd224aaa9f2ef7e9d7886891c0a954442b`. Launch from the repository root:
+
+```bash
+./test-builds/alpha-uat-88-6c39bbd/run.sh --debug
+```
+
+The established packager built a clean committed archive offline in a private
+release target. Both fresh synthetic project databases, manifest/checksums,
+normal/debug chooser launch and orderly exit, legacy/enhanced prefix handling,
+pane/session restoration, forced-termination diagnostic flushing and relocation
+checks passed before atomic promotion. Alpha 87 remains the author's requested
+next UAT baseline; Alpha 88 is a separate later checkpoint, not a replacement.
+Each package has a private 28-file frozen checksum inventory, reverified after
+profiling. Subsequent development must not modify either package's binaries,
+preferences or projects.
+
+Verification: the preceding full serial workspace gate passed 1,112 tests,
+including 550 terminal units, three author workflows, diagnostic integration
+and 113 active production PTYs. One opt-in protected corpus gate remains
+ignored. The final Source-menu correction passed six relevant units and the
+updated real-menu shared-display PTY. Strict workspace all-target Clippy and
+formatting pass on the packaged source. This distinguishes the full preceding
+gate from focused verification of the final small menu correction.
+
+Sequential optimized measurements used the packaged executable directly with
+disposable private project/HOME copies, never the frozen launcher or state.
+The retained import contains 66 scenes; the edited scene is 7,585 bytes.
+Both runs verified the exact 40-character insertion with all surrounding
+manuscript bytes unchanged and reaped their production terminal process.
+
+| Local PTY measurement | Normal median / p95 / max (ms) | Debug median / p95 / max (ms) |
+|---|---|---|
+| Outline navigation, 25 samples | 8.6 / 9.5 / 10.7 | 8.9 / 9.6 / 9.9 |
+| Editing, 40 samples | 12.6 / 21.3 / 37.8 | 12.7 / 20.4 / 32.8 |
+
+Durable project Save after editing measured 196/212 ms normally/debug;
+subsequent unchanged Save 65/63 ms; orderly exit 24/32 ms. These are local
+input-read-to-render measurements, not end-to-end SSH or sustained human UAT.
+
+Corrections beyond Alpha 87 include cached restored-buffer/focus safety,
+explicit final-owner writer-lock release, bounded focus checkpoints, common
+maximized semantic rendering, transient association recovery, independent
+stable pane allocation and duplicate-ID repair, pane-local source/marks and
+actual View-menu Source access. Earlier sections retain individual evidence.
+Known limitations include remaining primary/secondary presentation/dispatch
+routes, Ctrl+Home/End document-boundary handling, incomplete live interactive
+review restoration, non-Unix locking and the remaining eight workstreams.
+Sustained authoring, Save/Discard/recovery, target-terminal interaction,
+import/publication fidelity and wider human release acceptance remain open.
+#44, #76, #77 and #79 are not closed; this is not Beta 1.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
