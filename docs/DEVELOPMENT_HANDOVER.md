@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `50e1654`;
-this checkpoint avoids redundant hashing of already-loaded search sources.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `5687407`;
+this checkpoint refreshes all loaded buffers after scoped replacement undo.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -99,6 +99,12 @@ snapshot differing from its underlying scene is also refused rather than
 selecting the wrong passage. Already-loaded sources are hashed once per
 navigation; unopened sources are checked again after loading to catch changes
 during the transition. This is not the #88 continuous editor.
+Scoped replacement undo now refreshes every affected loaded scene buffer,
+not only the focused one. **Next integrity task:** scoped replacement uses
+normalised text for loaded scenes but raw text for unopened scenes; its
+write/rollback/recovery paths can change CRLF endings for loaded buffers.
+Preserve actual on-disk bytes for rollback and distinguish editor snapshots
+from disk snapshots before changing that workflow.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -181,7 +187,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 17 find-filtered tests, strict terminal Clippy,
+This checkpoint passed 2 scoped-replace and 2 replacement-recovery tests,
+strict terminal Clippy, formatting and diff checks. The preceding checkpoint
+passed 17 find-filtered tests, strict terminal Clippy,
 formatting and diff checks. The preceding checkpoint passed the bounded-cache
 test, 4 mention-filtered tests and
 strict terminal Clippy, formatting and diff checks. The preceding code

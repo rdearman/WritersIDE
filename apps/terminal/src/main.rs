@@ -15509,24 +15509,22 @@ impl AppState {
                 }
             }
         }
-        remove_replace_undo(self.app.project_root())?;
-        remove_replace_recovery(&recovery_path)?;
-        if let Some(scene) = self.focused_scene_id()
-            && undo.entries.iter().any(|entry| entry.scene_id == scene)
-        {
-            let (text, hash) = self.app.load_scene_text(scene)?;
-            let buffer_id = format!("scene:{scene}");
-            self.editor
-                .seed_loaded_buffer(buffer_id.clone(), manuscript_editor_lines(&text));
-            self.editor
-                .get_buffer_mut(&buffer_id)
-                .expect("reloaded scene buffer must remain registered")
-                .saved_hash = hash;
+        for (entry, hash) in &applied {
+            let buffer_id = format!("scene:{}", entry.scene_id);
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                buffer.replace_lines(manuscript_editor_lines(&entry.before));
+                buffer.saved_hash = hash.clone();
+                buffer.dirty = false;
+                buffer.undo_stack.clear();
+                buffer.redo_stack.clear();
+            }
             if self.focused_registered_buffer_identity() == Some(buffer_id.as_str()) {
                 self.cursor = (0, 0);
                 self.editor_selection = None;
             }
         }
+        remove_replace_undo(self.app.project_root())?;
+        remove_replace_recovery(&recovery_path)?;
         self.message = format!(
             "Undid scoped replacement across {} scene(s)",
             undo.entries.len()
@@ -73725,6 +73723,50 @@ mod tests {
         .unwrap();
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "cat cat");
         assert_eq!(state.app.load_scene_text(second).unwrap().0, "cat cat");
+    }
+
+    #[test]
+    fn scoped_replace_undo_refreshes_all_loaded_scene_buffers() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "cat").unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.open_scene(second).unwrap();
+        state
+            .stage_replace_preview(
+                "all",
+                "cat",
+                "fox",
+                story_core::FindOptions {
+                    mode: story_core::FindMode::Normal,
+                    case_sensitive: true,
+                    whole_word: false,
+                },
+                false,
+            )
+            .unwrap();
+        state
+            .execute_legacy_palette_command("replace-apply")
+            .unwrap();
+        state.undo_last_scoped_replace().unwrap();
+        for scene in [first, second] {
+            let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+            assert_eq!(buffer.join("\n"), "cat");
+            assert_eq!(
+                buffer.saved_hash,
+                state.app.load_scene_text(scene).unwrap().1
+            );
+            assert!(!buffer.dirty);
+        }
+        state.open_scene(first).unwrap();
+        assert_eq!(state.editor.join("\n"), "cat");
     }
 
     #[test]
