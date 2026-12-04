@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `508adef`.
+WIDE is **not Beta 1**. The previously pushed baseline is `8744296`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -57,11 +57,15 @@ other documents; independent Save All retains its partial-success behaviour.
 During an active isolated writing challenge, Ctrl+S now checkpoints the
 challenge draft rather than trying to save the project or opening Save As.
 This does not make the legacy assembly draft a shared continuous editor.
-The cached project dirty indicator tracks database and selected configuration
-changes, not arbitrary managed-file changes. External asset edits can therefore
+The cached project dirty indicator tracks database, selected configuration and
+explicit-save manifest metadata changes, not arbitrary managed-file changes.
+External asset edits can therefore
 leave `[SAVED]` displayed and bypass the normal quit/close confirmation; design
 an efficient, error-reporting file-change check without hashing large projects
 on every redraw (#38/#42/#70).
+The manifest metadata check detects missing files and ordinary size/mtime
+changes; it is not a content-integrity check against same-size modifications
+with a preserved timestamp.
 Pane retirement now clears obsolete cursor, selection and return state when
 the last temporary pane becomes an author Outline. Its regression reproduced
 an unexpected Outline return before the fix.
@@ -326,6 +330,12 @@ Clippy passed; formatting and diff checks passed.
 The challenge Save increment passed 10 challenge-filtered and 25
 project-persistence tests, strict terminal all-target Clippy, formatting and
 diff checks. It covers both permanent and temporary projects.
+
+The manifest-status increment passed 8 storage baseline tests, 26
+project-persistence tests and the project status/identity test, strict
+affected-crate all-target Clippy, formatting and diff checks. A production
+handler test verifies damaged metadata changes `[SAVED]` to `[UNSAVED]`, asks
+before quitting and reports `[SAVE FAILED]` when Save is attempted.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

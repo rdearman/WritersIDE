@@ -69,7 +69,6 @@ impl ProjectStore {
     /// is advanced only by explicit Save, never by recovery checkpoints.
     pub fn save_project_state(&mut self) -> Result<()> {
         self.validate_project_save_inputs()?;
-        let config_revision = self.explicit_config_revision()?;
         let prior = self.explicit_manifest()?;
         if prior.is_none() {
             let generations = self.safe_path(Path::new(".writers-ide/explicit"))?;
@@ -209,8 +208,11 @@ impl ProjectStore {
         )?;
         fs::rename(staged, metadata.join("explicit-save.json"))?;
         sync_dir(&metadata)?;
-        self.explicit_revision
-            .set(Some((self.conn.total_changes(), config_revision, false)));
+        self.explicit_revision.set(Some((
+            self.conn.total_changes(),
+            self.explicit_config_revision()?,
+            false,
+        )));
         Ok(())
     }
 
@@ -364,6 +366,16 @@ impl ProjectStore {
 
     fn explicit_config_revision(&self) -> Result<u64> {
         let mut hash = std::collections::hash_map::DefaultHasher::new();
+        let manifest = self.safe_path(Path::new(".writers-ide/explicit-save.json"))?;
+        match fs::metadata(manifest) {
+            Ok(metadata) => {
+                true.hash(&mut hash);
+                metadata.len().hash(&mut hash);
+                metadata.modified()?.hash(&mut hash);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false.hash(&mut hash),
+            Err(error) => return Err(error.into()),
+        }
         for path in self.explicit_config_files()? {
             let metadata = fs::metadata(self.safe_path(Path::new(&path))?)?;
             path.hash(&mut hash);
@@ -442,6 +454,20 @@ pub(super) fn explicit_config(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_manifest_changes_invalidate_cached_clean_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        assert!(!store.project_has_unsaved_changes().unwrap());
+        let manifest = root.join(".writers-ide/explicit-save.json");
+        fs::write(&manifest, b"broken baseline").unwrap();
+        assert!(store.project_has_unsaved_changes().unwrap());
+        fs::remove_file(manifest).unwrap();
+        assert!(store.project_has_unsaved_changes().unwrap());
+    }
 
     #[test]
     fn missing_manifest_preserves_existing_generations_instead_of_reinitializing() {

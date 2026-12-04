@@ -201,6 +201,24 @@ fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
 }
 
 #[test]
+fn damaged_save_manifest_cannot_leave_project_visibly_saved_or_quit_without_prompt() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let app = WriterApp::create_project(&root, "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    assert_eq!(project_save_indicator(&state).0, "[SAVED]");
+    fs::write(root.join(".writers-ide/explicit-save.json"), b"broken").unwrap();
+
+    assert_eq!(project_save_indicator(&state).0, "[UNSAVED]");
+    assert!(!key(&mut state, KeyCode::Char('q'), KeyModifiers::CONTROL));
+    assert_eq!(state.mode, Some('q'));
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::NONE));
+    assert!(state.message.contains("invalid explicit save"));
+    assert_eq!(project_save_indicator(&state).0, "[SAVE FAILED]");
+}
+
+#[test]
 fn missing_or_corrupt_save_baseline_does_not_flush_dirty_documents() {
     for missing in [false, true] {
         let directory = tempfile::tempdir().unwrap();

@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Ordinary explicit-save manifest metadata changes invalidate the cached
+`[SAVED]` indicator and trigger the quit prompt. Same-size changes with a
+preserved timestamp and arbitrary asset changes are not detected (#38/#42/#70).
+
 Ctrl+S during an active isolated writing challenge now checkpoints the
 challenge draft without saving manuscript or opening Save As (#3).
 
