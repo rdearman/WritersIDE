@@ -774,7 +774,7 @@ def main():
             if predicate(selected):
                 return True
             os.write(master, key)
-            read_for(0.12)
+            read_for(0.22)
         return False
 
     def move_outline_selection_to_title(title, attempts=40):
@@ -5077,9 +5077,16 @@ def main():
 
             choose_pane_view(2, "Outline")
             if not move_outline_selection_until_in_pane(
+                2, lambda row: "Chapter Six" in row, "up", attempts=8
+            ):
+                raise AssertionError("pane 2 could not select Chapter Six")
+            if not move_outline_selection_until_in_pane(
                 2, lambda row: "Chapter Seven" in row, "down"
             ):
-                raise AssertionError("pane 2 could not select Chapter Seven")
+                raise AssertionError(
+                    "pane 2 could not select Chapter Seven; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             choose_pane_view(2, "Scene Cards")
             assert_card_pane(2, "Chapter Seven")
             os.write(master, b"\x1c1")

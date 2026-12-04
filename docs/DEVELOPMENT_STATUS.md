@@ -2,6 +2,13 @@
 
 ## Current checkpoint
 
+The `10a8125` isolated full regression completed with 118 PTY passes, one
+failure and one ignored. The failed scene-cards journey passed individually
+after correcting the harness to navigate upward from a lower selected row
+before selecting Chapter Seven. Independent split-Outline and live-count
+journeys also passed; a clean full regression including newer changes remains
+outstanding (#76).
+
 Explicit project Save and Discard now reject missing or externally modified
 managed reading sources before changing the baseline or working project.
 Other asset conflicts and concurrent changes still need protection (#38/#70).

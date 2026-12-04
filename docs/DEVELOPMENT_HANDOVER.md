@@ -2,8 +2,13 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `12638e5`;
-an isolated full regression of `10a8125` is running.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `63835b3`.
+An isolated full regression of `10a8125` finished with 118 PTY passes,
+one failure and one ignored test. The failing run ended with Morning selected
+below Chapter Seven while the harness only moved down. The corrected test
+first navigates to Chapter Six and then down to Chapter Seven; the complete
+scene-cards journey now passes individually. This is a harness correction,
+not evidence that the author-reported Alpha 82 pane regression is fixed.
 Opening an already-selected project validates its session before asking to
 discard the current workspace. The replacement-browser workflow still asks
 about the current project before a destination is selected.
@@ -227,6 +232,13 @@ close them on automated evidence.
 
 ## Verification and worktree
 
+The corrected scene-cards PTY journey, the independent split-Outline journey,
+and live counts/paste/save/restart PTY journey passed individually. The
+pane-local outline helper now allows more time for each navigation redraw.
+The full regression has not yet been rerun on this committed harness and the
+subsequent session changes; run it from an isolated checkout before packaging.
+No new UAT package or human acceptance is claimed.
+
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken
 target session leaves the current dirty scratch buffer and recovery file intact.
@@ -254,11 +266,11 @@ An isolated workspace regression of exactly `25c7c1c` failed before reaching
 the PTY suite: 84 story-app tests passed and the relative compile-path test
 assumed a checkout-local `target` directory despite an external Cargo target.
 A test fix passed individually with an external target. An isolated workspace
-regression of `10a8125` is running; inspect
-`files/workspace-full-10a8125.log` in the session workspace for its result.
-The PTY phase has already reported a failure in the last-scene-cards return
-journey; await its full diagnostic and investigate before packaging. The newer
-session changes are not part of this regression.
+regression of `10a8125` completed: terminal unit tests 610 passed and 4
+ignored; PTY tests 118 passed, 1 failed and 1 ignored. The last-scene-cards
+return journey could not select Chapter Seven in pane 2. Investigate before
+packaging; later session changes are not part of this regression. Its log is
+`files/workspace-full-10a8125.log` in the session workspace.
 The preceding checkpoint passed 21 session tests and the refocused cached-document
 regression, strict terminal Clippy, formatting and diff checks. An initial
 session failure exposed the legacy migration dependency; that path retained
