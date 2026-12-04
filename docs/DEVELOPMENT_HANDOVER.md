@@ -2,10 +2,15 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `157ba7d`;
-this checkpoint adds the configured menu-sequence bridge and reconciles the
-latest #83–#85 and #88–#93 amendments. Use `git log -1` for the checkpoint's
-actual commit. The Standard proposal is **not activated or approved**.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `96bd478`;
+this checkpoint removes a positional assumption from View-menu reference and
+Return to Writing actions. Use `git log -1` for the checkpoint's actual commit.
+The Standard proposal is **not activated or approved**.
+
+Reference actions now use pane content rather than whether the focused pane
+is first in the registry. A regression switches the first pane to a reference
+and opens the same manuscript in a peer, then confirms Return to Writing
+focuses that peer. The larger equal-pane migration remains incomplete.
 
 The bridge retains an explicitly configured menu opener and invokes a matching
 visible production menu row through normal availability and action handling.
@@ -54,11 +59,12 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed the targeted menu bridge regression, keymap proposal
-validation and inventory tests, 5 keybinding-filtered and 58 menu-filtered
-terminal unit tests, terminal all-target Clippy with warnings denied,
-`cargo fmt --all -- --check` and `git diff --check`. No full workspace suite,
-PTY bridge test or UAT package was run for this checkpoint. The bridge's
+This checkpoint passed its targeted pane-content regression, 5 View-menu tests,
+the existing focused-author-pane regression, terminal all-target Clippy with
+warnings denied, `cargo fmt --all -- --check` and `git diff --check`. The
+preceding bridge checkpoint also passed 5 keybinding-filtered and 58
+menu-filtered unit tests and keymap proposal validation. No full workspace
+suite, PTY bridge test or UAT package was run for these checkpoints. Bridge
 coverage is deliberately narrow; shortcuts, dialogues and semantic effects
 must be tested individually.
 

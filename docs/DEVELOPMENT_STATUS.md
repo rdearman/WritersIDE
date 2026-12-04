@@ -5,7 +5,9 @@
 The configured menu-sequence bridge now retains a menu opener and activates
 only a matching visible row through the existing menu checks. It is not the
 complete approved menu implementation. The review-only Standard proposal
-remains inactive. The latest author-approved scope amendments are reconciled
+remains inactive. View-menu reference and Return to Writing actions now use
+the focused pane's content instead of treating the first pane as privileged.
+The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.
 

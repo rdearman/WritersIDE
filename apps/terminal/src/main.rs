@@ -6655,6 +6655,14 @@ fn is_editable_buffer_key(key: &str) -> bool {
         || key.starts_with("challenge:")
 }
 
+fn pane_is_authoring_view(pane: &PaneState) -> bool {
+    is_editable_buffer_key(&pane.source_key)
+        && pane.proofreading.is_none()
+        && pane.spelling.is_none()
+        && pane.unicode.is_none()
+        && pane.thesaurus.is_none()
+}
+
 const UNAVAILABLE_DOCUMENT_BUFFER: &str =
     "This document buffer is unavailable. Open it again or recover it.";
 
@@ -15833,23 +15841,16 @@ impl AppState {
         self.selected_text()
     }
     fn focus_editor_pane(&mut self) {
-        let is_authoring_view = |pane: &PaneState| {
-            is_editable_buffer_key(&pane.source_key)
-                && pane.proofreading.is_none()
-                && pane.spelling.is_none()
-                && pane.unicode.is_none()
-                && pane.thesaurus.is_none()
-        };
         let target = self
             .focused_registered_pane()
-            .filter(|pane| pane.workspace == Workspace::Editor && is_authoring_view(pane))
+            .filter(|pane| pane.workspace == Workspace::Editor && pane_is_authoring_view(pane))
             .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
             .or_else(|| {
                 self.pane_states
                     .panes
                     .iter()
                     .find(|pane| {
-                        is_authoring_view(pane)
+                        pane_is_authoring_view(pane)
                             && (pane.workspace == Workspace::Editor
                                 || pane.source_key == "manuscript-editor")
                     })
@@ -22591,6 +22592,14 @@ impl AppState {
         if menu_index == VIEW_MENU_INDEX {
             let editor = self.workspace == Workspace::Editor;
             let has_references = self.pane_states.panes.len() > 1;
+            let focused_reference = self
+                .focused_registered_pane()
+                .is_some_and(|pane| !pane_is_authoring_view(pane));
+            let has_authoring_view = self.pane_states.panes.iter().any(|pane| {
+                pane_is_authoring_view(pane)
+                    && (pane.workspace == Workspace::Editor
+                        || pane.source_key == "manuscript-editor")
+            });
             let multiple_windows = self
                 .pane_layout
                 .as_ref()
@@ -22600,9 +22609,7 @@ impl AppState {
                 "view.formatting-marks" => editor,
                 "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
-                "view.pin-reference" => {
-                    editor && !self.pane_states.focused_is_root() && has_references
-                }
+                "view.pin-reference" => editor && focused_reference && has_references,
                 "view.toggle-references" => editor && has_references,
                 "view.reference-outline"
                 | "view.reference-timeline"
@@ -22622,7 +22629,7 @@ impl AppState {
                 | "window.close-buffer-and-pane"
                 | "window.only" => true,
                 "window.move-reference-earlier" | "window.move-reference-later" => multiple_windows,
-                "window.return-to-writing" => editor && !self.pane_states.focused_is_root(),
+                "window.return-to-writing" => editor && focused_reference && has_authoring_view,
                 // The visible maximize action becomes the matching restore
                 // action while maximized. Keep the stable restore command in
                 // Search All Commands for keybindings and automation.
@@ -69984,6 +69991,58 @@ mod tests {
 
         assert_eq!(state.focused_pane_id(), first_pane);
         assert_eq!(state.focused_scene_id(), Some(first));
+    }
+
+    #[test]
+    fn reference_actions_follow_pane_content_not_original_pane_position() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let panes = state.pane_layout.as_ref().unwrap().panes();
+        assert!(state.focus_manual_pane(panes[1]));
+        state.open_scene(scene).unwrap();
+        assert!(state.focus_manual_pane(panes[0]));
+        state.open_pane_buffer(
+            "outline:test".into(),
+            None,
+            "Outline".into(),
+            "Reference".into(),
+            PaneOwnership::Author,
+            true,
+        );
+        assert_eq!(state.focused_pane_id(), panes[0]);
+        assert_eq!(
+            state.focused_registered_pane().unwrap().source_key,
+            "outline:test"
+        );
+
+        state.open_menu_category(VIEW_MENU_INDEX);
+        let entries = state.menu_visible_entries();
+        assert!(entries.iter().any(|entry| entry.id == "view.pin-reference"));
+        let return_index = entries
+            .iter()
+            .position(|entry| entry.id == "window.return-to-writing")
+            .unwrap();
+        state.menu.as_mut().unwrap().selected = return_index;
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.focused_pane_id(), panes[1]);
+        assert_eq!(state.focused_scene_id(), Some(scene));
+
+        state.open_menu_category(VIEW_MENU_INDEX);
+        assert!(
+            !state
+                .menu_visible_entries()
+                .iter()
+                .any(|entry| matches!(entry.id, "view.pin-reference" | "window.return-to-writing"))
+        );
     }
 
     #[test]
