@@ -18,7 +18,9 @@ already validated unchanged sessions are not reparsed at every checkpoint
 Session restoration rejects recovered buffers with an empty line array before
 changing the workspace or overwriting recovery data; editor clamping requires
 at least one line. Duplicate or unsupported recovery-buffer identities also
-produce an explicit error rather than losing recovered text (#79/#70).
+produce an explicit error rather than losing recovered text. Legacy scratch
+text recovered from pane-view data is marked unsaved, including in peer panes
+(#79/#70).
 
 The full regression of `6dcb0d1` stopped after 631 terminal unit passes, two
 failures and four ignored; PTY tests did not run. Both tests assumed Discard

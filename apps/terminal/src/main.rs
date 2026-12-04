@@ -11011,10 +11011,15 @@ impl AppState {
             restored_base_view.and_then(|pane| pane.transient_buffer_contents.as_ref())
             && self.editor.get_buffer(&restored_source).is_none()
         {
-            self.editor.seed_loaded_buffer(
-                restored_source.clone(),
-                contents.split('\n').map(str::to_owned).collect(),
-            );
+            if restored_source.starts_with("scratch-buffer:") {
+                self.editor
+                    .restore_legacy_scratch_buffer(&restored_source, contents);
+            } else {
+                self.editor.seed_loaded_buffer(
+                    restored_source.clone(),
+                    contents.split('\n').map(str::to_owned).collect(),
+                );
+            }
         }
         let restored_view = self
             .pane_states
@@ -11246,10 +11251,7 @@ impl AppState {
                         .or_else(|| snapshot.reference_buffer_contents.get(index).cloned())
                         .unwrap_or_default();
                     if self.editor.get_buffer(value).is_none() {
-                        self.editor.seed_loaded_buffer(
-                            value.clone(),
-                            content.split('\n').map(str::to_owned).collect(),
-                        );
+                        self.editor.restore_legacy_scratch_buffer(value, &content);
                     }
                     Some((None, "Scratch buffer".into(), String::new()))
                 }
@@ -64313,6 +64315,47 @@ mod tests {
                 .title,
             "Language review"
         );
+    }
+
+    #[test]
+    fn legacy_scratch_view_recovers_text_as_unsaved_in_any_pane() {
+        for focus_scratch in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let project = directory.path().join("Project");
+            let app = WriterApp::create_project(&project, "Project").unwrap();
+            let mut state = AppState::new(app, default_bindings());
+            state
+                .split_focused_window(pane_layout::Orientation::Vertical)
+                .unwrap();
+            let panes = state.pane_layout.as_ref().unwrap().panes();
+            assert!(state.focus_manual_pane(panes[1]));
+            state
+                .dispatch_registered_command_id("buffer.new-scratch")
+                .unwrap();
+            state.insert_text_at_cursor("Recovered work").unwrap();
+            let buffer_id = state
+                .focused_registered_buffer_identity()
+                .unwrap()
+                .to_owned();
+            if !focus_scratch {
+                assert!(state.focus_manual_pane(panes[0]));
+            }
+            state.save_session().unwrap();
+            let mut session: serde_json::Value =
+                serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+            session.as_object_mut().unwrap().remove("buffer_recovery");
+            fs::write(state.session_path(), serde_json::to_vec(&session).unwrap()).unwrap();
+            drop(state);
+
+            let mut restored = AppState::new(
+                WriterApp::open_project(&project).unwrap(),
+                default_bindings(),
+            );
+            restored.restore_session().unwrap();
+            let buffer = restored.editor.get_buffer(&buffer_id).unwrap();
+            assert_eq!(buffer.join("\n"), "Recovered work");
+            assert!(buffer.dirty, "focus_scratch={focus_scratch}");
+        }
     }
 
     #[test]

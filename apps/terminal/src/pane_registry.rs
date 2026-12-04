@@ -382,6 +382,14 @@ impl DocumentBuffers {
         buffer.redo_stack.clear();
     }
 
+    pub(super) fn restore_legacy_scratch_buffer(&mut self, id: &str, text: &str) {
+        self.seed_loaded_buffer(id, text.split('\n').map(str::to_owned).collect());
+        self.documents
+            .get_mut(id)
+            .expect("restored scratch buffer must be registered")
+            .dirty = !text.is_empty();
+    }
+
     #[cfg(test)]
     pub(super) fn replace_active(&mut self, lines: Vec<String>) {
         let buffer = self
