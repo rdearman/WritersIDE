@@ -1894,6 +1894,47 @@ fn parse_session_snapshot(
     Ok(snapshot)
 }
 
+fn publish_session_checkpoint(
+    temporary: tempfile::NamedTempFile,
+    path: &Path,
+    previous: Option<&[u8]>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Read;
+    let unchanged = match (fs::File::open(path), previous) {
+        (Err(error), None) if error.kind() == io::ErrorKind::NotFound => true,
+        (Err(error), Some(_)) if error.kind() == io::ErrorKind::NotFound => false,
+        (Err(error), _) => return Err(error.into()),
+        (Ok(_), None) => false,
+        (Ok(mut file), Some(expected)) => {
+            let mut buffer = [0; 8192];
+            let mut matches = true;
+            for chunk in expected.chunks(buffer.len()) {
+                match file.read_exact(&mut buffer[..chunk.len()]) {
+                    Ok(()) if &buffer[..chunk.len()] == chunk => {}
+                    Ok(()) => {
+                        matches = false;
+                        break;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                        matches = false;
+                        break;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            matches && file.read(&mut buffer[..1])? == 0
+        }
+    };
+    if !unchanged {
+        return Err(
+            "The saved session changed outside WIDE; preserve it and resolve the conflict before checkpointing."
+                .into(),
+        );
+    }
+    temporary.persist(path)?;
+    Ok(())
+}
+
 #[derive(Clone, Debug)]
 enum TimelineItem {
     Scene(Box<story_storage::SceneRecord>),
@@ -10715,17 +10756,11 @@ impl AppState {
                 parse_session_snapshot(&path, self.app.get_project()?.id, previous)?;
             }
         }
-        let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        {
-            use std::io::Write;
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-        }
-        fs::rename(&temp, &path)?;
+        use std::io::Write;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        temporary.write_all(&bytes)?;
+        temporary.as_file().sync_all()?;
+        publish_session_checkpoint(temporary, &path, previous.as_deref())?;
         self.session_revision = Some(Some(story_storage::sha256_bytes(&bytes)));
         fs::File::open(parent)?.sync_all()?;
         Ok(())
@@ -64072,6 +64107,29 @@ mod tests {
             state.focused_registered_buffer_text().unwrap(),
             "Current work"
         );
+    }
+
+    #[test]
+    fn session_publication_preserves_changes_made_during_staging() {
+        for initially_present in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("session.json");
+            let original = initially_present.then_some(b"old session".as_slice());
+            if let Some(bytes) = original {
+                fs::write(&path, bytes).unwrap();
+            }
+            let mut temporary = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+            std::io::Write::write_all(&mut temporary, b"new session").unwrap();
+            let temporary_path = temporary.path().to_owned();
+            fs::write(&path, "external session").unwrap();
+
+            let error = publish_session_checkpoint(temporary, &path, original)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("changed outside WIDE"), "{error}");
+            assert_eq!(fs::read(&path).unwrap(), b"external session");
+            assert!(!temporary_path.exists());
+        }
     }
 
     #[test]

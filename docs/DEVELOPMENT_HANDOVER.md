@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `c287fed`.
+WIDE is **not Beta 1**. The previously pushed baseline is `69b31d5`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -25,9 +25,11 @@ Session checkpoints also validate an existing changed session before replacing
 it, preserving malformed or foreign recovery files and reporting failures even
 from focus-mode and split-ratio controls. After observing a session, a SHA-256
 revision check also blocks overwriting its external modification or deletion.
-Changes before observation and the check/write race are not protected; hashing
-large checkpoints may add latency. An unchanged, already validated previous
-session is not reparsed on each checkpoint.
+After staging and syncing a checkpoint, the previous file is rechecked before
+publication; failed staging files are cleaned up. Changes before observation
+and the remaining final check/rename race are not protected. Hashing and
+rechecking large checkpoints may add latency. An unchanged, already validated
+previous session is not reparsed on each checkpoint.
 For a foreign or malformed session, preserve and move the reported `.writers-ide/session.json`
 file before reopening; it may contain recoverable scratch text. Older sessions
 without an identity remain compatible but their provenance cannot be verified.
@@ -349,6 +351,8 @@ The session revision increment passed 24 session-filtered terminal units and
 strict terminal all-target Clippy, followed by 30 project-persistence and 18
 tutorial-filtered terminal units. Its validation optimization passed the 24
 session-filtered units and strict terminal all-target Clippy.
+The staged-publication recheck passed 25 session-filtered units and strict
+terminal all-target Clippy.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.
