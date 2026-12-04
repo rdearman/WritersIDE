@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `c2a9666`;
-this checkpoint corrects PTY harness navigation and input timing. Project Save
+WIDE is **not Beta 1**. The previously verified pushed baseline is `25c7c1c`;
+the current work is its isolated full regression. Project Save
 and Discard now refuse missing or externally modified managed reading
 sources, reporting the reference title; no file or explicit baseline is
 overwritten on those failures. Other unmanaged or untracked project assets do
@@ -208,7 +208,7 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed all 6 project-save storage tests, including modified and
+The preceding storage checkpoint passed all 6 project-save tests, including modified and
 missing reference sources after reopening, storage all-target Clippy with
 warnings denied, formatting and diff checks.
 The preceding checkpoint passed three previously failing PTY workflows: empty chapter
@@ -218,8 +218,10 @@ failures reproduced individually: hierarchical outline startup, the File menu
 in the clipboard journey, external-reference exit and scratch save rejection.
 Screen diagnostics showed a stale Navigate selection, an unhandled quit prompt,
 and partially entered scratch filename. All four passed after correcting the
-harness; two more author journeys are being rerun. A full regression on an exact
-committed revision remains outstanding.
+harness; the split-editor and production menu authoring journeys also passed.
+An isolated workspace regression of exactly `25c7c1c` is running; inspect
+`files/workspace-full-25c7c1c.log` in the session workspace for its result.
+Do not package until the regression and other release gates pass.
 The preceding checkpoint passed 21 session tests and the refocused cached-document
 regression, strict terminal Clippy, formatting and diff checks. An initial
 session failure exposed the legacy migration dependency; that path retained
