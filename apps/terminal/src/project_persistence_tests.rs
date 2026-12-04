@@ -88,6 +88,59 @@ fn quit_discard_dispatch_restores_baseline_after_recovery_and_cancel_preserves_w
 }
 
 #[test]
+fn assembly_draft_accepts_editor_input_undo_and_save_through_focused_pane() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original.")
+        .unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, scene, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let id = format!("assembly-draft:{}", draft.id);
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.cursor = (0, 3);
+    state
+        .split_focused_window(pane_layout::Orientation::Vertical)
+        .unwrap();
+    let panes = state.pane_layout.as_ref().unwrap().panes();
+    assert!(state.focus_manual_pane(panes[1]));
+    state.open_assembly_draft(draft.id).unwrap();
+    let original = state.editor.get_buffer(&id).unwrap().join("\n");
+    state.cursor =
+        editor_position_from_byte(&original, original.find("Original.").unwrap()).unwrap();
+
+    key(&mut state, KeyCode::Char('N'), KeyModifiers::SHIFT);
+    assert!(
+        state
+            .editor
+            .get_buffer(&id)
+            .unwrap()
+            .join("\n")
+            .contains("NOriginal.")
+    );
+    key(&mut state, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(state.editor.get_buffer(&id).unwrap().join("\n"), original);
+    key(&mut state, KeyCode::Char('y'), KeyModifiers::CONTROL);
+    state.dispatch_registered_command_id("buffer.save").unwrap();
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "NOriginal.");
+    assert_eq!(
+        state
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .unwrap()
+            .join("\n"),
+        "NOriginal."
+    );
+    assert!(state.focus_manual_pane(panes[0]));
+    assert_eq!(state.focused_scene_id(), Some(scene));
+    assert_eq!(state.cursor, (0, 3));
+}
+
+#[test]
 fn project_save_keeps_assembly_identity_and_discard_restores_all_loaded_project_buffers() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

@@ -7,6 +7,9 @@ only a matching visible row through the existing menu checks. It is not the
 complete approved menu implementation. The review-only Standard proposal
 remains inactive. View-menu reference and Return to Writing actions now use
 the focused pane's content instead of treating the first pane as privileged.
+Existing assembly draft buffers now receive ordinary editor input, undo and
+save through the focused pane; they remain separate snapshots, not the
+shared-buffer continuous editor required by #88.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.

@@ -2,10 +2,16 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `96bd478`;
-this checkpoint removes a positional assumption from View-menu reference and
-Return to Writing actions. Use `git log -1` for the checkpoint's actual commit.
-The Standard proposal is **not activated or approved**.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `1cd671d`;
+this checkpoint fixes editor input routing for existing assembly draft buffers.
+Use `git log -1` for the checkpoint's actual commit. The Standard proposal is
+**not activated or approved**.
+
+Assembly drafts were classified as read-only reference panes despite being
+editable document buffers. They now use the shared editable-buffer predicate;
+ordinary input, undo/redo and Buffer Save are covered by a production-handler
+regression. This fixes the existing snapshot workflow only, **not** #88's
+shared-buffer continuous editing requirement.
 
 Reference actions now use pane content rather than whether the focused pane
 is first in the registry. A regression switches the first pane to a reference
@@ -59,14 +65,15 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed its targeted pane-content regression, 5 View-menu tests,
-the existing focused-author-pane regression, terminal all-target Clippy with
-warnings denied, `cargo fmt --all -- --check` and `git diff --check`. The
-preceding bridge checkpoint also passed 5 keybinding-filtered and 58
-menu-filtered unit tests and keymap proposal validation. No full workspace
-suite, PTY bridge test or UAT package was run for these checkpoints. Bridge
-coverage is deliberately narrow; shortcuts, dialogues and semantic effects
-must be tested individually.
+This checkpoint passed 8 project-persistence and 10 assembly-filtered terminal
+unit tests, terminal all-target Clippy with warnings denied,
+`cargo fmt --all -- --check` and `git diff --check`. The preceding pane
+checkpoint passed its targeted content regression, 5 View-menu tests and the
+existing focused-author-pane regression. The bridge checkpoint also passed 5
+keybinding-filtered and 58 menu-filtered tests and keymap proposal validation.
+A full workspace regression was started on the preceding checkpoint and is
+not yet verified for this one. No PTY bridge test or new UAT package was run.
+Bridge coverage is narrow; individual routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in
 `docs/DEVELOPMENT_STATUS.md` and untracked `UAT/` and

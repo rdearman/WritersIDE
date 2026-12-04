@@ -15814,13 +15814,7 @@ impl AppState {
         self.workspace == Workspace::Editor
             && self
                 .pane_buffer_identity(self.focused_pane_id())
-                .is_some_and(|identity| {
-                    identity == "manuscript-editor"
-                        || identity.starts_with("scene:")
-                        || identity.starts_with("content-unit:")
-                        || identity.starts_with("scratch-buffer:")
-                        || identity.starts_with("challenge:")
-                })
+                .is_some_and(is_editable_buffer_key)
     }
     fn focused_external_text_pane(&self) -> Option<&PaneState> {
         (self.workspace == Workspace::Editor)
