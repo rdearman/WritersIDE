@@ -468,6 +468,27 @@ fn discard_requires_legacy_project_local_scratch_to_be_saved_elsewhere() {
 }
 
 #[test]
+fn discard_does_not_depend_on_an_absent_scratch_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state
+        .dispatch_registered_command_id("buffer.new-scratch")
+        .unwrap();
+    key(&mut state, KeyCode::Char('A'), KeyModifiers::NONE);
+    let id = state
+        .focused_registered_buffer_identity()
+        .unwrap()
+        .to_owned();
+    state.editor.get_buffer_mut(&id).unwrap().named_path =
+        Some(directory.path().join("missing/note.txt"));
+    state.app.create_character("Working character").unwrap();
+    state.discard_project_changes().unwrap();
+    assert_eq!(state.editor.get_buffer(&id).unwrap().join("\n"), "A");
+    assert!(state.editor.get_buffer(&id).unwrap().dirty);
+}
+
+#[test]
 fn new_project_and_import_use_the_same_save_discard_cancel_gate() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

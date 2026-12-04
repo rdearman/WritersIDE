@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `4dc9cad`;
-this checkpoint protects named scratch files from project-local destinations.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `555e9d3`;
+this checkpoint permits Discard when a named scratch directory no longer exists.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -15,7 +15,7 @@ first. This conservative restriction includes otherwise unmanaged project
 subdirectories because temporary-project cleanup may remove the entire tree.
 Already-closed legacy scratch files are not tracked by this guard; protect
 them manually before discarding or removing a temporary project. A missing
-parent directory for a loaded named scratch also blocks Discard until resolved.
+scratch parent no longer blocks Discard; other directory inspection errors do.
 
 Pane resizing now reports its limit instead of claiming a divider moved.
 For valid saved ratios beyond the normal resize range, an outward resize no
@@ -96,7 +96,7 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 10 project-persistence tests, terminal
+This checkpoint passed 11 project-persistence tests, terminal
 all-target Clippy with warnings denied, `cargo fmt --all -- --check` and
 `git diff --check`. An initially misplaced test was caught by strict Clippy,
 then moved and executed successfully. The preceding checkpoint passed 14

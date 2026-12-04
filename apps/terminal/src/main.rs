@@ -21414,7 +21414,12 @@ impl AppState {
                     let parent = path
                         .parent()
                         .ok_or("scratch buffer has no parent directory")?;
-                    if parent.canonicalize()?.starts_with(&project_root) {
+                    let parent = match parent.canonicalize() {
+                        Ok(parent) => parent,
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                        Err(error) => return Err(error.into()),
+                    };
+                    if parent.starts_with(&project_root) {
                         return Err("A scratch buffer is saved inside this project; use Save Buffer As to save it outside the project before discarding".into());
                     }
                 }
