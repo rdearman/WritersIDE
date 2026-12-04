@@ -31335,13 +31335,24 @@ impl AppState {
             if self.pane_states.panes.len() <= 1 {
                 return Err("open a reference pane before swapping window sides".into());
             }
-            self.reference_swapped = !self.reference_swapped;
-            self.message = if self.reference_swapped {
-                "Editor and reference panes swapped"
-            } else {
-                "Editor and reference panes restored"
+            if self.restore_pane_layout.is_some() {
+                return Err("restore the pane layout before swapping sides".into());
             }
-            .into();
+            self.ensure_manual_pane_layout()?;
+            let layout = self
+                .pane_layout
+                .as_mut()
+                .ok_or("the workspace has no pane layout")?;
+            let panes = layout.panes();
+            if panes.len() != 2 {
+                return Err(
+                    "swap sides currently requires two panes; use Move Earlier or Move Later"
+                        .into(),
+                );
+            }
+            layout.swap_positions(panes[0], panes[1])?;
+            self.reference_swapped = !self.reference_swapped;
+            self.message = "Pane sides swapped".into();
             self.save_session()?;
         } else if cmd == "window-maximize" {
             if self.restore_pane_layout.is_some() || self.editor_focus_mode {
@@ -67754,6 +67765,56 @@ mod tests {
         assert_eq!(reopened.pane_states.focused_id, 2);
         assert!(reopened.focus_manual_pane(1));
         assert_eq!(reopened.pane_states.focused_id, 1);
+    }
+
+    #[test]
+    fn swap_sides_changes_two_pane_geometry_and_restores_it_from_session() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let panes = state.pane_layout.as_ref().unwrap().panes();
+        assert!(state.focus_manual_pane(panes[1]));
+        let focused = state.focused_pane_id();
+        let source = state.focused_registered_pane().unwrap().source_key.clone();
+        state.execute_legacy_palette_command("window-swap").unwrap();
+        assert_eq!(
+            state.pane_layout.as_ref().unwrap().panes(),
+            [panes[1], panes[0]]
+        );
+        assert_eq!(state.focused_pane_id(), focused);
+        assert_eq!(state.focused_registered_pane().unwrap().source_key, source);
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(
+            reopened.pane_layout.as_ref().unwrap().panes(),
+            [panes[1], panes[0]]
+        );
+        assert_eq!(reopened.focused_pane_id(), focused);
+        assert_eq!(
+            reopened.focused_registered_pane().unwrap().source_key,
+            source
+        );
+
+        reopened
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        let before = reopened.pane_layout.clone();
+        let error = reopened
+            .execute_legacy_palette_command("window-swap")
+            .unwrap_err();
+        assert!(error.to_string().contains("requires two panes"));
+        assert_eq!(reopened.pane_layout, before);
     }
 
     #[test]

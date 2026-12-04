@@ -10,6 +10,9 @@ the focused pane's content instead of treating the first pane as privileged.
 Existing assembly draft buffers now receive ordinary editor input, undo and
 save through the focused pane; they remain separate snapshots, not the
 shared-buffer continuous editor required by #88.
+The existing Swap Sides action now changes and persists two-pane geometry,
+rather than only updating an unused flag. For more than two panes it reports
+that limitation; the approved general swap-selection dialogue remains open.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.

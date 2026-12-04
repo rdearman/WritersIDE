@@ -2,10 +2,16 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `1cd671d`;
-this checkpoint fixes editor input routing for existing assembly draft buffers.
-Use `git log -1` for the checkpoint's actual commit. The Standard proposal is
-**not activated or approved**.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `f6717e6`;
+this checkpoint fixes the existing two-pane Swap Sides action. Use `git log -1`
+for the checkpoint's actual commit. The Standard proposal is **not activated or
+approved**.
+
+Swap Sides previously only changed a persisted flag and did not modify the
+rendered layout. It now swaps the actual two-pane geometry while retaining
+focus, buffer identity and pane numbering, and persists the resulting split.
+With more than two panes or a maximized layout it reports the limitation;
+the approved general swap-selection dialogue remains unimplemented.
 
 Assembly drafts were classified as read-only reference panes despite being
 editable document buffers. They now use the shared editable-buffer predicate;
@@ -65,15 +71,15 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 8 project-persistence and 10 assembly-filtered terminal
-unit tests, terminal all-target Clippy with warnings denied,
-`cargo fmt --all -- --check` and `git diff --check`. The preceding pane
-checkpoint passed its targeted content regression, 5 View-menu tests and the
-existing focused-author-pane regression. The bridge checkpoint also passed 5
-keybinding-filtered and 58 menu-filtered tests and keymap proposal validation.
-A full workspace regression was started on the preceding checkpoint and is
-not yet verified for this one. No PTY bridge test or new UAT package was run.
-Bridge coverage is narrow; individual routes and effects still need testing.
+This checkpoint passed 13 pane-layout tests, 2 swap-filtered tests and the
+existing reference/session-restoration test, terminal all-target Clippy with
+warnings denied, `cargo fmt --all -- --check` and `git diff --check`. The
+preceding assembly checkpoint passed 8 project-persistence and 10
+assembly-filtered unit tests. Earlier checkpoints passed pane-content,
+View-menu and keybinding regressions and keymap proposal validation.
+A full workspace regression was started on an earlier checkpoint and is
+not yet verified for this one. No PTY swap/bridge test or new UAT package was
+run. Individual keyboard routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in
 `docs/DEVELOPMENT_STATUS.md` and untracked `UAT/` and
