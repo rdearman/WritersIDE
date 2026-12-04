@@ -3,8 +3,9 @@
 ## Current checkpoint
 
 Project switch and close now reject dirty assembly buffers at their low-level
-boundaries, preventing unsaved drafts from being discarded by a direct
-transition (#38/#46/#88).
+boundaries, preventing a direct transition with uncommitted draft edits
+(#38/#46/#88). Session snapshots already include loaded assembly buffers as
+transient recovery; that is distinct from committing their scene edits.
 
 Save As now preflights and checkpoints dirty assembly drafts before copying
 and switching projects. Cancelling does not advance the source explicit

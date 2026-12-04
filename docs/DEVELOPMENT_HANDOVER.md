@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `0564548`.
+WIDE is **not Beta 1**. The previously pushed baseline is `499d816`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -44,10 +44,12 @@ reconstruction is not implemented.
 Quit-after-save failure now warns that some working changes may already be
 written instead of incorrectly promising the manuscript was untouched.
 Save As now preflights and checkpoints dirty assembly drafts as well as
-scene/prose buffers before copying, preventing the project switch from losing
-assembly edits. Cancelling leaves the source's explicit baseline unchanged.
-Low-level project switch and close paths now reject dirty assembly buffers,
-which session snapshots do not serialize, as well as dirty scene/prose.
+scene/prose buffers before copying, so assembly edits are included in the
+copy's explicit Save. Cancelling leaves the source's explicit baseline
+unchanged. Session snapshots already include loaded assembly buffers as
+transient recovery; that is not equivalent to committing their scene edits.
+Low-level project switch and close paths now reject dirty assembly buffers as
+well as dirty scene/prose.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
