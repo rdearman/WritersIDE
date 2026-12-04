@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `63835b3`.
+WIDE is **not Beta 1**. The latest pushed baseline is `59d47b3`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -25,6 +25,11 @@ sources, reporting the reference title; no file or explicit baseline is
 overwritten on those failures. Other unmanaged or untracked project assets do
 not yet have equivalent external-change detection, and the check does not
 eliminate concurrent modification races.
+Explicit project Save now checks manuscript and reference integrity and dirty
+scene/prose buffer revisions before flushing any dirty document. Detectable
+pre-existing conflicts leave the buffers and baseline intact; errors after
+preflight can still produce partial working-state saves, and checks race with
+external writers. Independent Save All still saves non-conflicting documents.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
 leave `[SAVED]` displayed and bypass the normal quit/close confirmation; design
@@ -236,8 +241,16 @@ The corrected scene-cards PTY journey, the independent split-Outline journey,
 and live counts/paste/save/restart PTY journey passed individually. The
 pane-local outline helper now allows more time for each navigation redraw.
 The full regression has not yet been rerun on this committed harness and the
-subsequent session changes; run it from an isolated checkout before packaging.
+subsequent session changes to completion. An isolated full regression of
+`59d47b3` is running; inspect
+`files/workspace-full-59d47b3.log` in this session's state directory for the
+result. Do not treat it as verification of later uncommitted work.
 No new UAT package or human acceptance is claimed.
+
+This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
+8 project-save tests (including one PTY workflow), 4 close-project tests,
+the independent Save All conflict test, strict affected-crate all-target
+Clippy, formatting and diff checks. No change makes multi-buffer saves atomic.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

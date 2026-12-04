@@ -51,11 +51,16 @@ impl ProjectStore {
         Ok(())
     }
 
+    pub fn validate_project_save_preconditions(&self) -> Result<()> {
+        self.validate()?;
+        self.validate_reading_sources()?;
+        Ok(())
+    }
+
     /// Canonical records/files are the working state; this immutable generation
     /// is advanced only by explicit Save, never by recovery checkpoints.
     pub fn save_project_state(&mut self) -> Result<()> {
-        self.validate()?;
-        self.validate_reading_sources()?;
+        self.validate_project_save_preconditions()?;
         let config_revision = self.explicit_config_revision()?;
         let prior = self.explicit_manifest()?;
         let previous = prior.as_ref().map(|manifest| manifest.generation);

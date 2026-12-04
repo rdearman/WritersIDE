@@ -141,6 +141,111 @@ fn project_save_dispatch_commits_hidden_documents_and_metadata_not_scratch() {
 }
 
 #[test]
+fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
+    for conflict in ["manuscript", "reference", "revision"] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let source = directory.path().join("reference.txt");
+        fs::write(&source, "Imported reference").unwrap();
+        let document = story_reading::import_reference(&source).unwrap();
+        let mut app = WriterApp::create_project(&root, "Project").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let reading = app.import_reading_document(&document, "reference").unwrap();
+        let reference = root.join(app.get_reading_document(reading).unwrap().relative_path);
+        let mut state = AppState::new(app, default_bindings());
+        state.save_project().unwrap();
+        let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+        state.open_scene(first).unwrap();
+        state.insert_text_at_cursor("Unsaved work").unwrap();
+        state.open_scene(second).unwrap();
+        state.insert_text_at_cursor("More work").unwrap();
+        let external = if conflict == "reference" {
+            reference
+        } else {
+            root.join("manuscript").join(format!("{second}.md"))
+        };
+        if conflict == "revision" {
+            let (_, hash) = state.app.load_scene_text(second).unwrap();
+            state
+                .app
+                .save_scene_text(second, Some(&hash), "External revision")
+                .unwrap();
+        } else {
+            fs::write(&external, "External revision").unwrap();
+        }
+
+        assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert!(state.project_persistence_failed);
+        assert!(
+            state.message.contains("mismatch")
+                || state.message.contains("modified externally")
+                || state.message.contains("newer saved version"),
+            "{conflict}: {}",
+            state.message
+        );
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "");
+        let buffer = state.editor.get_buffer(&format!("scene:{first}")).unwrap();
+        assert!(buffer.dirty);
+        assert_eq!(buffer.join("\n"), "Unsaved work");
+        let buffer = state.editor.get_buffer(&format!("scene:{second}")).unwrap();
+        assert!(buffer.dirty);
+        assert_eq!(buffer.join("\n"), "More work");
+        assert_eq!(fs::read_to_string(external).unwrap(), "External revision");
+        assert_eq!(
+            fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+            baseline
+        );
+    }
+}
+
+#[test]
+fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let unit = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Scene work").unwrap();
+    state.open_content_unit(unit).unwrap();
+    state.insert_text_at_cursor("Prose work").unwrap();
+    let (_, hash) = state.app.load_content_unit_text(unit).unwrap();
+    state
+        .app
+        .save_content_unit_text(unit, Some(&hash), "Newer prose")
+        .unwrap();
+
+    let error = state.save_project().unwrap_err().to_string();
+    assert!(error.contains("Prose") && error.contains("newer saved version"));
+    assert!(state.project_persistence_failed);
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+    assert_eq!(
+        state.app.load_content_unit_text(unit).unwrap().0,
+        "Newer prose"
+    );
+    for (id, text) in [
+        (format!("scene:{scene}"), "Scene work"),
+        (format!("content-unit:{unit}"), "Prose work"),
+    ] {
+        let buffer = state.editor.get_buffer(&id).unwrap();
+        assert!(buffer.dirty);
+        assert_eq!(buffer.join("\n"), text);
+    }
+}
+
+#[test]
 fn quit_discard_dispatch_restores_baseline_after_recovery_and_cancel_preserves_work() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

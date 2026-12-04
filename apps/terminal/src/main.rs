@@ -21548,8 +21548,40 @@ impl AppState {
             || (self.temporary_project && self.scratch_guard.is_none())
     }
 
+    fn validate_dirty_manuscript_revisions(&self) -> Result<(), Box<dyn std::error::Error>> {
+        for id in self.editor.dirty_buffer_ids() {
+            let (title, current_hash) =
+                if let Some(identity) = id.strip_prefix("scene:") {
+                    let record = self
+                        .app
+                        .get_scene(SceneId(uuid::Uuid::parse_str(identity)?))?;
+                    (record.scene.title, record.content_hash)
+                } else if let Some(identity) = id.strip_prefix("content-unit:") {
+                    let record = self.app.get_content_unit(story_core::ContentUnitId(
+                        uuid::Uuid::parse_str(identity)?,
+                    ))?;
+                    (record.title, record.content_hash)
+                } else {
+                    continue;
+                };
+            let buffer = self
+                .editor
+                .get_buffer(&id)
+                .ok_or("dirty manuscript buffer is not loaded")?;
+            if buffer.saved_hash != current_hash {
+                return Err(io::Error::other(format!(
+                    "Cannot save project: '{title}' has a newer saved version. Resolve the document conflict before saving."
+                ))
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     fn save_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let result = diagnostics::observe("save-project", || {
+            self.app.validate_project_save_preconditions()?;
+            self.validate_dirty_manuscript_revisions()?;
             self.save_all_dirty_buffers()?;
             for id in self
                 .editor

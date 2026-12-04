@@ -1714,6 +1714,9 @@ impl WriterApp {
     pub fn save_project_state(&mut self) -> Result<()> {
         Ok(self.store.save_project_state()?)
     }
+    pub fn validate_project_save_preconditions(&self) -> Result<()> {
+        Ok(self.store.validate_project_save_preconditions()?)
+    }
     pub fn project_has_unsaved_changes(&self) -> Result<bool> {
         Ok(self.store.project_has_unsaved_changes()?)
     }

@@ -2,6 +2,13 @@
 
 ## Current checkpoint
 
+Explicit project Save preflights manuscript and managed-reference integrity
+and dirty scene/prose buffer revisions before flushing dirty documents. The
+production Save-key regression preserves both buffers and the baseline on
+pre-existing conflicts. Partial saves after preflight and concurrent external
+writes remain possible; Save All retains its independent-document behaviour
+(#38/#70).
+
 The `10a8125` isolated full regression completed with 118 PTY passes, one
 failure and one ignored. The failed scene-cards journey passed individually
 after correcting the harness to navigate upward from a lower selected row
