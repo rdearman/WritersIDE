@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `dd279ef`;
-this checkpoint reconciles the newly approved menu and metadata scope.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `86a42aa`;
+this checkpoint begins production Analysis menu integration.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -36,6 +36,14 @@ The configured menu bridge no longer falls back to the production menu's
 unrelated mnemonic after the normal sequence timeout. The bridge retains its
 opener only while the matching menu remains open; other configured sequences
 retain their timeout. An automated regression covers delayed shifted input.
+
+The permanent Analysis menu now contains the existing Writing Progress
+dashboard, preserving its `writing.stats` command ID. The menu is reachable
+through normal menu navigation and configurable as `menu.analysis`; the
+proposed Alt+Y binding is **not activated**. The menu bar omits shortcut labels
+when necessary to fit category names, then falls back to a compact prompt at
+smaller widths. Dashboard accuracy with live unsaved buffers and the remaining
+approved reports are not established.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -76,12 +84,12 @@ reporting and character timelines. #68 expands metadata applicability, types,
 relationships, schemas and progressive-disclosure UX; Tools F/H are approved.
 These supersede the older Writing Statistics/Analysis menu locations. The
 menu specification, proposal and generated reference now include the amended
-rows: 224 specified, 98 candidate mappings, and working coverage unknown.
-Analysis and metadata menu commands remain missing or partial; no Alt+Y
+rows: 224 specified, 99 candidate mappings, and working coverage unknown.
+Most Analysis and metadata menu commands remain missing or partial; no Alt+Y
 default is activated. Implement and test functionality, not placeholder rows.
-Next incremental task: add the real existing Writing Progress dashboard to a
-permanent Analysis menu without enabling the review-only keymap; preserve
-the registry ID and make the menu bar usable at narrow terminal widths.
+Next incremental task: verify dashboard data against live shared buffers and
+implement real approved reports and drill-down, rather than relabelling the
+existing Analytics workspace as complete.
 Static Alt+Y inspection found no literal assignment in terminal source or
 proposal, but configured global/context bindings can claim it, and modal and
 terminal-protocol delivery still require testing. This is not a collision or
@@ -118,8 +126,14 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint regenerated the unmapped annotations, reference and registry
-inventory and passed 2 keymap proposal tests using an isolated target directory.
+This checkpoint passed 58 menu-filtered tests, the Analysis dashboard and
+80-column layout tests, 2 proposal tests, terminal all-target Clippy with
+warnings denied, formatting and diff checks. It regenerated the unmapped
+annotations, reference and registry inventory using an isolated target.
+The first menu run exposed loss of visible roots at 80 columns; the layout
+was corrected and the affected test passed. The full workspace regression
+for earlier integration revision `6b71885` is still running; newer production
+changes have not had a full regression or PTY acceptance.
 The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed
 the previously failing focus test and 5 shared-document tests, and terminal

@@ -16,7 +16,7 @@ const MENUS: [(&str, &str, &str); 15] = [
     ("View", "Alt+V", "menu.view"),
     ("Buffer", "Alt+B", "menu.buffer"),
     ("Review", "Alt+R", "menu.review"),
-    ("Analysis", "Alt+Y", ""),
+    ("Analysis", "Alt+Y", "menu.analysis"),
     ("Publish", "Alt+P", "menu.publish"),
     ("Tools", "Alt+T", "menu.tools"),
     ("Help", "Alt+H", "menu.help"),

@@ -14,8 +14,8 @@
 # (#100) and multiple subject indexes (#101) are deferred to v1.1.
 # Approved but not natively expressible/registered (see the generated reference):
 # Alt+A opens the contextual Table menu; its fourteen rows require table commands.
-# Alt+Y opens the permanent Analysis menu; its production opener and report
-# routes remain unregistered and are not activated by this review proposal.
+# The Analysis opener and Writing Progress are registered; other reports
+# remain incomplete. Alt+Y is a review-only proposal, not an active default.
 # Alt+C then U/L/T/S/I converts case; S/I have no registered commands. Existing
 # U/L/T support selection or word-at-caret and advance, but document-language
 # handling and complete semantic editing still need implementation and testing.
@@ -50,6 +50,7 @@ profile = "standard"
 "Alt+T" = "menu.tools"
 "Alt+U" = "menu.scene"
 "Alt+V" = "menu.view"
+"Alt+Y" = "menu.analysis"
 "Alt+Left" = "search.return-position"
 "Alt+Right" = "search.next-position"
 "Ctrl+/" = "menu.main"
@@ -88,6 +89,7 @@ profile = "standard"
 "Ctrl+R" = "document.rename-heading"
 
 [contexts.menu]
+"Alt+Y, g" = "writing.stats"
 "Alt+F, n" = "file.new-project"
 "Alt+F, o" = "file.open-project"
 "Alt+F, r" = "file.recent-projects"
@@ -268,7 +270,6 @@ profile = "standard"
 # Alt+Y, l — Analysis: Locations…
 # Alt+Y, f — Analysis: Conflict Analysis… / Figures and Objects…
 # Alt+Y, w — Analysis: Word Budgets…
-# Alt+Y, g — Analysis: Writing Progress…
 # Alt+Y, i — Analysis: Continuity and Issues… / Consistency and Issues…
 # Alt+Y, a — Analysis: Linguistic Analysis…
 # Alt+Y, b — Analysis: Report Builder…

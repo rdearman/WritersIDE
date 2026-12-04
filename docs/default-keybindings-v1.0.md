@@ -15,19 +15,19 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **417 IDs**, **414 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **418 IDs**, **415 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
 | Visible menu rows with specified mnemonic | 224/224 (100%) of 224 rows in the current approved-row table have a target sequence. This is specification coverage, not working accessibility. |
-| Visible rows with candidate native mapping | 98/224 (43.8%); some candidates are partial and the limited menu bridge requires production verification. |
+| Visible rows with candidate native mapping | 99/224 (44.2%); some candidates are partial and the limited menu bridge requires production verification. |
 | Visible rows with verified working keyboard routes | Unknown; every contextual route and effect still needs production verification. |
 | Distinct author-facing commands with usable default shortcuts | Unknown; the author-facing denominator, runtime precedence and effects are not fully verified. The minimum remains 80%; generic palette access does not count. |
 | Author-facing commands custom-bindable | Unknown; the 100% target remains open pending dispatcher, contexts, implicit operations and argument-dialogue audit. |
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 102/414 (24.6%)** distinct registry actions have a proposed route, of which **45/414 (10.9%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/415 (25.1%)** distinct registry actions have a proposed route, of which **46/415 (11.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -51,7 +51,7 @@ Unspecified bindings inherit Standard, then user overrides, then project overrid
 | View | `Alt+V` | `menu.view` |
 | Buffer | `Alt+B` | `menu.buffer` |
 | Review | `Alt+R` | `menu.review` |
-| Analysis | `Alt+Y` (target only) | **Requires registration** |
+| Analysis | `Alt+Y` | `menu.analysis` |
 | Publish | `Alt+P` | `menu.publish` |
 | Tools | `Alt+T` | `menu.tools` |
 | Help | `Alt+H` | `menu.help` |
@@ -184,7 +184,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Analysis | `L` | Locations… |  | **Unmapped** |
 | Analysis | `F` | Conflict Analysis… / Figures and Objects… |  | **Unmapped** |
 | Analysis | `W` | Word Budgets… |  | **Unmapped** |
-| Analysis | `G` | Writing Progress… |  | **Unmapped** |
+| Analysis | `G` | Writing Progress… |  | `writing.stats` |
 | Analysis | `I` | Continuity and Issues… / Consistency and Issues… |  | **Unmapped** |
 | Analysis | `A` | Linguistic Analysis… |  | **Unmapped** |
 | Analysis | `B` | Report Builder… |  | **Unmapped** |
@@ -309,6 +309,7 @@ The single-letter menu mnemonics are approved in [the consolidated design](menu-
 - Menu bridge candidate: `Alt+T` → `menu.tools` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
 - Menu bridge candidate: `Alt+U` → `menu.scene` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
 - Menu bridge candidate: `Alt+V` → `menu.view` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+Y` → `menu.analysis` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
 - Proposed global `Ctrl+W` → `window.close-buffer` supersedes inherited `Ctrl+W` → `file.close-project`; approval required.
 
 Further baseline conflicts/constraints: F3 names both Cards and Find Next in the registry (workspace/context precedence matters). Ctrl+Tab is reserved and has historical Reference/pane-navigation conflicts; no new assignment is proposed. Ctrl+W conventionally closes a buffer here, replacing its inherited Close Project role only after approval. Broad navigation bindings must be limited to a valid Outline/Cards selection; editor formatting and editing commands must not intercept reference/review/form input. The native validator does not independently resolve these semantic restrictions.
@@ -752,6 +753,21 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Update Event Dependency | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `analysis.event-dependency-update` — Edit the note on a saved event assertion |
 | Update Location Conflict Rule | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `analysis.location-rule-update` — Enable, disable or rename a location incompatibility |
 
+### Analysis
+
+
+#### global
+
+| Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
+|---|---|---|---|
+| Open Analysis Menu | `Alt+Y` (global) |  | `menu.analysis` — Open this top-level menu directly |
+
+#### menu
+
+| Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
+|---|---|---|---|
+| Writing Progress | `Alt+Y, g` (menu) | `F9` | `writing.stats` — View manuscript, chapter, scene, session, and target progress |
+
 ### Publish
 
 
@@ -892,7 +908,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Show Story Bible Profile | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `story-profile-show` — Inspect typed values for a story entity |
 | Start Writing Challenge | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `challenge.start` — Start a timed word target; opt-in Kamikaze mode reacts to inactivity |
 | Unicode Input Policy… | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.unicode-policy` — Choose how this project handles unusual characters pasted into manuscript text |
-| Writing Statistics | **UNBOUND — no explicit proposal; author allocation needed** | `F9` | `writing.stats` — View manuscript, chapter, scene, session, and target progress |
 
 ### Help
 

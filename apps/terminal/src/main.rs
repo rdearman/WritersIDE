@@ -1336,11 +1336,11 @@ struct SceneOpenPicker {
     selected: usize,
 }
 
-const MENU_CATEGORIES: [&str; 13] = [
+const MENU_CATEGORIES: [&str; 14] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
-    "Outline", "Research", "Buffer",
+    "Outline", "Research", "Buffer", "Analysis",
 ];
-const MENU_CATEGORY_COMMAND_IDS: [&str; 13] = [
+const MENU_CATEGORY_COMMAND_IDS: [&str; 14] = [
     "menu.file",
     "menu.edit",
     "menu.insert",
@@ -1354,8 +1354,9 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 13] = [
     "menu.scene",
     "menu.research",
     "menu.buffer",
+    "menu.analysis",
 ];
-const MENU_COMMON_COMMANDS: [&[&str]; 13] = [
+const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
     &[
         "file.new-project",
         "file.open-project",
@@ -1487,7 +1488,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 13] = [
         "edit.text-expansion-user",
         "edit.snippet-list",
         "scratchpad.create",
-        "writing.stats",
     ],
     &["help.resume-tutorial", "help.context", "help.search"],
     &[
@@ -1550,6 +1550,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 13] = [
         "window.close-buffer",
         "window.close-buffer-and-pane",
     ],
+    &["writing.stats"],
 ];
 
 const FORMAT_MENU_INDEX: usize = 3;
@@ -1585,6 +1586,17 @@ fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
         .unwrap()
         + 1;
     visible.insert(after_view, buffer);
+    let analysis = MENU_CATEGORIES
+        .iter()
+        .position(|category| *category == "Analysis")
+        .unwrap();
+    visible.retain(|index| *index != analysis);
+    let after_review = visible
+        .iter()
+        .position(|index| MENU_CATEGORIES[*index] == "Review")
+        .unwrap()
+        + 1;
+    visible.insert(after_review, analysis);
     visible
 }
 
@@ -2482,6 +2494,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "Research" => "Open Research Menu",
                     "View" => "Open View Menu",
                     "Buffer" => "Open Buffer Menu",
+                    "Analysis" => "Open Analysis Menu",
                     _ => "Open Menu",
                 },
                 description: "Open this top-level menu directly",
@@ -2491,6 +2504,8 @@ fn command_registry() -> Vec<CommandSpec> {
                     Some('o')
                 } else if index == RESEARCH_MENU_INDEX {
                     Some('s')
+                } else if *category == "Analysis" {
+                    Some('y')
                 } else {
                     category.chars().next()
                 },
@@ -5509,11 +5524,11 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         CommandSpec {
             id: "writing.stats",
-            label: "Writing Statistics",
+            label: "Writing Progress",
             description: "View manuscript, chapter, scene, session, and target progress",
-            category: "Tools",
+            category: "Analysis",
             default_shortcuts: &[],
-            mnemonic: None,
+            mnemonic: Some('g'),
             palette_aliases: &["writing progress", "word counts", "statistics"],
             palette_prefix: None,
             takes_arguments: false,
@@ -6327,7 +6342,9 @@ fn subsequence_matches(
 
 fn menu_category(spec: &CommandSpec) -> &'static str {
     let id = spec.id;
-    if id.starts_with("buffer.")
+    if spec.category == "Analysis" {
+        "Analysis"
+    } else if id.starts_with("buffer.")
         || matches!(
             id,
             "window.switch-buffer"
@@ -36959,25 +36976,26 @@ fn format_search_result_row(title: &str, text: &str, byte_offset: usize) -> Stri
 }
 
 fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
-    if width < 60 {
-        let menu_key = display_shortcut_label(effective_shortcut_label(s, "menu.main", "F10"));
+    let Some(show_shortcuts) = menu_bar_show_shortcuts(s, width) else {
+        let shortcuts = effective_shortcut_label(s, "menu.main", "F10");
+        let menu_key = shortcuts.split(" or ").next().unwrap_or("F10");
         let selected = s.menu.map(|menu| MENU_CATEGORIES[menu.top]);
         let status = selected.map_or_else(
             || format!("{menu_key} Menu · ? Help"),
-            |category| format!("{menu_key} {category} · arrows/Enter · Esc"),
+            |category| format!("{category} · ←/→ menus · Esc"),
         );
         return Line::from(Span::styled(
             status,
             Style::default().add_modifier(Modifier::BOLD),
         ));
-    }
+    };
 
     let active = s.menu.map(|menu| menu.top);
     let mut spans = vec![Span::raw(" ")];
     for (position, index) in visible_menu_category_indices(s).into_iter().enumerate() {
         let category = MENU_CATEGORIES[index];
         if position > 0 {
-            spans.push(Span::raw("  "));
+            spans.push(Span::raw(if show_shortcuts { "  " } else { " " }));
         }
         let style = if active == Some(index) {
             Style::default()
@@ -36987,7 +37005,11 @@ fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
         } else {
             Style::default().add_modifier(Modifier::BOLD)
         };
-        let shortcuts = effective_shortcut_label(s, MENU_CATEGORY_COMMAND_IDS[index], "");
+        let shortcuts = if show_shortcuts {
+            effective_shortcut_label(s, MENU_CATEGORY_COMMAND_IDS[index], "")
+        } else {
+            String::new()
+        };
         let label = if shortcuts.is_empty() {
             category.to_owned()
         } else {
@@ -36998,19 +37020,51 @@ fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
     Line::from(spans)
 }
 
-fn menu_category_x(state: &AppState, category_index: usize) -> u16 {
+fn menu_bar_show_shortcuts(state: &AppState, width: usize) -> Option<bool> {
+    let visible = visible_menu_category_indices(state);
+    let names = visible
+        .iter()
+        .map(|index| UnicodeWidthStr::width(MENU_CATEGORIES[*index]))
+        .sum::<usize>();
+    if names + visible.len() > width {
+        return None;
+    }
+    let shortcuts = visible
+        .iter()
+        .map(|index| {
+            let shortcut = effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[*index], "");
+            if shortcut.is_empty() {
+                0
+            } else {
+                1 + UnicodeWidthStr::width(shortcut.as_str())
+            }
+        })
+        .sum::<usize>();
+    if 1 + names + shortcuts + visible.len().saturating_sub(1) * 2 <= width {
+        Some(true)
+    } else {
+        Some(false)
+    }
+}
+
+fn menu_category_x(state: &AppState, category_index: usize, width: usize) -> u16 {
+    let show_shortcuts = menu_bar_show_shortcuts(state, width).unwrap_or(false);
     let preceding = visible_menu_category_indices(state)
         .into_iter()
         .take_while(|index| *index != category_index)
         .map(|index| {
             let category = MENU_CATEGORIES[index];
-            let shortcut = effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[index], "");
+            let shortcut = if show_shortcuts {
+                effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[index], "")
+            } else {
+                String::new()
+            };
             let label = if shortcut.is_empty() {
                 category.to_owned()
             } else {
                 format!("{category} {shortcut}")
             };
-            UnicodeWidthStr::width(label.as_str()) + 2
+            UnicodeWidthStr::width(label.as_str()) + if show_shortcuts { 2 } else { 1 }
         })
         .sum::<usize>();
     // The menu bar starts with one leading cell; each root is separated by two.
@@ -37028,11 +37082,11 @@ fn menu_dropdown_rect(area: Rect, state: &AppState, menu: MenuState, entry_count
         // of the workspace. Ratatui scrolls the selected item into view when
         // a category has more entries than this viewport.
         .min(entry_count.min(12).saturating_add(4).max(5) as u16);
-    let x = if area.width < 60 {
+    let x = if menu_bar_show_shortcuts(state, area.width as usize).is_none() {
         area.x
     } else {
         area.x
-            .saturating_add(menu_category_x(state, menu.top))
+            .saturating_add(menu_category_x(state, menu.top, area.width as usize))
             .min(area.x.saturating_add(area.width.saturating_sub(width)))
     };
     Rect {
@@ -52399,7 +52453,7 @@ mod tests {
             outline_menus.contains(&6),
             "Publish remains available from the hierarchical outline"
         );
-        let bar = menu_bar_line(&state, 80)
+        let bar = menu_bar_line(&state, 160)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -75259,7 +75313,7 @@ mod tests {
             MENU_CATEGORIES,
             [
                 "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish",
-                "Tools", "Help", "Outline", "Research", "Buffer",
+                "Tools", "Help", "Outline", "Research", "Buffer", "Analysis",
             ]
         );
         for category in MENU_CATEGORIES {
@@ -75578,15 +75632,15 @@ mod tests {
             top: 4,
             selected: 0,
         };
-        let bar = menu_bar_line(&state, 80);
+        let bar = menu_bar_line(&state, 160);
         let expected_x = bar.spans[1..(1 + menu.top * 2)]
             .iter()
             .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
             .sum::<usize>()
             + 1;
-        assert_eq!(menu_category_x(&state, menu.top) as usize, expected_x);
+        assert_eq!(menu_category_x(&state, menu.top, 160) as usize, expected_x);
 
-        let wide = menu_dropdown_rect(Rect::new(0, 0, 80, 24), &state, menu, 30);
+        let wide = menu_dropdown_rect(Rect::new(0, 0, 160, 24), &state, menu, 30);
         assert_eq!(wide.x as usize, expected_x);
         assert_eq!(wide.y, 1);
         assert_eq!(wide.width, 48);
@@ -75607,7 +75661,7 @@ mod tests {
             KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
             "menu.file".into(),
         )];
-        let remapped_x = menu_category_x(&state, menu.top);
+        let remapped_x = menu_category_x(&state, menu.top, 160);
         assert!(remapped_x > wide.x);
     }
 
@@ -75937,7 +75991,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
-        let wide = menu_bar_line(&state, 80)
+        let wide = menu_bar_line(&state, 160)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -75959,11 +76013,27 @@ mod tests {
             }
             assert!(wide.contains(category), "missing menu root {category}");
         }
+        let standard = menu_bar_line(&state, 80);
+        let standard_text = standard
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(standard_text.contains("File"));
+        assert!(standard_text.contains("Analysis"));
+        assert!(standard_text.contains("Help"));
+        assert!(UnicodeWidthStr::width(standard_text.as_str()) <= 80);
+        let analysis = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Analysis")
+            .unwrap();
+        let expected = standard_text.find("Analysis").unwrap();
+        assert_eq!(menu_category_x(&state, analysis, 80) as usize, expected);
         let chapter = state.app.create_chapter(None, "Chapter", 0).unwrap();
         state.app.create_scene(chapter, "Scene", 0).unwrap();
         state.refresh().unwrap();
         state.workspace = Workspace::Cards;
-        let cards = menu_bar_line(&state, 80)
+        let cards = menu_bar_line(&state, 160)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -75972,7 +76042,7 @@ mod tests {
         assert!(!cards.contains("Publish"), "{cards}");
         assert!(!cards.contains("Research"), "{cards}");
         state.workspace = Workspace::Research;
-        let research = menu_bar_line(&state, 80)
+        let research = menu_bar_line(&state, 160)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -75984,10 +76054,7 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>();
-        assert!(
-            narrow.contains("hold Ctrl, press / or Alt+M or F10 Menu"),
-            "{narrow:?}"
-        );
+        assert!(narrow.contains("Ctrl+/ Menu"), "{narrow:?}");
 
         state.command_bindings = vec![(
             KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT),
@@ -76021,7 +76088,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.menu.map(|menu| menu.top), Some(0));
-        let bar = menu_bar_line(&state, 80)
+        let bar = menu_bar_line(&state, 160)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -78559,26 +78626,41 @@ mod tests {
     }
 
     #[test]
-    fn tools_writing_statistics_opens_the_author_facing_dashboard() {
+    fn analysis_writing_progress_opens_the_author_facing_dashboard() {
         let root = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
-        let tools_menu = MENU_CATEGORIES
+        let analysis_menu = MENU_CATEGORIES
             .iter()
-            .position(|category| *category == "Tools")
+            .position(|category| *category == "Analysis")
             .unwrap();
 
-        state.open_menu_category(tools_menu);
+        state.command_bindings = vec![(
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT),
+            "menu.analysis".into(),
+        )];
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        assert_eq!(state.menu.unwrap().top, analysis_menu);
+        let compact = menu_bar_line(&state, 80)
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(compact.contains("Analysis"), "{compact}");
+        assert!(UnicodeWidthStr::width(compact.as_str()) <= 80);
         let commands = state.menu_commands();
         let index = commands
             .iter()
             .position(|command| command.id == "writing.stats")
-            .expect("Writing Statistics is directly available in Tools");
-        assert_eq!(commands[index].label, "Writing Statistics");
-        state.menu.as_mut().unwrap().selected = index;
+            .expect("Writing Progress is directly available in Analysis");
+        assert_eq!(commands[index].label, "Writing Progress");
         state
-            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .handle_menu_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE))
             .unwrap();
 
         assert_eq!(state.workspace, Workspace::Analytics);

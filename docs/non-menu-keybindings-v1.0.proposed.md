@@ -337,6 +337,13 @@ Generated from `command_registry()` and the review-only TOML. Each row represent
 
 Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin writers-ide-terminal keymap_proposal::regenerate_disposition_inventory -- --ignored --exact`. Validate both generated documents with `keymap_proposal::proposal_and_reference_are_valid`.
 
+### Analysis
+
+| Command ID / aliases | Operation | Context | Current binding | Proposed binding | Disposition | Conflict / implementation status |
+|---|---|---|---|---|---|---|
+| `view.analytics`, `writing.stats` | Analytics | Analysis | F9 (declared/inherited; reachability unverified) | Alt+Y, g (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
+| `menu.analysis` | Open Analysis Menu | Analysis | None declared; implicit handlers unreviewed | Alt+Y (global) | Internal menu/search infrastructure or alias | Infrastructure; not counted as coverage for other actions |
+
 ### Buffer
 
 | Command ID / aliases | Operation | Context | Current binding | Proposed binding | Disposition | Conflict / implementation status |
@@ -495,7 +502,6 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 
 | Command ID / aliases | Operation | Context | Current binding | Proposed binding | Disposition | Conflict / implementation status |
 |---|---|---|---|---|---|---|
-| `view.analytics`, `writing.stats` | Analytics | Navigate | F9 (declared/inherited; reachability unverified) | None explicit | Declared/inherited default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `search.replace-apply` | Apply Replacement Preview | Navigate | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `search.replace-cancel` | Cancel Replacement Preview | Navigate | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `view.characters` | Characters | Navigate | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
