@@ -1091,6 +1091,13 @@ not #33 completion. Full-suite status above predates this increment.
 
 ### Author-approved menu review — 4 December 2026
 
+**Update:** All thirteen menus have now been approved, including Outline and
+Research; [#83](https://github.com/rdearman/WritersIDE/issues/83) consolidates
+implementation. See [menu-design-v1.0.md](menu-design-v1.0.md) for the full
+target specification. The historical eleven-menu snapshot below predates that
+final approval. Revised native keymap review is still required before default
+activation, while implementation and other release work continue.
+
 The author has approved **File, Edit, Insert, Format, Navigate, View, Buffer,
 Review, Publish, Tools and Help** in the dated [#31 comments](https://github.com/rdearman/WritersIDE/issues/31).
 Outline and Research remain under review. These decisions supersede conflicting

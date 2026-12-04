@@ -359,13 +359,14 @@ Frozen Alpha 89 does not contain this correction.
 
 ## Priority blockers and acceptance dependencies
 
-The 4 December [#31 menu decisions](https://github.com/rdearman/WritersIDE/issues/31)
-approve eleven visible menus; Outline and Research remain under review.
-They supersede conflicting earlier menu/keymap proposals, including the
-unactivated review-only TOML. Await completion and the separate consolidated
-implementation issue before wholesale refactoring. See the development
-handover for the menu index, required registry/dispatcher/schema work,
-keyboard coverage distinctions and the explicit MOBI/KF8 output reversal.
+All thirteen [#31 menu designs](https://github.com/rdearman/WritersIDE/issues/31)
+are approved; [#83](https://github.com/rdearman/WritersIDE/issues/83)
+consolidates their implementation. They supersede conflicting earlier
+menu/keymap proposals, including the unactivated review-only TOML. The revised
+native proposal remains subject to author review before default activation.
+See [menu-design-v1.0.md](menu-design-v1.0.md) for the approved target and
+the development handover for registry/dispatcher/schema gaps and the
+MOBI/KF8 output reversal. Automated and human acceptance remain outstanding.
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
 |---|---|---|---|

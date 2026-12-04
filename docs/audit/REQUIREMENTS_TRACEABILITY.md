@@ -240,12 +240,14 @@ initial-input readiness failure remains unexplained.
 
 The 4 December author decisions on [#31](https://github.com/rdearman/WritersIDE/issues/31)
 supersede conflicting earlier menu designs and proposed shortcut assignments.
-Eleven menus are approved; Outline and Research are not yet final. The
-review-only TOML/reference are not approved or activated. Visible-menu
+All thirteen menus are approved under the consolidated implementation issue
+[#83](https://github.com/rdearman/WritersIDE/issues/83); see
+[the target specification](../menu-design-v1.0.md). The existing review-only
+TOML/reference are not approved or activated. Visible-menu
 keyboard routes, custom-bindable registry actions and the 80% default shortcut
 target are distinct acceptance measures. Registry, context-aware dispatch,
 mnemonic handling, dialogue and keymap-schema gaps remain implementation work;
-the consolidated issue and human acceptance are outstanding.
+item-level mapping, implementation and human acceptance are outstanding.
 
 Publication correction: the later [author comment](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417160973)
 withdraws mandatory MOBI/KF8 **output**, superseding earlier output scope;

@@ -1,0 +1,479 @@
+# Author-approved menu design — v1.0
+
+## Authority and implementation status
+
+The thirteen decisions in [#31](https://github.com/rdearman/WritersIDE/issues/31),
+their subsequent amendments and [#83](https://github.com/rdearman/WritersIDE/issues/83)
+are normative and supersede conflicting earlier menu designs and shortcut
+proposals. They supplement the
+[interaction design](interaction-design-v1.0.md), semantic document contracts
+and other approved v1.0 requirements; they do not narrow those requirements.
+This is the **target design**, not a claim that current menus, dialogues or
+commands implement it. Current production rows are inventoried separately in
+[visible-menu-options.md](visible-menu-options.md).
+
+The existing [proposed TOML](default-keybindings-v1.0.proposed.toml) and its
+[generated reference](default-keybindings-v1.0.md) predate the final review.
+Their fabricated two-letter routes conflict with this specification and must
+not be installed or counted as usable shortcut coverage. A revised native
+proposal requires author review before activation; menu approval is not keymap
+approval. Implementation, automated verification and human acceptance are
+separate states. The item-by-item registry and test mapping is still to be
+completed; a row here does not imply a matching registry ID or functional
+dialogue.
+
+## Common behaviour
+
+Menus are flat, not cascading. Alt plus the indicated letter opens each menu;
+the following mnemonic immediately invokes its row, including when input
+arrives before rendering. `/` opens Search All Commands, also available via
+Ctrl+P. Ctrl+/ and F10 continue to access the main menu. Outline is contextual
+to Outline/Scene Cards; Research is contextual to Research/Reference.
+Contextual variants must remain keyboard accessible, and disabled actions
+explain why. Preserve underlying registered actions for search and custom
+binding rather than removing them when visible rows consolidate operations.
+
+All visible rows and contextual variants require working keyboard routes;
+all author-facing registry actions require custom binding. At least 80% of
+distinct author-facing actions require usable direct shortcuts or explicit
+meaningful mnemonic sequences, counted once per action. Command search alone,
+arbitrary invented mnemonic allocations and inaccessible routes do not count.
+Report the actual denominator, exclusions and uncovered actions, separately
+from proposed, implemented, automated-tested and human-accepted coverage.
+
+Enter activates or confirms, Esc cancels or returns without destructive side
+effects, Tab/Shift+Tab traverse controls, and arrows and Space operate relevant
+choices. No essential operation may require an F-key. Menus and dialogues
+preserve the originating pane, document, focus and unsaved content except for
+the explicit action. Respect terminal aliases, host interception and fallback
+routes; verify traditional and enhanced protocols and SSH/tmux/screen.
+
+The accepted Ctrl+Backslash prefix remains: 1–4 focus numbered panes,
+Tab/Shift+Tab cycle, H/V split, X closes, M maximises/restores, P selects
+layouts, `?` shows help and Esc cancels. No F6 or arrow-based pane focus.
+Document buffers share content and undo; pane cursors, selections and scroll
+remain independent. See #77 and #79 for lifecycle and acceptance invariants.
+
+## File — Alt+F
+
+Source: [File approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7415004510).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| N | New Project… | Ctrl+N |
+| O | Open Project… | Ctrl+O |
+| R | Recent Projects… | |
+| T | Open Text File… | |
+| I | Import… | |
+| S | Series… | |
+| P | Project Properties… | |
+| V | Save Project | Ctrl+S |
+| A | Save Project As… | Ctrl+Shift+S |
+| B | Back Up Project… | |
+| C | Close Project | Ctrl+Shift+W |
+| Q | Quit | Ctrl+Q |
+| / | Search All Commands… | Ctrl+P |
+
+Import offers supported document, Scrivener, Ranperen, EPUB, DOCX and Story
+Bible profile/template choices as applicable; ask destination and current/new
+project or series only when relevant, retaining temporary-project behaviour.
+Series manages creation/opening, book browsing/creation/import, adding the
+current project, references and membership including removed items. Properties
+includes Book Type. Ctrl+W is Close Buffer, subject to terminal compatibility.
+
+## Edit — Alt+E
+
+Sources: [Edit approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7415401087)
+and [Convert Case amendment](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7415983023).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| U | Undo | Ctrl+Z |
+| R | Redo | Ctrl+Y |
+| T | Cut | Ctrl+X |
+| C | Copy | Ctrl+C |
+| P | Paste | Ctrl+V |
+| S | Paste Special… | |
+| A | Append Selection To… | |
+| D | Duplicate Selection or Paragraph | Ctrl+D |
+| J | Join Adjacent Paragraphs | |
+| L | Select All | Ctrl+A |
+| F | Find and Replace… | Ctrl+F / Ctrl+H |
+| N | Find Next | F3 |
+| B | Find Previous | Shift+F3 |
+| V | Convert Case… | |
+| / | Search All Commands… | Ctrl+P |
+
+Paste Special offers plain/formatted text. Append is non-destructive to the
+source, targets an existing manuscript document/scene, research note, buffer,
+new document/scene or external file, preserves formatting where supported and
+provides undo for project-owned destinations. One Find/Replace dialogue offers
+search and replacement fields, scope, case, whole word, regex, wrap, next,
+previous, replace and replace all. Ctrl+F focuses search, Ctrl+H replacement,
+subject to terminal compatibility; search needs no replacement text. Convert
+Case offers uppercase, lowercase, title, sentence and invert case. Dedicated
+Delete and granular Select rows are not visible; retain their commands and
+standard selection/deletion/navigation. Keep Together belongs in Format and
+comments in Review.
+
+## Insert — Alt+I
+
+Source: [Insert approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7415428143).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| D | Date and Time… | |
+| F | File… | |
+| C | Special Character… | |
+| S | Snippet… | |
+| P | Picture… | |
+| T | Table… | |
+| N | Footnote… | |
+| L | Link… | |
+| B | Break… | |
+| / | Search All Commands… | Ctrl+P |
+
+Date/time chooses date, time, both and format; File inserts external contents;
+Special Character supports Unicode selection/code point; Snippet selects saved
+text. Picture supports image, caption, alt text and sizing; Table rows,
+columns and header; Footnote reference plus text. Link supports external URL,
+manuscript document, story entity and research reference. Break offers page,
+section or scene separator. Structural creation is in Outline. Insert toggles
+insert/overtype in the editor and creates a scene in Outline.
+
+## Format — Alt+O
+
+Source: [Format approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7415983023).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| B | Bold | Ctrl+B |
+| I | Italic | Ctrl+I |
+| U | Underline | Ctrl+U |
+| S | Strikethrough | |
+| C | Character Style… | |
+| F | Clear Formatting | |
+| T | Block Style… | |
+| P | Paragraph… | |
+| A | Alignment… | |
+| L | List… | |
+| K | Keep Together… | |
+| R | Reflow Paragraph | |
+| M | Remove Link | |
+| / | Search All Commands… | Ctrl+P |
+
+Character styles include bold, italic, underline/double underline, strike,
+small capitals, superscript, subscript, highlight, inline code and maths.
+Block styles include normal, headings 1–6, quote, code with optional language,
+display maths, preformatted and verse. Preserve whitespace in code,
+preformatted and verse; no automatic reflow or typographic substitution in code;
+maths supports LaTeX. Paragraph controls indentation, before/after and line
+spacing, tabs and inherited/enabled/disabled hyphenation. Alignment offers
+left/centre/right/justified; lists offer bullets, numbering, definition,
+checklist and removal. Keep Together offers lines together, keep with next,
+widow/orphan protection and removal. Preserve semantics in supported output and
+report unsupported features. Page layout defaults belong to Publish profiles.
+Do not assign Ctrl+M or Shift+F3 to formatting.
+
+## Navigate — Alt+N
+
+Source: [Navigate approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7416297437).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| M | Manuscript | |
+| O | Outline | |
+| R | Reference | |
+| L | Go to Line… | Ctrl+G |
+| G | Go To… | |
+| S | Open Scene… | |
+| P | Previous Document | |
+| N | Next Document | |
+| B | Return to Previous Position | Alt+Left |
+| F | Return to Next Position | Alt+Right |
+| H | Return to Last Search | |
+| K | Bookmarks… | |
+| / | Search All Commands… | Ctrl+P |
+
+Go to Line focuses numeric input, jumps to the start of the logical unwrapped
+line, scrolls into view and records history; Esc cancels. Go To offers line,
+paragraph, word, percentage, heading, outline item, bookmark, applicable table
+cell, selection start/end and screen top/bottom. Page navigation is in
+publication preview. Named and numbered 0–9 bookmarks persist per project
+across documents/sessions and track edits; set/replace/rename/clear/jump are
+manageable, and Alt+N then digit jumps. Register individually bindable
+set/jump/clear markers and screen/selection/paragraph boundaries.
+Previous/next document follows outline order within the focused pane, not
+buffer order. Preserve standard cursor navigation and WordStar conventions.
+
+## View — Alt+V
+
+Source: [View approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7416368873).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| W | Switch Workspace… | |
+| C | Show Scene Cards / Outline Tree | |
+| F | Show/Hide Formatting Marks | |
+| S | Show/Hide Source | |
+| N | Show/Hide Line Numbers | |
+| D | Display Settings… | |
+| R | Open Reference Pane… | |
+| P | Pane Management… | |
+| L | Layouts… | |
+| M | Maximise/Restore Pane | Ctrl+Backslash, M |
+| / | Search All Commands… | Ctrl+P |
+
+Workspace choices: Dashboard, Manuscript, Outline, Scene Cards, Plot Grid,
+Story Bible, Timeline, Research, Reference, Analytics, Issues and Revisions.
+Display settings include wrapping, absolute/relative/off line numbers per
+document, marks, source, status bar, current-line highlight, editor width,
+focus mode and theme. Marks and source are pane-local and do not dirty text.
+Reference pane choices include Outline, Timeline, Cards, Compile Diagnostics,
+Story Bible, Research and manuscript document, linked/pinned/independent as
+applicable. Pane Management consolidates grow/shrink/reorder/swap/pin,
+hide/show reference panes, single view and existing actions. Layouts provide
+Writing, Planning, Research, Review and Focus plus save/load/rename/delete
+custom and restore default. There is no separate Window menu.
+
+## Buffer — Alt+B
+
+Source: [Buffer approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7416525971).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| L | List Buffers… | |
+| B | Switch Buffer… | |
+| P | Previous Buffer | Ctrl+PgUp |
+| N | Next Buffer | Ctrl+PgDn |
+| T | New Scratch Buffer | |
+| S | Save Buffer | |
+| A | Save Buffer As… | |
+| C | Close Buffer | Ctrl+W |
+| X | Close Buffer and Pane | |
+| O | Close Other Buffers… | |
+| / | Search All Commands… | Ctrl+P |
+
+The actionable list displays modified/read-only status, name, type and
+associated panes; Enter switches, S saves, D closes, Esc returns. Switch and
+scratch replace the focused pane's content without implicitly saving, closing
+or duplicating the previous buffer. Scratch is independent of project save.
+Save affects only the current buffer; Save As chooses a new destination.
+Close Other Buffers protects dirty content. Closing a pane retains buffers;
+closing a buffer retains its pane; combined closure is explicit. Dirty closure
+uses Save/Discard/Cancel and preserves project explicit-save semantics.
+
+## Review — Alt+R
+
+Source: [Review approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417075401).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| S | Spell Check… | |
+| G | Grammar Check… | |
+| T | Thesaurus… | |
+| L | Language Settings… | |
+| C | Comments… | |
+| I | Writing Issues… | |
+| D | Track Changes | |
+| A | Review Changes… | |
+| H | Revision History… | |
+| N | Snapshots… | |
+| W | Writing Analysis… | |
+| F | Resolve Save Conflict… | |
+| / | Search All Commands… | Ctrl+P |
+
+Proofreading follows the error in the manuscript while checker retains focus;
+thesaurus uses selection/current word. Language settings cover document
+language, dictionaries and grammar rules/preferences. Comments support create,
+edit, reply, resolve/reopen, delete, previous/next, document/project lists and
+conversion to text; non-printing by default. Track Changes persists per
+project/document and visibly indicates status. Review Changes supports
+previous/next and accept/reject individual/all with bulk confirmation, and
+DOCX revision import/export. History browse/compare/inspect/restore; snapshots
+create named/compare/rename/restore/delete; restore preserves the current
+version. Conflict resolution compares local/external safely. Analysis remains
+advisory and covers repeated words/frequency, lengths, language-appropriate
+readability, passive voice, adverbs, dialogue distribution and custom lists.
+Proposed Ctrl+Alt+M comment and Ctrl+Shift+E tracking require terminal review.
+
+## Publish — Alt+P
+
+Sources: [Publish approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417129116)
+and [compatibility correction](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417160973).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| C | Compile… | |
+| E | Export… | |
+| P | Publication Profiles… | |
+| I | Document Inclusions… | |
+| A | Page Layout… | |
+| S | Publication Styles… | |
+| M | Publication Metadata… | |
+| V | Preview… | |
+| R | Compile Results… | |
+| / | Search All Commands… | Ctrl+P |
+
+Compile assembles a named profile with format, destination, validation and
+open-output choices. Export handles current document, selected branch or
+whole manuscript. Profiles support create/edit/duplicate/rename/import/export/
+delete and built-in defaults; imported Scrivener layouts become profiles.
+Inclusions are hierarchical and profile-specific, including front/back matter.
+Page layout covers paper, orientation, dimensions, margins/gutter, numbering,
+odd/even starts, headers/footers, columns, paragraph defaults, widow/orphan/
+keep and hyphenation; disable inapplicable settings. Styles map semantic body,
+headings, numbering, separators, quotes, code, footnotes, tables, links and
+verse. Metadata includes project defaults and profile overrides for title,
+subtitle, author, contributors, language, ISBN, publisher, copyright, edition,
+description, keywords, cover and series. Preview assembled/latest output;
+Results shows actionable paths, counts, validation, warnings/errors,
+unsupported features and source navigation, not raw UUIDs/offsets.
+
+Verify the complete Scrivener Windows/macOS compile/export baseline against
+the [Windows](https://www.literatureandlatte.com/docs/Scrivener_Manual-Win.pdf)
+and [Mac](https://www.literatureandlatte.com/docs/Scrivener_Manual-Mac.pdf)
+manuals; known examples are not an exhaustive list. Record platform,
+dependencies and fidelity. PDF output is required; PDF manuscript import is
+not mandatory. MOBI/KF8 output is no longer required, while legacy import is
+required. Separate manuscript import, structured metadata/outline import and
+reference attachment from publication output. Native Scrivener project
+export remains deferred under #75.
+
+## Tools — Alt+T
+
+Source: [Tools approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417309153).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| P | Preferences… | |
+| K | Keybinding Manager… | |
+| U | Unicode Tools… | |
+| E | Text Expansion… | |
+| S | Manage Snippets… | |
+| M | Manuscript Statuses… | |
+| Q | Quick Capture… | |
+| N | Name Generator… | |
+| W | Writing Statistics… | |
+| G | Writing Goals and Targets… | |
+| C | Writing Challenges… | |
+| D | Write or Die… | |
+| V | Version Control… | |
+| A | Automation… | |
+| L | Local AI… | |
+| / | Search All Commands… | Ctrl+P |
+
+Preferences covers general/editor/autosave/recovery/project defaults/external
+applications; Keybinding Manager profiles, effective contextual bindings,
+conflicts, import/export/reset. Unicode tools inspect code points,
+normalisation and input policy. Text expansion consolidates personal/project
+entries; snippets create/edit/categorise/import/export; statuses create,
+rename, reorder and configure. Quick Capture handles ideas/notes/tasks/research
+without leaving the manuscript. Name generation includes language/cultural
+origin/gender/preferences. Statistics covers session/daily/weekly/monthly/
+project; goals budgets/daily targets/deadlines/progress; challenges NaNo/custom;
+Write or Die time/targets/difficulty/kamikaze. Version Control covers Git
+status/diff/commit/history/branches/remotes; Automation manages and executes
+workflows; optional local AI includes configuration/connection/privacy and is
+not a core dependency. Statistics is distinct from Review analysis. #82 is
+post-v1.0 and adds no current Plugins menu or runtime.
+
+## Help — Alt+H
+
+Source: [Help approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417362591).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| H | Context Help | F1 |
+| T | Start/Resume Tutorial… | |
+| U | User Guide… | |
+| K | Keyboard Shortcut Reference… | |
+| D | Diagnostics… | |
+| A | About WIDE… | |
+| / | Search All Commands… | Ctrl+P |
+
+Tutorial includes restart and lesson selection; User Guide is searchable
+offline; shortcut reference is generated from the effective contextual
+keymap. Diagnostics covers logging controls, performance/system details and
+bundle export; bundles exclude manuscript and private project data by default.
+About includes version, commit, licence, dependencies and website. F1 becomes
+context help; Dashboard remains accessible through View.
+
+## Outline — Alt+U, contextual
+
+Source: [Outline approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417700356).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| S | New Section | Ctrl+Shift+Insert |
+| C | New Chapter | Shift+Insert |
+| N | New Scene | Insert |
+| I | Insert Other Item… | |
+| B | Insert Multiple Items… | |
+| O | Open Item | Enter |
+| R | Rename | Ctrl+R |
+| E | Edit Metadata… | |
+| T | Change Item Type… | |
+| D | Duplicate Item | |
+| X | Delete Item | Delete |
+| M | Move To… | |
+| U | Move Earlier | Shift+Up |
+| L | Move Later | Shift+Down |
+| P | Promote Item | Shift+Left |
+| G | Demote Item | Shift+Right |
+| A | Include/Exclude | Space |
+| V | Set Status… | |
+| H | Hoist Selected Item | |
+| W | Widen Outline | |
+| F | Filter Outline… | |
+| K | Outline Columns… | |
+| Y | Recover Deleted Items… | |
+| / | Search All Commands… | Ctrl+P |
+
+Other items are Part, Document, Folder or Direct Prose Unit. Insert before,
+after or as child subject to hierarchy; bulk insert accepts titles/type and
+optional indentation. Open consolidates Write Selected Chapter. Conversion
+and movement preserve stable IDs, content, metadata and relationships;
+duplication optionally includes descendants; deletion is recoverable. Filters
+include status, type, inclusion, text, tags and custom metadata. Columns have
+configurable order/width/presets for title/type/status/inclusion, actual/
+planned/publication counts, variance, synopsis and custom metadata.
+Presentation never reorders the manuscript. Unified recovery displays type,
+title, original location, deletion date and descendant count, with restoration
+to the original or valid alternative location.
+
+## Research — Alt+S, contextual
+
+Source: [Research approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7417741051).
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| N | New Research Note… | |
+| I | Import Reference… | |
+| O | Open Reference… | |
+| E | Edit Reference Properties… | |
+| D | Remove Reference | |
+| R | Recover Deleted References… | |
+| H | Add Highlight | |
+| A | Add Annotation… | |
+| B | Add Bookmark | |
+| T | Add Term… | |
+| L | Link to Story Entity… | |
+| F | Follow Link | |
+| V | View Annotations… | |
+| K | View Bookmarks… | |
+| G | View Glossary… | |
+| S | Search Research… | |
+| / | Search All Commands… | Ctrl+P |
+
+Support project-managed copies and external links without deleting external
+originals on removal; PDF reference attachment is distinct from manuscript
+import. Properties include title, author, source, URL, publication date, tags
+and custom metadata. Removal is recoverable with unified restoration.
+Highlights, annotations and bookmarks are stored separately from original
+content, including read-only references. Links target characters, locations,
+objects, scenes and other supported entities. Annotation management browses,
+edits, deletes and jumps; bookmarks browse, rename, delete and jump; glossary
+browses, searches, edits and cross-references. Research search covers content,
+notes, annotations, metadata and glossary. No additional global shortcuts
+were approved for Research.
