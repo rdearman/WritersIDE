@@ -43,7 +43,8 @@ Writing sessions started from prose now count project scene and prose buffers;
 failed final counts leave the session active instead of recording a false delta.
 CRLF scene and prose documents now load into LF editor buffers and save with
 the configured line ending without adding carriage returns. Saved-source
-offset mapping into those buffers remains to be audited.
+offset mapping into those buffers remains to be audited. Unicode inspection
+now uses all loaded buffers and navigates unopened CRLF documents correctly.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

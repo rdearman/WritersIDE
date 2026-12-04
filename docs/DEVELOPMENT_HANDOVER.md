@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `31c5294`;
-this checkpoint fixes CRLF manuscript-buffer round trips.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `c59c9ed`;
+this checkpoint fixes Unicode inspection of CRLF and hidden buffers.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -68,7 +68,11 @@ Save and Keep My Changes write the configured line ending; unrelated lone
 carriage returns and trailing empty paragraphs are preserved. Tests cover
 both document kinds, restart and conflict recovery. Audit saved-source byte
 offsets used by search, mentions and proofreading for CRLF-to-buffer mapping;
-full PTY and human acceptance are still outstanding.
+full PTY and human acceptance are still outstanding. Unicode inspection now
+uses canonical LF for non-external manuscript snapshots and includes all
+loaded shared buffers, so findings in unopened CRLF documents navigate to
+the correct editor position without ignoring unsaved hidden views. External
+versions remain separate and are not silently adopted.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -151,7 +155,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 13 project-persistence tests, the line-ending
+This checkpoint passed 2 Unicode-inspection tests, including a hidden unsaved
+buffer and navigation to a finding in an unopened CRLF document, plus strict
+terminal Clippy, formatting and diff checks. The preceding checkpoint passed
+13 project-persistence tests, the line-ending
 preferences test, terminal all-target Clippy with warnings denied,
 formatting and diff checks. The new CRLF regression failed before the fix.
 The preceding checkpoint passed 3 writing-session tests, including non-fiction prose

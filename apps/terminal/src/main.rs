@@ -17097,7 +17097,7 @@ impl AppState {
                 } else if let Some(buffer) = self.editor.get_buffer(&format!("scene:{scene}")) {
                     buffer.lines().join("\n")
                 } else {
-                    self.app.load_scene_text(scene)?.0
+                    self.app.load_scene_text(scene)?.0.replace("\r\n", "\n")
                 };
                 UnicodeReviewDocument {
                     title: record.scene.title,
@@ -17116,7 +17116,10 @@ impl AppState {
                 {
                     buffer.lines().join("\n")
                 } else {
-                    self.app.load_content_unit_text(unit)?.0
+                    self.app
+                        .load_content_unit_text(unit)?
+                        .0
+                        .replace("\r\n", "\n")
                 };
                 UnicodeReviewDocument {
                     title: record.title,
@@ -17190,13 +17193,11 @@ impl AppState {
             };
             let source_text = if external.is_some() {
                 saved
-            } else if self.focused_scene_id() == Some(scene.id) {
+            } else {
                 self.editor
                     .get_buffer(&format!("scene:{}", scene.id))
                     .map(|buffer| buffer.lines().join("\n"))
-                    .unwrap_or(saved)
-            } else {
-                saved
+                    .unwrap_or_else(|| saved.replace("\r\n", "\n"))
             };
             documents.push(UnicodeReviewDocument {
                 language: scene.effective_language_code(&project).to_owned(),
@@ -17224,13 +17225,11 @@ impl AppState {
             };
             let source_text = if external.is_some() {
                 saved
-            } else if self.focused_content_unit_id() == Some(record.id) {
+            } else {
                 self.editor
                     .get_buffer(&format!("content-unit:{}", record.id))
                     .map(|buffer| buffer.lines().join("\n"))
-                    .unwrap_or(saved)
-            } else {
-                saved
+                    .unwrap_or_else(|| saved.replace("\r\n", "\n"))
             };
             documents.push(UnicodeReviewDocument {
                 title: record.title,
@@ -61786,6 +61785,59 @@ mod tests {
                 .unwrap()
                 .lines(),
             ["Unrelated"]
+        );
+    }
+
+    #[test]
+    fn unicode_inspection_uses_hidden_buffers_and_opens_crlf_findings() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let third = app.create_scene(chapter, "Third", 2).unwrap();
+        let (_, hash) = app.load_scene_text(third).unwrap();
+        app.save_scene_text(third, Some(&hash), "line\r\nodd\u{200B}tail")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.insert_text_at_cursor("unsaved\u{200B}text").unwrap();
+        state.open_scene(second).unwrap();
+        state.open_unicode_scope_picker();
+        let picker = state.unicode_scope_picker.as_mut().unwrap();
+        picker.selected = picker
+            .choices
+            .iter()
+            .position(|scope| *scope == UnicodeInspectionScope::EntireManuscript)
+            .unwrap();
+        state.finish_unicode_scope_picker().unwrap();
+        let review = state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .unicode
+            .as_mut()
+            .unwrap();
+        assert_eq!(
+            review
+                .documents
+                .iter()
+                .find(|document| document.scene_id == Some(first))
+                .unwrap()
+                .source_text,
+            "unsaved\u{200B}text"
+        );
+        review.selected = review
+            .findings
+            .iter()
+            .position(|finding| review.documents[finding.document].scene_id == Some(third))
+            .unwrap();
+        state.jump_to_selected_unicode_finding().unwrap();
+        assert_eq!(state.focused_scene_id(), Some(third));
+        assert_eq!(state.cursor, (1, 3));
+        assert_eq!(state.editor_selection, Some((1, 4)));
+        assert_eq!(
+            state.app.load_scene_text(third).unwrap().0,
+            "line\r\nodd\u{200B}tail"
         );
     }
 
