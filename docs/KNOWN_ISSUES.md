@@ -362,8 +362,9 @@ Frozen Alpha 89 does not contain this correction.
 All thirteen [#31 menu designs](https://github.com/rdearman/WritersIDE/issues/31)
 are approved; [#83](https://github.com/rdearman/WritersIDE/issues/83)
 consolidates their implementation. They supersede conflicting earlier
-menu/keymap proposals, including the unactivated review-only TOML. The revised
-native proposal remains subject to author review before default activation.
+menu/keymap proposals. The revised, incomplete review-only TOML replaces the
+old artificial sequences and remains subject to author review before default
+activation; its candidate routes are not evidence of working dispatch.
 See [menu-design-v1.0.md](menu-design-v1.0.md) for the approved target and
 the development handover for registry/dispatcher/schema gaps and the
 MOBI/KF8 output reversal. Automated and human acceptance remain outstanding.

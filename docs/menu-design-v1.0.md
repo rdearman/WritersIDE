@@ -12,15 +12,15 @@ This is the **target design**, not a claim that current menus, dialogues or
 commands implement it. Current production rows are inventoried separately in
 [visible-menu-options.md](visible-menu-options.md).
 
-The existing [proposed TOML](default-keybindings-v1.0.proposed.toml) and its
-[generated reference](default-keybindings-v1.0.md) predate the final review.
-Their fabricated two-letter routes conflict with this specification and must
-not be installed or counted as usable shortcut coverage. A revised native
-proposal requires author review before activation; menu approval is not keymap
-approval. Implementation, automated verification and human acceptance are
-separate states. The item-by-item registry and test mapping is still to be
-completed; a row here does not imply a matching registry ID or functional
-dialogue.
+The [proposed TOML](default-keybindings-v1.0.proposed.toml) and its
+[generated reference](default-keybindings-v1.0.md) are an incomplete,
+review-only revision. They replace the older fabricated two-letter routes with
+approved single-letter mnemonics only where candidate registry IDs have been
+identified; those candidates may implement only part of the approved action.
+The native proposal requires author review before activation; menu approval is
+not keymap approval. Implementation, automated verification and human
+acceptance are separate states. The item-by-item status and test mapping
+remains incomplete; a row here does not imply a functional dialogue.
 
 ## Common behaviour
 

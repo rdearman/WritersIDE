@@ -1095,8 +1095,18 @@ not #33 completion. Full-suite status above predates this increment.
 Research; [#83](https://github.com/rdearman/WritersIDE/issues/83) consolidates
 implementation. See [menu-design-v1.0.md](menu-design-v1.0.md) for the full
 target specification. The historical eleven-menu snapshot below predates that
-final approval. Revised native keymap review is still required before default
-activation, while implementation and other release work continue.
+final approval. The review-only native proposal now uses approved single-letter
+menu routes where candidate registry IDs exist; it is incomplete and its
+generated reference identifies unmapped rows. Revised keymap review is still
+required before default activation, while implementation and other release
+work continue.
+
+The serial offline workspace gate for the preceding spelling lifecycle
+increment completed successfully: 570 terminal unit tests and 118 production
+PTY tests passed, with two and one ignored respectively; the workspace's other
+tests also passed. Workspace Clippy with warnings denied, formatting and diff
+checks passed in the same gate. This verifies the pre-#83 code, not the
+unimplemented approved menu design or human acceptance.
 
 The author has approved **File, Edit, Insert, Format, Navigate, View, Buffer,
 Review, Publish, Tools and Help** in the dated [#31 comments](https://github.com/rdearman/WritersIDE/issues/31).

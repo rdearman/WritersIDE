@@ -188,6 +188,44 @@ fn markdown_cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
 
+fn approved_menu_rows() -> Vec<(String, String, String, String, String)> {
+    let spec = fs::read_to_string(path("docs/menu-design-v1.0.md")).expect("read menu design");
+    let mut current = None;
+    let mut rows = Vec::new();
+    for line in spec.lines() {
+        if line.starts_with("## ") {
+            current = MENUS.iter().find(|(menu, _, _)| {
+                line.strip_prefix("## ")
+                    .is_some_and(|heading| heading.starts_with(&format!("{menu} — ")))
+            });
+        }
+        let Some((menu, opener, _)) = current else {
+            continue;
+        };
+        let cells = line.split('|').map(str::trim).collect::<Vec<_>>();
+        if cells.len() != 5 {
+            continue;
+        }
+        let key = cells[1];
+        if key.len() != 1
+            || !key
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_uppercase() || character == '/')
+        {
+            continue;
+        }
+        rows.push((
+            (*menu).to_owned(),
+            (*opener).to_owned(),
+            key.to_owned(),
+            cells[2].to_owned(),
+            cells[3].to_owned(),
+        ));
+    }
+    rows
+}
+
 fn reference(config: &KeymapFile) -> String {
     let registry = command_registry();
     let functions = function_bindings(config);
@@ -214,7 +252,8 @@ fn reference(config: &KeymapFile) -> String {
          **Review only. Not activated.** Edit \
          [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), \
          not this generated reference. No active defaults, user preferences or project keymaps \
-         are changed. Individual assignments require author approval and a separate implementation issue.\n\n\
+         are changed. The thirteen menus are approved; this incomplete native proposal \
+         requires separate author review before default activation under #83.\n\n\
          ## Regenerate and validate\n\n\
          From the repository root:\n\n\
          ```sh\n\
@@ -225,8 +264,9 @@ fn reference(config: &KeymapFile) -> String {
          ```\n\n\
          The first command reads the editable TOML and regenerates only this document. \
          The second uses the application's actual `KeymapFile`, key parser, command registry \
-         and context/conflict validators, checks this reference is current and enforces the \
-         80% proposed-allocation target. Neither command starts the application or installs a keymap.\n\n\
+         and context/conflict validators and checks this reference is current. The 80% usable \
+         coverage target remains an open release requirement, not a test of allocated strings. \
+         Neither command starts the application or installs a keymap.\n\n\
          ## Scope and coverage\n\n",
     );
     writeln!(
@@ -240,11 +280,15 @@ fn reference(config: &KeymapFile) -> String {
     .unwrap();
     writeln!(
         out,
-        "**Proposed allocation: {}/{} ({:.1}%)** distinct actions have an explicit proposed \
-         route. **{}/{} ({:.1}%)** have a proposed non-menu binding. These are configuration \
-         coverage measures, not functional acceptance or measured terminal reachability. \
-         In particular, menu descendants need the dispatcher work below; inherited bindings \
-         are listed separately and do not inflate proposed coverage.\n",
+        "**Explicit proposal allocation: {}/{} ({:.1}%)** distinct registry actions have \
+         a proposed route, of which **{}/{} ({:.1}%)** have a proposed non-menu binding. \
+         The denominator conservatively includes all registry actions, including internal \
+         or argument-taking entries; the author-facing denominator has not yet been audited. \
+         These are allocation counts, not usable coverage: menu routes need dispatcher work, \
+         some underlying commands implement only part of the approved action, and neither \
+         terminal delivery nor resulting side effects have been verified for this proposal. \
+         The 80% usable author-facing target and 100% visible-route target remain unverified \
+         and must not be inferred from these numbers. Inherited bindings are listed separately.\n",
         assigned.len(),
         identities.len(),
         100.0 * assigned.len() as f64 / identities.len() as f64,
@@ -262,7 +306,7 @@ fn reference(config: &KeymapFile) -> String {
          Native TOML supports `profile`, `[bindings]` (function-key workspaces), `[commands]` \
          (global single chords), and `[contexts.editor|navigation|dialog|menu]` (1–4 chords). \
          This proposal does not invent new schema fields. Modified chords use `+`; sequential \
-         strokes use commas. Examples: `Alt+F, n, p` means Alt+F, release, N, release, P.\n\n\
+         strokes use commas. `Alt+F, n` means Alt+F, release, then N.\n\n\
          `global` bindings are checked before contextual ones. `editor` currently means the \
          Editor workspace, including some read-only activities; `navigation` means every other \
          non-modal workspace, not Outline alone. Dialog and menu capture precede ordinary editing. \
@@ -286,10 +330,36 @@ fn reference(config: &KeymapFile) -> String {
         writeln!(out, "| {menu} | {keys} | `{id}` |").unwrap();
     }
     out.push_str(
-        "\nMenu descendants below are flat mnemonic labels, not cascading visual submenus. \
-         The two-letter command labels are proposals, not already-approved individual assignments. \
-         They allow large menus without arbitrary Ctrl-prefix families; \
-         they must be visibly labelled, prefix-free and accept rapid input before rendering.\n\n\
+        "\n## Approved visible rows and candidate registry mappings\n\n\
+         This inventory is generated from the approved design and the editable TOML. \
+         An ID identifies a candidate existing command, not complete semantics, availability \
+         or a working route. **Unmapped** means no candidate has been assigned; it does \
+         not by itself establish that no underlying command exists. Direct shortcuts \
+         are approved target assignments, not evidence that they work.\n\n\
+         | Menu | Mnemonic | Approved action | Approved direct shortcut | Candidate registry ID |\n\
+         |---|---|---|---|---|\n",
+    );
+    for (menu, opener, key, label, direct) in approved_menu_rows() {
+        let sequence = format!("{opener}, {}", key.to_ascii_lowercase());
+        let id = config
+            .contexts
+            .get("menu")
+            .and_then(|bindings| bindings.get(&sequence))
+            .map_or_else(|| "**Unmapped**".to_owned(), |id| format!("`{id}`"));
+        writeln!(
+            out,
+            "| {menu} | `{key}` | {} | {} | {id} |",
+            markdown_cell(&label),
+            markdown_cell(&direct)
+        )
+        .unwrap();
+    }
+    out.push_str(
+        "\nThe single-letter menu mnemonics are approved in \
+         [the consolidated design](menu-design-v1.0.md); this proposal includes only rows \
+         with candidate existing registry IDs. Some IDs are partial implementations, not \
+         equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. \
+         Menus must be visibly labelled and accept rapid input before rendering.\n\n\
          ## Required implementation and conflict audit\n\n\
          **Do not install this proposal yet.** Native parsing and same-context validation \
          pass, but do not prove runtime menu traversal. Current global menu openers consume \
@@ -423,17 +493,34 @@ fn reference(config: &KeymapFile) -> String {
 fn proposal_and_reference_are_valid() {
     let config = proposal();
     validate(&config);
-    let registry = command_registry();
-    let actions = registry
-        .iter()
-        .map(action_identity)
-        .collect::<BTreeSet<_>>();
-    let assigned = registry
-        .iter()
-        .filter(|command| !bindings_for(&config, command.id).is_empty())
-        .map(action_identity)
-        .collect::<BTreeSet<_>>();
-    assert!(assigned.len() * 100 >= actions.len() * 80);
+    let rows = approved_menu_rows();
+    let mut approved = BTreeSet::new();
+    for (_, opener, key, _, _) in rows {
+        assert!(
+            approved.insert(format!("{opener}, {}", key.to_ascii_lowercase())),
+            "duplicate approved menu mnemonic"
+        );
+    }
+    assert_eq!(
+        approved
+            .iter()
+            .map(|sequence| sequence.split(',').next().unwrap())
+            .collect::<BTreeSet<_>>()
+            .len(),
+        MENUS.len(),
+        "every approved menu must have rows"
+    );
+    for (sequence, id) in &config.contexts["menu"] {
+        assert_eq!(
+            parse_key_sequence(sequence).unwrap().len(),
+            2,
+            "{sequence} → {id} is not an approved single-letter menu route"
+        );
+        assert!(
+            approved.contains(sequence),
+            "{sequence} → {id} is absent from the approved menu design"
+        );
+    }
     assert_eq!(
         fs::read_to_string(path(REFERENCE)).unwrap(),
         reference(&config)
@@ -445,142 +532,5 @@ fn proposal_and_reference_are_valid() {
 fn regenerate_reference() {
     let config = proposal();
     validate(&config);
-    fs::write(path(REFERENCE), reference(&config)).unwrap();
-}
-
-#[test]
-#[ignore = "one-time registry-derived proposal bootstrap; refuses to overwrite author edits"]
-fn bootstrap_proposal() {
-    assert!(
-        !path(CONFIG).exists(),
-        "never overwrite an existing proposal"
-    );
-    let mut config = KeymapFile {
-        profile: Some(EditorKeymapProfile::Standard),
-        ..Default::default()
-    };
-    for (_, key, id) in MENUS {
-        config.commands.insert(key.into(), id.into());
-    }
-    for (key, id) in [
-        ("Ctrl+N", "file.new-project"),
-        ("Ctrl+O", "file.open-project"),
-        ("Ctrl+Shift+S", "file.save-as"),
-        ("Ctrl+W", "window.close-buffer"),
-        ("Ctrl+Shift+W", "file.close-project"),
-        ("Ctrl+Q", "file.quit"),
-        ("Ctrl+X", "edit.cut-selection"),
-        ("Ctrl+C", "edit.copy-selection"),
-        ("Ctrl+V", "edit.paste-clipboard"),
-        ("Ctrl+A", "edit.select-all"),
-        ("Ctrl+F", "search.find-panel"),
-        ("Ctrl+H", "search.replace-panel"),
-        ("Ctrl+P", "command.palette-open"),
-        ("Ctrl+Shift+P", "command.palette-open"),
-        ("Ctrl+/", "menu.main"),
-        ("Alt+M", "menu.main"),
-        ("Ctrl+PageDown", "window.next-buffer"),
-        ("Ctrl+PageUp", "window.previous-buffer"),
-    ] {
-        config.commands.insert(key.into(), id.into());
-    }
-    for (context, keys) in [
-        (
-            "editor",
-            vec![
-                ("Ctrl+B", "edit.bold-selection"),
-                ("Ctrl+I", "edit.italic-selection"),
-                ("Ctrl+D", "edit.duplicate-selection"),
-                ("Ctrl+Backspace", "edit.delete-word"),
-                ("Ctrl+Shift+Delete", "edit.delete-sentence"),
-                ("Ctrl+Shift+A", "edit.uppercase"),
-                ("Ctrl+Shift+L", "edit.lowercase"),
-                ("Ctrl+Shift+T", "edit.title-case"),
-            ],
-        ),
-        (
-            "navigation",
-            vec![
-                ("Shift+Insert", "structure.chapter"),
-                ("Ctrl+Shift+Insert", "structure.section"),
-                ("Shift+Up", "outline.move-up"),
-                ("Shift+Down", "outline.move-down"),
-                ("Shift+Left", "outline.promote"),
-                ("Shift+Right", "outline.demote"),
-                ("Ctrl+R", "document.rename-heading"),
-            ],
-        ),
-    ] {
-        config.contexts.insert(
-            context.into(),
-            keys.into_iter()
-                .map(|(key, id)| (key.into(), id.into()))
-                .collect(),
-        );
-    }
-    let mut registry = command_registry();
-    registry.sort_by_key(|command| (command.menu_priority, command.id));
-    let menu_bindings = config.contexts.entry("menu".into()).or_default();
-    let mut used = BTreeSet::new();
-    for command in registry {
-        if MENUS.iter().any(|(_, _, id)| *id == command.id) {
-            continue;
-        }
-        let (_, opener, _) = MENUS
-            .iter()
-            .find(|(menu, _, _)| *menu == category(&command))
-            .expect("every registry entry has a menu");
-        let letters = command
-            .label
-            .chars()
-            .filter(char::is_ascii_alphabetic)
-            .map(|ch| ch.to_ascii_lowercase())
-            .collect::<Vec<_>>();
-        let initials = command
-            .label
-            .split(|ch: char| !ch.is_ascii_alphabetic())
-            .filter_map(|word| word.chars().next())
-            .map(|ch| ch.to_ascii_lowercase())
-            .collect::<Vec<_>>();
-        let mut candidates = Vec::new();
-        for (index, &first) in initials.iter().enumerate() {
-            for (other, &second) in initials.iter().enumerate() {
-                if index != other {
-                    candidates.push((first, second));
-                }
-            }
-        }
-        for (index, &first) in letters.iter().enumerate() {
-            for (other, &second) in letters.iter().enumerate() {
-                if index != other {
-                    candidates.push((first, second));
-                }
-            }
-        }
-        for first in 'a'..='z' {
-            for second in 'a'..='z' {
-                candidates.push((first, second));
-            }
-        }
-        let key = candidates
-            .into_iter()
-            .map(|(first, second)| format!("{opener}, {first}, {second}"))
-            .find(|candidate| used.insert(candidate.clone()))
-            .expect("enough flat mnemonic labels");
-        menu_bindings.insert(key, command.id.into());
-    }
-    validate(&config);
-    let header = "# REVIEW-ONLY Standard proposal for #31; NOT installed or activated.\n\
-                  # Native KeymapFile schema. Edit assignments here, then regenerate the reference.\n\
-                  # Menu sequences propose flat mnemonic labels, e.g. Alt+F then N then P.\n\
-                  # They require the menu bridge described in default-keybindings-v1.0.md.\n\
-                  # Ctrl+S/Z/Y/Shift+Z and accepted Ctrl+Backslash pane commands inherit Standard.\n\
-                  # Underline Ctrl+U, overtype Insert and line commands need registry additions.\n\
-                  # Do not copy this proposal into live user/project settings before approval.\n\n";
-    fs::write(
-        path(CONFIG),
-        format!("{header}{}", toml::to_string_pretty(&config).unwrap()),
-    )
-    .unwrap();
     fs::write(path(REFERENCE), reference(&config)).unwrap();
 }
