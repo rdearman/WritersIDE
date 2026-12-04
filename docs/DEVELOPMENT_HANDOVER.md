@@ -10,6 +10,11 @@ sources, reporting the reference title; no file or explicit baseline is
 overwritten on those failures. Other unmanaged or untracked project assets do
 not yet have equivalent external-change detection, and the check does not
 eliminate concurrent modification races.
+The cached project dirty indicator tracks database and selected configuration
+changes, not arbitrary managed-file changes. External asset edits can therefore
+leave `[SAVED]` displayed and bypass the normal quit/close confirmation; design
+an efficient, error-reporting file-change check without hashing large projects
+on every redraw (#38/#42/#70).
 Pane retirement now clears obsolete cursor, selection and return state when
 the last temporary pane becomes an author Outline. Its regression reproduced
 an unexpected Outline return before the fix.
