@@ -45370,32 +45370,22 @@ fn analytics_report_rows(
         "Character appearance heatmap · P=POV · M=major · m=minor · o=off-camera · ?=mentioned"
             .into(),
     ];
-    if let Some(target) = target_words {
-        let percent = (u64::from(actual_words)
-            .saturating_mul(100)
-            .checked_div(target)
-            .unwrap_or(0))
-        .min(100);
-        let filled = usize::try_from(percent / 5).unwrap_or(20).min(20);
-        rows.push(format!(
-            "Manuscript progress · {actual_words}/{target} words · {percent}% · {}{}",
-            "█".repeat(filled),
-            "░".repeat(20 - filled)
-        ));
-    }
-    let mut chapter_progress = BTreeMap::<String, (usize, u64, u64)>::new();
-    for scene in data {
-        if let Some(chapter) = &scene.chapter_id {
-            let progress = chapter_progress.entry(chapter.clone()).or_default();
-            progress.0 += 1;
-            progress.1 = progress.1.saturating_add(u64::from(scene.actual_words));
-            progress.2 = progress.2.saturating_add(scene.target_words.unwrap_or(0));
+    match target_words {
+        Some(0) => rows.push(format!(
+            "Manuscript progress · {actual_words} words · target is zero; percentage unavailable"
+        )),
+        Some(target) => {
+            let percent = u64::from(actual_words).saturating_mul(100) / target;
+            let filled = usize::try_from(percent / 5).unwrap_or(20).min(20);
+            rows.push(format!(
+                "Manuscript progress · {actual_words}/{target} words · {percent}% · {}{}",
+                "█".repeat(filled),
+                "░".repeat(20 - filled)
+            ));
         }
-    }
-    for (chapter, (scenes, words, target)) in chapter_progress {
-        let percent = (words.saturating_mul(100).checked_div(target).unwrap_or(0)).min(100);
-        let filled = usize::try_from(percent / 5).unwrap_or(20).min(20);
-        rows.push(format!("Chapter progress · {chapter} · {scenes} scenes · {words}/{target} words · {percent}% · {}{}", "█".repeat(filled), "░".repeat(20-filled)));
+        None => rows.push(format!(
+            "Manuscript progress · {actual_words} words · target not set"
+        )),
     }
     rows.extend(heatmap.into_iter().map(|row| {
         let participants = row
@@ -45479,6 +45469,51 @@ fn analytics_report_rows(
         );
     }
     rows
+}
+
+fn analytics_chapter_progress_rows(
+    data: &[story_analysis::SceneAnalysisInput],
+    prose: &[(String, u32, Option<u64>)],
+    names: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut chapters = BTreeMap::<String, (usize, u64, usize, u64)>::new();
+    let documents = data
+        .iter()
+        .filter_map(|scene| {
+            scene
+                .chapter_id
+                .as_ref()
+                .map(|chapter| (chapter.as_str(), scene.actual_words, scene.target_words))
+        })
+        .chain(
+            prose
+                .iter()
+                .map(|(chapter, words, target)| (chapter.as_str(), *words, *target)),
+        );
+    for (chapter, words, target) in documents {
+        let progress = chapters.entry(chapter.to_owned()).or_default();
+        progress.0 += 1;
+        progress.1 = progress.1.saturating_add(u64::from(words));
+        if let Some(target) = target {
+            progress.2 += 1;
+            progress.3 = progress.3.saturating_add(target);
+        }
+    }
+    chapters
+        .into_iter()
+        .map(|(id, (documents, words, targets_set, target))| {
+            let name = names.get(&id).map(String::as_str).unwrap_or("Unknown chapter");
+            let prefix = format!("Chapter progress · {name} · {documents} documents · ");
+            if targets_set != documents {
+                format!("{prefix}{words} words · target incomplete ({targets_set}/{documents} documents set)")
+            } else if let Some(percent) = words.saturating_mul(100).checked_div(target) {
+                let filled = usize::try_from(percent / 5).unwrap_or(20).min(20);
+                format!("{prefix}{words}/{target} words · {percent}% · {}{}", "█".repeat(filled), "░".repeat(20 - filled))
+            } else {
+                format!("{prefix}{words} words · target is zero; percentage unavailable")
+            }
+        })
+        .collect()
 }
 
 fn format_story_tick(tick: i64) -> String {
@@ -46571,6 +46606,14 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 Ok(units) => units,
                 Err(error) => return vec![format!("Analysis unavailable: {error}")],
             };
+            let names = match s.app.list_structural_nodes() {
+                Ok(nodes) => nodes
+                    .into_iter()
+                    .filter(|node| node.kind == "chapter")
+                    .map(|node| (node.id.to_string(), node.title))
+                    .collect::<BTreeMap<_, _>>(),
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
             let total = data
                 .iter()
                 .map(|scene| u64::from(scene.actual_words))
@@ -46593,6 +46636,24 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 .map(|preferences| preferences.enabled)
                 .unwrap_or(false);
             let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
+            let chapter_prose = units
+                .iter()
+                .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
+                .filter_map(|unit| {
+                    unit.parent_id.map(|parent| {
+                        (
+                            parent.to_string(),
+                            s.displayed_content_unit_words(unit),
+                            unit.target_words,
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            rows.extend(analytics_chapter_progress_rows(
+                &data,
+                &chapter_prose,
+                &names,
+            ));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
                 &s.app.list_writing_challenges().unwrap_or_default(),
@@ -78742,7 +78803,7 @@ mod tests {
         );
         assert!(
             rows.iter()
-                .any(|row| row.contains("Chapter progress") && row.contains("6/")),
+                .any(|row| row.contains("Chapter progress · Chapter · 3 documents · 10 words · target incomplete (0/3 documents set)")),
             "{rows:?}"
         );
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "old scene");
@@ -78769,14 +78830,34 @@ mod tests {
             locations: vec![],
             events: vec![],
         };
-        let rows = analytics_report_rows(&[scene], Some(200), 50, 0, false);
+        let rows = analytics_report_rows(std::slice::from_ref(&scene), Some(200), 50, 0, false);
         assert!(
             rows.iter()
                 .any(|row| row.contains("Manuscript progress · 50/200 words · 25%"))
         );
-        assert!(rows.iter().any(|row| {
-            row.contains("Chapter progress · chapter-1 · 1 scenes · 50/100 words · 50%")
-        }));
+        let names = BTreeMap::from([("chapter-1".to_owned(), "Opening".to_owned())]);
+        let rows = analytics_chapter_progress_rows(
+            std::slice::from_ref(&scene),
+            &[("chapter-1".into(), 25, Some(50))],
+            &names,
+        );
+        assert!(rows[0].contains("Chapter progress · Opening · 2 documents · 75/150 words · 50%"));
+        let rows =
+            analytics_chapter_progress_rows(&[scene], &[("chapter-1".into(), 25, None)], &names);
+        assert!(rows[0].contains("75 words · target incomplete (1/2 documents set)"));
+        let rows =
+            analytics_chapter_progress_rows(&[], &[("chapter-1".into(), 25, Some(0))], &names);
+        assert!(rows[0].contains("25 words · target is zero; percentage unavailable"));
+        let rows =
+            analytics_chapter_progress_rows(&[], &[("chapter-1".into(), 150, Some(100))], &names);
+        assert!(rows[0].contains("150/100 words · 150%"));
+        let rows = analytics_report_rows(&[], Some(0), 50, 0, false);
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("target is zero; percentage unavailable"))
+        );
+        let rows = analytics_report_rows(&[], None, 50, 0, false);
+        assert!(rows.iter().any(|row| row.contains("target not set")));
     }
 
     #[test]
