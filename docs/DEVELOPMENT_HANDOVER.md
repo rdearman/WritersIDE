@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `a2f3508`;
-this checkpoint bounds and accounts for the indexed-mention source cache.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `a28bdbc`;
+this checkpoint skips indexed jumps into externally changed open buffers.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -91,6 +91,9 @@ disk hash, rejects dirty buffers, and uses grapheme-aware canonical
 coordinates. Grammar and other saved-offset consumers require separate review;
 external changes after a highlight cache is populated are detected by the
 normal external-change workflow, not by each redraw.
+Entity-mention results also skip loaded buffers whose saved hashes no longer
+match disk; existing result lists can still become stale after subsequent
+edits and need a general search-result revision guard.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -173,7 +176,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed the bounded-cache test, 3 mention-filtered tests,
+This checkpoint passed 2 entity-mention tests, strict terminal Clippy,
+formatting and diff checks. The preceding checkpoint passed the bounded-cache
+test, 3 mention-filtered tests,
 strict terminal Clippy, formatting and diff checks. An initial missing test
 import was corrected. The preceding checkpoint passed 3 mention-filtered tests, including a rendered CRLF
 highlight, strict terminal Clippy, formatting and diff checks. The preceding

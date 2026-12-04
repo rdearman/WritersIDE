@@ -29665,7 +29665,15 @@ impl AppState {
             let mut stale = 0usize;
             let mut titles = Vec::new();
             for row in rows {
-                let (text, _) = self.app.load_scene_text(row.scene_id)?;
+                let (text, hash) = self.app.load_scene_text(row.scene_id)?;
+                if self
+                    .editor
+                    .get_buffer(&format!("scene:{}", row.scene_id))
+                    .is_some_and(|buffer| buffer.saved_hash != hash)
+                {
+                    stale += 1;
+                    continue;
+                }
                 let stored_start = usize::try_from(row.mention.start_byte)?;
                 let stored_end = usize::try_from(row.mention.end_byte)?;
                 let start = text
@@ -65523,6 +65531,46 @@ mod tests {
         assert_eq!(state.search_locations.len(), 2);
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.selected_text().as_deref(), Some("Silver Key"));
+    }
+
+    #[test]
+    fn entity_mention_navigation_skips_a_loaded_externally_changed_scene() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Mentions"), "Mentions").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let object = app.create_story_object("Silver Key", "A key.").unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Silver Key")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let (_, hash) = state.app.load_scene_text(scene).unwrap();
+        state
+            .app
+            .save_scene_text(scene, Some(&hash), "Another Silver Key")
+            .unwrap();
+        let mention = state
+            .app
+            .list_scene_mentions(scene)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.quote == "Silver Key")
+            .unwrap();
+        state
+            .app
+            .confirm_scene_mention(
+                mention.id,
+                story_core::MentionEntityKind::Object,
+                &object.to_string(),
+            )
+            .unwrap();
+        state
+            .execute_legacy_palette_command(&format!("entity-mentions object {object}"))
+            .unwrap();
+        assert!(state.search_locations.is_empty());
+        assert!(state.message.contains("No safe jump"), "{}", state.message);
+        assert_eq!(state.editor.join("\n"), "Silver Key");
     }
 
     #[test]
