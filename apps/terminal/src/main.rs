@@ -1855,6 +1855,17 @@ fn read_session_snapshot(
         )
         .into());
     }
+    if snapshot
+        .buffer_recovery
+        .iter()
+        .any(|buffer| !buffer.has_lines())
+    {
+        return Err(format!(
+            "The saved session at {} is invalid: a recovered buffer has no lines. Preserve and move that file before opening this project.",
+            path.display()
+        )
+        .into());
+    }
     Ok(Some(snapshot))
 }
 
@@ -63920,6 +63931,31 @@ mod tests {
         let error = state.restore_session().unwrap_err().to_string();
         assert!(error.contains("is invalid"), "{error}");
         assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn session_with_empty_recovery_buffer_is_rejected_without_losing_current_work() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Project"), "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        state.insert_text_at_cursor("Current work").unwrap();
+        state.save_session().unwrap();
+        let mut session: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        session["buffer_recovery"][0]["lines"] = serde_json::json!([]);
+        let bytes = serde_json::to_vec(&session).unwrap();
+        fs::write(state.session_path(), &bytes).unwrap();
+
+        let error = state.restore_session().unwrap_err().to_string();
+        assert!(error.contains("recovered buffer has no lines"), "{error}");
+        assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+        assert_eq!(
+            state.focused_registered_buffer_text().unwrap(),
+            "Current work"
+        );
     }
 
     #[test]

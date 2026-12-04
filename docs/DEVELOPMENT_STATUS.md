@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Session restoration rejects recovered buffers with an empty line array before
+changing the workspace or overwriting recovery data; editor clamping requires
+at least one line (#79/#70).
+
 The full regression of `6dcb0d1` stopped after 631 terminal unit passes, two
 failures and four ignored; PTY tests did not run. Both tests assumed Discard
 could overwrite a second connection's SQLite commit, contrary to the new

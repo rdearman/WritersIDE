@@ -68,6 +68,12 @@ pub(super) struct RecoveryBuffer {
     named_path: Option<PathBuf>,
 }
 
+impl RecoveryBuffer {
+    pub(super) fn has_lines(&self) -> bool {
+        !self.lines.is_empty()
+    }
+}
+
 impl Default for DocumentBuffers {
     fn default() -> Self {
         let initial = DocumentBuffer {

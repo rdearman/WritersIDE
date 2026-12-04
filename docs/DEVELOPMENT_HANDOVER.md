@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `4df2ba2`.
+WIDE is **not Beta 1**. The previously pushed baseline is `d6757b3`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -16,6 +16,8 @@ Focusing the only pane no longer incorrectly calls a scratch or reference view
 “manuscript” in the status message.
 Newly saved sessions carry their project identity; foreign sessions and
 unreadable or malformed session files return explicit errors before restoration.
+Sessions containing an empty recovered buffer line array are also rejected
+before modifying the workspace; otherwise editor cursor clamping can panic.
 For a foreign or malformed session, preserve and move the reported `.writers-ide/session.json`
 file before reopening; it may contain recoverable scratch text. Older sessions
 without an identity remain compatible but their provenance cannot be verified.
@@ -323,6 +325,8 @@ formatting and diff checks.
 The discard warning increment passed 30 terminal project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks. The follow-up
 48-column rendered confirmation regression also passed with strict Clippy.
+The session-recovery validation increment passed 21 session-filtered terminal
+unit tests, strict terminal all-target Clippy, formatting and diff checks.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.
