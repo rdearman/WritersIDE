@@ -5,6 +5,100 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
 }
 
 #[test]
+fn crlf_manuscript_buffers_round_trip_without_duplicate_carriage_returns() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let unit = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let source = "First\r\nSecond\rinner\r\n";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
+    let (_, hash) = app.load_content_unit_text(unit).unwrap();
+    app.save_content_unit_text(unit, Some(&hash), source)
+        .unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state
+        .execute_legacy_palette_command("editor-preferences line-ending crlf")
+        .unwrap();
+    state.open_scene(scene).unwrap();
+    assert_eq!(
+        state.focused_registered_buffer_text().unwrap(),
+        "First\nSecond\rinner\n"
+    );
+    state.cursor = (0, 0);
+    state.insert_text_at_cursor("Scene ").unwrap();
+    state.open_content_unit(unit).unwrap();
+    assert_eq!(
+        state.focused_registered_buffer_text().unwrap(),
+        "First\nSecond\rinner\n"
+    );
+    state.cursor = (0, 0);
+    state.insert_text_at_cursor("Prose ").unwrap();
+    state.save_project().unwrap();
+    assert_eq!(
+        state.app.load_scene_text(scene).unwrap().0,
+        "Scene First\r\nSecond\rinner\r\n"
+    );
+    assert_eq!(
+        state.app.load_content_unit_text(unit).unwrap().0,
+        "Prose First\r\nSecond\rinner\r\n"
+    );
+    state.save_session().unwrap();
+    drop(state);
+    let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    reopened.restore_session().unwrap();
+    assert_eq!(
+        reopened.focused_registered_buffer_text().unwrap(),
+        "Prose First\nSecond\rinner\n"
+    );
+    reopened.cursor = (0, 0);
+    reopened.insert_text_at_cursor("Again ").unwrap();
+    reopened.save_project().unwrap();
+    assert_eq!(
+        reopened.app.load_content_unit_text(unit).unwrap().0,
+        "Again Prose First\r\nSecond\rinner\r\n"
+    );
+}
+
+#[test]
+fn keeping_conflicted_crlf_manuscript_preserves_both_versions() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "First\r\nSecond")
+        .unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.editor_preferences.line_ending = "crlf".into();
+    state.open_scene(scene).unwrap();
+    state.cursor = (0, 0);
+    state.insert_text_at_cursor("Edited ").unwrap();
+    fs::write(
+        root.join("manuscript").join(format!("{scene}.md")),
+        "External\r\nversion",
+    )
+    .unwrap();
+    let recovery = state.keep_conflicted_memory_version().unwrap();
+    assert_eq!(fs::read_to_string(recovery).unwrap(), "External\r\nversion");
+    assert_eq!(
+        state.app.load_scene_text(scene).unwrap().0,
+        "Edited First\r\nSecond"
+    );
+}
+
+#[test]
 fn project_save_dispatch_commits_hidden_documents_and_metadata_not_scratch() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

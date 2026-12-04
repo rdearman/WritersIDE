@@ -6465,6 +6465,21 @@ fn keybinding_manager_commands(manager: &KeybindingManagerState) -> Vec<CommandS
         .collect()
 }
 
+fn manuscript_editor_lines(text: &str) -> Vec<String> {
+    text.replace("\r\n", "\n")
+        .split('\n')
+        .map(str::to_owned)
+        .collect()
+}
+
+fn manuscript_storage_text(text: &str, line_ending: &str) -> String {
+    if line_ending == "crlf" {
+        text.replace('\n', "\r\n")
+    } else {
+        text.to_owned()
+    }
+}
+
 fn editor_position_byte(lines: &[String], row: usize, column: usize) -> usize {
     let prefix_bytes = lines
         .iter()
@@ -10818,10 +10833,8 @@ impl AppState {
                 active_document_needs_external_review = true;
             } else if self.app.get_scene(scene_id).is_ok() {
                 let (text, _) = self.app.load_scene_text(scene_id)?;
-                self.editor.seed_loaded_buffer(
-                    restored_source.clone(),
-                    text.split('\n').map(str::to_owned).collect(),
-                );
+                self.editor
+                    .seed_loaded_buffer(restored_source.clone(), manuscript_editor_lines(&text));
             } else {
                 stale_reference = true;
             }
@@ -10839,10 +10852,8 @@ impl AppState {
                 active_document_needs_external_review = true;
             } else if self.app.get_content_unit(content_id).is_ok() {
                 let (text, _) = self.app.load_content_unit_text(content_id)?;
-                self.editor.seed_loaded_buffer(
-                    restored_source.clone(),
-                    text.split('\n').map(str::to_owned).collect(),
-                );
+                self.editor
+                    .seed_loaded_buffer(restored_source.clone(), manuscript_editor_lines(&text));
             } else {
                 stale_reference = true;
             }
@@ -11295,7 +11306,11 @@ impl AppState {
                 if document_owned && self.editor.get_buffer(value).is_none() {
                     self.editor.seed_loaded_buffer(
                         value.clone(),
-                        content.split('\n').map(str::to_owned).collect(),
+                        if matches!(source_kind, "scene" | "content-unit") {
+                            manuscript_editor_lines(&content)
+                        } else {
+                            content.split('\n').map(str::to_owned).collect()
+                        },
                     );
                     if matches!(source_kind, "scene" | "content-unit") {
                         self.editor
@@ -15473,10 +15488,8 @@ impl AppState {
         {
             let (text, hash) = self.app.load_scene_text(scene)?;
             let buffer_id = format!("scene:{scene}");
-            self.editor.seed_loaded_buffer(
-                buffer_id.clone(),
-                text.split('\n').map(str::to_owned).collect(),
-            );
+            self.editor
+                .seed_loaded_buffer(buffer_id.clone(), manuscript_editor_lines(&text));
             self.editor
                 .get_buffer_mut(&buffer_id)
                 .expect("reloaded scene buffer must remain registered")
@@ -18061,7 +18074,7 @@ impl AppState {
             .editor
             .get_buffer_mut(&buffer_id)
             .ok_or("proofreading scene buffer is not loaded")?;
-        buffer.replace_lines(text.split('\n').map(str::to_owned).collect());
+        buffer.replace_lines(manuscript_editor_lines(&text));
         if buffer.is_empty() {
             buffer.push(String::new());
         }
@@ -18433,26 +18446,31 @@ impl AppState {
         ownership: PaneOwnership,
         reuse_focused_author_pane: bool,
     ) {
-        let content =
-            if source_key.starts_with("external-text:") || is_editable_buffer_key(&source_key) {
-                if source_key.starts_with("external-text:")
-                    || self.editor.get_buffer(&source_key).is_none()
-                {
-                    self.editor.seed_loaded_buffer(
-                        source_key.clone(),
-                        content.split('\n').map(str::to_owned).collect(),
-                    );
+        let content = if source_key.starts_with("external-text:")
+            || is_editable_buffer_key(&source_key)
+        {
+            if source_key.starts_with("external-text:")
+                || self.editor.get_buffer(&source_key).is_none()
+            {
+                self.editor.seed_loaded_buffer(
+                    source_key.clone(),
                     if source_key.starts_with("scene:") || source_key.starts_with("content-unit:") {
-                        self.editor
-                            .get_buffer_mut(&source_key)
-                            .expect("explicitly opened buffer was initialized")
-                            .saved_hash = story_storage::sha256_bytes(content.as_bytes());
-                    }
+                        manuscript_editor_lines(&content)
+                    } else {
+                        content.split('\n').map(str::to_owned).collect()
+                    },
+                );
+                if source_key.starts_with("scene:") || source_key.starts_with("content-unit:") {
+                    self.editor
+                        .get_buffer_mut(&source_key)
+                        .expect("explicitly opened buffer was initialized")
+                        .saved_hash = story_storage::sha256_bytes(content.as_bytes());
                 }
-                String::new()
-            } else {
-                content
-            };
+            }
+            String::new()
+        } else {
+            content
+        };
         let activity_id = match &ownership {
             PaneOwnership::Author => None,
             PaneOwnership::ApplicationTemporary { activity_id } => Some(activity_id.as_str()),
@@ -20460,10 +20478,8 @@ impl AppState {
             self.app.reindex_scene_mentions(id, &text, &hash)?;
             // Preserve the final empty editor row when prose ends in a newline
             // so restored end-of-document cursors remain after the last paragraph.
-            self.editor.seed_loaded_buffer(
-                buffer_key.clone(),
-                text.split('\n').map(str::to_owned).collect(),
-            );
+            self.editor
+                .seed_loaded_buffer(buffer_key.clone(), manuscript_editor_lines(&text));
             self.cursor = (0, 0);
             let buffer = self
                 .editor
@@ -20846,10 +20862,8 @@ impl AppState {
         };
         let title = self.app.get_content_unit(id)?.title;
         if !same_live_document && cached.is_none() {
-            self.editor.seed_loaded_buffer(
-                buffer_key.clone(),
-                text.split('\n').map(str::to_owned).collect(),
-            );
+            self.editor
+                .seed_loaded_buffer(buffer_key.clone(), manuscript_editor_lines(&text));
             self.cursor = (0, 0);
             let buffer = self
                 .editor
@@ -21213,11 +21227,7 @@ impl AppState {
             .ok_or_else(|| io::Error::other("manuscript buffer is not loaded"))?;
         let canonical_text = buffer.join("\n");
         let expected_hash = buffer.saved_hash.clone();
-        let text = if self.editor_preferences.line_ending == "crlf" {
-            canonical_text.replace('\n', "\r\n")
-        } else {
-            canonical_text
-        };
+        let text = manuscript_storage_text(&canonical_text, &self.editor_preferences.line_ending);
         let (new_hash, saved_scene_words) = if let Some(identity) = buffer_id.strip_prefix("scene:")
         {
             let scene = SceneId(uuid::Uuid::parse_str(identity)?);
@@ -21260,7 +21270,7 @@ impl AppState {
             .editor
             .get_buffer_mut(&buffer_id)
             .ok_or("saved scene buffer is not loaded")?;
-        buffer.replace_lines(text.split('\n').map(str::to_owned).collect());
+        buffer.replace_lines(manuscript_editor_lines(&text));
         if buffer.is_empty() {
             buffer.push(String::new());
         }
@@ -21519,12 +21529,7 @@ impl AppState {
                         .editor
                         .get_buffer_mut(&id)
                         .ok_or("restored buffer is unavailable")?;
-                    buffer.replace_lines(
-                        text.replace("\r\n", "\n")
-                            .split('\n')
-                            .map(str::to_owned)
-                            .collect(),
-                    );
+                    buffer.replace_lines(manuscript_editor_lines(&text));
                     buffer.saved_hash = hash;
                     buffer.dirty = false;
                     buffer.undo_stack.clear();
@@ -22470,6 +22475,8 @@ impl AppState {
             .get_buffer(&buffer_id)
             .ok_or("conflicted manuscript buffer is not loaded")?
             .join("\n");
+        let memory_text =
+            manuscript_storage_text(&memory_text, &self.editor_preferences.line_ending);
         let (disk_text, observed_hash, project_hash, scene) = if let Some(scene) = focused_scene {
             let (text, hash) = self.app.read_external_scene_text(scene)?;
             let project_hash = self.app.get_scene(scene)?.content_hash;
@@ -33020,7 +33027,7 @@ impl AppState {
             for (target, hash) in &applied {
                 let buffer_key = format!("scene:{}", target.scene);
                 if let Some(buffer) = self.editor.get_buffer_mut(&buffer_key) {
-                    buffer.replace_lines(target.proposed.split('\n').map(str::to_owned).collect());
+                    buffer.replace_lines(manuscript_editor_lines(&target.proposed));
                     buffer.saved_hash = hash.clone();
                     buffer.dirty = false;
                     buffer.undo_stack.clear();
@@ -33065,7 +33072,7 @@ impl AppState {
                         let buffer_key = format!("scene:{}", record.scene.id);
                         self.editor.seed_loaded_buffer(
                             buffer_key.clone(),
-                            updated.split('\n').map(str::to_owned).collect(),
+                            manuscript_editor_lines(&updated),
                         );
                         self.editor.mark_saved(&buffer_key, saved_hash);
                     }
@@ -50529,13 +50536,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 .get_buffer_mut(&buffer_id)
                                 .ok_or("focused document buffer is unavailable")?;
                             let replacement = if normalised > 0 { &adopted } else { &text };
-                            let mut lines = replacement
-                                .split('\n')
-                                .map(str::to_owned)
-                                .collect::<Vec<_>>();
-                            if lines.is_empty() {
-                                lines.push(String::new());
-                            }
+                            let lines = manuscript_editor_lines(replacement);
                             buffer.replace_lines(lines);
                             buffer.saved_hash = hash;
                             buffer.undo_stack.clear();

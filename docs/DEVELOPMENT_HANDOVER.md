@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `80dec12`;
-this checkpoint fixes writing-session counts for prose documents.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `31c5294`;
+this checkpoint fixes CRLF manuscript-buffer round trips.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -61,6 +61,14 @@ prose counts, including unsaved loaded buffers, even when scenes also exist.
 On a final-count or persistence failure the session remains active for retry
 instead of recording a fabricated zero delta. Per-document prose session scope
 and other writing-goal/report semantics remain incomplete.
+
+Scene and prose buffers now normalise CRLF to internal LF on opening,
+restoration and reload, while retaining the raw disk hash for conflict checks.
+Save and Keep My Changes write the configured line ending; unrelated lone
+carriage returns and trailing empty paragraphs are preserved. Tests cover
+both document kinds, restart and conflict recovery. Audit saved-source byte
+offsets used by search, mentions and proofreading for CRLF-to-buffer mapping;
+full PTY and human acceptance are still outstanding.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -143,7 +151,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 3 writing-session tests, including non-fiction prose
+This checkpoint passed 13 project-persistence tests, the line-ending
+preferences test, terminal all-target Clippy with warnings denied,
+formatting and diff checks. The new CRLF regression failed before the fix.
+The preceding checkpoint passed 3 writing-session tests, including non-fiction prose
 with and without scenes and a final-count failure/retry, plus terminal
 all-target Clippy with warnings denied, formatting and diff checks.
 The preceding checkpoint passed 9 progress-filtered tests and terminal all-target
