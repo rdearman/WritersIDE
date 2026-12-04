@@ -566,8 +566,22 @@ pub struct ScrivenerEmbeddedAsset {
     pub media_type: String,
     pub extension: String,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_layout: Option<ScrivenerPictureLayout>,
     #[serde(skip)]
     pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ScrivenerPictureLayout {
+    pub width_twips: Option<i32>,
+    pub height_twips: Option<i32>,
+    pub scale_x_percent: Option<i32>,
+    pub scale_y_percent: Option<i32>,
+    pub crop_left_twips: Option<i32>,
+    pub crop_right_twips: Option<i32>,
+    pub crop_top_twips: Option<i32>,
+    pub crop_bottom_twips: Option<i32>,
 }
 
 /// A destination role for a Scrivener binder item. The proposed import plan
@@ -2635,6 +2649,15 @@ fn collect_scrivener_item(
                         unsupported_picture_count
                     ));
                 }
+                let picture_layout_count = embedded_assets
+                    .iter()
+                    .filter(|asset| asset.source_layout.is_some())
+                    .count();
+                if picture_layout_count > 0 {
+                    unsupported.push(format!(
+                        "{picture_layout_count} embedded picture(s) contain source dimensions, scaling or cropping that are not applied to imported images; review their layout against the source"
+                    ));
+                }
                 if unsupported_link_count > 0 {
                     unsupported.push(format!(
                         "{} RTF hyperlink field(s) use unsupported or unsafe destinations",
@@ -3652,6 +3675,45 @@ fn extract_rtf_list_text(source: &str) -> (String, Vec<(String, String)>) {
     (output, markers)
 }
 
+fn scrivener_picture_layout(group: &str) -> Option<ScrivenerPictureLayout> {
+    fn value(group: &str, name: &str) -> (bool, Option<i32>) {
+        let Some((start, _)) = find_rtf_control(group, 0, name) else {
+            return (false, None);
+        };
+        let number = &group[start + name.len() + 1..];
+        let length = number
+            .bytes()
+            .enumerate()
+            .take_while(|(index, byte)| byte.is_ascii_digit() || (*index == 0 && *byte == b'-'))
+            .count();
+        (true, number[..length].parse().ok())
+    }
+
+    let fields = [
+        value(group, "picwgoal"),
+        value(group, "pichgoal"),
+        value(group, "picscalex"),
+        value(group, "picscaley"),
+        value(group, "piccropl"),
+        value(group, "piccropr"),
+        value(group, "piccropt"),
+        value(group, "piccropb"),
+    ];
+    fields
+        .iter()
+        .any(|(present, _)| *present)
+        .then_some(ScrivenerPictureLayout {
+            width_twips: fields[0].1,
+            height_twips: fields[1].1,
+            scale_x_percent: fields[2].1,
+            scale_y_percent: fields[3].1,
+            crop_left_twips: fields[4].1,
+            crop_right_twips: fields[5].1,
+            crop_top_twips: fields[6].1,
+            crop_bottom_twips: fields[7].1,
+        })
+}
+
 fn extract_rtf_markdown_with_assets(
     source: &str,
 ) -> (String, Vec<ScrivenerEmbeddedAsset>, usize, usize, usize) {
@@ -3703,6 +3765,7 @@ fn extract_rtf_markdown_with_assets(
                 media_type,
                 extension,
                 sha256,
+                source_layout: scrivener_picture_layout(&source[picture_start..picture_end]),
                 bytes: image_bytes,
             };
             segments.push((start, end, format!("\\par {placeholder}\\par"), Some(asset)));
@@ -4894,6 +4957,7 @@ This is an addition to the old file.}"#;
         assert_eq!(asset.media_type, "image/png");
         assert_eq!(asset.extension, "png");
         assert_eq!(asset.bytes, b"\x89PNG\r\n\x1a\n");
+        assert_eq!(asset.source_layout, None);
         assert_eq!(asset.sha256, format!("{:x}", Sha256::digest(&asset.bytes)));
         assert!(
             markdown.contains(&format!(
@@ -4905,6 +4969,78 @@ This is an addition to the old file.}"#;
         let inventory_json = serde_json::to_string(asset).unwrap();
         assert!(inventory_json.contains(&asset.sha256));
         assert!(!inventory_json.contains("137,80,78,71"));
+    }
+
+    #[test]
+    fn scrivener_picture_layout_is_recorded_per_occurrence_and_warned_in_preview() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Pictures.scriv");
+        let document = project.join("Files/Data/scene");
+        std::fs::create_dir_all(&document).unwrap();
+        std::fs::write(
+            project.join("Pictures.scrivx"),
+            r#"<ScrivenerProject Version="2.0"><Binder><BinderItem UUID="scene" Type="Text"><Title>Scene</Title><Children/></BinderItem></Binder></ScrivenerProject>"#,
+        )
+        .unwrap();
+        let rtf = r"{\rtf1\ansi {\pict\pngblip\picwgoal1440\pichgoal720\picscalex50\picscaley75\piccropl-20 89504e470d0a1a0a}\par {\pict\pngblip\picwgoal2880 89504e470d0a1a0a}}";
+        std::fs::write(document.join("content.rtf"), rtf).unwrap();
+
+        let inventory = inspect_scrivener_project(&project).unwrap();
+        let item = &inventory.items[0];
+        assert_eq!(item.embedded_assets.len(), 2);
+        assert_eq!(
+            item.embedded_assets[0].source_layout,
+            Some(ScrivenerPictureLayout {
+                width_twips: Some(1440),
+                height_twips: Some(720),
+                scale_x_percent: Some(50),
+                scale_y_percent: Some(75),
+                crop_left_twips: Some(-20),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            item.embedded_assets[1]
+                .source_layout
+                .as_ref()
+                .and_then(|layout| layout.width_twips),
+            Some(2880)
+        );
+        assert_eq!(
+            item.embedded_assets[0].sha256,
+            item.embedded_assets[1].sha256
+        );
+        assert!(
+            item.unsupported
+                .iter()
+                .any(|warning| warning.contains("2 embedded picture(s)")
+                    && warning.contains("not applied"))
+        );
+        let preview = ScrivenerImportPlan::proposed(&inventory)
+            .preview(&inventory)
+            .unwrap();
+        assert!(
+            preview
+                .unsupported
+                .iter()
+                .any(|warning| warning.contains("2 embedded picture(s)")
+                    && warning.contains("not applied"))
+        );
+        let encoded = serde_json::to_string(&inventory).unwrap();
+        assert!(encoded.contains("\"width_twips\":1440"));
+        assert!(encoded.contains("\"width_twips\":2880"));
+        assert_eq!(
+            std::fs::read_to_string(document.join("content.rtf")).unwrap(),
+            rtf
+        );
+    }
+
+    #[test]
+    fn malformed_picture_layout_is_flagged_even_without_a_numeric_value() {
+        let source = r"{\rtf1 {\pict\pngblip\picwgoal 89504e470d0a1a0a}}";
+        let (_, assets, _, _, _) = extract_rtf_markdown_with_assets(source);
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].source_layout, Some(Default::default()));
     }
 
     #[test]

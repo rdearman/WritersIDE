@@ -88,7 +88,11 @@ fn synthetic_scrivener_preview_then_atomic_both_mode_import() {
         </Binder></ScrivenerProject>"#,
     )
     .unwrap();
-    std::fs::write(scene_dir.join("content.rtf"), r"{\rtf1 Hello, world.}").unwrap();
+    std::fs::write(
+        scene_dir.join("content.rtf"),
+        r"{\rtf1 Hello, world. {\pict\pngblip\picwgoal1440\pichgoal720 89504e470d0a1a0a}}",
+    )
+    .unwrap();
 
     let executable = env!("CARGO_BIN_EXE_writers-ide");
     let inspected = Command::new(executable)
@@ -98,6 +102,19 @@ fn synthetic_scrivener_preview_then_atomic_both_mode_import() {
     assert!(inspected.status.success());
     let mut preview: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
     assert_eq!(preview["inventory"]["items"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        preview["inventory"]["items"][1]["embedded_assets"][0]["source_layout"]["width_twips"],
+        1440
+    );
+    assert!(
+        preview["preview"]["unsupported"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|warning| warning
+                .as_str()
+                .is_some_and(|text| text.contains("not applied")))
+    );
     let plan = preview["proposed_plan"]["decisions"]
         .as_array_mut()
         .unwrap()
@@ -139,6 +156,9 @@ fn synthetic_scrivener_preview_then_atomic_both_mode_import() {
             .join("exports/scrivener-import-report.json")
             .is_file()
     );
+    let report =
+        std::fs::read_to_string(destination.join("exports/scrivener-import-report.json")).unwrap();
+    assert!(report.contains("not applied"));
     assert_eq!(
         story_import::inspect_scrivener_project(&source)
             .unwrap()

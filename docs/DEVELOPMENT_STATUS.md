@@ -1128,6 +1128,17 @@ generated references or editing/publication fidelity. Generic DOCX/ODT import
 explicitly reports flattened tables and unsupported embedded images. Maintain
 the public synthetic and private source-to-rendered-output acceptance gates.
 
+The Scrivener inventory now records each supported picture occurrence's
+source display dimensions, scaling and cropping when present, including
+different layouts for repeated image bytes. The preview and persisted import
+report explicitly warn that those properties are not applied to imported
+images. This is diagnostic and source metadata, **not** preservation in the
+editable document or compiled output; full #84 fidelity remains outstanding.
+Synthetic import, application and CLI preview/import regressions and targeted
+lint/format checks passed. The protected checksum-verified inspection found
+display dimensions in all 16 picture-bearing RTF documents; it did not
+establish complete object or property coverage.
+
 The author has approved **File, Edit, Insert, Format, Navigate, View, Buffer,
 Review, Publish, Tools and Help** in the dated [#31 comments](https://github.com/rdearman/WritersIDE/issues/31).
 Outline and Research remain under review. These decisions supersede conflicting
