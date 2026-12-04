@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `385f995`;
-this checkpoint hardens legacy single-scene replacement.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `199bf56`;
+this checkpoint adds regression coverage for assembly replacement refusal.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -192,7 +192,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 26 replacement-filtered tests and strict terminal
+This checkpoint passed the assembly-draft replacement refusal test, strict
+terminal Clippy, formatting and diff checks. The preceding checkpoint passed
+26 replacement-filtered tests and strict terminal
 Clippy, formatting and diff checks. The preceding checkpoint passed 25
 replacement-filtered tests and strict terminal
 Clippy, formatting and diff checks. The preceding checkpoint passed 2

@@ -73612,6 +73612,13 @@ mod tests {
                 .collect(),
         );
         state.editor.dirty = true;
+        assert!(
+            state
+                .execute_legacy_palette_command("replace normal open cat => fox")
+                .unwrap_err()
+                .to_string()
+                .contains("assembly")
+        );
         state.find_panel = Some(FindPanel {
             replacing: false,
             mode: story_core::FindMode::Normal,
