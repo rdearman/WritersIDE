@@ -1411,8 +1411,8 @@ def main():
                 os.write(master, title.encode() + b"\r")
                 read_for(0.2)
 
-            def choose_filename(name):
-                os.write(master, b"\x1bp\x15" + project.encode() + b"\r")
+            def choose_filename(name, directory=isolated_home):
+                os.write(master, b"\x1bp\x15" + directory.encode() + b"\r")
                 read_for(0.2)
                 os.write(master, b"\x01" + name.encode() + b"\r")
                 read_for(0.5)
@@ -1473,15 +1473,20 @@ def main():
                 palette("buffer.save")
                 if not wait_for_screen_fragments((b"Save Buffer As",), timeout=3.0):
                     raise AssertionError("cancelled first Save assigned a destination")
+                choose_filename("unsafe-scratch.txt", project)
+                if not wait_for_screen_fragments((b"outside the project",), timeout=3.0):
+                    raise AssertionError("scratch Save did not reject a project-local destination")
+                if os.path.exists(os.path.join(project, "unsafe-scratch.txt")):
+                    raise AssertionError("scratch Save created a project-local file")
                 choose_filename("occupied.txt")
                 if not wait_for_screen_fragments((b"File exists",), timeout=3.0):
                     raise AssertionError("first scratch Save did not reject an existing file; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
-                if open(os.path.join(project, "occupied.txt"), encoding="utf-8").read() != "External file.":
+                if open(os.path.join(isolated_home, "occupied.txt"), encoding="utf-8").read() != "External file.":
                     raise AssertionError("first Save overwrote the existing destination")
                 os.write(master, b"\x1b")
                 palette("buffer.save")
                 choose_filename("uat-scratch.txt")
-                destination = os.path.join(project, "uat-scratch.txt")
+                destination = os.path.join(isolated_home, "uat-scratch.txt")
                 if not wait_for_screen_fragments((b"Buffer saved",), timeout=3.0):
                     raise AssertionError("scratch Save did not create a named buffer")
                 if open(destination, encoding="utf-8").read() != "XSCRATCH-RECOVERY":

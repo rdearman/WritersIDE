@@ -2,11 +2,16 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `555e9d3`;
-this checkpoint permits Discard when a named scratch directory no longer exists.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `b6b9ccd`;
+this checkpoint clamps stale peer-view coordinates after shared text shrinks.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
+
+When focus returns to a shared editor view whose cursor, selection or narrowed
+range was left outside text shortened in another pane, it is clamped before
+editing. Valid view state remains independent; mapping positions through edits
+and comprehensive peer-view behaviour still need work.
 
 Save Buffer As now requires a destination outside the active project, including
 through directory symlinks. Project Discard refuses while a loaded legacy
@@ -96,9 +101,13 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 11 project-persistence tests, terminal
+This checkpoint passed 5 shared-document tests, terminal
 all-target Clippy with warnings denied, `cargo fmt --all -- --check` and
-`git diff --check`. An initially misplaced test was caught by strict Clippy,
+`git diff --check`. The preceding checkpoint passed 11 project-persistence
+tests. A production PTY scratch/recovery test initially failed because it
+expected project-local scratch saves, now deliberately prohibited; its
+workflow was updated to check the rejection and save externally, and the
+rerun passed. An initially misplaced test was caught by strict Clippy,
 then moved and executed successfully. The preceding checkpoint passed 14
 pane-layout and 2 pane-prefix tests; the earlier keymap checkpoint passed 2
 keymap proposal tests.
@@ -111,7 +120,11 @@ assembly checkpoint passed 8 project-persistence and 10
 assembly-filtered unit tests. Earlier checkpoints passed pane-content,
 View-menu and keybinding regressions and keymap proposal validation.
 A full workspace regression was started on an earlier checkpoint and is
-not yet verified for this one. No PTY resize/swap/bridge test or new UAT package was
+not yet verified for this one. Its running PTY suite has reported failures
+in contextual Research and external text in pane one; failure details and
+reproduction remain outstanding. Its binary predates this checkpoint, and its
+Python harness was modified while it was running, so it cannot certify this
+revision. No PTY resize/swap/bridge test or new UAT package was
 run. Individual keyboard routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in

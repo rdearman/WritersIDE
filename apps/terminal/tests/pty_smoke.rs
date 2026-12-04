@@ -4840,7 +4840,7 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
         .unwrap();
     let node_count = app.list_structural_nodes().unwrap().len();
     drop(app);
-    std::fs::write(project.join("occupied.txt"), "External file.").unwrap();
+    std::fs::write(root.path().join("occupied.txt"), "External file.").unwrap();
     let manuscript = project.join("manuscript").join(format!("{scene}.md"));
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     for mode in ["project-save-recovery", "project-save-recovery-reopen"] {
@@ -4869,11 +4869,11 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
         drop(reopened);
     }
     assert_eq!(
-        std::fs::read_to_string(project.join("occupied.txt")).unwrap(),
+        std::fs::read_to_string(root.path().join("occupied.txt")).unwrap(),
         "External file."
     );
     assert_eq!(
-        std::fs::read_to_string(project.join("uat-scratch.txt")).unwrap(),
+        std::fs::read_to_string(root.path().join("uat-scratch.txt")).unwrap(),
         "SCRATCH-RECOVERY"
     );
 }

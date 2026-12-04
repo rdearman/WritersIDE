@@ -23,6 +23,8 @@ Named scratch buffers must be saved outside the active project; Discard blocks
 loaded legacy project-local scratch destinations until they are saved elsewhere.
 Already-closed legacy scratch files still need manual protection.
 Missing scratch parent directories do not block project Discard.
+Refocusing a shared editor view clamps cursor, selection and narrowed-range
+coordinates left outside the document after another pane shortens it.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.

@@ -18218,6 +18218,33 @@ impl AppState {
             }
         }
         self.sync_focused_window(target_layout_id);
+        if target_workspace == Workspace::Editor
+            && is_editable_buffer_key(&target_source)
+            && let Some(buffer) = self.editor.get_buffer(&target_source)
+        {
+            let lines = buffer.lines();
+            let valid_position = |(row, column): (usize, usize)| {
+                lines
+                    .get(row)
+                    .is_some_and(|line| column <= grapheme_count(line))
+            };
+            let invalid_narrowing = self.narrowed_passage.is_some_and(|(start, end)| {
+                let text = lines.join("\n");
+                start > end
+                    || end > text.len()
+                    || !text.is_char_boundary(start)
+                    || !text.is_char_boundary(end)
+            });
+            if !valid_position(self.cursor)
+                || self
+                    .editor_selection
+                    .is_some_and(|pos| !valid_position(pos))
+                || self.extra_cursors.iter().any(|pos| !valid_position(*pos))
+                || invalid_narrowing
+            {
+                self.clamp_focused_editor_view_after_text_change(&target_source);
+            }
+        }
         let focused_pane = self.pane_states.get(self.pane_states.focused_id);
         let target_selection_key = focused_pane.and_then(|pane| pane.selection_key.clone());
         self.restore_outliner_selection_key(target_selection_key.as_deref());
@@ -70027,6 +70054,60 @@ mod tests {
         assert_eq!(state.editor_selection, Some((2, 1)));
         assert_eq!(state.narrowed_passage, Some((0, 6)));
         assert_eq!(state.extra_cursors, [(0, 4)]);
+    }
+
+    #[test]
+    fn shared_document_shrink_clamps_stale_peer_view_when_refocused() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Shared", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "first\nsecond\nthird")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let panes = state.pane_layout.as_ref().unwrap().panes();
+        assert!(state.focus_manual_pane(panes[1]));
+        state.open_scene(scene).unwrap();
+        state.cursor = (2, 5);
+        state.editor_selection = Some((1, 4));
+        state.narrowed_passage = Some((0, 18));
+        assert!(state.focus_manual_pane(panes[0]));
+        state.cursor = (0, 0);
+        state.editor_selection = Some((2, 5));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "");
+        assert!(state.focus_manual_pane(panes[1]));
+        assert_eq!(state.cursor, (0, 0));
+        assert_eq!(state.editor_selection, Some((0, 0)));
+        assert_eq!(state.narrowed_passage, Some((0, 0)));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "x");
+        state.cursor = (0, 0);
+        state.narrowed_passage = Some((0, 1));
+        assert!(state.focus_manual_pane(panes[0]));
+        state.cursor = (0, 0);
+        state.editor_selection = Some((0, 1));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.focus_manual_pane(panes[1]));
+        assert_eq!(state.cursor, (0, 0));
+        assert_eq!(state.narrowed_passage, Some((0, 0)));
     }
 
     #[test]
