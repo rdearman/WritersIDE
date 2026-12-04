@@ -648,7 +648,10 @@ def main():
             if len(rows) <= 1:
                 return False
             heading = rows[1].lstrip("┌").strip()
-            return heading.startswith(title) or re.match(r"Pane [1-4] · " + re.escape(title), heading) is not None
+            heading = re.sub(r"^Pane [1-4] · (?:focused · )?", "", heading)
+            if title == "Outline" and heading.startswith("Outline · Scene Cards"):
+                return False
+            return heading.startswith(title)
 
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -1024,6 +1027,27 @@ def main():
                     identities.add(state()["buffer_id"])
                 if len(identities) != 1:
                     raise AssertionError("the two presentations did not share one document buffer")
+                set_size(master, 30, 30)
+                screen_rows, screen_columns = 30, 30
+                read_for(0.5)
+                for number, hidden_number, marker in (
+                    (1, 2, "CACHED-DOC-ONE"),
+                    (2, 1, "CACHED-DOC-ONE"),
+                    (1, 2, "CACHED-DOC-ONE"),
+                    (2, 1, "CACHED-DOC-ONE"),
+                ):
+                    focus(number)
+                    if not wait_for_pane_fragments(number, (marker,), timeout=3):
+                        raise AssertionError(f"collapsed Pane {number} was not usable; state={state()}; screen={terminal_snapshot(output, screen_rows, screen_columns)}")
+                    if number == 2 and "**CACHED-DOC-ONE**" not in "".join(current_pane_text(number).split()):
+                        raise AssertionError("the narrow source pane lost its wrapped literal markup")
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if pane_heading(hidden_number, rows) is not None:
+                        raise AssertionError(f"a pane below its minimum width was not temporarily hidden; screen={rows}")
+                set_size(master, 50, 180)
+                screen_rows, screen_columns = 50, 180
+                read_for(0.5)
+                verify_display_modes()
                 if modes == ["shared-pane-display-create"]:
                     os.write(master, b"\x1b[B\x1b[B\x1b[F")
                     deadline = time.monotonic() + 3
@@ -1733,7 +1757,7 @@ def main():
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             left_region = "\n".join(row[: screen_columns // 2] for row in rows)
             right_region = "\n".join(row[screen_columns // 2 :] for row in rows)
-            if "Pane 2 · Editor — Scratch buffer" not in right_region:
+            if "Pane 2 · Scratch buffer" not in right_region:
                 raise AssertionError(
                     "reusing Pane 1 replaced or lost the independent Pane 2; screen: "
                     + repr(rows)
@@ -1741,6 +1765,18 @@ def main():
             if "Copied from the external reference" not in left_region:
                 raise AssertionError("Pane 1 did not render the external reference text")
 
+            os.write(master, b"\x1c2")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("the independent scratch pane could not receive focus")
+            os.write(master, b"\xc2\xa7")
+            if not wait_for_pane_fragments(2, ("§",), timeout=3.0):
+                raise AssertionError("the independent scratch pane was not editable")
+            os.write(master, b"\x1a")
+            if not wait_for_screen_absence(b"\xc2\xa7", timeout=3.0):
+                raise AssertionError("scratch undo did not remove the isolated test edit")
+            os.write(master, b"\x1c1")
+            if not wait_for_pane_fragments(1, ("Copied from the external reference.",), timeout=3.0):
+                raise AssertionError("editing the scratch pane changed the external reference association")
             os.write(master, b"\x01\x03")  # Ctrl+A then Ctrl+C.
             if not wait_for_screen_fragments((b"Copied",), timeout=2.0):
                 raise AssertionError("Ctrl+C did not copy selected text from external Pane 1")
@@ -5765,25 +5801,50 @@ def main():
                         marker_file.write("ready")
                     while True:
                         time.sleep(1.0)
+
+                def wrapper_screen():
+                    if pty_wrapper != "tmux":
+                        return terminal_snapshot(output, screen_rows, screen_columns)
+                    result = subprocess.run(
+                        ["tmux", "-L", "wide-prefix-pty", "capture-pane", "-p", "-t", "wide-prefix-pty:0.0"],
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    if result.returncode != 0:
+                        raise AssertionError(f"tmux capture-pane failed: {result.stderr}")
+                    return result.stdout.splitlines()
+
+                def wait_for_wrapper_screen_fragments(markers, timeout=3.0):
+                    deadline = time.monotonic() + timeout
+                    while time.monotonic() < deadline:
+                        visible = "".join("".join(wrapper_screen()).split())
+                        if all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers):
+                            return True
+                        read_for(0.1)
+                    return False
+
                 # Keep the multiplexer probe focused on the raw prefix path;
                 # F10 and Escape may be intercepted by the host layer.
                 os.write(master, b"\x1c")
-                if not wait_for_normalized_fragments((b"Pane prefix",), timeout=3.0):
+                if not wait_for_wrapper_screen_fragments((b"Pane prefix",)):
                     raise AssertionError(f"{pty_wrapper} did not forward ASCII 0x1C")
                 os.write(master, b"v")
-                if not wait_for_normalized_fragments(
-                    (b"Split side-by-side",), timeout=3.0
+                if not wait_for_wrapper_screen_fragments(
+                    (b"Split side-by-side",)
                 ):
                     raise AssertionError(f"{pty_wrapper} did not forward the separate V command")
                 os.write(master, b"\x1c")
-                if not wait_for_normalized_fragments((b"Pane prefix",), timeout=3.0):
+                if not wait_for_wrapper_screen_fragments((b"Pane prefix",)):
                     raise AssertionError(f"{pty_wrapper} did not reactivate ASCII 0x1C")
                 os.write(master, b"\x31")
-                if not wait_for_normalized_fragments(
-                    (b"Focused pane 1",), timeout=3.0
+                if not wait_for_wrapper_screen_fragments(
+                    (b"Focused pane 1",)
                 ):
                     raise AssertionError(
-                        f"{pty_wrapper} did not execute the separate ASCII 0x31 pane selection"
+                        f"{pty_wrapper} did not execute the separate ASCII 0x31 pane selection; "
+                        f"screen={wrapper_screen()}"
                     )
                 request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
@@ -6476,12 +6537,12 @@ def main():
             if not wait_for_screen_fragments((b"Unicode Inspection", b"U+00A0", b"U+200B"), menu_start, timeout=5.0):
                 raise AssertionError("Tools > Inspect Unicode did not show findings: " + repr(terminal_snapshot(output, 24, 80)))
             os.write(master, b"\x1c")
-            if not wait_for_screen_fragments((b"Prefix:", "1–4".encode(), b"Tab/Shift+Tab"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Pane prefix", "1–4".encode(), b"Tab/Shift+Tab"), timeout=3.0):
                 raise AssertionError("review actions hid the pending pane-prefix controls")
             if "↑↓←→ focus" in "\n".join(terminal_snapshot(output, screen_rows, screen_columns)):
                 raise AssertionError("pane-prefix help advertised rejected arrow navigation")
             os.write(master, b"\x1b")
-            if not wait_for_screen_absence(b"Prefix:", timeout=3.0):
+            if not wait_for_screen_absence(b"Pane prefix", timeout=3.0):
                 raise AssertionError("Escape did not dismiss pane-prefix help in the review pane")
             os.write(master, b"n")
             if not wait_for_screen_fragments((b"Unicode change preview", b"Current:", b"Proposed:"), timeout=3.0):
@@ -8290,7 +8351,7 @@ def main():
                 read_for(0.15)
             scene_dialog_start = len(output)
             os.write(master, b"\x1b[3~")  # Delete
-            if not wait_for_fragments(
+            if not wait_for_screen_fragments(
                 (b"Remove", b"Scene", b"Arrival", b"Enter/Y confirms", b"Esc/N cancels"),
                 scene_dialog_start,
                 timeout=3.0,
@@ -8308,7 +8369,7 @@ def main():
             os.write(master, b"\x1b[21~")
             read_for(0.2)
             os.write(master, b"\x1b[C" * 4 + b"\x1b[B" * 2 + b"\r")
-            if not wait_for_fragments(
+            if not wait_for_screen_fragments(
                 (b"Field", b"Notes", b"ReferenceLibrary"),
                 reference_workspace_start,
                 timeout=3.0,
@@ -8319,7 +8380,7 @@ def main():
                 )
             reference_dialog_start = len(output)
             os.write(master, b"\x1b[3~")
-            if not wait_for_fragments(
+            if not wait_for_screen_fragments(
                 (b"Remove", b"Reference", b"Field", b"Notes", b"source", b"preserved", b"Esc/N cancels"),
                 reference_dialog_start,
                 timeout=3.0,

@@ -324,6 +324,12 @@ impl PaneLayout {
     ) -> Vec<(u64, PaneRect)> {
         let mut output = Vec::new();
         layout_node(&self.root, bounds, min_width, min_height, &mut output);
+        if output
+            .iter()
+            .any(|(_, rect)| rect.width < min_width || rect.height < min_height)
+        {
+            return vec![(self.focused, bounds)];
+        }
         output
     }
 
@@ -633,6 +639,35 @@ mod tests {
         width: 160,
         height: 50,
     };
+
+    #[test]
+    fn undersized_workspace_shows_each_focused_pane_without_rewriting_the_split_tree() {
+        let mut layout = PaneLayout::default();
+        let first = layout.focused();
+        let second = layout
+            .split(Orientation::Vertical, 4_000, WIDE, 20, 8)
+            .unwrap();
+        layout.focus(second).unwrap();
+        let third = layout
+            .split(Orientation::Horizontal, 3_000, WIDE, 20, 8)
+            .unwrap();
+        let tree = layout.root().clone();
+        let original_regions = layout.rectangles(WIDE, 20, 8);
+        for bounds in [
+            PaneRect { width: 30, ..WIDE },
+            PaneRect { height: 10, ..WIDE },
+        ] {
+            for id in [first, second, third] {
+                layout.focus(id).unwrap();
+                assert_eq!(layout.rectangles(bounds, 20, 8), [(id, bounds)]);
+                assert_eq!(layout.root(), &tree);
+                assert_eq!(layout.number(first), Some(1));
+                assert_eq!(layout.number(second), Some(2));
+                assert_eq!(layout.number(third), Some(3));
+                assert_eq!(layout.rectangles(WIDE, 20, 8), original_regions);
+            }
+        }
+    }
 
     #[test]
     fn swapping_positions_preserves_numbers_focus_and_rejects_missing_panes_atomically() {

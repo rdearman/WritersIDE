@@ -136,6 +136,12 @@ impl Workspace {
             Self::Series => "Series Books",
         }
     }
+    fn pane_title(self) -> &'static str {
+        match self {
+            Self::Reading => "Reference Library",
+            _ => self.title(),
+        }
+    }
 }
 
 fn default_authoring_workspace(_book_type: story_core::BookType) -> Workspace {
@@ -1048,16 +1054,6 @@ enum ReferenceLayout {
     Auto,
     SideBySide,
     Stacked,
-}
-
-impl ReferenceLayout {
-    fn direction(self, terminal_width: usize) -> Direction {
-        match self {
-            Self::Auto => pane_direction(terminal_width),
-            Self::SideBySide => Direction::Horizontal,
-            Self::Stacked => Direction::Vertical,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -6627,22 +6623,6 @@ fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
             } else {
                 pane.content.clone()
             }
-        })
-}
-
-fn pane_text_lines<'a>(
-    buffers: &'a DocumentBuffers,
-    pane: &'a PaneState,
-) -> std::borrow::Cow<'a, [String]> {
-    buffers
-        .get_buffer(&pane.source_key)
-        .map(|buffer| std::borrow::Cow::Borrowed(buffer.lines()))
-        .unwrap_or_else(|| {
-            std::borrow::Cow::Owned(if is_editable_buffer_key(&pane.source_key) {
-                vec![UNAVAILABLE_DOCUMENT_BUFFER.into()]
-            } else {
-                pane.content.lines().map(str::to_owned).collect()
-            })
         })
 }
 
@@ -15881,12 +15861,13 @@ impl AppState {
                 .find(|(id, _)| *id == layout.focused())
                 .map(|(_, rect)| rect)
                 .unwrap_or(self.pane_bounds);
+            // Reconstruct retained geometry even when resize has hidden panes.
             layout.split_with_existing_id(
                 pane_layout::Orientation::Vertical,
                 5_000,
                 rect,
-                18,
-                6,
+                0,
+                0,
                 pane_id,
             )?;
         }
@@ -15919,7 +15900,11 @@ impl AppState {
         &mut self,
         bounds: pane_layout::PaneRect,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.pane_layout.is_some() {
+        if self
+            .pane_layout
+            .as_ref()
+            .is_some_and(|layout| layout.pane_count() > 1)
+        {
             return Ok(());
         }
         if self.pane_states.panes.len() > 1 {
@@ -15932,13 +15917,9 @@ impl AppState {
         let root_layout_id = focused_pane.layout_id.unwrap_or(focused_pane_id);
 
         let mut layout = pane_layout::PaneLayout::default();
-        let generated_pane_id = layout.split_before_focused(
-            pane_layout::Orientation::Vertical,
-            3_500,
-            bounds,
-            18,
-            6,
-        )?;
+        // The preset tree survives narrow terminals; visible geometry collapses.
+        let generated_pane_id =
+            layout.split_before_focused(pane_layout::Orientation::Vertical, 3_500, bounds, 0, 0)?;
         let pane_id = self.pane_states.allocate_id()?;
         let outline_layout_id = if generated_pane_id == root_layout_id {
             root_layout_id
@@ -37805,7 +37786,7 @@ fn draw_outline_preview(
     f.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
-            .block(Block::default().title("Outline").borders(Borders::ALL)),
+            .block(Block::default().title("Outline").borders(Borders::TOP)),
         body[0],
     );
     f.render_widget(
@@ -37814,7 +37795,7 @@ fn draw_outline_preview(
             .block(
                 Block::default()
                     .title("Selected Outline Item")
-                    .borders(Borders::ALL),
+                    .borders(Borders::TOP),
             ),
         body[1],
     );
@@ -38093,6 +38074,26 @@ fn inactive_editor_render_lines(
     }))
 }
 
+fn editor_pane_title(pane: &PaneState) -> String {
+    if pane.source_key == "manuscript-editor"
+        || pane.source_key.starts_with("scene:")
+        || pane.source_key.starts_with("content-unit:")
+        || pane.source_key.starts_with("assembly-draft:")
+    {
+        format!(
+            "Editor — {} · {}",
+            pane.title,
+            if pane.display.rendered_markdown {
+                "rendered"
+            } else {
+                "source"
+            }
+        )
+    } else {
+        pane.title.clone()
+    }
+}
+
 fn draw_manual_pane_layout(
     f: &mut ratatui::Frame<'_>,
     state: &mut AppState,
@@ -38202,9 +38203,9 @@ fn draw_manual_pane_layout(
         };
         let number = layout.number(pane_id).unwrap_or(0);
         let pane_title = if pane_workspace == Workspace::Editor {
-            format!("Editor — {}", pane.title)
+            editor_pane_title(pane)
         } else {
-            pane_workspace.title().to_owned()
+            pane_workspace.pane_title().to_owned()
         };
         let title = format!("Pane {number} · {pane_title}");
         let block = Block::default()
@@ -38278,7 +38279,12 @@ fn draw_inactive_workspace_panes(
                 } else {
                     pane_text_buffer(&state.editor, pane)
                 };
-                (pane.workspace, pane.title.clone(), content, pane.scroll)
+                let title = if pane.workspace == Workspace::Editor {
+                    editor_pane_title(pane)
+                } else {
+                    pane.title.clone()
+                };
+                (pane.workspace, title, content, pane.scroll)
             }
             None => (
                 Workspace::Dashboard,
@@ -38321,7 +38327,11 @@ fn draw_inactive_workspace_panes(
             .block(
                 Block::default()
                     .title(truncate_display_cells(
-                        &format!("Pane {number} · {} · {title}", workspace.title()),
+                        &if workspace == Workspace::Editor {
+                            format!("Pane {number} · {title}")
+                        } else {
+                            format!("Pane {number} · {} · {title}", workspace.pane_title())
+                        },
                         pane_area.width.saturating_sub(4) as usize,
                     ))
                     .borders(Borders::ALL),
@@ -38431,12 +38441,15 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     // a list widget. Promote that visible working view to a normal, numbered
     // Outline pane before painting, so mouse and keyboard focus both route via
     // PaneLayout and PaneState.
-    if s.workspace == Workspace::Editor
-        && !s.editor_focus_mode
-        && s.pane_layout.is_none()
-        && let Err(error) = s.ensure_editor_outline_pane(s.pane_bounds)
-    {
-        s.message = format!("Could not restore the manuscript Outline pane: {error}");
+    if s.workspace == Workspace::Editor && s.pane_layout.is_none() {
+        let result = if s.editor_focus_mode {
+            s.ensure_manual_pane_layout()
+        } else {
+            s.ensure_editor_outline_pane(s.pane_bounds)
+        };
+        if let Err(error) = result {
+            s.message = format!("Could not restore the workspace pane layout: {error}");
+        }
     }
     if s.workspace != Workspace::Editor
         && let Some(layout) = s.pane_layout.as_ref()
@@ -38459,7 +38472,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         let pane_block = Block::default()
             .title(format!(
                 "Pane {pane_number} · {} · focused",
-                s.workspace.title()
+                s.workspace.pane_title()
             ))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Cyan));
@@ -38484,14 +38497,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .split(active_workspace_area)
     };
     if s.workspace == Workspace::Editor {
-        let mut editor_area =
-            if s.editor_focus_mode || s.pane_layout.is_some() || s.pane_states.panes.len() <= 1 {
-                rows[1]
-            } else {
-                body[1]
-            };
-        if let Some(layout) = s.pane_layout.clone() {
-            if let Some(rect) = layout
+        let mut editor_area = rows[1];
+        if let Some(layout) = s.pane_layout.clone()
+            && let Some(rect) = layout
                 .rectangles(
                     pane_layout::PaneRect {
                         x: editor_area.x,
@@ -38504,22 +38512,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 )
                 .into_iter()
                 .find_map(|(id, rect)| (id == layout.focused()).then_some(rect))
-            {
-                editor_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-            }
-        } else if !s.editor_focus_mode
-            && s.pane_states.panes.len() > 1
-            && !s.secondary_panes_hidden
-            && !should_collapse_to_single_pane(editor_area)
         {
-            let panes = Layout::default()
-                .direction(s.reference_layout.direction(s.width))
-                .constraints([
-                    Constraint::Percentage(s.horizontal_split_ratio),
-                    Constraint::Percentage(100 - s.horizontal_split_ratio),
-                ])
-                .split(editor_area);
-            editor_area = panes[usize::from(s.reference_swapped)];
+            editor_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
         }
         s.editor_screen_area = editor_area;
         s.editor_viewport_width = editor_area.width.saturating_sub(2).max(1) as usize;
@@ -38830,29 +38824,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             };
             (content, title)
         };
-        let editor_and_reference = if s.editor_focus_mode {
-            rows[1]
-        } else {
-            body[1]
-        };
-        let has_secondary_panes =
-            s.pane_states.panes.len() > 1 && !s.secondary_panes_hidden && !s.editor_focus_mode;
-        let compact_single_pane =
-            has_secondary_panes && should_collapse_to_single_pane(editor_and_reference);
         let editor_title = if let Some(layout) = s.pane_layout.as_ref() {
             let focused_pane = s.pane_states.get(s.pane_states.focused_id);
             let focused_title = focused_pane
-                .map(|pane| {
-                    if pane.source_key == "manuscript-editor"
-                        || pane.source_key.starts_with("scene:")
-                        || pane.source_key.starts_with("content-unit:")
-                        || pane.source_key.starts_with("assembly-draft:")
-                    {
-                        format!("Editor — {}", pane.title)
-                    } else {
-                        pane.title.clone()
-                    }
-                })
+                .map(editor_pane_title)
                 .unwrap_or_else(|| editor_title.clone());
             format!(
                 "Pane {} · focused · {focused_title}",
@@ -38870,17 +38845,13 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .wrap(Wrap { trim: false })
             .block(
                 Block::default()
-                    .title(if compact_single_pane && s.pane_states.panes.len() == 1 {
-                        format!("{editor_title} · compact · Ctrl+\\ then Tab")
-                    } else {
-                        editor_title
-                    })
+                    .title(editor_title)
                     .borders(Borders::ALL)
                     .border_style(
-                        if s.pane_layout
-                            .as_ref()
-                            .is_some_and(|layout| layout.focused() == s.pane_states.focused_id)
-                        {
+                        if s.pane_layout.as_ref().is_some_and(|layout| {
+                            s.focused_registered_pane()
+                                .is_some_and(|pane| pane.layout_id == Some(layout.focused()))
+                        }) {
                             Style::default().fg(Color::Cyan)
                         } else {
                             Style::default()
@@ -38893,210 +38864,12 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 visible_layout.only_focused();
             }
             draw_manual_pane_layout(f, s, rows[1], visible_layout, editor);
-        } else if has_secondary_panes && compact_single_pane && !s.pane_states.focused_is_root() {
-            let reference = s
-                .pane_states
-                .get(s.pane_states.focused_id)
-                .expect("focused reference pane must be registered");
-            let pane_number = reference.layout_id.unwrap_or(reference.pane_id);
-            let is_shared_scene = reference.shared_scene
-                && reference.scene_id == s.focused_scene_id()
-                && s.focused_assembly_draft_id().is_none();
-            let lines = pane_text_lines(&s.editor, reference);
-            let reference = Paragraph::new(
-                lines
-                    .iter()
-                    .enumerate()
-                    .skip(reference.scroll)
-                    .map(|(row, line)| {
-                        let prefix = if is_shared_scene && row == s.cursor.0 {
-                            "> "
-                        } else {
-                            "  "
-                        };
-                        let line = format!("{prefix}{line}");
-                        if reference.selection_anchor.is_some_and(|anchor| {
-                            (anchor.min(reference.scroll)..=anchor.max(reference.scroll))
-                                .contains(&row)
-                        }) && !is_shared_scene
-                        {
-                            Line::styled(line, Style::default().fg(Color::White).bg(Color::Blue))
-                        } else if !s.pane_states.focused_is_root()
-                            && reference.proofreading.as_ref().is_some_and(|review| {
-                                review.selected == row
-                                    && row >= reference.scroll
-                                    && row < reference.scroll.saturating_add(1)
-                            })
-                            || (!s.pane_states.focused_is_root()
-                                && reference.spelling.as_ref().is_some_and(|review| {
-                                    review.selected == row
-                                        && row >= reference.scroll
-                                        && row < reference.scroll.saturating_add(1)
-                                }))
-                        {
-                            Line::styled(line, Style::default().fg(Color::Black).bg(Color::Yellow))
-                        } else {
-                            Line::from(line)
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .wrap(Wrap { trim: false })
-            .block(
-                Block::default()
-                    .title(format!(
-                        "{} · {} · {} · {} · compact single pane · Ctrl+\\ then Tab",
-                        reference.title,
-                        pane_number,
-                        if reference.follow_context {
-                            "follow"
-                        } else {
-                            "pinned"
-                        },
-                        if is_shared_scene {
-                            "shared"
-                        } else if reference.proofreading.is_some() || reference.spelling.is_some() {
-                            "review"
-                        } else {
-                            "read-only"
-                        }
-                    ))
-                    .borders(Borders::ALL),
-            );
-            f.render_widget(reference, editor_and_reference);
-        } else if has_secondary_panes && compact_single_pane {
-            f.render_widget(editor, editor_and_reference);
-        } else if has_secondary_panes {
-            let panes = Layout::default()
-                .direction(s.reference_layout.direction(s.width))
-                .constraints([
-                    Constraint::Percentage(s.horizontal_split_ratio),
-                    Constraint::Percentage(100 - s.horizontal_split_ratio),
-                ])
-                .split(editor_and_reference);
-            let (editor_area, reference_area) = if s.reference_swapped {
-                (panes[1], panes[0])
-            } else {
-                (panes[0], panes[1])
-            };
-            f.render_widget(editor, editor_area);
-            let root_id = s.pane_states.panes.first().map(|pane| pane.pane_id);
-            let references = s
-                .pane_states
-                .panes
-                .iter()
-                .filter(|pane| Some(pane.pane_id) != root_id)
-                .collect::<Vec<_>>();
-            let focused_reference_index = references
-                .iter()
-                .position(|pane| pane.pane_id == s.pane_states.focused_id)
-                .unwrap_or(0);
-            let visible = visible_reference_indices(
-                references.len(),
-                focused_reference_index,
-                reference_area.height,
-            );
-            let reference_areas = reference_pane_layout(reference_area, visible.len(), s.width);
-            for (index, area) in visible.into_iter().zip(reference_areas) {
-                let reference = references[index];
-                let reference_focused = reference.pane_id == s.pane_states.focused_id;
-                let is_shared_scene = reference.shared_scene
-                    && reference.scene_id == s.focused_scene_id()
-                    && s.focused_assembly_draft_id().is_none();
-                let reference_cursor = if reference_focused && is_shared_scene {
-                    s.cursor
-                } else {
-                    reference.cursor
-                };
-                let reference_lines = pane_text_lines(&s.editor, reference);
-                let rendered_reference_lines = if reference.source_key.starts_with("external-text:")
-                {
-                    let text = pane_text_buffer(&s.editor, reference);
-                    external_reference_render_lines(
-                        reference,
-                        &text,
-                        reference_focused,
-                        reference.scroll,
-                        s.editor_preferences.indent_width.clamp(1, 8),
-                    )
-                } else {
-                    reference_lines
-                        .iter()
-                        .enumerate()
-                        .skip(reference.scroll)
-                        .map(|(row, line)| {
-                            let prefix = if is_shared_scene && row == reference_cursor.0 {
-                                "> "
-                            } else {
-                                "  "
-                            };
-                            let line = format!("{prefix}{line}");
-                            if reference.selection_anchor.is_some_and(|anchor| {
-                                (anchor.min(reference.scroll)..=anchor.max(reference.scroll))
-                                    .contains(&row)
-                            }) && !is_shared_scene
-                            {
-                                Line::styled(
-                                    line,
-                                    Style::default().fg(Color::White).bg(Color::Blue),
-                                )
-                            } else if !s.pane_states.focused_is_root()
-                                && reference.proofreading.as_ref().is_some_and(|review| {
-                                    review.selected == row
-                                        && row >= reference.scroll
-                                        && row < reference.scroll.saturating_add(1)
-                                })
-                                || (!s.pane_states.focused_is_root()
-                                    && reference.spelling.as_ref().is_some_and(|review| {
-                                        review.selected == row
-                                            && row >= reference.scroll
-                                            && row < reference.scroll.saturating_add(1)
-                                    }))
-                            {
-                                Line::styled(
-                                    line,
-                                    Style::default().fg(Color::Black).bg(Color::Yellow),
-                                )
-                            } else {
-                                Line::from(line)
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                };
-                let reference = Paragraph::new(rendered_reference_lines)
-                    .wrap(Wrap { trim: false })
-                    .block(
-                        Block::default()
-                            .title(format!(
-                                "{} · {} · {} · {}{}",
-                                reference.title,
-                                reference.layout_id.unwrap_or(reference.pane_id),
-                                if reference.follow_context {
-                                    "follow"
-                                } else {
-                                    "pinned"
-                                },
-                                if is_shared_scene {
-                                    "shared"
-                                } else if reference.proofreading.is_some()
-                                    || reference.spelling.is_some()
-                                {
-                                    "review"
-                                } else {
-                                    "read-only"
-                                },
-                                if reference_focused {
-                                    " · active · Ctrl+\\ then Tab"
-                                } else {
-                                    ""
-                                }
-                            ))
-                            .borders(Borders::ALL),
-                    );
-                f.render_widget(reference, area);
-            }
         } else {
-            f.render_widget(editor, editor_and_reference);
+            f.render_widget(
+                Paragraph::new("Workspace pane layout is unavailable")
+                    .block(Block::default().title("Workspace").borders(Borders::ALL)),
+                rows[1],
+            );
         }
     } else if s.workspace == Workspace::Reading {
         let items = workspace_items(s)
@@ -39134,7 +38907,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .unwrap_or_default();
         let content_area = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Min(1), Constraint::Length(3)])
+            .constraints([
+                Constraint::Min(1),
+                Constraint::Length(if notes.is_empty() { 0 } else { 3 }),
+            ])
             .split(body[1]);
         f.render_widget(
             Paragraph::new(reading_text_display(&text, &notes))
@@ -39176,10 +38952,15 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else {
             s.workspace.title()
         };
+        let panel_borders = if s.workspace == Workspace::Outline && s.pane_layout.is_some() {
+            Borders::TOP
+        } else {
+            Borders::ALL
+        };
         let list = List::new(items)
             .highlight_symbol("▸ ")
             .highlight_style(Style::default().add_modifier(Modifier::BOLD))
-            .block(Block::default().title(list_title).borders(Borders::ALL));
+            .block(Block::default().title(list_title).borders(panel_borders));
         f.render_stateful_widget(list, body[0], &mut state);
         if s.workspace == Workspace::Revisions
             && let Some(snapshot_id) = s.revision_diff
@@ -39381,7 +39162,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 Paragraph::new(detail).wrap(Wrap { trim: false }).block(
                     Block::default()
                         .title(detail_panel_title(s))
-                        .borders(Borders::ALL),
+                        .borders(panel_borders),
                 ),
                 body[1],
             );
@@ -39794,7 +39575,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 top[1],
             );
             let pane_hint: String = if s.window_prefix_active {
-                r"Prefix: 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
+                r"Pane prefix · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
                 if s.focused_registered_pane()
                     .is_some_and(|pane| pane.unicode.is_some())
@@ -44722,34 +44503,6 @@ fn pane_direction(width: usize) -> Direction {
         Direction::Vertical
     } else {
         Direction::Horizontal
-    }
-}
-
-fn reference_pane_layout(area: Rect, count: usize, terminal_width: usize) -> Vec<Rect> {
-    let count = count.max(1);
-    Layout::default()
-        .direction(if terminal_width >= 160 {
-            Direction::Horizontal
-        } else {
-            Direction::Vertical
-        })
-        .constraints(vec![Constraint::Ratio(1, count as u32); count])
-        .split(area)
-        .to_vec()
-}
-
-fn should_collapse_to_single_pane(area: Rect) -> bool {
-    area.width < 48 || area.height < 12
-}
-
-fn visible_reference_indices(count: usize, active: usize, available_height: u16) -> Vec<usize> {
-    if count == 0 {
-        return Vec::new();
-    }
-    if available_height / u16::try_from(count).unwrap_or(u16::MAX) < 5 {
-        vec![active.min(count - 1)]
-    } else {
-        (0..count).collect()
     }
 }
 
@@ -50695,6 +50448,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && k.code == KeyCode::Char('g')
     {
         s.editor_focus_mode = !s.editor_focus_mode;
+        if !s.editor_focus_mode
+            && let Err(error) = s.ensure_editor_outline_pane(s.pane_bounds)
+        {
+            s.message = format!("Could not restore the manuscript Outline pane: {error}");
+            return Ok(false);
+        }
         s.message = if s.editor_focus_mode {
             "Focus mode enabled".into()
         } else {
@@ -60195,7 +59954,7 @@ mod tests {
                 .skip(180 * 28)
                 .map(|cell| cell.symbol())
                 .collect::<String>();
-            assert!(footer.contains("Prefix:"), "{footer}");
+            assert!(footer.contains("Pane prefix"), "{footer}");
             assert!(footer.contains("1–4"), "{footer}");
             assert!(footer.contains("Tab/Shift+Tab"), "{footer}");
             assert!(!footer.contains("↑↓←→ focus"), "{footer}");
@@ -64027,24 +63786,6 @@ mod tests {
         assert_eq!(pane_direction(100), Direction::Horizontal);
     }
 
-    #[test]
-    fn multiple_reference_buffers_receive_simultaneous_adaptive_panes() {
-        let wide = reference_pane_layout(Rect::new(0, 0, 120, 30), 3, 200);
-        assert_eq!(wide.len(), 3);
-        assert!(wide.iter().all(|area| area.width > 0 && area.height == 30));
-        let narrow = reference_pane_layout(Rect::new(0, 0, 70, 30), 3, 80);
-        assert_eq!(narrow.len(), 3);
-        assert!(
-            narrow
-                .iter()
-                .all(|area| area.height > 0 && area.width == 70)
-        );
-        assert_eq!(visible_reference_indices(3, 1, 10), [1]);
-        assert_eq!(visible_reference_indices(3, 1, 18), [0, 1, 2]);
-        assert!(should_collapse_to_single_pane(Rect::new(0, 0, 80, 11)));
-        assert!(should_collapse_to_single_pane(Rect::new(0, 0, 47, 24)));
-        assert!(!should_collapse_to_single_pane(Rect::new(0, 0, 80, 12)));
-    }
     use crossterm::event::KeyModifiers;
 
     #[test]
@@ -64281,7 +64022,7 @@ mod tests {
     }
 
     #[test]
-    fn secondary_panes_reorder_with_independent_state_and_restore_order() {
+    fn pane_positions_reorder_with_independent_state_and_restore_order() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -64317,18 +64058,19 @@ mod tests {
         state.pane_states.preferred_other_pane_id = Some(31);
         state.pane_layout.as_mut().unwrap().focus(3).unwrap();
         assert_eq!(state.pane_states.focused_additional_index(), 1);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [1, 3, 2]);
 
         state
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(state.pane_states.focused_additional_index(), 0);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [3, 1, 2]);
         assert_eq!(state.pane_states.focused_id, 31);
-        assert_eq!(state.pane_states.additional()[0].scene_id, Some(second));
-        assert_eq!(state.pane_states.additional()[1].scene_id, Some(first));
-        assert_eq!(state.pane_states.additional()[0].scroll, 2);
-        assert_eq!(state.pane_states.additional()[0].cursor, (2, 4));
-        assert_eq!(state.pane_states.additional()[1].scroll, 1);
-        assert_eq!(state.pane_states.additional()[1].cursor, (1, 3));
+        assert_eq!(state.pane_states.get(31).unwrap().scene_id, Some(second));
+        assert_eq!(state.pane_states.get(23).unwrap().scene_id, Some(first));
+        assert_eq!(state.pane_states.get(31).unwrap().scroll, 2);
+        assert_eq!(state.pane_states.get(31).unwrap().cursor, (2, 4));
+        assert_eq!(state.pane_states.get(23).unwrap().scroll, 1);
+        assert_eq!(state.pane_states.get(23).unwrap().cursor, (1, 3));
 
         state.save_session().unwrap();
         let mut restored = AppState::new(
@@ -64336,24 +64078,29 @@ mod tests {
             default_bindings(),
         );
         restored.restore_session().unwrap();
-        assert_eq!(restored.pane_states.focused_additional_index(), 0);
-        assert_eq!(restored.pane_states.additional()[0].scene_id, Some(second));
-        assert_eq!(restored.pane_states.additional()[1].scene_id, Some(first));
-        assert_eq!(restored.pane_states.additional()[0].scroll, 2);
-        assert_eq!(restored.pane_states.additional()[0].cursor, (2, 4));
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [3, 1, 2]);
+        assert_eq!(restored.pane_states.get(31).unwrap().scene_id, Some(second));
+        assert_eq!(restored.pane_states.get(23).unwrap().scene_id, Some(first));
+        assert_eq!(restored.pane_states.get(31).unwrap().scroll, 2);
+        assert_eq!(restored.pane_states.get(31).unwrap().cursor, (2, 4));
 
         restored
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(restored.pane_states.focused_additional_index(), 0);
-        assert_eq!(restored.pane_states.additional()[0].scene_id, Some(second));
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [3, 1, 2]);
+        assert_eq!(restored.pane_states.get(31).unwrap().scene_id, Some(second));
         assert!(restored.message.contains("already first"));
         restored
             .execute_legacy_palette_command("reference-move-later")
             .unwrap();
-        assert_eq!(restored.pane_states.focused_additional_index(), 1);
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [1, 3, 2]);
         assert_eq!(restored.pane_states.focused_id, 31);
-        assert_eq!(restored.pane_states.additional()[1].scene_id, Some(second));
+        assert_eq!(restored.pane_states.get(31).unwrap().scene_id, Some(second));
+        restored
+            .execute_legacy_palette_command("reference-move-later")
+            .unwrap();
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [1, 2, 3]);
+        assert_eq!(restored.pane_states.focused_id, 31);
     }
 
     #[test]
@@ -65660,12 +65407,6 @@ mod tests {
         assert_eq!(reopened.pane_states.focused_id, 2);
         assert!(reopened.focus_manual_pane(1));
         assert_eq!(reopened.pane_states.focused_id, 1);
-        assert_eq!(ReferenceLayout::Stacked.direction(120), Direction::Vertical);
-        assert_eq!(
-            ReferenceLayout::SideBySide.direction(80),
-            Direction::Horizontal
-        );
-        assert_eq!(ReferenceLayout::Auto.direction(80), Direction::Vertical);
     }
 
     #[test]
@@ -65977,8 +65718,9 @@ mod tests {
             .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(rendered.contains("Pane 7 ·"), "{rendered}");
-        assert!(!rendered.contains("Pane 1 ·"), "{rendered}");
+        assert!(rendered.contains("Pane 1 ·"), "{rendered}");
+        assert!(!rendered.contains("Pane 7 ·"), "{rendered}");
+        assert_eq!(state.pane_layout.as_ref().unwrap().number(7), Some(1));
         assert!(rendered.contains("> Stable pane text."), "{rendered}");
 
         state.save_session().unwrap();
@@ -65987,7 +65729,8 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert!(reopened.pane_layout.is_none());
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().number(7), Some(1));
         assert_eq!(reopened.pane_states.panes.len(), 1);
         assert_eq!(reopened.pane_states.focused_id, 17);
         assert_eq!(reopened.pane_states.get(17).unwrap().layout_id, Some(7));
@@ -66092,10 +65835,6 @@ mod tests {
         assert_eq!(
             pane_text_buffer(&state.editor, unavailable),
             UNAVAILABLE_DOCUMENT_BUFFER
-        );
-        assert_eq!(
-            pane_text_lines(&state.editor, unavailable).as_ref(),
-            [UNAVAILABLE_DOCUMENT_BUFFER]
         );
     }
 
@@ -66372,6 +66111,74 @@ mod tests {
         assert_eq!(state.pane_states.focused_id, 23);
         assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(7));
         assert_eq!(state.pane_states.get(23).unwrap().layout_id, Some(9));
+    }
+
+    #[test]
+    fn narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "**Retained prose**")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(30, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let layout = state
+            .pane_layout
+            .clone()
+            .expect("narrow startup must have a layout");
+        assert_eq!(layout.pane_count(), 2);
+        assert_eq!(layout.rectangles(state.pane_bounds, 18, 6).len(), 1);
+        assert!(!state.message.contains("Could not restore"));
+        let tree = layout.root().clone();
+        for number in [2, 1, 2, 1] {
+            state.focus_window_number(number).unwrap();
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            assert_eq!(state.pane_layout.as_ref().unwrap().root(), &tree);
+            assert_eq!(
+                state
+                    .pane_layout
+                    .as_ref()
+                    .unwrap()
+                    .rectangles(state.pane_bounds, 18, 6),
+                [(
+                    state.pane_layout.as_ref().unwrap().focused(),
+                    state.pane_bounds
+                )]
+            );
+        }
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 50)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let layout = state.pane_layout.as_ref().unwrap();
+        assert_eq!(layout.root(), &tree);
+        assert_eq!(layout.rectangles(state.pane_bounds, 18, 6).len(), 2);
+        let screen = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(screen.contains("Pane 1"));
+        assert!(screen.contains("Pane 2"));
+        assert!(screen.contains("Retained prose"));
+        assert!(!screen.contains("**Retained prose**"));
+        assert_eq!(
+            state.focused_registered_buffer().unwrap().join("\n"),
+            "**Retained prose**"
+        );
     }
 
     #[test]
@@ -72942,6 +72749,7 @@ mod tests {
                         *id,
                         "view.cards"
                             | "view.formatting-marks"
+                            | "view.rendered-markdown"
                             | "view.follow-scene-card"
                             | "view.reference-outline"
                             | "view.reference-timeline"

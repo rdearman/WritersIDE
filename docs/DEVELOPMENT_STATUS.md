@@ -422,6 +422,60 @@ the actual event loop. Both pass, alongside the footer regression, strict
 workspace all-target Clippy and formatting. Neither frozen package contains
 this later correction; sustained human acceptance remains open.
 
+### Common editor layout and temporary narrow-screen collapse
+
+The subsequent development source removes the duplicate primary/reference
+editor renderer and its separate compact geometry. Editor startup now creates
+the common numbered layout in focus mode too. Reconstructing retained geometry
+or the Writing preset no longer fails merely because the terminal is narrow;
+explicit user-requested splits still enforce the existing minimum dimensions.
+When any leaf cannot fit, geometry temporarily displays only the focused pane.
+Other panes remain registered and keyboard-accessible, and expanding the
+terminal restores the exact retained tree, ratios and stable numbers.
+
+Broader integration caught and corrected two consequences of earlier bootstrap:
+leaving focus mode must still create the ordinary Writing Outline, and an
+additional outer pane frame must not clip previously visible custom metadata
+at 80x24. The focus toggle now explicitly restores the Outline when appropriate;
+existing multi-pane arrangements are retained. The composite Outline uses
+internal header separators rather than redundant inner boxes when framed as
+a pane. Common headings retain pane-local source/rendered status and the
+author-facing Reference Library name, without confusing geometry IDs with
+displayed pane numbers.
+
+Regression expectations now assert geometric reordering rather than registry
+mutation, and displayed number 1 rather than a remapped geometry ID. The
+production harness recognises common numbered headings and distinguishes
+Scene Cards from the Outline tree instead of accepting their shared prefix.
+Pending window help consistently says Pane prefix; accepted bindings are
+unchanged. No manuscript-content or persistence assertion was removed.
+
+Focused checks cover narrow bootstrap through the actual focus-mode key,
+hidden-pane access, restored ordering, exact menu inventory and semantic
+rendering. Production journeys verify resize/focus in both shared-buffer
+display modes, exact saved bytes, normal Outline/metadata operations and
+Reference Library identity through resize and repeated idle Escape.
+The final serial full-workspace, production PTY, strict Clippy and formatting
+gate is in progress; this section is not yet a claim that it passed.
+
+The completed broad sweep passed all 553 terminal units, author-workflow and
+diagnostic integrations, and 109 production PTYs, with four PTY failures.
+Focused corrections now pass all four: the external-text journey verifies
+the common scratch heading plus actual independent editing/undo; removal
+confirmations inspect the current screen rather than concatenated redraw
+bytes; empty annotation boxes no longer clip manual thesaurus results; and
+the tmux probe reads the multiplexer's actual screen. Permanent diagnostics
+confirmed successful numbered-pane dispatch with no dropped events before
+the latter harness correction. Accepted input bytes and bindings were not
+changed. A clean complete rerun remains pending.
+
+Alpha 87 and Alpha 88 remain immutable: both complete 28-file inventories
+match their frozen hashes. This source is not in either package. #44, #76,
+#77 and #79 remain open. Outline expansion and some other workspace navigation
+state are still global; inactive non-editor projections and legacy reference
+layout/visibility/swap controls still need common-model migration. Long
+metadata detail scrolling and sustained human SSH acceptance remain outstanding.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

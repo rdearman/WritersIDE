@@ -129,6 +129,21 @@ It removes the misleading arrow-focus hint without changing accepted bindings.
 Actual review/prefix production coverage and first/non-first render checks
 pass; these corrections are not in Alpha 87 or Alpha 88.
 
+Further development removes the duplicate primary/reference editor renderer
+and temporarily collapses undersized recursive layouts without unregistering
+hidden panes or rewriting their tree. Narrow bootstrap, focus-mode exit and
+80x24 metadata visibility have focused production evidence. Common headings
+preserve source/rendered mode and Reference Library identity. The final broad
+workspace/PTY gate is still running; no complete-gate claim is made yet.
+Its first complete sweep passed 109 PTYs and exposed four failures, all now
+passing focused reruns. These included clipped manual thesaurus results and
+redraw-stream assertions that did not reflect the visible confirmations or
+tmux screen; the clean full rerun remains pending.
+Neither frozen package is changed. Equal-pane migration still includes global
+Outline expansion/navigation state, inactive non-editor projections and legacy
+reference layout/visibility/swap controls. Long metadata details still need
+author-accessible scrolling; restoring baseline visibility is not that feature.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
