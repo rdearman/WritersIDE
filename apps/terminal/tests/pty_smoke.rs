@@ -4080,6 +4080,49 @@ fn full_screen_terminal_creates_and_writes_a_nonfiction_chapter_without_scenes()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Publish Project");
+    let mut app = WriterApp::create_project(&project, "Publish Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The configuration includes this scene.")
+        .unwrap();
+    drop(app);
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipping Linux PTY compile configuration workflow: python3 is unavailable");
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("compile-configuration")
+        .output()
+        .expect("run the Linux PTY compile configuration workflow");
+    assert!(
+        result.status.success(),
+        "PTY compile configuration workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = project.join("exports/compile/markdown/manuscript.md");
+    assert!(
+        std::fs::read_to_string(output)
+            .unwrap()
+            .contains("The configuration includes this scene.")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn publish_menu_compiles_a_docx_and_reports_success_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

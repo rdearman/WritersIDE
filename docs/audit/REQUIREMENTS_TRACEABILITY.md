@@ -314,8 +314,16 @@ dialogue on save, rendering or publication failure; it does not mark the
 project explicitly saved. Unit tests cover hidden dirty documents, a conflicting
 scene and a protected destination; the existing DOCX menu PTY still passes.
 Named publication profile forms, clear result navigation and full #93 remain
-open; this increment does not address the separate Compile Configuration
-prompt defect.
+open.
+
+The existing Compile Configuration menu and command search now open a
+keyboard chooser instead of an opaque argument prompt. Authors can create a
+configuration under a built-in preset's name and run an existing
+configuration; an existing name is never replaced. Running from the chooser
+first checks manuscript working buffers. A production PTY covers creation and
+Markdown output. Custom naming, editing, duplication, deletion, structured
+profile settings and the complete approved Publication Profiles workflow
+remain open; the chooser is an incremental repair, not #83 acceptance.
 
 [#94](https://github.com/rdearman/WritersIDE/issues/94),
 [#95](https://github.com/rdearman/WritersIDE/issues/95) and

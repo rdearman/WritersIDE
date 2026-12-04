@@ -1091,6 +1091,17 @@ struct HelpPanel {
     scroll: usize,
 }
 
+const COMPILE_CONFIGURATION_PRESETS: &[(&str, &str)] = &[
+    ("plain", "Plain text"),
+    ("markdown", "Markdown"),
+    ("submission", "Manuscript submission (DOCX)"),
+    ("ebook", "Ebook (EPUB)"),
+    ("paperback", "Paperback (PDF)"),
+    ("proof", "Proof (PDF)"),
+    ("odt", "OpenDocument (ODT)"),
+    ("rtf", "Rich Text (RTF)"),
+];
+
 fn welcome_panel(has_progress: bool) -> HelpPanel {
     let mut lines = vec![
         "Choose a project action or start a tutorial. Tutorials use a disposable sample project."
@@ -26392,11 +26403,32 @@ impl AppState {
         }
     }
 
+    fn open_compile_configurations(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let mut lines = vec!["Create a configuration from a built-in preset…".into()];
+        lines.extend(
+            self.app
+                .list_compile_configurations()?
+                .into_iter()
+                .map(|name| format!("Run · {name}")),
+        );
+        self.help_panel = Some(HelpPanel {
+            title: "Compile Configurations".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message =
+            "Choose a configuration to compile, or create one · Enter selects · Esc cancels".into();
+        Ok(())
+    }
+
     fn prompt_for_registered_command(
         &mut self,
         command: CommandSpec,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.hidden_command_prefix_len = None;
+        if command.id == "compile.configuration" {
+            return self.open_compile_configurations();
+        }
         match command.action {
             CommandAction::CreateSection => {
                 self.mode = Some('P');
@@ -40854,6 +40886,10 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let area = diagnostics::workspace_area(f.area());
     let tutorial = panel.title.starts_with("Tutorial ·");
     let scrivener_layout_chooser = panel.title == "Choose Scrivener Layout";
+    let compile_configuration_chooser = matches!(
+        panel.title.as_str(),
+        "Compile Configurations" | "Choose Compile Preset"
+    );
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
     let scene_character_chooser = panel.title == "Edit Scene Characters";
@@ -40922,6 +40958,29 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 }
             })
             .collect::<Text>()
+    } else if compile_configuration_chooser {
+        let visible = usize::from(rect.height.saturating_sub(2)).max(1);
+        let start = panel.scroll.saturating_sub(visible - 1);
+        panel
+            .lines
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(visible)
+            .map(|(index, line)| {
+                let selected = index == panel.scroll;
+                Line::styled(
+                    format!("{} {line}", if selected { "›" } else { " " }),
+                    if selected {
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                    },
+                )
+            })
+            .collect::<Text>()
     } else if scrivener_layout_chooser
         || scene_planning_field_chooser
         || scene_plotline_chooser
@@ -40961,6 +41020,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     format!(" {} ", panel.title)
                 } else if scrivener_layout_chooser {
                     " Choose Scrivener Layout · ↑/↓ select · Enter continue · Esc cancel ".into()
+                } else if compile_configuration_chooser {
+                    format!(" {} · ↑/↓ select · Enter choose · Esc cancel ", panel.title)
                 } else if scene_planning_field_chooser {
                     " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
                 } else if scene_plotline_chooser {
@@ -49250,6 +49311,84 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if matches!(
+            panel_title,
+            Some("Compile Configurations" | "Choose Compile Preset")
+        ) {
+            let choosing_preset = panel_title == Some("Choose Compile Preset");
+            match k.code {
+                KeyCode::Esc => {
+                    if choosing_preset {
+                        s.open_compile_configurations()?;
+                    } else {
+                        s.help_panel = None;
+                        s.message = "Compile configuration selection cancelled".into();
+                    }
+                }
+                KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        panel.scroll = match k.code {
+                            KeyCode::Up => panel.scroll.saturating_sub(1),
+                            KeyCode::Down => {
+                                (panel.scroll + 1).min(panel.lines.len().saturating_sub(1))
+                            }
+                            KeyCode::Home => 0,
+                            KeyCode::End => panel.lines.len().saturating_sub(1),
+                            _ => unreachable!(),
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let panel = s.help_panel.as_ref().unwrap();
+                    let selected = panel.scroll;
+                    if choosing_preset {
+                        let (preset, _) = COMPILE_CONFIGURATION_PRESETS
+                            .get(selected)
+                            .ok_or("selected Compile preset is unavailable")?;
+                        match s.app.create_builtin_compile_configuration(preset, preset) {
+                            Ok(_) => {
+                                s.open_compile_configurations()?;
+                                s.message = format!(
+                                    "Created configuration {preset} · select it to compile"
+                                );
+                            }
+                            Err(error) => {
+                                s.message =
+                                    format!("Configuration {preset} was not created: {error}");
+                            }
+                        }
+                    } else if selected == 0 {
+                        s.help_panel = Some(HelpPanel {
+                            title: "Choose Compile Preset".into(),
+                            lines: COMPILE_CONFIGURATION_PRESETS
+                                .iter()
+                                .map(|(name, label)| format!("{label} · name: {name}"))
+                                .collect(),
+                            scroll: 0,
+                        });
+                        s.message = "Choose a built-in preset · its name will be used for the configuration · existing configurations are not replaced".into();
+                    } else {
+                        let name = panel
+                            .lines
+                            .get(selected)
+                            .and_then(|line| line.strip_prefix("Run · "))
+                            .ok_or("selected Compile configuration is unavailable")?
+                            .to_owned();
+                        if let Err(error) = s.save_all_before_transition("Compile") {
+                            s.message =
+                                format!("Compile not started; resolve unsaved changes: {error}");
+                        } else {
+                            s.help_panel = None;
+                            s.execute_legacy_palette_command(&format!(
+                                "compile-config run {name}"
+                            ))?;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Choose Scrivener Layout") {
             match k.code {
                 KeyCode::Esc | KeyCode::F(1) => {
@@ -57413,6 +57552,126 @@ mod tests {
                 .unwrap()
                 .contains("short-chapter")
         );
+    }
+
+    #[test]
+    fn compile_configuration_menu_creates_and_runs_builtin_preset() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        for ch in "New prose.".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        let publish = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Publish")
+            .unwrap();
+        state.open_menu_category(publish);
+        state.menu.as_mut().unwrap().selected = state
+            .menu_visible_entries()
+            .iter()
+            .position(|entry| entry.id == "compile.configuration")
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Compile Configurations"
+        );
+        assert!(state.mode.is_none());
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose Compile Preset"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.list_compile_configurations().unwrap(),
+            vec!["markdown"]
+        );
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Compile Configurations"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let output = project_path.join("exports/compile/markdown/manuscript.md");
+        assert!(fs::read_to_string(output).unwrap().contains("New prose."));
+        assert!(state.message.contains("success"), "{}", state.message);
+        assert!(state.app.project_has_unsaved_changes().unwrap());
+    }
+
+    #[test]
+    fn compile_configuration_picker_cancels_and_does_not_replace_existing_preset() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        app.create_builtin_compile_configuration("plain", "plain")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("command.palette-open")
+            .unwrap();
+        state.command_palette.as_mut().unwrap().query = "compile-config".into();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.command_palette.is_none());
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Compile Configurations"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.message.contains("not created"), "{}", state.message);
+        assert_eq!(
+            state.app.list_compile_configurations().unwrap(),
+            vec!["plain"]
+        );
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose Compile Preset"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Compile Configurations"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(state.help_panel.is_none());
     }
 
     #[test]

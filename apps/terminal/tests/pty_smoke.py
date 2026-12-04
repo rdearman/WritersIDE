@@ -188,6 +188,7 @@ def main():
     scene_card_pov = modes == ["scene-card-pov"]
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
+    compile_configuration = modes == ["compile-configuration"]
     scrivener_import = modes == ["scrivener-import"]
     scrivener_current_exclude = modes == ["scrivener-current-exclude"]
     save_as_populated = modes == ["save-as-populated"]
@@ -8266,6 +8267,48 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after reference removal")
             print("PTY reference removal passed: explicit confirmation removes only the project-owned reference.")
+            return
+
+        if compile_configuration:
+            open_global_menu_category("Publish")
+            select_visible_menu_item("Compile Configuration")
+            start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Compile Configurations", b"built-in preset"), start, timeout=4.0
+            ):
+                raise AssertionError("Compile Configuration did not open its chooser")
+            start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Choose Compile Preset", b"Markdown"), start, timeout=4.0
+            ):
+                raise AssertionError("Compile preset chooser did not open")
+            start = len(output)
+            os.write(master, b"\x1b[B\r")  # Markdown
+            if not wait_for_screen_fragments(
+                (b"Compile Configurations", b"markdown"), start, timeout=4.0
+            ):
+                raise AssertionError("Markdown configuration was not created")
+            start = len(output)
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments(
+                (b"Compile markdown success",), start, timeout=10.0
+            ):
+                raise AssertionError(
+                    "Named configuration did not report success; visible tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after compiling")
+            print("PTY compile configuration workflow passed.")
             return
 
         if compile_docx:
