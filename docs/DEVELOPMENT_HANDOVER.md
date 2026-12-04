@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `ae10d20`;
-this checkpoint fixes the isolated regression setup and pane retirement.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `10a8125`;
+the current work includes its isolated full regression.
 Project Save
 and Discard now refuse missing or externally modified managed reading
 sources, reporting the reference title; no file or explicit baseline is
@@ -228,10 +228,10 @@ harness; the split-editor and production menu authoring journeys also passed.
 An isolated workspace regression of exactly `25c7c1c` failed before reaching
 the PTY suite: 84 story-app tests passed and the relative compile-path test
 assumed a checkout-local `target` directory despite an external Cargo target.
-A test fix passed individually with an external target.
-Rerun the full suite on a new
-committed revision before packaging; its log is
-`files/workspace-full-25c7c1c.log` in the session workspace.
+A test fix passed individually with an external target. An isolated workspace
+regression of `10a8125` is running; inspect
+`files/workspace-full-10a8125.log` in the session workspace for its result.
+Do not package until the regression and other release gates pass.
 The preceding checkpoint passed 21 session tests and the refocused cached-document
 regression, strict terminal Clippy, formatting and diff checks. An initial
 session failure exposed the legacy migration dependency; that path retained
