@@ -2,6 +2,9 @@
 
 ## Current checkpoint
 
+Project Save also checks dirty assembly boundaries before flushing unrelated
+documents; malformed drafts and unsaved scene edits remain open (#38/#88).
+
 Project Save now detects overlapping dirty assembly and scene buffers before
 flushing either; the production Save-key conflict path preserves both (#38/#88).
 Other assembly conflicts or later I/O failures may still cause partial saves.

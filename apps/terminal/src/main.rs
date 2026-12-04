@@ -21588,6 +21588,11 @@ impl AppState {
                         uuid::Uuid::parse_str(identity)?,
                     ))?;
                     self.ensure_assembly_scenes_clean(&draft)?;
+                    let buffer = self
+                        .editor
+                        .get_buffer(&id)
+                        .ok_or("assembly buffer is unavailable")?;
+                    parse_assembly_draft(&draft, &buffer.join("\n"))?;
                 }
             }
             self.save_all_dirty_buffers()?;

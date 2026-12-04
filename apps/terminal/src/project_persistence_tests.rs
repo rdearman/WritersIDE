@@ -499,6 +499,38 @@ fn assembly_save_preserves_independently_dirty_scene_buffers() {
 }
 
 #[test]
+fn malformed_assembly_does_not_flush_other_dirty_documents_on_project_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let second = app.create_scene(chapter, "Second", 1).unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, first, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let draft_id = format!("assembly-draft:{}", draft.id);
+    let scene_id = format!("scene:{second}");
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_scene(second).unwrap();
+    state.insert_text_at_cursor("Scene work").unwrap();
+    state.open_assembly_draft(draft.id).unwrap();
+    state.editor.replace_active(vec!["Invalid assembly".into()]);
+    state.editor.dirty = true;
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(state.message.contains("expected stable scene marker"));
+    assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
+    let scene = state.editor.get_buffer(&scene_id).unwrap();
+    assert!(scene.dirty);
+    assert_eq!(scene.join("\n"), "Scene work");
+    let assembly = state.editor.get_buffer(&draft_id).unwrap();
+    assert!(assembly.dirty);
+    assert_eq!(assembly.join("\n"), "Invalid assembly");
+}
+
+#[test]
 fn legacy_assembly_save_refreshes_loaded_clean_scene_buffer() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

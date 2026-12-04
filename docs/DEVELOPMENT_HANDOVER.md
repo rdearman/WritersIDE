@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `9201a89`.
+WIDE is **not Beta 1**. The previously pushed baseline is `b25e6ca`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -32,6 +32,8 @@ preflight can still produce partial working-state saves, and checks race with
 external writers. Independent Save All still saves non-conflicting documents.
 An assembly draft and its independently edited scene now also block project
 Save before either buffer is flushed; save or resolve them individually.
+Malformed assembly boundaries are likewise detected before unrelated dirty
+documents are flushed.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
@@ -258,6 +260,9 @@ Clippy, formatting and diff checks. No change makes multi-buffer saves atomic.
 The assembly conflict increment passed all 15 project-persistence tests,
 the production Save-key conflict regression, strict terminal all-target
 Clippy, formatting and diff checks.
+
+The malformed-assembly increment passed 16 project-persistence tests,
+strict terminal all-target Clippy, formatting and diff checks.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken
