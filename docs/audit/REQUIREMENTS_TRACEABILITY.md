@@ -307,6 +307,16 @@ conflict; this is not a shared-buffer implementation or an atomic multi-file
 transaction. Existing project save can save individual buffers before an
 assembly conflict is reported.
 
+Publication safety increment: the guided Compile / Export path flushes all
+dirty manuscript buffers to project working state and refuses to compile if
+they or another project buffer remain unresolved. It preserves the destination
+dialogue on save, rendering or publication failure; it does not mark the
+project explicitly saved. Unit tests cover hidden dirty documents, a conflicting
+scene and a protected destination; the existing DOCX menu PTY still passes.
+Named publication profile forms, clear result navigation and full #93 remain
+open; this increment does not address the separate Compile Configuration
+prompt defect.
+
 [#94](https://github.com/rdearman/WritersIDE/issues/94),
 [#95](https://github.com/rdearman/WritersIDE/issues/95) and
 [#96](https://github.com/rdearman/WritersIDE/issues/96) are deferred to v1.1;

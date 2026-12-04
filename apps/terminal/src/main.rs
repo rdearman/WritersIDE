@@ -13675,15 +13675,29 @@ impl AppState {
                             self.file_browser = Some(browser);
                             return Ok(());
                         }
+                        if let Err(error) = self.save_all_before_transition("Compile") {
+                            self.message =
+                                format!("Compile not started; resolve unsaved changes: {error}");
+                            self.file_browser = Some(browser);
+                            return Ok(());
+                        }
                         let artifact = if let Some(profile) = browser.compile_profile.as_ref() {
                             self.app
-                                .compile_scrivener_edition_profile_artifact(profile, format)?
+                                .compile_scrivener_edition_profile_artifact(profile, format)
                         } else {
                             self.app.compile_artifact_recording_failure(
                                 format,
                                 false,
                                 story_document::BookDesign::default().profile(),
-                            )?
+                            )
+                        };
+                        let artifact = match artifact {
+                            Ok(artifact) => artifact,
+                            Err(error) => {
+                                self.message = format!("Compile failed: {error}");
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
                         };
                         match self.app.publish_compile_artifact(
                             &destination,
@@ -13713,6 +13727,7 @@ impl AppState {
                             }
                             Err(error) => {
                                 self.message = format!("Compile failed: {error}");
+                                self.file_browser = Some(browser);
                                 return Ok(());
                             }
                         }
@@ -80574,6 +80589,118 @@ mod tests {
         assert!(document.contains("The manuscript reaches the reader."));
         assert!(state.message.starts_with("Compiled"), "{}", state.message);
         assert!(state.file_browser.is_none());
+    }
+
+    #[test]
+    fn compile_workflow_includes_dirty_open_documents() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        for (scene, text) in [(first, "First unsaved."), (second, "Second unsaved.")] {
+            state.open_scene(scene).unwrap();
+            for character in text.chars() {
+                handle(
+                    &mut state,
+                    KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+                )
+                .unwrap();
+            }
+        }
+        state
+            .dispatch_registered_command_id("compile.format")
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.purpose = FileBrowserPurpose::Compile(story_document::CompileFormat::Markdown);
+        browser.current_dir = directory.path().to_owned();
+        browser.name = "novel.md".into();
+        browser.entries = file_browser_entries(directory.path()).unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .unwrap();
+        let output = fs::read_to_string(directory.path().join("novel.md")).unwrap();
+        assert!(output.contains("First unsaved."), "{output}");
+        assert!(output.contains("Second unsaved."), "{output}");
+        assert!(state.app.project_has_unsaved_changes().unwrap());
+        assert!(state.file_browser.is_none());
+    }
+
+    #[test]
+    fn compile_workflow_keeps_dialogue_and_edits_when_scene_save_conflicts() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('A'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        let (_, hash) = state.app.load_scene_text(scene).unwrap();
+        state
+            .app
+            .save_scene_text(scene, Some(&hash), "External edit")
+            .unwrap();
+        state
+            .dispatch_registered_command_id("compile.format")
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.purpose = FileBrowserPurpose::Compile(story_document::CompileFormat::Markdown);
+        browser.current_dir = directory.path().to_owned();
+        browser.name = "novel.md".into();
+        browser.entries = file_browser_entries(directory.path()).unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            state.message.contains("Compile not started"),
+            "{}",
+            state.message
+        );
+        assert!(state.file_browser.is_some());
+        assert!(!directory.path().join("novel.md").exists());
+        let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+        assert_eq!(buffer.join("\n"), "A");
+        assert!(buffer.dirty);
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "External edit");
+    }
+
+    #[test]
+    fn compile_workflow_keeps_dialogue_when_destination_is_protected() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let original = fs::read(project_path.join("project.toml")).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("compile.format")
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.purpose = FileBrowserPurpose::Compile(story_document::CompileFormat::Markdown);
+        browser.current_dir = project_path.clone();
+        browser.name = "project.toml".into();
+        browser.entries = file_browser_entries(&project_path).unwrap();
+        for _ in 0..2 {
+            state
+                .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+                .unwrap();
+        }
+        assert!(
+            state.message.contains("Compile failed"),
+            "{}",
+            state.message
+        );
+        assert!(state.file_browser.is_some());
+        assert_eq!(
+            fs::read(project_path.join("project.toml")).unwrap(),
+            original
+        );
     }
 
     #[test]
