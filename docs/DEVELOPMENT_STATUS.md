@@ -527,6 +527,35 @@ workspace navigation still have global state; inactive non-editor projection
 parity, legacy reference controls, focused-frame presentation and wider #79
 human acceptance remain open. This is not completion of the pane migration.
 
+### Common pane bootstrap and colour-independent focus frames
+
+A new production-renderer regression reproduced that a full-screen Outline
+could still lack common pane geometry. Bootstrap now applies to every workspace,
+retaining the existing migration of Writing's formerly unregistered Scenes
+sidebar. This does not create an extra pane for an ordinary view switch.
+
+All pane-frame rendering paths share one presentation helper. Focus uses a
+double-line frame, peers a single-line frame; colour is supplementary. Padded
+headings retain stable displayed numbers and view/document names without the
+redundant “focused” label, as required by WS-08. Narrow headings are clipped by
+the terminal widget rather than changing identity or geometry.
+
+The new red/green renderer test checks all four corners, keyboard focus,
+unchanged pane associations/cursors and narrow collapse/restore across Outline
+and Editor. All 91 pane-filtered units pass. Nine focused production journeys
+pass across broad/focused runs, covering mouse selection, duplicate Outlines,
+external-reference/clipboard/scratch lifecycle, numbered legacy sidebar,
+prefix/session restoration, shared semantic display and spelling-review
+follow/save/focus. The PTY harness now identifies focus from each pane's actual
+double frame instead of the removed label, and parses both frame glyph sets;
+document-content, persistence and input assertions are retained. Strict workspace
+all-target Clippy and formatting pass.
+
+A new complete serial workspace/PTY gate remains pending for this increment.
+Neither Alpha 87 nor Alpha 88 is changed. Remaining global navigation state,
+inactive-view functional parity, legacy reference commands and human acceptance
+still prevent claiming the equal-pane migration or Beta 1 complete.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

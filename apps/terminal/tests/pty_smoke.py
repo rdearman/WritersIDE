@@ -583,23 +583,55 @@ def main():
             read_for(0.1)
         return False
 
-    def current_pane_text(number):
-        rows = terminal_snapshot(output, screen_rows, screen_columns)
+    def pane_frame_bounds(number, rows):
         heading_row, heading = find_pane_heading(number, rows)
         if heading_row is None or heading is None:
-            return None
+            return None, 0, 0
         heading_start = heading.find(f"Pane {number} ·")
-        pane_start = heading.rfind("┌", 0, heading_start)
-        pane_end = heading.find("┐", heading_start)
+        pane_start = max(heading.rfind(corner, 0, heading_start) for corner in "┌╔")
+        ends = [heading.find(corner, heading_start) for corner in "┐╗"]
+        pane_end = min((end for end in ends if end >= 0), default=-1)
         if pane_start < 0 or pane_end <= pane_start:
+            return None, 0, 0
+        return heading_row, pane_start, pane_end
+
+    def pane_is_focused(number, rows):
+        heading_row, start, end = pane_frame_bounds(number, rows)
+        return (
+            heading_row is not None
+            and rows[heading_row][start] == "╔"
+            and rows[heading_row][end] == "╗"
+        )
+
+    def wait_for_focused_pane(number, markers=(), timeout=5.0):
+        """Check monochrome focus framing and content within the same pane."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if pane_is_focused(number, rows):
+                heading_row, start, end = pane_frame_bounds(number, rows)
+                region = rows[heading_row][start:end + 1] + "\n" + (
+                    current_pane_text(number, rows) or ""
+                )
+                visible = " ".join(region.split())
+                if all(" ".join(marker.split()) in visible for marker in markers):
+                    return True
+            read_for(0.1)
+        return False
+
+    def current_pane_text(number, rows=None):
+        if rows is None:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+        heading_row, pane_start, pane_end = pane_frame_bounds(number, rows)
+        if heading_row is None:
             return None
         bottom = next(
             (
                 row_index
                 for row_index in range(heading_row + 1, len(rows))
                 if len(rows[row_index]) > pane_end
-                and rows[row_index][pane_start] == "└"
-                and rows[row_index][pane_end] == "┘"
+                and rows[row_index][pane_start] in "└╚"
+                and rows[row_index][pane_end] in "┘╝"
             ),
             None,
         )
@@ -618,7 +650,7 @@ def main():
         bounds = [value for value in (bottom, next_vertical_title) if value is not None]
         bottom = min(bounds) if bounds else len(rows)
         return "\n".join(
-            row[pane_start + 1 : pane_end].replace("│", " ")
+            row[pane_start + 1 : pane_end].replace("│", " ").replace("║", " ")
             for row in rows[heading_row + 1 : bottom]
         )
 
@@ -647,7 +679,7 @@ def main():
         def matches_title(rows):
             if len(rows) <= 1:
                 return False
-            heading = rows[1].lstrip("┌").strip()
+            heading = rows[1].lstrip("┌╔ ").strip()
             heading = re.sub(r"^Pane [1-4] · (?:focused · )?", "", heading)
             if title == "Outline" and heading.startswith("Outline · Scene Cards"):
                 return False
@@ -668,7 +700,7 @@ def main():
         for _ in range(attempts):
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             selected = next(
-                (row for row in rows if row.strip("│ ").startswith("▸")),
+                (row for row in rows if row.strip("│║ ").startswith("▸")),
                 "",
             )
             if predicate(selected):
@@ -703,7 +735,7 @@ def main():
                 return next(
                     (
                         cell
-                        for cell in row.split("│")
+                        for cell in re.split("[│║]", row)
                         if cell.strip().startswith(("▸", "▾", "[ ]", "[x]"))
                     ),
                     "",
@@ -737,7 +769,7 @@ def main():
         for _ in range(attempts):
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             selected = next(
-                (row for row in rows if row.strip("│ ").startswith("▸")),
+                (row for row in rows if row.strip("│║ ").startswith("▸")),
                 "",
             )
             if "Manuscript" in selected:
@@ -1692,26 +1724,26 @@ def main():
             os.write(master, b"\x1c")
             read_for(0.1)
             os.write(master, b"\t")
-            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, ("Outline",), timeout=3.0):
                 raise AssertionError(
                     "Ctrl+Backslash then Tab did not focus the former Scenes pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Pane 1", b"Editor", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError("direct focus did not restore the manuscript editor pane")
 
             # Click inside the outline's visible row area. Mouse focus must
             # transfer through PaneLayout without changing or removing either
             # pane's content or its identity.
             os.write(master, b"\x1b[<0;5;5M")
-            if not wait_for_screen_fragments((b"Pane 2", b"Outline", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, ("Outline",), timeout=3.0):
                 raise AssertionError(
                     "clicking the former Scenes pane did not transfer focus; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x1b[<0;50;5M")
-            if not wait_for_screen_fragments((b"Pane 1", b"Editor", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError("clicking the manuscript pane did not restore its focus")
 
             request_saved_quit()
@@ -1809,10 +1841,8 @@ def main():
                 deadline = time.monotonic() + 5.0
                 while time.monotonic() < deadline:
                     rows = terminal_snapshot(output, screen_rows, screen_columns)
-                    heading = pane_heading(number, rows) or ""
-                    title = heading.partition(f"Pane {number} ·")[2].partition("┐")[0]
                     region = current_pane_text(number) or ""
-                    if "focused" in title and all(
+                    if pane_is_focused(number, rows) and all(
                         marker in region for marker in markers
                     ):
                         return
@@ -1936,7 +1966,7 @@ def main():
             read_for(0.15)
             os.write(master, b"V")
             if not wait_for_screen_fragments(
-                (b"Split side-by-side", b"Pane 1", b"focused", b"Pane 2", b"Scratch buffer"),
+                (b"Split side-by-side", b"Pane 1", b"Pane 2", b"Scratch buffer"),
                 split_start,
                 timeout=3.0,
             ):
@@ -1950,16 +1980,16 @@ def main():
             # or content.
             left_region = "\n".join(row[: screen_columns // 2] for row in pane_rows)
             right_region = "\n".join(row[screen_columns // 2 :] for row in pane_rows)
-            if "Pane 1 · focused" not in left_region:
+            if not pane_is_focused(1, pane_rows) or "╔" not in left_region:
                 raise AssertionError("rendered pane 1 region does not show focus")
-            if "focused" in right_region or "Original manuscript passage" in right_region:
+            if "╔" in right_region or "Original manuscript passage" in right_region:
                 raise AssertionError("new scratch pane stole focus or inherited the source buffer")
 
             # Explicitly focus pane 2, then open an external Org file into that
             # already-focused, empty pane through File > Open Text File. Opening
             # another buffer should not create an unnecessary third pane.
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Pane 2", b"Scratch buffer", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
                 raise AssertionError("direct pane focus did not activate the empty scratch buffer")
             file_menu = open_global_menu_category("File")
             select_visible_menu_item("Open Text File…")
@@ -2000,7 +2030,7 @@ def main():
             if not wait_for_screen_fragments((b"Copied",), timeout=2.0):
                 raise AssertionError("copying selected external reference text did not report success")
             os.write(master, b"\x1c\t")  # Prefix, then an independent Tab event.
-            if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(1, ("Original manuscript passage.",), timeout=3.0):
                 raise AssertionError("focusing pane 1 changed its original document buffer")
             os.write(master, b"\x1b[F")  # End
             read_for(0.15)
@@ -2039,7 +2069,7 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(1, ("Original manuscript passage",), timeout=3.0):
                 raise AssertionError("focus transfer from the Outline pane changed Pane 1's manuscript buffer")
             os.write(master, b"\x1c2")
             if not wait_for_pane_fragments(2, ("Arrival", "Outline"), timeout=3.0):
@@ -2048,7 +2078,7 @@ def main():
             # Closing Pane 2 must reveal Pane 1. Idle Escape no longer changes
             # views; use the named View command to open the Outline there.
             os.write(master, b"\x1cX")
-            if not wait_for_screen_fragments((b"Pane 1", b"Original manuscript passage.", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(1, ("Original manuscript passage.",), timeout=3.0):
                 raise AssertionError("closing the Outline pane did not restore the manuscript pane")
             open_global_menu_category("View")
             select_visible_menu_item("Switch View…")
@@ -2064,7 +2094,7 @@ def main():
             if not wait_for_screen_fragments((b"Split top-to-bottom", b"Pane 1", b"Pane 2", b"Scratch buffer"), vertical_menu, timeout=3.0):
                 raise AssertionError("top-to-bottom split did not keep Outline focus and add a scratch buffer")
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments(("Pane 2 · focused · Scratch buffer".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
                 raise AssertionError("pane 2 could not receive focus after the vertical split")
             view_menu = open_global_menu_category("View")
             select_visible_menu_item("Switch View…")
@@ -2101,7 +2131,7 @@ def main():
                 selected_rows = [
                     row.strip()
                     for row in terminal_snapshot(output, screen_rows, screen_columns)
-                    if row.strip("│ ").startswith("▸")
+                    if row.strip("│║ ").startswith("▸")
                 ]
                 second_selection = next((row for row in selected_rows if "Later" in row), "")
                 if second_selection:
@@ -2111,10 +2141,10 @@ def main():
             if not second_selection:
                 raise AssertionError("the Outline in pane 2 could not select a different manuscript item")
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments(("Pane 1 · Outline · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(1, ("Outline",), timeout=3.0):
                 raise AssertionError("pane 1 did not receive focus after explicit pane selection")
             current_rows = terminal_snapshot(output, screen_rows, screen_columns)
-            pane1_start = next((row.find("Pane 1 · Outline · focused") for row in current_rows if "Pane 1 · Outline · focused" in row), -1)
+            pane1_start = next((row.find("Pane 1 · Outline") for row in current_rows if "Pane 1 · Outline" in row), -1)
             first_selection = next(
                 (row[:pane1_start + 65].strip() for row in current_rows if pane1_start >= 0 and "Arrival" in row[:pane1_start + 65]),
                 "",
@@ -2285,7 +2315,7 @@ def main():
             if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
                 raise AssertionError("the first split did not create its independent scratch buffer")
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 did not receive focus before choosing Scene One")
             open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -2310,7 +2340,7 @@ def main():
             if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
                 raise AssertionError("splitting the editor did not create pane 3's independent scratch buffer")
             os.write(master, b"\x1c3")
-            if not wait_for_screen_fragments(("Pane 3 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(3, timeout=3.0):
                 raise AssertionError("pane 3 did not receive focus before choosing Scene Two")
             open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -2526,7 +2556,7 @@ def main():
             screen_rows, screen_columns = 60, 240
             read_for(0.35)
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError(
                     "approved Ctrl+Backslash, 2 did not focus pane 2 after outline restructuring; "
                     + repr(
@@ -2652,7 +2682,7 @@ def main():
             if not wait_for_screen_fragments((b"Split side-by-side",), timeout=3.0):
                 raise AssertionError("window prefix did not create the second editor pane")
             os.write(master, b"\x1c2")  # Splitting retains focus on pane 1.
-            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("the new pane could not receive explicit focus")
             menu_start = len(output)
             os.write(master, b"\x1b[21~")
@@ -2787,13 +2817,13 @@ def main():
                     "collapsing pane 1 changed pane 2's expansion or selected-item details"
                 )
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments(
-                ("Pane 2 · Outline · focused".encode(),), timeout=3.0
+            if not wait_for_focused_pane(
+                2, ("Outline",), timeout=3.0
             ) or not wait_for_pane_fragments(2, ("[ ] Later", "Scene: Later"), timeout=3.0):
                 raise AssertionError("focusing pane 2 lost its independently expanded Later selection")
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments(
-                ("Pane 1 · Outline · focused".encode(),), timeout=3.0
+            if not wait_for_focused_pane(
+                1, ("Outline",), timeout=3.0
             ):
                 raise AssertionError("pane 1 did not regain explicit keyboard focus")
             os.write(master, b"\x1b[C")
@@ -3936,7 +3966,7 @@ def main():
                     (
                         row
                         for row in terminal_snapshot(output, 24, 80)
-                        if row.strip("│ ").startswith("▸")
+                        if row.strip("│║ ").startswith("▸")
                     ),
                     "<no selected row>",
                 )
@@ -4280,10 +4310,7 @@ def main():
                 raise AssertionError("F6 unexpectedly changed the active spelling view")
             if modes == ["spellcheck-current"]:
                 os.write(master, b"\r")
-                if not wait_for_screen_fragments(
-                    (b"Pane 2", b"focused", b"Spell Check", b"> Baad"),
-                    timeout=3.0,
-                ):
+                if not wait_for_focused_pane(2, ("Spell Check",), timeout=3.0):
                     raise AssertionError(
                         "Enter did not follow the manuscript to the spelling occurrence while retaining Spell Check focus; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
@@ -4295,20 +4322,16 @@ def main():
                     )
                 os.write(master, b"\r\r")  # repeated jumps must never edit the source
                 read_for(0.25)
-                if not wait_for_screen_fragments((b"Pane 2", b"focused", b"Spell Check", b"> Baad"), timeout=2.0):
+                if not wait_for_focused_pane(2, ("Spell Check",), timeout=2.0) or not wait_for_screen_fragments((b"> Baad",), timeout=2.0):
                     raise AssertionError("repeated Enter left the review or changed the source")
             os.write(master, b"\x1c\t")
-            if not wait_for_screen_fragments(
-                (b"Pane 1", b"focused", b"Editor"), timeout=3.0
-            ):
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError(
                     "actual terminal bytes 0x1C 0x09 did not focus the manuscript pane from Spell Check; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments(
-                (b"Pane 2", b"focused", b"Spell Check"), timeout=3.0
-            ):
+            if not wait_for_focused_pane(2, ("Spell Check",), timeout=3.0):
                 raise AssertionError(
                     "actual terminal bytes 0x1C 0x32 did not restore Spell Check focus; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -4341,7 +4364,7 @@ def main():
                 if not wait_for_screen_fragments((b"Changed 'Wrng' to 'Right'",), timeout=3.0):
                     raise AssertionError("broader-scope correction did not change the selected source")
                 os.write(master, b"\x13")  # Save Project while the review remains focused
-                if not wait_for_screen_fragments((b"Pane 2", b"focused", b"Spell Check", b"[SAVED]"), timeout=5.0):
+                if not wait_for_focused_pane(2, ("Spell Check",), timeout=5.0) or not wait_for_screen_fragments((b"[SAVED]",), timeout=5.0):
                     raise AssertionError("Save Project did not retain the focused spelling review; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 with open(os.environ["WIDE_TEST_SPELLING_SECOND"], "rb") as manuscript:
                     if manuscript.read() != b"Right word.\n":
@@ -4356,7 +4379,7 @@ def main():
                 if not wait_for_screen_fragments((b"Changed 'Baad' to 'Bad'",), timeout=3.0):
                     raise AssertionError("original-document replacement did not apply")
                 os.write(master, b"\x13")
-                if not wait_for_screen_fragments((b"Pane 2", b"focused", b"Spell Check", b"[SAVED]"), timeout=5.0):
+                if not wait_for_focused_pane(2, ("Spell Check",), timeout=5.0) or not wait_for_screen_fragments((b"[SAVED]",), timeout=5.0):
                     raise AssertionError("Save Project did not save the second correction from review; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 with open(os.environ["WIDE_TEST_SPELLING_FIRST"], "rb") as manuscript:
                     if manuscript.read() != b"Bad word.\n\n":
@@ -4415,7 +4438,7 @@ def main():
                     raise AssertionError("custom spelling correction was not applied; screen: " + repr(terminal_snapshot(output, 24, 80)))
             if not (review_spellcheck_dictionary_add or review_spellcheck_dictionary_recheck or review_spellcheck_no_suggestions or review_spellcheck_scope):
                 os.write(master, b"\x1c1")
-                if not wait_for_screen_fragments((b"Pane 1", b"focused", b"Editor"), timeout=3.0):
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                     raise AssertionError("could not return to the source pane after correction")
                 os.write(master, b"\x1a")  # undo the correction, not the earlier navigation
                 if not wait_for_screen_fragments((b"Edit undone",), timeout=3.0):
@@ -4788,7 +4811,7 @@ def main():
             if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
                 raise AssertionError("View menu did not create the second pane")
             os.write(master, b"\x1c2")  # Splitting retains focus on pane 1.
-            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("the new pane could not receive focus for Scene Cards")
 
             start = len(output)
@@ -4896,7 +4919,7 @@ def main():
             if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
                 raise AssertionError("View menu did not split the manuscript editor")
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 did not receive focus before opening Scene Two")
 
             start = open_global_menu_category("Navigate")
@@ -5023,7 +5046,7 @@ def main():
             if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
                 raise AssertionError("View menu did not split the manuscript editor")
             os.write(master, b"\x1c2")  # Keep the original scene in pane 1.
-            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 did not receive focus before choosing its scene")
 
             start = open_global_menu_category("Navigate")
@@ -5124,7 +5147,7 @@ def main():
             if not wait_for_screen_fragments((b"Split side-by-side",), start, timeout=3.0):
                 raise AssertionError("View menu did not split the shared-buffer workflow")
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 did not receive focus")
             start = open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -5146,7 +5169,7 @@ def main():
             ):
                 raise AssertionError("editing through pane 2 did not synchronise the shared buffer")
             os.write(master, b"\x1c1")
-            if not wait_for_screen_fragments((b"Pane 1", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(1, timeout=3.0):
                 raise AssertionError("pane 1 did not receive focus for peer cursor editing")
             os.write(master, b"\x1b[F\x7f")
             if not wait_for_pane_fragments(1, ("PEER-EDI",), timeout=3.0) or not wait_for_pane_fragments(
@@ -5154,7 +5177,7 @@ def main():
             ):
                 raise AssertionError("pane 1 could not position its caret and delete from shared text")
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 did not receive focus for shared-document undo/redo")
             os.write(master, b"\x1b[H\x1a")  # Home, then undo pane 1's deletion.
             if not wait_for_pane_fragments(1, ("PEER-EDIT",), timeout=3.0) or not wait_for_pane_fragments(
@@ -5174,7 +5197,7 @@ def main():
 
             for number, suffix in ((1, b" P1"), (2, b" P2"), (1, b" P3")):
                 os.write(master, b"\x1c" + str(number).encode())
-                if not wait_for_screen_fragments((f"Pane {number}".encode(), b"focused"), timeout=3.0):
+                if not wait_for_focused_pane(number, timeout=3.0):
                     raise AssertionError(f"pane {number} did not receive focus")
                 os.write(master, b"\x1b[F" + suffix)
                 expected = suffix.decode().strip()
@@ -5182,7 +5205,7 @@ def main():
                     raise AssertionError(f"shared text diverged after editing pane {number}: {expected}")
 
             os.write(master, b"\x1cx")  # Close original pane 1, keeping its shared buffer.
-            if not wait_for_screen_fragments((b"Pane 2", b"focused"), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 did not survive closure of pane 1")
             os.write(master, b"\x1b[F\r")
             deadline = time.monotonic() + 3.0
@@ -5923,7 +5946,7 @@ def main():
             # Splitting retains focus on the original pane. Explicitly focus
             # pane 2 before scrolling its independent viewport.
             os.write(master, b"\x1c2")
-            if not wait_for_screen_fragments(("Pane 2 · focused".encode(),), timeout=3.0):
+            if not wait_for_focused_pane(2, timeout=3.0):
                 raise AssertionError("pane 2 could not receive focus after the split")
             navigate_start = open_global_menu_category("Navigate")
             select_visible_menu_item("Open Scene in Focused Pane…")
@@ -5971,7 +5994,7 @@ def main():
             if not wait_for_screen_fragments((b"Window command not recognised", b"received Left"), focus_start, timeout=3.0):
                 raise AssertionError("a rejected directional prefix sequence was not safely consumed")
             rows = terminal_snapshot(output, 24, 80)
-            if "Pane 2 · focused" not in "\n".join(rows) or "PANE-LINE-30" not in "\n".join(rows):
+            if not pane_is_focused(2, rows) or "PANE-LINE-30" not in "\n".join(rows):
                 raise AssertionError("invalid prefix input changed pane focus or content: " + repr(rows))
             focus_start = send_window_prefix()
             os.write(master, b"\t")

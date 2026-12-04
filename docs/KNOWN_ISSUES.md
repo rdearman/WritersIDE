@@ -156,9 +156,20 @@ units, the extended production split-workspace journey, strict workspace Clippy
 and formatting pass. The full 1,115-test gate above predates this increment.
 Optimized `6aca1fe` retained-import measurements verify exact manuscript bytes:
 navigation p95 9.9/15.1 ms and editing p95 20.5/26.5 ms normally/debug. These are
-local PTY samples, not SSH or sustained human acceptance. Bulk selection, Scene Cards navigation,
+local PTY samples, not SSH or sustained human acceptance. Bulk selection,
+Scene Cards navigation,
 inactive projection parity, legacy reference controls, focused-frame styling
 and human acceptance remain outstanding. Alpha 87 and Alpha 88 are unchanged.
+
+The following increment corrects common bootstrap for full-screen non-editor
+views and implements WS-08's double focused/single inactive frames with padded
+headings and no redundant focus label. A new red/green renderer regression,
+91 pane-filtered units, nine focused production journeys and strict workspace
+Clippy/formatting pass. Production focus assertions inspect actual pane-local
+frame glyphs, not colour or a replacement status string. A fresh complete gate
+is pending. This is automated evidence, not human focus-frame acceptance or
+completion of the remaining equal-pane migration; both frozen packages remain
+unchanged.
 
 ## Priority blockers and acceptance dependencies
 
