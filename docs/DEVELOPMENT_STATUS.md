@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## Current checkpoint
+
+The configured menu-sequence bridge now retains a menu opener and activates
+only a matching visible row through the existing menu checks. It is not the
+complete approved menu implementation. The review-only Standard proposal
+remains inactive. The latest author-approved scope amendments are reconciled
+in the menu specification and requirements traceability. See
+`DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.
+
 ## Alpha 86 corrective cycle
 
 This section supersedes the historical Alpha 82 save/navigation descriptions

@@ -1,0 +1,102 @@
+# Development handover
+
+## Current checkpoint
+
+WIDE is **not Beta 1**. The previously verified pushed baseline is `157ba7d`;
+this checkpoint adds the configured menu-sequence bridge and reconciles the
+latest #83–#85 and #88–#93 amendments. Use `git log -1` for the checkpoint's
+actual commit. The Standard proposal is **not activated or approved**.
+
+The bridge retains an explicitly configured menu opener and invokes a matching
+visible production menu row through normal availability and action handling.
+It preserves the focused pane and cursor in its targeted regression. It does
+not add missing menu rows, implement Table, change the defaults or establish
+full keyboard coverage. Current menu layouts and semantics still differ from
+the approved design. Some approved actions lack commands or complete handlers.
+
+Latest existing UAT bundle: `test-builds/alpha-uat-89-d627096`, source
+`d627096`. It predates this checkpoint and is not evidence that these changes
+have been exercised by an author. Retain all prior bundles. Alpha 89 diagnostic
+review found no recorded persistence failures, but did not establish
+manuscript integrity or acceptance. No newer package has been produced for
+this checkpoint.
+
+## Active work and next actions
+
+1. **#79/#77, panes and buffers:** continue removing privileged-pane and active
+   buffer compatibility paths incrementally; verify independent cursor,
+   selection and scroll, shared undo and focus, project replacement and accepted
+   Ctrl+Backslash sequences. Do not introduce F6 or arrow-based pane focus.
+2. **#38/#70, integrity:** verify project-wide explicit Save/Discard, scratch
+   isolation, interrupted writes, external conflicts, recovery and backups
+   with complete production workflows.
+3. **#83/#31, menus and keymaps:** implement approved production rows and
+   dialogues, finer contexts and contextual precedence, explicit unbinding,
+   named importable/exportable profiles and configurable reserved bindings.
+   The bridge needs PTY, modal, disabled-row and full context verification.
+   Inventory implicit/dialogue actions and measure actual routes and effects;
+   100% menu/custom-bindability and 80% meaningful route requirements remain
+   unverified. Do not activate the proposed default without explicit approval.
+4. **#88/#89:** replace the separate assembly snapshot with a continuous
+   shared-buffer view; implement boundary-safe edits and transactional
+   split/merge/group/ungroup. **#84/#85/#93:** preserve semantic objects,
+   optional numbering/captions, imported fields and publication fidelity.
+   Complete proofreading and publication workflows and repeat the end-to-end
+   author journey.
+
+Collections (#90), individual document templates/autocomplete (#98),
+typewriter scrolling (#99), advanced expressions (#100), multiple subject
+indexes (#101), plugin/citation extensions and further multi-cursor work are
+deferred. Saved searches, ordinary selection, a single subject index and
+basic fields remain v1.0. Milestone membership alone is not authoritative.
+Human acceptance of #44, #76, #77, #79 and #83 remains outstanding; do not
+close them on automated evidence.
+
+## Verification and worktree
+
+This checkpoint passed the targeted menu bridge regression, keymap proposal
+validation and inventory tests, 5 keybinding-filtered and 58 menu-filtered
+terminal unit tests, terminal all-target Clippy with warnings denied,
+`cargo fmt --all -- --check` and `git diff --check`. No full workspace suite,
+PTY bridge test or UAT package was run for this checkpoint. The bridge's
+coverage is deliberately narrow; shortcuts, dialogues and semantic effects
+must be tested individually.
+
+The worktree may contain an unrelated pre-existing historical edit in
+`docs/DEVELOPMENT_STATUS.md` and untracked `UAT/` and
+`apps/terminal/tests/__pycache__/`. Preserve them; do not stage or delete
+them without checking their ownership and contents. No private manuscript
+content or identifying source paths belong in commits or issue updates.
+
+## Independent build and UAT
+
+The last verified local toolchain was `rustc 1.98.1` and `cargo 1.98.1`;
+the repository does not pin an MSRV. Linux builds also need a C toolchain,
+Python 3 and Cargo dependencies. SQLite is bundled. From a clean checkout:
+
+```sh
+cargo build --locked --workspace
+cargo run --locked -p writers-ide-terminal
+cargo run --locked -p writers-ide-terminal -- --debug
+cargo test --locked -p writers-ide-terminal --bin writers-ide-terminal menu
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace -- --test-threads=1
+./tools/package_uat.sh
+```
+
+Use `--offline` only after dependencies are cached. `--debug` writes private
+diagnostic logs to `$WIDE_DEBUG_LOG_DIR`, otherwise
+`${XDG_STATE_HOME:-$HOME/.local/state}/writers-ide/diagnostics`; inspect logs
+before sharing. `--diagnose-input` is a separate terminal-key diagnostic.
+See [BUILDING_UAT.md](BUILDING_UAT.md) for immutable package creation, checksum
+verification and startup; packaging builds committed `HEAD` in isolation.
+
+Keep independent backups and test on **copies** of manuscript projects and
+sources. If a build fails, retain the previous verified bundle, inspect the
+error, restore missing prerequisites or retry from a clean checkout; do not
+overwrite an existing bundle. To return to the last available UAT build,
+launch its own `run.sh` and separately restore a verified project backup
+rather than downgrading an edited project in place. Failed or interrupted
+project recovery requires preserving project, recovery and backup copies
+before attempting repairs.

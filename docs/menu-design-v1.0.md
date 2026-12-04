@@ -24,38 +24,35 @@ remains incomplete; a row here does not imply a functional dialogue.
 
 The [#83 amendment](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418096173)
 adds mandatory v1.0 requirements from [#84](https://github.com/rdearman/WritersIDE/issues/84)
-and [#85](https://github.com/rdearman/WritersIDE/issues/85). The additional
-Insert, Format and Publish actions and their pending mnemonic decisions are
-specified below; their exact positions and replacement mnemonic assignments
-have not yet been approved. Do not silently drop an existing row or assign a
-conflicting mnemonic. #86 (v1.1) and #87 (v2.0) are deferred.
+and [#85](https://github.com/rdearman/WritersIDE/issues/85). The
+[final menu additions](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7419377978)
+approve their mnemonics; their positions within each menu remain to be
+integrated. #86 (v1.1) and #87 (v2.0) are deferred.
 
 The subsequent [#83 amendment](https://github.com/rdearman/WritersIDE/issues/83)
 also incorporates mandatory [#88](https://github.com/rdearman/WritersIDE/issues/88)
-through [#93](https://github.com/rdearman/WritersIDE/issues/93). The following
-are required integrations, not approved new row names, positions or mnemonics:
+through [#93](https://github.com/rdearman/WritersIDE/issues/93), as amended
+below:
 
 - Outline/Scene Cards and manuscript views must open a continuous chapter,
-  section or selected collection, backed by the original shared document
+  section, book or multiple selected items, backed by the original shared document
   buffers, not a replacement concatenated source. Its editing, selection,
   search, proofing, undo, save and recovery must respect document boundaries.
 - Outline must support split, merge, group/ungroup, repeat move, synopsis/title
   from prose, branch expansion and revealing the current document. Preserve
   or explicitly remap identity and relationships and resolve metadata conflicts.
-- Integrate persistent manual and saved-search dynamic collections with
-  Outline/Search and original-document editing; their ordering must not change
-  manuscript order. Add individual document and character-sheet template
-  management, document-specific reference associations and entity completion
-  to appropriate existing dialogues.
+- Provide document-specific reference associations; retain project/methodology
+  and character/location templates. Collections (#90), individual document
+  templates and entity/title autocomplete (#98) are deferred to v1.1.
 - Extend Find and Replace and Paste Special for semantic formatting; provide
-  pane-local typewriter settings, non-breaking space in Special Character,
-  and soft line breaks distinct from paragraphs.
+  non-breaking space in Special Character and soft line breaks distinct from
+  paragraphs. Typewriter scrolling is deferred to #99.
 - Integrate publication fields, profile-conditional content and named
   replacement rules with Insert and Publish. Provide current-document or
   selection printing/printable output without full-book compilation.
 
-Existing mnemonic assignments remain unchanged pending author review of
-placement and any new assignments. [#94](https://github.com/rdearman/WritersIDE/issues/94),
+Advanced field expressions are deferred to #100; multiple independent subject
+indexes are deferred to #101. [#94](https://github.com/rdearman/WritersIDE/issues/94),
 [#95](https://github.com/rdearman/WritersIDE/issues/95) and
 [#96](https://github.com/rdearman/WritersIDE/issues/96) are deferred to v1.1;
 [#97](https://github.com/rdearman/WritersIDE/issues/97) to a future graphical
@@ -127,6 +124,7 @@ Source: [File approval](https://github.com/rdearman/WritersIDE/issues/31#issueco
 | A | Save Project As… | Ctrl+Shift+S |
 | B | Back Up Project… | |
 | C | Close Project | Ctrl+Shift+W |
+| L | Print… | |
 | Q | Quit | Ctrl+Q |
 | / | Search All Commands… | Ctrl+P |
 
@@ -150,6 +148,7 @@ and [Convert Case amendment](https://github.com/rdearman/WritersIDE/issues/31#is
 | C | Copy | Ctrl+C |
 | P | Paste | Ctrl+V |
 | S | Paste Special… | |
+| M | Copy Formatting | |
 | A | Append Selection To… | |
 | D | Duplicate Selection or Paragraph | Ctrl+D |
 | J | Join Adjacent Paragraphs | |
@@ -160,7 +159,8 @@ and [Convert Case amendment](https://github.com/rdearman/WritersIDE/issues/31#is
 | V | Convert Case… | |
 | / | Search All Commands… | Ctrl+P |
 
-Paste Special offers plain/formatted text. Append is non-destructive to the
+Paste Special offers plain/formatted text and formatting only. Find and Replace
+supports semantic formatting criteria and replacement as well as text. Append is non-destructive to the
 source, targets an existing manuscript document/scene, research note, buffer,
 new document/scene or external file, preserves formatting where supported and
 provides undo for project-owned destinations. One Find/Replace dialogue offers
@@ -189,17 +189,25 @@ Source: [Insert approval](https://github.com/rdearman/WritersIDE/issues/31#issue
 | F | File… | |
 | C | Special Character… | |
 | S | Snippet… | |
-| P | Figure… (replaces Picture; mnemonic pending review) | |
+| P | Figure… | |
 | T | Table… | |
-| N | Footnote… | |
+| X | Text Box… | |
+| E | Equation… | |
+| R | Rule… | |
+| M | Mark Index Entry… | |
+| O | Cross-Reference… | |
+| G | Generated Content… | |
+| U | Publication Field… | |
+| A | Conditional Content… | |
+| N | Note… | |
 | L | Link… | |
 | B | Break… | |
 | / | Search All Commands… | Ctrl+P |
 
 Date/time chooses date, time, both and format; File inserts external contents;
 Special Character supports Unicode selection/code point; Snippet selects saved
-text. Picture supports image, caption, alt text and sizing; Table rows,
-columns and header; Footnote reference plus text. Link supports external URL,
+text. Figure supports image, caption, alt text and sizing; Table rows,
+columns and header; Note supports footnotes and endnotes. Link supports external URL,
 manuscript document, story entity and research reference. Break offers page,
 section or scene separator. Structural creation is in Outline. Insert toggles
 insert/overtype in the editor and creates a scene in Outline.
@@ -212,16 +220,14 @@ Box**, **Equation** and **Rule** (horizontal/vertical as applicable). Add
 **Mark Index Entry…**, **Cross-Reference…** and **Generated Content…** for
 table of contents, index and lists of figures/tables; note insertion supports
 footnotes and endnotes. Bibliography and authorities options are future scope.
-Exact menu order and mnemonics for these additions are **pending author
-review**; P is already assigned to Picture in the original design, and T/B/N
-are already used. Preserve approved assignments where possible and propose
-conflict-free alternatives rather than inventing approved bindings.
+The final #83 decision supplies the mnemonics above; custom boxes use the
+Text Box workflow and named styles.
 
 Figures, tables, boxes, equations and rules require editable semantic content,
 stable object IDs, create/edit/duplicate/delete with undo and properties as
 applicable. Support image replacement; table cells/headers/alignment/borders;
-captions and alt text; automatic numbering by document/chapter/section, manual
-overrides and renumbering; stable cross-references; named styles; dimensions,
+optional captions and alt text; independent optional numbering and visibility
+with profile defaults and per-object overrides; stable cross-references; named styles; dimensions,
 alignment, borders, padding, backgrounds, positioning and wrapping; and
 inclusion in generated lists. Custom boxes provide named reusable container
 styles, not v1.1 extensible custom object types. Terminal editing uses image
@@ -229,10 +235,21 @@ placeholders/captions, editable tables, bordered text containers, LaTeX source
 and properties dialogues. No visual equation editor or arbitrary graphical
 page positioning is required in v1.0.
 
-Index entries support selected text, subentries and alternate terms.
+Numbering mode (inherit/auto/manual/none), number visibility, caption text
+and visibility, list inclusion and caption position are independent. Hidden
+numbered objects may participate in sequences; unnumbered objects do not.
+Terminal identifying labels are nonprinting. Preserve imported numbering and
+caption visibility where available; diagnose unsupported publication layout.
+
+Index entries support multiple occurrences, hierarchical subentries, sort-as,
+page ranges and See/See Also, with language-aware sorting. A single
+alphabetical subject index is v1.0; multiple independent indexes are #101.
 Cross-references cover chapters, sections, figures, tables, equations and
-bookmarks. Generated content remains semantic and regenerable, never merely
-stale static prose. Preserve imported structure where supported.
+bookmarks and notes, with configurable labels and diagnostics for excluded or
+unresolved targets. Generated content remains semantic and regenerable, never
+merely stale static prose. Preserve supported imported structures and convert
+recognised Scrivener fields in place; preserve and report unsupported
+placeholders rather than flattening or silently removing them.
 
 ## Format — Alt+O
 
@@ -253,6 +270,7 @@ Source: [Format approval](https://github.com/rdearman/WritersIDE/issues/31#issue
 | K | Keep Together… | |
 | R | Reflow Paragraph | |
 | M | Remove Link | |
+| O | Object Properties… | |
 | / | Search All Commands… | Ctrl+P |
 
 Character styles include bold, italic, underline/double underline, strike,
@@ -269,8 +287,8 @@ report unsupported features. Page layout defaults belong to Publish profiles.
 Do not assign Ctrl+M or Shift+F3 to formatting.
 
 [#84](https://github.com/rdearman/WritersIDE/issues/84) adds **Object
-Properties…** for a selected object. Its position and mnemonic remain pending
-author review; do not displace an approved Format action silently.
+Properties…** for a selected object, including independent number/caption
+visibility, list inclusion and stable cross-reference labels.
 
 ## Navigate — Alt+N
 
@@ -415,6 +433,10 @@ and [compatibility correction](https://github.com/rdearman/WritersIDE/issues/31#
 | M | Publication Metadata… | |
 | V | Preview… | |
 | R | Compile Results… | |
+| G | Generated Content Settings… | |
+| N | Numbering Schemes… | |
+| T | Replacement Rules… | |
+| U | Regenerate References | |
 | / | Search All Commands… | Ctrl+P |
 
 Compile assembles a named profile with format, destination, validation and
@@ -444,9 +466,7 @@ export remains deferred under #75.
 
 [#84](https://github.com/rdearman/WritersIDE/issues/84) extends Publication
 Styles to object styles and numbering. [#85](https://github.com/rdearman/WritersIDE/issues/85)
-adds **Generated Content Settings…**, **Numbering Schemes…** and **Regenerate
-References**, with consolidation of overlapping dialogues to be reviewed.
-Their positions and mnemonics are not yet approved. Configure hierarchy/
+adds generated-content, numbering and reference controls. Configure hierarchy/
 heading-based TOC, alphabetical index, figure/table lists, numbering and
 reference styles; regenerate on compile and explicit request. Resolve
 numbers/page references during paginated compilation and hyperlinks in EPUB/
@@ -557,6 +577,9 @@ Source: [Outline approval](https://github.com/rdearman/WritersIDE/issues/31#issu
 | F | Filter Outline… | |
 | K | Outline Columns… | |
 | Y | Recover Deleted Items… | |
+| J | Split or Merge… | |
+| Q | Group or Ungroup… | Ctrl+G / Ctrl+Shift+G |
+| Z | Outline Utilities… | |
 | / | Search All Commands… | Ctrl+P |
 
 Other items are Part, Document, Folder or Direct Prose Unit. Insert before,
@@ -581,6 +604,10 @@ return. Ctrl+Left/Right recursively collapse/expand; Ctrl+Shift+Left/Right
 collapse/expand all; Ctrl+G group, Ctrl+Shift+G ungroup and Ctrl+D duplicate.
 Ctrl+G remains Go to Line in the manuscript editor. Selected/current/included
 states are visibly distinct, and batch actions operate on the selected set.
+Split and merge/group are transactional, with the constraints and metadata
+rules approved in [#89](https://github.com/rdearman/WritersIDE/issues/89#issuecomment-7419026742).
+Outline Utilities contains repeat last move, title/synopsis from selection or
+opening, reveal in Outline and expand to level.
 
 ## Research — Alt+S, contextual
 

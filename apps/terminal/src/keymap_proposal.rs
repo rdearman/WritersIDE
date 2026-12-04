@@ -149,7 +149,7 @@ fn audit(config: &KeymapFile) -> Vec<String> {
                         && MENUS.iter().any(|(_, _, menu_id)| *menu_id == global_id)
                     {
                         findings.insert(format!(
-                            "Menu bridge required: global `{global}` → `{global_id}` currently consumes the opener before `{context}` descendants can complete."
+                            "Menu bridge candidate: `{global}` → `{global_id}` bridges configured `{context}` descendants only when the target is present and enabled in the production menu."
                         ));
                     } else {
                         findings.insert(format!(
@@ -307,10 +307,10 @@ fn reference(config: &KeymapFile) -> String {
         out,
         "| Measure | Evidence |\n|---|---|\n\
          | Visible menu rows with specified mnemonic | {0}/{0} (100%) of {0} rows in the \
-         current approved-row table have a target sequence; Figure and other #84/#85 additions without \
-         approved mnemonics are excluded. This is specification coverage, not working accessibility. |\n\
+         current approved-row table have a target sequence. This is specification coverage, \
+         not working accessibility. |\n\
          | Visible rows with candidate native mapping | {mapped_rows}/{0} ({1:.1}%); \
-         some candidates are partial and the menu bridge is not implemented. |\n\
+         some candidates are partial and the limited menu bridge requires production verification. |\n\
          | Visible rows with verified working keyboard routes | Unknown; every contextual route and effect still needs production verification. |\n\
          | Distinct author-facing commands with usable default shortcuts | Unknown; \
          the author-facing denominator, runtime precedence and effects are not fully verified. \
@@ -417,21 +417,19 @@ fn reference(config: &KeymapFile) -> String {
          with candidate existing registry IDs. Some IDs are partial implementations, not \
          equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. \
          Menus must be visibly labelled and accept rapid input before rendering. The table \
-         above reflects the #31 rows and the #83 Table decision: #84/#85 replace Picture with \
-         Figure and add object, index, cross-reference and generated-content actions; \
-         their placement, mnemonics and registry mappings remain to be reviewed. See \
-         the consolidated design. They are not represented in this TOML or its counts. \
-         The #88–#93 amendments add continuous editing, structural operations, \
-         collections, individual templates, semantic editing and publication controls. \
-         Their missing commands and any new bindings are likewise not represented or \
-         approved; related existing IDs are not proof of equivalent workflows.\n\n\
+         above reflects the final #83 mnemonics, including #84/#85 additions. Missing \
+         registry mappings remain unassigned. The #88–#93 amendments add continuous \
+         editing, structural operations, document references, semantic editing and \
+         publication controls. Collections, individual document templates, typewriter \
+         scrolling, advanced expressions and multiple subject indexes are deferred; \
+         related existing IDs are not proof of equivalent workflows.\n\n\
          ## Required implementation and conflict audit\n\n\
          **Do not install this proposal yet.** Native parsing and same-context validation \
-         pass, but do not prove runtime menu traversal. Current global menu openers consume \
-         the first chord, whereas native sequences expect to receive the whole sequence in \
-         one context. A menu bridge must retain the opener, display mnemonic labels and \
-         dispatch subsequent printable strokes; arbitrary cross-context sequences must not \
-         bypass modal capture. This is a known implementation dependency, not a resolved conflict.\n\n",
+         pass, but do not prove runtime menu traversal. A limited bridge retains configured \
+         menu openers and invokes only matching visible production rows through their \
+         existing availability and activation checks. The production menus and their \
+         mnemonic labels do not yet match the approved design; terminal delivery, all \
+         route effects and modal precedence require broader verification.\n\n",
     );
     for finding in audit(config) {
         writeln!(out, "- {finding}").unwrap();
@@ -454,7 +452,7 @@ fn reference(config: &KeymapFile) -> String {
          editing handling remain incomplete. Sentence \
          and invert lack IDs; all require correct Unicode, language and undo semantics. |\n\
          | Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered \
-         commands and a menu-prefix bridge; existing passage bookmarks are not equivalent. |\n\
+         commands and integration with the menu-prefix bridge; existing passage bookmarks are not equivalent. |\n\
          | Outline and Cards | Ctrl+G/group, Ctrl+Shift+G/ungroup, Ctrl+D/duplicate, \
          branch expansion, bare navigation/selection and fine-grained context require \
          additional IDs, reserved-key and dispatcher changes. |\n\
@@ -491,7 +489,7 @@ fn reference(config: &KeymapFile) -> String {
          - Exercise every proposed menu route and direct shortcut through the production event loop; confirm visible mnemonic/action equivalence, no cascading menus, shared-pane safety and unchanged accepted pane prefix.\n\n\
          ## Complete registry reference\n\n\
          Within each menu, rows are grouped by proposed context; alternatives share a row. \
-         `menu` routes are proposed mnemonic traversal and require the bridge above. \
+         `menu` routes are proposed mnemonic traversal using the limited bridge above. \
          Inherited entries describe current defaults, not new assignments or guaranteed availability. \
          Unbound registry entries, if any after author edits, are explicitly marked.\n",
     );
@@ -666,7 +664,7 @@ fn registry_disposition_inventory(config: &KeymapFile) -> String {
             }) {
                 "Document-language and semantic editing support remain incomplete"
             } else if has_menu {
-                "Menu bridge and equivalent dialogue/effects require verification"
+                "Production menu availability and equivalent dialogue/effects require verification"
             } else if commands.iter().any(|command| command.takes_arguments) {
                 "Argument dialogue, contextual availability and effects require verification"
             } else {
@@ -719,7 +717,7 @@ fn proposal_with_unmapped_targets(config: &KeymapFile) -> String {
     let mut output = format!("{before}{UNMAPPED_START}");
     output.push_str(
         "# Review targets only: not valid bindings until registered and supported.\n\
-         # Existing row mnemonics are approved except where explicitly marked pending.\n",
+         # Row mnemonics are approved; missing command mappings remain unassigned.\n",
     );
     for (menu, opener, key, label, _) in approved_menu_rows() {
         let sequence = format!("{opener}, {}", key.to_ascii_lowercase());

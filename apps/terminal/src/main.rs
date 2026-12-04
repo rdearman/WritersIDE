@@ -25496,7 +25496,33 @@ impl AppState {
         {
             prefix = pending.sequence;
         }
-        prefix.push(key);
+        let sequence_key = match (context, key.code, key.modifiers) {
+            ("menu", KeyCode::Char(character), KeyModifiers::SHIFT)
+                if character.is_ascii_alphabetic() && !prefix.is_empty() =>
+            {
+                let unshifted = KeyEvent::new(
+                    KeyCode::Char(character.to_ascii_lowercase()),
+                    KeyModifiers::NONE,
+                );
+                let mut exact = prefix.clone();
+                exact.push(key);
+                let mut fallback = prefix.clone();
+                fallback.push(unshifted);
+                if !self.context_command_bindings.iter().any(|binding| {
+                    binding.context == context
+                        && key_sequence_starts_with(&binding.sequence, &exact)
+                }) && self.context_command_bindings.iter().any(|binding| {
+                    binding.context == context
+                        && key_sequence_starts_with(&binding.sequence, &fallback)
+                }) {
+                    unshifted
+                } else {
+                    key
+                }
+            }
+            _ => key,
+        };
+        prefix.push(sequence_key);
         let candidates = self
             .context_command_bindings
             .iter()
@@ -25516,6 +25542,33 @@ impl AppState {
             .find(|binding| key_sequences_equal(&binding.sequence, &prefix))
         {
             let command_id = binding.command_id.clone();
+            let menu_bridge = context == "menu"
+                && prefix.len() > 1
+                && self.menu.is_some_and(|menu| {
+                    self.command_bindings.iter().any(|(event, id)| {
+                        same_keycode(event.code, prefix[0].code)
+                            && event.modifiers == prefix[0].modifiers
+                            && command_by_id(id).is_some_and(|command| {
+                                command.action == CommandAction::OpenMenuCategory(menu.top)
+                            })
+                    })
+                });
+            if menu_bridge {
+                if let Some(index) = self
+                    .menu_visible_entries()
+                    .iter()
+                    .position(|command| command.id == command_id)
+                {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.selected = index;
+                    }
+                    return self
+                        .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+                        .map(|()| true);
+                }
+                self.message = "That command is not available in this menu".into();
+                return Ok(true);
+            }
             self.message.clear();
             self.dispatch_registered_command_id(&command_id)?;
             diagnostics::handler("contextual-command-binding", "handle_context_command_key");
@@ -48928,6 +48981,20 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.help_panel = None;
         }
         dispatch_key_command(s, command)?;
+        if matches!(command.action, CommandAction::OpenMenuCategory(_))
+            && s.menu.is_some()
+            && s.context_command_bindings.iter().any(|binding| {
+                binding.context == "menu"
+                    && binding.sequence.len() > 1
+                    && key_sequence_starts_with(&binding.sequence, &[k])
+            })
+        {
+            s.pending_command_sequence = Some(PendingCommandSequence {
+                context: "menu".into(),
+                sequence: vec![k],
+                started: Instant::now(),
+            });
+        }
         return Ok(false);
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
@@ -56580,6 +56647,65 @@ mod tests {
         );
         assert!(merge_context_keymap_configs(vec![user, project_scope]).is_err());
         assert!(parse_key_sequence("Ctrl+X Ctrl+S Ctrl+T Ctrl+O Ctrl+P").is_err());
+    }
+
+    #[test]
+    fn configured_menu_sequences_use_visible_menu_actions_and_preserve_pane() {
+        let root = tempfile::tempdir().unwrap();
+        let mut project = WriterApp::create_project(root.path().join("Keys"), "Keys").unwrap();
+        let chapter = project.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = project.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(project, default_bindings());
+        state.open_scene(scene).unwrap();
+        let pane_id = state.focused_pane_id();
+        let cursor = state.cursor;
+        let config: KeymapFile = toml::from_str(
+            r#"
+            [commands]
+            "Alt+V" = "menu.view"
+            [contexts.menu]
+            "Alt+V, y" = "view.formatting-marks"
+            "Alt+V, z" = "scene.create"
+            "#,
+        )
+        .unwrap();
+        state.command_bindings = validate_command_binding_config(&config).unwrap();
+        state.context_command_bindings = merge_context_keymap_configs(vec![config]).unwrap();
+
+        let opener = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT);
+        handle(&mut state, opener).unwrap();
+        assert!(state.menu.is_some());
+        assert!(state.pending_command_sequence.is_some());
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.editor_display().show_formatting_marks);
+        assert!(state.menu.is_none());
+        assert_eq!(state.focused_pane_id(), pane_id);
+        assert_eq!(state.cursor, cursor);
+
+        handle(&mut state, opener).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT),
+        )
+        .unwrap();
+        assert!(!state.editor_display().show_formatting_marks);
+        assert!(state.menu.is_none());
+
+        handle(&mut state, opener).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.menu.is_some());
+        assert!(state.message.contains("not available in this menu"));
+        assert_eq!(state.focused_pane_id(), pane_id);
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(state.menu.is_none());
     }
 
     #[test]

@@ -19,8 +19,8 @@ Registry: **417 IDs**, **414 distinct dispatch actions**. Aliases sharing an act
 
 | Measure | Evidence |
 |---|---|
-| Visible menu rows with specified mnemonic | 187/187 (100%) of 187 rows in the current approved-row table have a target sequence; Figure and other #84/#85 additions without approved mnemonics are excluded. This is specification coverage, not working accessibility. |
-| Visible rows with candidate native mapping | 99/187 (52.9%); some candidates are partial and the menu bridge is not implemented. |
+| Visible menu rows with specified mnemonic | 206/206 (100%) of 206 rows in the current approved-row table have a target sequence. This is specification coverage, not working accessibility. |
+| Visible rows with candidate native mapping | 99/206 (48.1%); some candidates are partial and the limited menu bridge requires production verification. |
 | Visible rows with verified working keyboard routes | Unknown; every contextual route and effect still needs production verification. |
 | Distinct author-facing commands with usable default shortcuts | Unknown; the author-facing denominator, runtime precedence and effects are not fully verified. The minimum remains 80%; generic palette access does not count. |
 | Author-facing commands custom-bindable | Unknown; the 100% target remains open pending dispatcher, contexts, implicit operations and argument-dialogue audit. |
@@ -75,6 +75,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | File | `A` | Save Project As… | Ctrl+Shift+S | `file.save-as` |
 | File | `B` | Back Up Project… |  | `file.backup-archive` |
 | File | `C` | Close Project | Ctrl+Shift+W | `file.close-project` |
+| File | `L` | Print… |  | **Unmapped** |
 | File | `Q` | Quit | Ctrl+Q | `file.quit` |
 | File | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 | Edit | `U` | Undo | Ctrl+Z | `edit.undo` |
@@ -83,6 +84,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Edit | `C` | Copy | Ctrl+C | `edit.copy-selection` |
 | Edit | `P` | Paste | Ctrl+V | `edit.paste-clipboard` |
 | Edit | `S` | Paste Special… |  | **Unmapped** |
+| Edit | `M` | Copy Formatting |  | **Unmapped** |
 | Edit | `A` | Append Selection To… |  | **Unmapped** |
 | Edit | `D` | Duplicate Selection or Paragraph | Ctrl+D | `edit.duplicate-selection` |
 | Edit | `J` | Join Adjacent Paragraphs |  | `edit.join-paragraphs` |
@@ -96,9 +98,17 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Insert | `F` | File… |  | `edit.insert-file` |
 | Insert | `C` | Special Character… |  | `edit.insert-special-character` |
 | Insert | `S` | Snippet… |  | `edit.snippet-insert` |
-| Insert | `P` | Figure… (replaces Picture; mnemonic pending review) |  | **Unmapped** |
+| Insert | `P` | Figure… |  | **Unmapped** |
 | Insert | `T` | Table… |  | **Unmapped** |
-| Insert | `N` | Footnote… |  | **Unmapped** |
+| Insert | `X` | Text Box… |  | **Unmapped** |
+| Insert | `E` | Equation… |  | **Unmapped** |
+| Insert | `R` | Rule… |  | **Unmapped** |
+| Insert | `M` | Mark Index Entry… |  | **Unmapped** |
+| Insert | `O` | Cross-Reference… |  | **Unmapped** |
+| Insert | `G` | Generated Content… |  | **Unmapped** |
+| Insert | `U` | Publication Field… |  | **Unmapped** |
+| Insert | `A` | Conditional Content… |  | **Unmapped** |
+| Insert | `N` | Note… |  | **Unmapped** |
 | Insert | `L` | Link… |  | **Unmapped** |
 | Insert | `B` | Break… |  | **Unmapped** |
 | Insert | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
@@ -115,6 +125,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Format | `K` | Keep Together… |  | **Unmapped** |
 | Format | `R` | Reflow Paragraph |  | `edit.reflow-paragraph` |
 | Format | `M` | Remove Link |  | **Unmapped** |
+| Format | `O` | Object Properties… |  | **Unmapped** |
 | Format | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 | Navigate | `M` | Manuscript |  | `view.editor` |
 | Navigate | `O` | Outline |  | `view.outline` |
@@ -173,6 +184,10 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Publish | `M` | Publication Metadata… |  | **Unmapped** |
 | Publish | `V` | Preview… |  | **Unmapped** |
 | Publish | `R` | Compile Results… |  | `compile.results` |
+| Publish | `G` | Generated Content Settings… |  | **Unmapped** |
+| Publish | `N` | Numbering Schemes… |  | **Unmapped** |
+| Publish | `T` | Replacement Rules… |  | **Unmapped** |
+| Publish | `U` | Regenerate References |  | **Unmapped** |
 | Publish | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 | Tools | `P` | Preferences… |  | **Unmapped** |
 | Tools | `K` | Keybinding Manager… |  | `settings.keybinding-manager` |
@@ -220,6 +235,9 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Outline | `F` | Filter Outline… |  | **Unmapped** |
 | Outline | `K` | Outline Columns… |  | **Unmapped** |
 | Outline | `Y` | Recover Deleted Items… |  | **Unmapped** |
+| Outline | `J` | Split or Merge… |  | **Unmapped** |
+| Outline | `Q` | Group or Ungroup… | Ctrl+G / Ctrl+Shift+G | **Unmapped** |
+| Outline | `Z` | Outline Utilities… |  | **Unmapped** |
 | Outline | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 | Research | `N` | New Research Note… |  | `research.create` |
 | Research | `I` | Import Reference… |  | `research.import` |
@@ -253,25 +271,25 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Table | `X` | Delete Table |  | **Unmapped** |
 | Table | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 
-The single-letter menu mnemonics are approved in [the consolidated design](menu-design-v1.0.md); this proposal includes only rows with candidate existing registry IDs. Some IDs are partial implementations, not equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. Menus must be visibly labelled and accept rapid input before rendering. The table above reflects the #31 rows and the #83 Table decision: #84/#85 replace Picture with Figure and add object, index, cross-reference and generated-content actions; their placement, mnemonics and registry mappings remain to be reviewed. See the consolidated design. They are not represented in this TOML or its counts. The #88–#93 amendments add continuous editing, structural operations, collections, individual templates, semantic editing and publication controls. Their missing commands and any new bindings are likewise not represented or approved; related existing IDs are not proof of equivalent workflows.
+The single-letter menu mnemonics are approved in [the consolidated design](menu-design-v1.0.md); this proposal includes only rows with candidate existing registry IDs. Some IDs are partial implementations, not equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. Menus must be visibly labelled and accept rapid input before rendering. The table above reflects the final #83 mnemonics, including #84/#85 additions. Missing registry mappings remain unassigned. The #88–#93 amendments add continuous editing, structural operations, document references, semantic editing and publication controls. Collections, individual document templates, typewriter scrolling, advanced expressions and multiple subject indexes are deferred; related existing IDs are not proof of equivalent workflows.
 
 ## Required implementation and conflict audit
 
-**Do not install this proposal yet.** Native parsing and same-context validation pass, but do not prove runtime menu traversal. Current global menu openers consume the first chord, whereas native sequences expect to receive the whole sequence in one context. A menu bridge must retain the opener, display mnemonic labels and dispatch subsequent printable strokes; arbitrary cross-context sequences must not bypass modal capture. This is a known implementation dependency, not a resolved conflict.
+**Do not install this proposal yet.** Native parsing and same-context validation pass, but do not prove runtime menu traversal. A limited bridge retains configured menu openers and invokes only matching visible production rows through their existing availability and activation checks. The production menus and their mnemonic labels do not yet match the approved design; terminal delivery, all route effects and modal precedence require broader verification.
 
-- Menu bridge required: global `Alt+B` → `menu.buffer` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+E` → `menu.edit` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+F` → `menu.file` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+H` → `menu.help` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+I` → `menu.insert` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+N` → `menu.navigate` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+O` → `menu.format` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+P` → `menu.publish` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+R` → `menu.review` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+S` → `menu.research` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+T` → `menu.tools` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+U` → `menu.scene` currently consumes the opener before `menu` descendants can complete.
-- Menu bridge required: global `Alt+V` → `menu.view` currently consumes the opener before `menu` descendants can complete.
+- Menu bridge candidate: `Alt+B` → `menu.buffer` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+E` → `menu.edit` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+F` → `menu.file` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+H` → `menu.help` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+I` → `menu.insert` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+N` → `menu.navigate` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+O` → `menu.format` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+P` → `menu.publish` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+R` → `menu.review` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+S` → `menu.research` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+T` → `menu.tools` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+U` → `menu.scene` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
+- Menu bridge candidate: `Alt+V` → `menu.view` bridges configured `menu` descendants only when the target is present and enabled in the production menu.
 - Proposed global `Ctrl+W` → `window.close-buffer` supersedes inherited `Ctrl+W` → `file.close-project`; approval required.
 
 Further baseline conflicts/constraints: F3 names both Cards and Find Next in the registry (workspace/context precedence matters). Ctrl+Tab is reserved and has historical Reference/pane-navigation conflicts; no new assignment is proposed. Ctrl+W conventionally closes a buffer here, replacing its inherited Close Project role only after approval. Broad navigation bindings must be limited to a valid Outline/Cards selection; editor formatting and editing commands must not intercept reference/review/form input. The native validator does not independently resolve these semantic restrictions.
@@ -282,7 +300,7 @@ Further baseline conflicts/constraints: F3 names both Cards and Find Next in the
 |---|---|
 | Table menu and cells | Alt+A and the approved contextual Table rows/grid controls require a table context, registered commands and dispatcher support. No fictitious IDs are emitted. |
 | Case conversion | Alt+C then U/L/T/S/I is approved. U/L/T use candidate existing IDs; they support selection or word-at-caret/advance, but document-language and semantic editing handling remain incomplete. Sentence and invert lack IDs; all require correct Unicode, language and undo semantics. |
-| Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered commands and a menu-prefix bridge; existing passage bookmarks are not equivalent. |
+| Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered commands and integration with the menu-prefix bridge; existing passage bookmarks are not equivalent. |
 | Outline and Cards | Ctrl+G/group, Ctrl+Shift+G/ungroup, Ctrl+D/duplicate, branch expansion, bare navigation/selection and fine-grained context require additional IDs, reserved-key and dispatcher changes. |
 | Underline | Ctrl+U approved; no registered underline command, so no fictitious ID is emitted. |
 | Insert in Editor | Toggle insert/overtype (thin underline/block caret); no registered command and bare first-stroke Insert is rejected by the native parser. |
@@ -313,7 +331,7 @@ This proposal makes **no new target-terminal verification claim**. Local Linux P
 
 ## Complete registry reference
 
-Within each menu, rows are grouped by proposed context; alternatives share a row. `menu` routes are proposed mnemonic traversal and require the bridge above. Inherited entries describe current defaults, not new assignments or guaranteed availability. Unbound registry entries, if any after author edits, are explicitly marked.
+Within each menu, rows are grouped by proposed context; alternatives share a row. `menu` routes are proposed mnemonic traversal using the limited bridge above. Inherited entries describe current defaults, not new assignments or guaranteed availability. Unbound registry entries, if any after author edits, are explicitly marked.
 
 ### File
 
