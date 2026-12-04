@@ -8,6 +8,9 @@ Other asset conflicts and concurrent changes still need protection (#38/#70).
 Four distinct PTY failures passed after correcting harness menu selection,
 quit-prompt waiting and filename input timing; the full regression remains
 outstanding (#76).
+The final retired temporary pane clears obsolete view and return state, avoiding
+a stale Outline return. A relative compile-path test no longer assumes a
+checkout-local Cargo target directory (#79/#76).
 
 The configured menu-sequence bridge now retains a menu opener and activates
 only a matching visible row through the existing menu checks. It is not the

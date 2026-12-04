@@ -11938,8 +11938,8 @@ unexpected_prose = "must not be silently discarded"
 
     #[test]
     fn scrivener_profile_cli_output_resolves_from_a_relative_project_path() {
-        let dir = tempfile::tempdir_in("../../target").unwrap();
         let working_directory = std::env::current_dir().unwrap();
+        let dir = tempfile::tempdir_in(&working_directory).unwrap();
         let relative_temp = dir.path().strip_prefix(&working_directory).unwrap();
         let project_path = relative_temp.join("Relative Profile Project");
         assert!(!project_path.is_absolute());

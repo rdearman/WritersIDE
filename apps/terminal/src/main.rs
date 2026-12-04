@@ -15802,9 +15802,13 @@ impl AppState {
             pane.spelling = None;
             pane.unicode = None;
             pane.thesaurus = None;
+            pane.cursor = (0, 0);
+            pane.selection_anchor = None;
+            pane.text_selection_anchor = None;
             pane.editor_selection = None;
             pane.narrowed_passage = None;
             pane.extra_cursors.clear();
+            pane.return_contexts.clear();
             pane.ownership = PaneOwnership::Author;
         }
     }
@@ -63284,6 +63288,30 @@ mod tests {
         );
         assert_eq!(state.editor.join("\n"), "Unsaved notes");
         assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn retired_temporary_pane_does_not_restore_an_old_outline_context() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Scene(id) if *id == scene))
+            .unwrap();
+        state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "review".into(),
+        };
+        state.open_selected_from_outline().unwrap();
+        state.retire_temporary_panes_except(None).unwrap();
+        state.open_scene(scene).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.focused_scene_id(), Some(scene));
     }
 
     #[test]
