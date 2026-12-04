@@ -10660,13 +10660,12 @@ impl AppState {
                 return Err(format!("Could not read the previous session: {error}").into());
             }
         };
-        let mut snapshot: SessionSnapshot = match serde_json::from_slice(&bytes) {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                self.message = format!("Previous session could not be restored: {error}");
-                return Ok(());
-            }
-        };
+        let mut snapshot: SessionSnapshot = serde_json::from_slice(&bytes).map_err(|error| {
+            format!(
+                "The saved session at {} is invalid: {error}. Preserve and move that file before opening this project.",
+                path.display()
+            )
+        })?;
         if let Some(id) = snapshot.project_id
             && id != self.app.get_project()?.id
         {
@@ -63786,6 +63785,18 @@ mod tests {
                 .to_string()
                 .contains("Could not read the previous session")
         );
+    }
+
+    #[test]
+    fn invalid_session_is_reported_without_overwriting_recovery_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Project"), "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let bytes = b"{\"buffer_recovery\": \"unfinished scratch";
+        fs::write(state.session_path(), bytes).unwrap();
+        let error = state.restore_session().unwrap_err().to_string();
+        assert!(error.contains("is invalid"), "{error}");
+        assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
     }
 
     #[test]

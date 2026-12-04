@@ -2,11 +2,11 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `e3afa03`;
+WIDE is **not Beta 1**. The previously verified pushed baseline is `dd3abee`;
 an isolated full regression of `10a8125` is running.
 Newly saved sessions carry their project identity; foreign sessions and
-unreadable session files return explicit errors before restoration. For a
-foreign session, preserve and move the reported `.writers-ide/session.json`
+unreadable or malformed session files return explicit errors before restoration.
+For a foreign or malformed session, preserve and move the reported `.writers-ide/session.json`
 file before reopening; it may contain recoverable scratch text. Older sessions
 without an identity remain compatible but their provenance cannot be verified.
 Project Save
@@ -222,9 +222,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 24 session-filtered tests, strict terminal all-target
+This checkpoint passed 25 session-filtered tests, strict terminal all-target
 Clippy, formatting and diff checks. The foreign-session test verifies the
-recovery file remains intact and its scratch buffer is not loaded. Six Save As
+recovery file remains intact and its scratch buffer is not loaded; a malformed
+session is also preserved. Six Save As
 tests and the first-Save promotion test also passed after this checkpoint.
 The preceding pane checkpoint passed 6 temporary-pane tests, the relative compile-path test,
 workspace all-target Clippy with warnings denied, formatting and diff checks.

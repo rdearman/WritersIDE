@@ -12,8 +12,9 @@ The final retired temporary pane clears obsolete view and return state, avoiding
 a stale Outline return. A relative compile-path test no longer assumes a
 checkout-local Cargo target directory (#79/#76).
 New session files record their project identity and reject foreign sessions
-without overwriting recovery data. Untagged legacy sessions remain compatible,
-but their provenance cannot be established (#79).
+without overwriting recovery data; unreadable or malformed session files also
+produce explicit errors. Untagged legacy sessions remain compatible, but their
+provenance cannot be established (#79).
 
 The configured menu-sequence bridge now retains a menu opener and activates
 only a matching visible row through the existing menu checks. It is not the
