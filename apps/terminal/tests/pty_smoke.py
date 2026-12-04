@@ -167,7 +167,10 @@ def main():
     external_conflict = modes == ["external-conflict"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     scratch_view_identity = modes == ["scratch-view-identity"]
-    cached_pane_focus = modes in (["cached-pane-focus-create"], ["cached-pane-focus-restore"])
+    cached_pane_focus = modes in (
+        ["cached-pane-focus-create"], ["cached-pane-focus-restore"],
+        ["shared-pane-display-create"], ["shared-pane-display-restore"],
+    )
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -956,6 +959,66 @@ def main():
                 marker = f"CACHED-DOC-{('ONE', 'TWO', 'THREE')[index]}"
                 if not wait_for_pane_fragments(number, (marker,), timeout=3):
                     raise AssertionError(f"scene {index + 1} did not open; state={state()}")
+
+            if modes in (["shared-pane-display-create"], ["shared-pane-display-restore"]):
+                if modes == ["shared-pane-display-create"]:
+                    palette("view.editor")
+                    open_scene(0)
+                    palette("window.split-side-by-side")
+                    focus(2)
+                    open_scene(0)
+                    focus(2)
+                    before = state()
+                    palette("view.rendered-markdown")
+                    palette("view.formatting-marks")
+                    read_for(0.3)
+                    after = state()
+                    if before["revision"] != after["revision"] or before["buffer_id"] != after["buffer_id"]:
+                        raise AssertionError(f"changing display mode rewrote the shared manuscript; before={before}; after={after}")
+
+                def verify_display_modes():
+                    if not wait_for_pane_fragments(1, ("CACHED-DOC-ONE",), timeout=3) or not wait_for_pane_fragments(2, ("**CACHED-DOC-ONE**",), timeout=3):
+                        raise AssertionError("shared source and formatted panes were not simultaneously visible")
+                    first, second = current_pane_text(1), current_pane_text(2)
+                    if "**CACHED-DOC-ONE**" in first or "¶" in first or second.count("¶") != 2:
+                        raise AssertionError(f"source/formatting-mark mode leaked across panes; first={first!r}; second={second!r}")
+
+                identities = set()
+                for number in (1, 2, 1, 2):
+                    focus(number)
+                    verify_display_modes()
+                    identities.add(state()["buffer_id"])
+                if len(identities) != 1:
+                    raise AssertionError("the two presentations did not share one document buffer")
+                if modes == ["shared-pane-display-create"]:
+                    os.write(master, b"\x1b[B\x1b[B\x1b[F")
+                    deadline = time.monotonic() + 3
+                    while time.monotonic() < deadline:
+                        read_for(0.1)
+                        if state()["cursor"] == [2, len("Second paragraph.")]:
+                            break
+                    else:
+                        raise AssertionError(f"source-view caret did not reach the intended insertion point; state={state()}")
+                    os.write(master, b"\x1b[200~ SHARED-VIEW-EDIT\x1b[201~")
+                    for number in (1, 2):
+                        if not wait_for_pane_fragments(number, ("SHARED-VIEW-EDIT",), timeout=3):
+                            raise AssertionError("source-view editing did not update both shared presentations")
+                    verify_display_modes()
+                else:
+                    for number in (1, 2):
+                        if not wait_for_pane_fragments(number, ("SHARED-VIEW-EDIT",), timeout=3):
+                            raise AssertionError("the shared source edit did not survive Save/reopen")
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"Saved at",), timeout=3):
+                    raise AssertionError("shared-display project Save did not complete")
+                request_saved_quit()
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    finished, status = os.waitpid(child_pid, os.WNOHANG)
+                    if finished:
+                        return os.waitstatus_to_exitcode(status)
+                raise AssertionError("shared-display journey did not exit normally")
 
             if modes == ["cached-pane-focus-create"]:
                 palette("view.editor")
@@ -3118,6 +3181,13 @@ def main():
                 os.write(master, b"\x1b")
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("tab-rendering fixture did not open in the manuscript editor")
+            if rendered_tabs_on:
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
+                    raise AssertionError("formatting-mark command palette did not open")
+                os.write(master, b"view.formatting-marks\r")
+                if not wait_for_screen_fragments(("→".encode(),), timeout=3.0):
+                    raise AssertionError("Show Formatting Marks did not expose the tab mark")
             rows = terminal_snapshot(output, 24, 80)
             manuscript_row = next((row for row in rows if "INDENTED-PROSE" in row), None)
             if manuscript_row is None:
@@ -6311,12 +6381,12 @@ def main():
             open_global_menu_category("Tools")
             select_visible_menu_item("Editor Preferences")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Editor Preferences", b"Line endings:", b"Show formatting marks:"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Editor Preferences", b"Line endings:", b"Formatting marks (this and new panes):"), timeout=3.0):
                 raise AssertionError("author-facing editor preferences dialogue did not open: " + repr(terminal_snapshot(output, 24, 80)))
             for _ in range(3):
                 os.write(master, b"\x1b[B")
             os.write(master, b"\x1b[C")
-            if not wait_for_screen_fragments((b"Show formatting marks: Yes",), timeout=2.0):
+            if not wait_for_screen_fragments((b"Formatting marks (this and new panes): Yes",), timeout=2.0):
                 raise AssertionError("arrow navigation did not toggle formatting marks")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Saved editor preferences for this project",), timeout=3.0):

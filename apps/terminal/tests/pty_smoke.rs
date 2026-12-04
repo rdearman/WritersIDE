@@ -1291,14 +1291,12 @@ fn literal_tab_indentation_is_visible_in_rendered_terminal_with_formatting_marks
     fs::create_dir_all(settings.parent().unwrap()).unwrap();
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
 
-    for (mode, marks) in [("rendered-tabs-off", false), ("rendered-tabs-on", true)] {
-        fs::write(
-            &settings,
-            format!(
-                "[editor]\nindentation = \"tabs\"\nindent_width = 4\nshow_formatting_marks = {marks}\n"
-            ),
-        )
-        .unwrap();
+    fs::write(
+        &settings,
+        "[editor]\nindentation = \"tabs\"\nindent_width = 4\nshow_formatting_marks = false\n",
+    )
+    .unwrap();
+    for mode in ["rendered-tabs-off", "rendered-tabs-on"] {
         let result = Command::new("python3")
             .arg(&harness)
             .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
@@ -4625,6 +4623,42 @@ fn run_restored_pane_focus_journey(remap_identities: bool) {
             std::fs::read_to_string(project.join("manuscript").join(format!("{scene}.md")))
                 .unwrap(),
             expected
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn shared_source_and_formatted_panes_keep_local_marks_and_saved_edits_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Shared display");
+    let mut app = story_app::WriterApp::create_project(&project, "Shared display").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Document 1", 0).unwrap();
+    let source = "**CACHED-DOC-ONE**\n\nSecond paragraph.";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
+    drop(app);
+    for mode in ["shared-pane-display-create", "shared-pane-display-restore"] {
+        let result = std::process::Command::new("python3")
+            .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("run shared source/formatted production journey");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let app = story_app::WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            app.load_scene_text(scene).unwrap().0,
+            format!("{source} SHARED-VIEW-EDIT")
         );
     }
 }

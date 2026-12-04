@@ -1603,6 +1603,32 @@ struct PaneViewSnapshot {
     transient_buffer_contents: Option<String>,
     #[serde(default)]
     title: Option<String>,
+    #[serde(default)]
+    display: Option<EditorDisplay>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+struct EditorDisplay {
+    show_formatting_marks: bool,
+    rendered_markdown: bool,
+}
+
+impl Default for EditorDisplay {
+    fn default() -> Self {
+        Self {
+            show_formatting_marks: false,
+            rendered_markdown: true,
+        }
+    }
+}
+
+impl From<&EditorPreferences> for EditorDisplay {
+    fn from(preferences: &EditorPreferences) -> Self {
+        Self {
+            show_formatting_marks: preferences.show_formatting_marks,
+            rendered_markdown: preferences.rendered_markdown,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -9409,6 +9435,8 @@ impl AppState {
         .filter(|notice| !notice.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
+        let mut pane_states = PaneStates::for_workspace(Workspace::Dashboard);
+        pane_states.panes[0].display = EditorDisplay::from(&editor_preferences);
         Self {
             app,
             temporary_project: false,
@@ -9555,7 +9583,7 @@ impl AppState {
             menu: None,
             window_prefix_active: false,
             window_layout_picker: None,
-            pane_states: PaneStates::for_workspace(Workspace::Dashboard),
+            pane_states,
             reference_layout: ReferenceLayout::Auto,
             secondary_panes_hidden: false,
             reference_swapped: false,
@@ -10576,6 +10604,7 @@ impl AppState {
                                 .unwrap_or_else(|| pane.content.clone())
                         }),
                         title: Some(pane.title.clone()),
+                        display: Some(pane.display),
                     }
                 })
                 .collect(),
@@ -11342,6 +11371,9 @@ impl AppState {
                 };
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
+                    display: saved_view
+                        .and_then(|pane| pane.display)
+                        .unwrap_or_else(|| EditorDisplay::from(&self.editor_preferences)),
                     layout_id: saved_view.map_or_else(
                         || snapshot.reference_layout_ids.get(index).copied().flatten(),
                         |pane| pane.layout_id,
@@ -15956,6 +15988,7 @@ impl AppState {
         self.pane_states.push(PaneState {
             pane_id,
             layout_id: Some(outline_layout_id),
+            display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
             selection_key: selected_key,
@@ -16036,6 +16069,7 @@ impl AppState {
         let new_pane = PaneState {
             pane_id: new_pane_id,
             layout_id: Some(new_id),
+            display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
             selected: focused_selected,
             selection_key: None,
@@ -16585,8 +16619,12 @@ impl AppState {
         Ok(())
     }
     fn open_editor_preferences_dialog(&mut self) {
+        let mut staged = self.editor_preferences.clone();
+        let display = self.editor_display();
+        staged.show_formatting_marks = display.show_formatting_marks;
+        staged.rendered_markdown = display.rendered_markdown;
         self.editor_preferences_dialog = Some(EditorPreferencesDialog {
-            staged: self.editor_preferences.clone(),
+            staged,
             selected: 0,
             editing_custom_date: false,
         });
@@ -16637,6 +16675,10 @@ impl AppState {
             KeyCode::Enter => {
                 validate_editor_preferences(&dialog.staged)?;
                 save_editor_preferences(self.app.project_root(), &dialog.staged)?;
+                let display = EditorDisplay::from(&dialog.staged);
+                self.focused_registered_pane_mut()
+                    .ok_or("the focused pane is no longer available")?
+                    .display = display;
                 self.editor_preferences = dialog.staged;
                 self.message = "Saved editor preferences for this project".into();
                 return Ok(());
@@ -18372,9 +18414,11 @@ impl AppState {
             let selected = self.selected;
             if let Some(pane) = self.pane_states.get_mut(focused) {
                 let focused_layout_id = pane.layout_id;
+                let display = pane.display;
                 *pane = PaneState {
                     pane_id: focused,
                     layout_id: focused_layout_id,
+                    display,
                     workspace: Workspace::Editor,
                     selected,
                     selection_key: None,
@@ -18444,6 +18488,7 @@ impl AppState {
                 return;
             }
             let scroll = existing.scroll;
+            let display = existing.display;
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18453,6 +18498,7 @@ impl AppState {
                 *existing = PaneState {
                     pane_id,
                     layout_id,
+                    display,
                     workspace: Workspace::Editor,
                     selected,
                     selection_key: None,
@@ -18490,6 +18536,7 @@ impl AppState {
             self.pane_states.push(PaneState {
                 pane_id,
                 layout_id,
+                display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 selection_key: None,
@@ -25800,20 +25847,28 @@ impl AppState {
                 }
             }
             CommandAction::ToggleFormattingMarks => {
-                self.editor_preferences.show_formatting_marks =
-                    !self.editor_preferences.show_formatting_marks;
-                save_editor_preferences(self.app.project_root(), &self.editor_preferences)?;
-                self.message = if self.editor_preferences.show_formatting_marks {
+                let pane = self
+                    .focused_registered_pane_mut()
+                    .ok_or("the focused pane is no longer available")?;
+                pane.display.show_formatting_marks = !pane.display.show_formatting_marks;
+                let shown = pane.display.show_formatting_marks;
+                self.ensure_editor_cursor_visible();
+                self.save_session()?;
+                self.message = if shown {
                     "Formatting marks shown · manuscript text is unchanged".into()
                 } else {
                     "Formatting marks hidden · manuscript text is unchanged".into()
                 };
             }
             CommandAction::ToggleRenderedMarkdown => {
-                self.editor_preferences.rendered_markdown =
-                    !self.editor_preferences.rendered_markdown;
-                save_editor_preferences(self.app.project_root(), &self.editor_preferences)?;
-                self.message = if self.editor_preferences.rendered_markdown {
+                let pane = self
+                    .focused_registered_pane_mut()
+                    .ok_or("the focused pane is no longer available")?;
+                pane.display.rendered_markdown = !pane.display.rendered_markdown;
+                let rendered = pane.display.rendered_markdown;
+                self.ensure_editor_cursor_visible();
+                self.save_session()?;
+                self.message = if rendered {
                     "Rendered Markdown shown where source mapping is safe · manuscript source is unchanged".into()
                 } else {
                     "Markdown source shown · manuscript source is unchanged".into()
@@ -34832,7 +34887,7 @@ impl AppState {
                     column += count;
                     cells += count;
                 }
-                if self.editor_preferences.show_formatting_marks
+                if self.editor_display().show_formatting_marks
                     && formatting_line_marker(line, rows.peek().copied()).is_some()
                 {
                     cells += 1;
@@ -34858,6 +34913,7 @@ impl AppState {
                     spelling: None,
                     mentions: &[],
                     preferences: &self.editor_preferences,
+                    display: self.editor_display(),
                     focused: row == cursor.0,
                     line_marker: row == cursor.0,
                     scroll: 0,
@@ -34983,8 +35039,15 @@ impl AppState {
         self.extra_cursors.dedup();
     }
 
+    fn editor_display(&self) -> EditorDisplay {
+        self.focused_registered_pane().map_or_else(
+            || EditorDisplay::from(&self.editor_preferences),
+            |pane| pane.display,
+        )
+    }
+
     fn renders_manuscript_markdown(&self) -> bool {
-        self.editor_preferences.rendered_markdown
+        self.editor_display().rendered_markdown
             && (self.focused_scene_id().is_some()
                 || self.focused_content_unit_id().is_some()
                 || self.focused_assembly_draft_id().is_some())
@@ -37820,6 +37883,7 @@ struct EditorRenderOptions<'a> {
     spelling: Option<(usize, usize, usize)>,
     mentions: &'a [(u64, u64)],
     preferences: &'a EditorPreferences,
+    display: EditorDisplay,
     focused: bool,
     line_marker: bool,
     scroll: usize,
@@ -37940,7 +38004,7 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
                 width - display_column % width
             });
             let mut shown = if let Some(cells) = tab_cells {
-                if options.preferences.show_formatting_marks {
+                if options.display.show_formatting_marks {
                     format!("→{}", " ".repeat(cells.saturating_sub(1)))
                 } else {
                     " ".repeat(cells)
@@ -37968,7 +38032,7 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
                 Style::default().add_modifier(Modifier::REVERSED),
             );
         }
-        if options.preferences.show_formatting_marks
+        if options.display.show_formatting_marks
             && let Some(marker) = formatting_line_marker(line, lines.get(row + 1).copied())
         {
             push_coalesced_editor_span(&mut spans, marker, Style::default().fg(Color::DarkGray));
@@ -37984,7 +38048,7 @@ fn inactive_editor_render_lines(
     preferences: &EditorPreferences,
     pane: &PaneState,
 ) -> Option<Vec<Line<'static>>> {
-    let render_markdown = preferences.rendered_markdown
+    let render_markdown = pane.display.rendered_markdown
         && (pane.source_key.starts_with("scene:")
             || pane.source_key.starts_with("content-unit:")
             || pane.source_key.starts_with("assembly-draft:"));
@@ -38054,6 +38118,7 @@ fn inactive_editor_render_lines(
         spelling: None,
         mentions: &[],
         preferences,
+        display: pane.display,
         focused: false,
         line_marker: true,
         scroll: 0,
@@ -38756,6 +38821,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 spelling: spelling_highlight,
                 mentions: &mention_ranges,
                 preferences: &s.editor_preferences,
+                display: s.editor_display(),
                 focused: true,
                 line_marker: s.focused_pane_is_editable_manuscript_buffer(),
                 scroll: 0,
@@ -40411,11 +40477,11 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
         ),
         format!("Indent width: {}", p.indent_width),
         format!(
-            "Show formatting marks: {}",
+            "Formatting marks (this and new panes): {}",
             if p.show_formatting_marks { "Yes" } else { "No" }
         ),
         format!(
-            "Manuscript display: {}",
+            "Display (this and new panes): {}",
             if p.rendered_markdown {
                 "Formatted"
             } else {
@@ -43038,7 +43104,7 @@ fn menu_command_row(state: &AppState, command: CommandSpec, width: usize) -> Str
 
 fn displayed_command_label(state: &AppState, command: CommandSpec) -> String {
     if command.id == "view.formatting-marks" {
-        return if state.editor_preferences.show_formatting_marks {
+        return if state.editor_display().show_formatting_marks {
             "Hide Formatting Marks".into()
         } else {
             "Show Formatting Marks".into()
@@ -43048,7 +43114,7 @@ fn displayed_command_label(state: &AppState, command: CommandSpec) -> String {
         return "Search All Commands…".into();
     }
     if command.id == "view.rendered-markdown" {
-        return if state.editor_preferences.rendered_markdown {
+        return if state.editor_display().rendered_markdown {
             "Show Markdown Source".into()
         } else {
             "Show Rendered Markdown".into()
@@ -64793,7 +64859,9 @@ mod tests {
                 "both pane views must render the shared formatting"
             );
         }
-        state.editor_preferences.rendered_markdown = false;
+        state
+            .dispatch_registered(CommandAction::ToggleRenderedMarkdown)
+            .unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let output = terminal
             .backend()
@@ -64803,9 +64871,11 @@ mod tests {
             .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
-        assert_eq!(output.matches("**bright**").count(), 2);
+        assert_eq!(output.matches("**bright**").count(), 1);
 
-        state.editor_preferences.rendered_markdown = true;
+        state
+            .dispatch_registered(CommandAction::ToggleRenderedMarkdown)
+            .unwrap();
         state
             .switch_view_in_focused_window(Workspace::Outline)
             .unwrap();
@@ -64820,6 +64890,155 @@ mod tests {
             .join("\n");
         assert!(output.contains("bright and soft"));
         assert!(!output.contains("**bright**"));
+    }
+
+    #[test]
+    fn shared_document_display_modes_are_independent_and_survive_session_restore() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "**Shared prose**\n\nSecond paragraph.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        state.focus_window_number(2).unwrap();
+        state.open_scene(scene).unwrap();
+        let id = format!("scene:{scene}");
+        let revision = state.editor.get_buffer(&id).unwrap().revision;
+        state
+            .dispatch_registered(CommandAction::ToggleRenderedMarkdown)
+            .unwrap();
+        state
+            .dispatch_registered(CommandAction::ToggleFormattingMarks)
+            .unwrap();
+        assert!(!state.renders_manuscript_markdown());
+        state.focus_window_number(1).unwrap();
+        assert!(state.renders_manuscript_markdown());
+        let marks = command_by_id("view.formatting-marks").unwrap();
+        assert_eq!(
+            displayed_command_label(&state, marks),
+            "Show Formatting Marks"
+        );
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        for number in [1, 2, 1] {
+            state.focus_window_number(number).unwrap();
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert_eq!(screen.matches("**Shared prose**").count(), 1);
+            assert_eq!(screen.matches('¶').count(), 2);
+            assert_eq!(
+                displayed_command_label(&state, marks),
+                if number == 1 {
+                    "Show Formatting Marks"
+                } else {
+                    "Hide Formatting Marks"
+                }
+            );
+        }
+        state.save_session().unwrap();
+        let mut restored = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        restored.restore_session().unwrap();
+        for number in [2, 1, 2] {
+            restored.focus_window_number(number).unwrap();
+            assert_eq!(restored.renders_manuscript_markdown(), number == 1);
+            assert_eq!(
+                displayed_command_label(&restored, marks),
+                if number == 1 {
+                    "Show Formatting Marks"
+                } else {
+                    "Hide Formatting Marks"
+                }
+            );
+        }
+        for current in [&state, &restored] {
+            let buffer = current.editor.get_buffer(&id).unwrap();
+            assert_eq!(buffer.join("\n"), source);
+            assert!(!buffer.dirty);
+        }
+        assert_eq!(state.editor.get_buffer(&id).unwrap().revision, revision);
+        assert_eq!(restored.app.load_scene_text(scene).unwrap().0, source);
+    }
+
+    #[test]
+    fn editor_display_preferences_preserve_peer_modes_and_migrate_legacy_sessions() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        state.open_editor_preferences_dialog();
+        for code in [
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Char(' '),
+            KeyCode::Down,
+            KeyCode::Char(' '),
+            KeyCode::Enter,
+        ] {
+            state
+                .handle_editor_preferences_dialog_key(KeyEvent::new(code, KeyModifiers::NONE))
+                .unwrap();
+        }
+        assert_eq!(
+            state.editor_display(),
+            EditorDisplay {
+                rendered_markdown: false,
+                show_formatting_marks: true,
+            }
+        );
+        state.focus_window_number(2).unwrap();
+        assert_eq!(state.editor_display(), EditorDisplay::default());
+        state.save_session().unwrap();
+        let mut snapshot: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        for pane in snapshot["pane_view_states"].as_array_mut().unwrap() {
+            pane.as_object_mut().unwrap().remove("display");
+        }
+        fs::write(state.session_path(), serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        let mut restored = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        restored.restore_session().unwrap();
+        for number in [1, 2] {
+            restored.focus_window_number(number).unwrap();
+            assert!(!restored.editor_display().rendered_markdown);
+            assert!(restored.editor_display().show_formatting_marks);
+        }
     }
 
     #[test]
@@ -81326,7 +81545,7 @@ mod tests {
         state
             .dispatch_registered(CommandAction::ToggleFormattingMarks)
             .unwrap();
-        assert!(state.editor_preferences.show_formatting_marks);
+        assert!(state.editor_display().show_formatting_marks);
         assert_eq!(
             displayed_command_label(&state, command),
             "Hide Formatting Marks"
@@ -81336,11 +81555,19 @@ mod tests {
         assert!(!state.message.contains("unsaved"));
 
         let stored = load_editor_preferences(state.app.project_root()).unwrap();
-        assert!(stored.show_formatting_marks);
+        assert!(!stored.show_formatting_marks);
+        let session: SessionSnapshot =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert!(
+            session.pane_view_states[0]
+                .display
+                .unwrap()
+                .show_formatting_marks
+        );
         state
             .dispatch_registered(CommandAction::ToggleFormattingMarks)
             .unwrap();
-        assert!(!state.editor_preferences.show_formatting_marks);
+        assert!(!state.editor_display().show_formatting_marks);
         assert_eq!(state.editor, original);
         assert!(state.editor.dirty);
         assert!(
@@ -81575,6 +81802,7 @@ mod tests {
                 spelling: None,
                 mentions: &[],
                 preferences: &prefs,
+                display: EditorDisplay::from(&prefs),
                 focused: true,
                 line_marker: true,
                 scroll: 0,
@@ -81625,6 +81853,7 @@ mod tests {
             spelling: None,
             mentions: &[],
             preferences: &state.editor_preferences,
+            display: state.editor_display(),
             focused: true,
             line_marker: true,
             scroll: 0,
@@ -81872,6 +82101,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: reference_id,
             layout_id: Some(reference_id),
+            display: EditorDisplay::default(),
             workspace: Workspace::Editor,
             selected: 0,
             selection_key: None,
@@ -81982,6 +82212,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: second_pane,
             layout_id: Some(second_pane),
+            display: EditorDisplay::default(),
             workspace: Workspace::Outline,
             selected: 2,
             selection_key: Some(format!("scene:{later}")),
@@ -82050,6 +82281,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: reference_id,
             layout_id: Some(reference_id),
+            display: EditorDisplay::default(),
             workspace: Workspace::Editor,
             selected: 0,
             selection_key: None,
@@ -82139,6 +82371,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: peer_id,
             layout_id: Some(peer_id),
+            display: EditorDisplay::default(),
             workspace: Workspace::Editor,
             selected: 0,
             selection_key: None,
