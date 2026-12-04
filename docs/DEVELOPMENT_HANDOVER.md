@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `5687407`;
-this checkpoint refreshes all loaded buffers after scoped replacement undo.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `98d5f75`;
+this checkpoint hardens scoped replacement line endings and recovery.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -99,12 +99,14 @@ snapshot differing from its underlying scene is also refused rather than
 selecting the wrong passage. Already-loaded sources are hashed once per
 navigation; unopened sources are checked again after loading to catch changes
 during the transition. This is not the #88 continuous editor.
-Scoped replacement undo now refreshes every affected loaded scene buffer,
-not only the focused one. **Next integrity task:** scoped replacement uses
-normalised text for loaded scenes but raw text for unopened scenes; its
-write/rollback/recovery paths can change CRLF endings for loaded buffers.
-Preserve actual on-disk bytes for rollback and distinguish editor snapshots
-from disk snapshots before changing that workflow.
+Scoped replacement undo refreshes every affected loaded scene buffer, not
+only the focused one. Replacement now separates raw disk rollback snapshots
+from editor text, writes loaded buffers using configured line endings and
+preserves unopened-source endings. Before replacing a dirty single-scene
+buffer it creates a labelled snapshot of the unsaved text. Tests cover CRLF
+apply/undo and simulated interrupted recovery; actual crash and injected
+multi-write failure testing remain outstanding. Snapshot recovery may require
+an author to select the labelled revision explicitly.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -187,7 +189,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 2 scoped-replace and 2 replacement-recovery tests,
+This checkpoint passed 25 replacement-filtered tests and strict terminal
+Clippy, formatting and diff checks. The preceding checkpoint passed 2
+scoped-replace and 2 replacement-recovery tests,
 strict terminal Clippy, formatting and diff checks. The preceding checkpoint
 passed 17 find-filtered tests, strict terminal Clippy,
 formatting and diff checks. The preceding checkpoint passed the bounded-cache
@@ -236,7 +240,7 @@ The first menu run exposed loss of visible roots at 80 columns; the layout
 was corrected and the affected test passed. The earlier full workspace
 regression completed successfully but had mixed inputs and cannot certify a
 revision. A clean full regression on isolated committed revision `fe4da6b` is running and has reported
-at least eight PTY failures across startup, outline, clipboard and pane
+at least 21 PTY failures across startup, outline, clipboard and pane
 workflows. Their causes are not yet established. Inspect the completed log,
 investigate and rerun failing tests at that exact revision before packaging.
 Newer production changes have not had a full regression or PTY acceptance.

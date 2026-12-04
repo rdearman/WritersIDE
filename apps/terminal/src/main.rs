@@ -33068,11 +33068,13 @@ impl AppState {
                     );
                 }
             }
+            let mut disk_originals = BTreeMap::new();
             for target in &targets {
                 let buffer_key = format!("scene:{}", target.scene);
+                let (disk_text, disk_hash) = self.app.load_scene_text(target.scene)?;
                 let current = match self.editor.get_buffer(&buffer_key) {
                     Some(buffer) => buffer.join("\n"),
-                    None => self.app.load_scene_text(target.scene)?.0,
+                    None => disk_text.clone(),
                 };
                 if current != target.original {
                     return Err(format!(
@@ -33081,7 +33083,6 @@ impl AppState {
                     )
                     .into());
                 }
-                let (_, disk_hash) = self.app.load_scene_text(target.scene)?;
                 if disk_hash != target.expected_hash {
                     return Err(format!(
                         "saved manuscript changed after preview for {}; preview again",
@@ -33089,6 +33090,7 @@ impl AppState {
                     )
                     .into());
                 }
+                disk_originals.insert(target.scene, disk_text);
             }
             let mut prepared = Vec::new();
             for target in targets.iter().filter(|target| {
@@ -33105,7 +33107,20 @@ impl AppState {
                         target.accent_sensitive,
                     )?;
                 let mut applied_target = target.clone();
-                applied_target.proposed = proposed;
+                let buffer = self.editor.get_buffer(&format!("scene:{}", target.scene));
+                applied_target.original = if buffer.is_some_and(|buffer| buffer.dirty) {
+                    manuscript_storage_text(&target.original, &self.editor_preferences.line_ending)
+                } else {
+                    disk_originals
+                        .get(&target.scene)
+                        .ok_or("replacement source snapshot is missing")?
+                        .clone()
+                };
+                applied_target.proposed = if buffer.is_some() {
+                    manuscript_storage_text(&proposed, &self.editor_preferences.line_ending)
+                } else {
+                    proposed
+                };
                 applied_target.replacements = replacement_count;
                 prepared.push(applied_target);
             }
@@ -33115,6 +33130,20 @@ impl AppState {
                 return Ok(());
             }
             let operation_id = uuid::Uuid::new_v4().to_string();
+            for target in &prepared {
+                if self
+                    .editor
+                    .get_buffer(&format!("scene:{}", target.scene))
+                    .is_some_and(|buffer| buffer.dirty)
+                {
+                    self.app.create_snapshot_from_text(
+                        target.scene,
+                        "Before scoped replacement (unsaved text)",
+                        &target.original,
+                        &target.expected_hash,
+                    )?;
+                }
+            }
             if self.app.project_root().join(".git").exists() {
                 self.app
                     .git_snapshot(&format!("Before scoped replace {operation_id}"))?;
@@ -33127,7 +33156,10 @@ impl AppState {
                     .map(|target| ReplaceRecoveryEntry {
                         scene_id: target.scene,
                         title: target.title.clone(),
-                        original: target.original.clone(),
+                        original: disk_originals
+                            .get(&target.scene)
+                            .expect("prepared replacement must have a disk snapshot")
+                            .clone(),
                         expected_hash: target.expected_hash.clone(),
                         proposed: target.proposed.clone(),
                     })
@@ -33148,7 +33180,9 @@ impl AppState {
                             if let Err(rollback) = self.app.save_scene_text(
                                 previous.scene,
                                 Some(new_hash),
-                                &previous.original,
+                                disk_originals
+                                    .get(&previous.scene)
+                                    .expect("applied replacement must have a disk snapshot"),
                             ) {
                                 rollback_errors.push(format!("{}: {rollback}", previous.title));
                             }
@@ -73726,6 +73760,102 @@ mod tests {
     }
 
     #[test]
+    fn scoped_replace_preserves_crlf_for_loaded_and_unopened_scenes_and_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "Café\r\ncat")
+                .unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.line_ending = "crlf".into();
+        state.open_scene(first).unwrap();
+        state
+            .stage_replace_preview(
+                "all",
+                "cat",
+                "fox",
+                story_core::FindOptions {
+                    mode: story_core::FindMode::Normal,
+                    case_sensitive: true,
+                    whole_word: false,
+                },
+                false,
+            )
+            .unwrap();
+        state
+            .execute_legacy_palette_command("replace-apply")
+            .unwrap();
+        for scene in [first, second] {
+            assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Café\r\nfox");
+        }
+        state.undo_last_scoped_replace().unwrap();
+        for scene in [first, second] {
+            assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Café\r\ncat");
+        }
+        assert_eq!(state.editor.join("\n"), "Café\ncat");
+    }
+
+    #[test]
+    fn scoped_replace_undo_retains_unsaved_buffer_text_with_configured_crlf() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "old\r\ncat")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.line_ending = "crlf".into();
+        state.open_scene(scene).unwrap();
+        let buffer = state
+            .editor
+            .get_buffer_mut(&format!("scene:{scene}"))
+            .unwrap();
+        buffer.replace_lines(vec!["unsaved".into(), "cat".into()]);
+        buffer.dirty = true;
+        state
+            .stage_replace_preview(
+                "current",
+                "cat",
+                "fox",
+                story_core::FindOptions {
+                    mode: story_core::FindMode::Normal,
+                    case_sensitive: true,
+                    whole_word: false,
+                },
+                false,
+            )
+            .unwrap();
+        state
+            .execute_legacy_palette_command("replace-apply")
+            .unwrap();
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "unsaved\r\nfox"
+        );
+        let snapshots = state.app.list_snapshots(scene).unwrap();
+        let snapshot = snapshots
+            .iter()
+            .find(|snapshot| snapshot.label == "Before scoped replacement (unsaved text)")
+            .unwrap();
+        assert_eq!(
+            state.app.load_snapshot(snapshot.id).unwrap().1,
+            "unsaved\r\ncat"
+        );
+        state.undo_last_scoped_replace().unwrap();
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "unsaved\r\ncat"
+        );
+        assert_eq!(state.editor.join("\n"), "unsaved\ncat");
+    }
+
+    #[test]
     fn scoped_replace_undo_refreshes_all_loaded_scene_buffers() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -73778,8 +73908,14 @@ mod tests {
         let second = app.create_scene(chapter, "Second", 1).unwrap();
         let (_, first_hash) = app.load_scene_text(first).unwrap();
         let (_, second_hash) = app.load_scene_text(second).unwrap();
+        let first_hash = app
+            .save_scene_text(first, Some(&first_hash), "line\r\ncat")
+            .unwrap();
+        let second_hash = app
+            .save_scene_text(second, Some(&second_hash), "line\r\ncat")
+            .unwrap();
         let new_first_hash = app
-            .save_scene_text(first, Some(&first_hash), "fox fox")
+            .save_scene_text(first, Some(&first_hash), "line\r\nfox")
             .unwrap();
         let operation = ReplaceRecoveryFile {
             version: 1,
@@ -73788,16 +73924,16 @@ mod tests {
                 ReplaceRecoveryEntry {
                     scene_id: first,
                     title: "First".into(),
-                    original: String::new(),
+                    original: "line\r\ncat".into(),
                     expected_hash: first_hash,
-                    proposed: "fox fox".into(),
+                    proposed: "line\r\nfox".into(),
                 },
                 ReplaceRecoveryEntry {
                     scene_id: second,
                     title: "Second".into(),
-                    original: String::new(),
+                    original: "line\r\ncat".into(),
                     expected_hash: second_hash,
-                    proposed: "fox fox".into(),
+                    proposed: "line\r\nfox".into(),
                 },
             ],
         };
@@ -73809,8 +73945,8 @@ mod tests {
                 entries: vec![ReplaceUndoEntry {
                     scene_id: first,
                     title: "First".into(),
-                    before: String::new(),
-                    after: "fox fox".into(),
+                    before: "line\r\ncat".into(),
+                    after: "line\r\nfox".into(),
                     after_hash: new_first_hash,
                 }],
             },
@@ -73819,8 +73955,8 @@ mod tests {
         let path = persist_replace_recovery(app.project_root(), &operation).unwrap();
         let notices = recover_replace_groups(&mut app).unwrap();
         assert!(notices[0].contains("rolled back safely"));
-        assert_eq!(app.load_scene_text(first).unwrap().0, "");
-        assert_eq!(app.load_scene_text(second).unwrap().0, "");
+        assert_eq!(app.load_scene_text(first).unwrap().0, "line\r\ncat");
+        assert_eq!(app.load_scene_text(second).unwrap().0, "line\r\ncat");
         assert!(!path.exists());
         assert!(!replace_undo_path(app.project_root()).exists());
     }

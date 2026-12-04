@@ -34,7 +34,7 @@ A library/binary run on `8baa6a5` found a focus-state test using empty text
 with invalid coordinates; its corrected valid-text fixture now passes alone.
 The workspace library/binary suite passed on `7e0fe22`; the full regression for `6b71885` completed successfully but used mixed inputs;
 an exact-revision regression for `fe4da6b` is running in an isolated worktree.
-That run has reported at least eight PTY failures across startup, outline,
+That run has reported at least 21 PTY failures across startup, outline,
 clipboard and panes; investigate its completed output before packaging.
 The permanent Analysis menu now exposes the existing Writing Progress dashboard
 via `writing.stats`; other #102 reports and #68 metadata work remain incomplete.
@@ -61,8 +61,10 @@ Entity-mention navigation skips externally changed open buffers; existing
 find and mention results reject navigation after their source text changes.
 Already-loaded search sources are hashed once per navigation, while unopened
 sources are rechecked after loading to detect a transition-time change.
-Scoped replacement undo now refreshes all affected loaded scene buffers;
-its CRLF write and rollback handling still needs correction.
+Scoped replacement undo refreshes all affected loaded scene buffers.
+Replacement separates disk rollback from editor snapshots, honours configured
+line endings for loaded scenes and snapshots dirty source text before writing;
+real crash and injected multi-write failure validation remain outstanding.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
