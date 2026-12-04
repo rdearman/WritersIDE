@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `853ab9f`.
+WIDE is **not Beta 1**. The previously pushed baseline is `04e9c09`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -311,10 +311,12 @@ SQLite commit from a second connection, contradicting the newer external
 database guard. The tests now distinguish an internal working revision
 (Discard restores the baseline) from an external database commit (Discard
 stops and preserves both the recovery copy and in-memory edits). All 16
-conflict-filtered terminal units pass. Rerun the complete suite on the next
-exact committed revision. An isolated full run of `4df2ba2` is underway;
-inspect `files/workspace-full-4df2ba2.log` in this session's state directory
-for its outcome before packaging it. Human acceptance remains outstanding.
+conflict-filtered terminal units pass. The isolated full run of `4df2ba2`
+stopped at 633 terminal unit passes, one failure and four ignored, before
+PTY tests: the discard warning no longer contained the tested "last explicit
+Save" wording. That wording has been restored; 15 quit-filtered units and the
+48-column asset-warning regression pass. Rerun the complete suite on the next
+exact committed revision. Human acceptance remains outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
 8 project-save tests (including one PTY workflow), 4 close-project tests,
@@ -341,7 +343,8 @@ and strict terminal all-target Clippy.
 The checkpoint precondition increment passed 23 session-filtered terminal
 units and strict terminal all-target Clippy.
 The session revision increment passed 24 session-filtered terminal units and
-strict terminal all-target Clippy.
+strict terminal all-target Clippy, followed by 30 project-persistence and 18
+tutorial-filtered terminal units.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.

@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+The full regression of `4df2ba2` stopped with 633 terminal unit passes, one
+failure and four ignored, before PTY tests. A shortened discard warning had
+lost the tested "last explicit Save" wording; it is restored and 15 quit
+units pass. A new complete exact-revision run is required (#76).
+
 Session checkpoints validate the existing session before replacing it and
 preserve malformed or foreign files; focus-mode and split-ratio checkpoint
 failures are reported. A session revision check also detects external

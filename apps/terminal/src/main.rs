@@ -26779,7 +26779,7 @@ impl AppState {
                 "This temporary project has no permanent location. Save Project opens the destination browser."
                     .into()
             } else {
-                "Discard may erase outside changes; it restores the last Save.".into()
+                "Discard may erase outside changes; restores last explicit Save.".into()
             };
         } else {
             self.quit_requested = true;
@@ -26828,7 +26828,7 @@ impl AppState {
             "This temporary project will be removed when closed unless you save a permanent copy."
                 .into()
         } else {
-            "Discard may erase outside changes; it restores the last Save.".into()
+            "Discard may erase outside changes; restores last explicit Save.".into()
         };
     }
 
