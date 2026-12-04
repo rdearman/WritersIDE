@@ -72,6 +72,17 @@ impl RecoveryBuffer {
     pub(super) fn has_lines(&self) -> bool {
         !self.lines.is_empty()
     }
+
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(super) fn has_supported_identity(&self) -> bool {
+        self.id
+            .strip_prefix("scratch-buffer:")
+            .or_else(|| self.id.strip_prefix("assembly-draft:"))
+            .is_some_and(|suffix| !suffix.is_empty())
+    }
 }
 
 impl Default for DocumentBuffers {

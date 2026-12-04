@@ -1866,6 +1866,18 @@ fn read_session_snapshot(
         )
         .into());
     }
+    let mut identities = std::collections::BTreeSet::new();
+    if snapshot
+        .buffer_recovery
+        .iter()
+        .any(|buffer| !buffer.has_supported_identity() || !identities.insert(buffer.id()))
+    {
+        return Err(format!(
+            "The saved session at {} is invalid: recovered buffers have an unsupported or duplicate identity. Preserve and move that file before opening this project.",
+            path.display()
+        )
+        .into());
+    }
     Ok(Some(snapshot))
 }
 
@@ -63956,6 +63968,49 @@ mod tests {
             state.focused_registered_buffer_text().unwrap(),
             "Current work"
         );
+    }
+
+    #[test]
+    fn session_with_duplicate_or_unknown_recovery_buffer_is_rejected() {
+        for variant in ["duplicate", "unknown", "empty-identity"] {
+            let directory = tempfile::tempdir().unwrap();
+            let app =
+                WriterApp::create_project(directory.path().join("Project"), "Project").unwrap();
+            let mut state = AppState::new(app, default_bindings());
+            state
+                .dispatch_registered_command_id("buffer.new-scratch")
+                .unwrap();
+            state.insert_text_at_cursor("Current work").unwrap();
+            state.save_session().unwrap();
+            let mut session: serde_json::Value =
+                serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+            match variant {
+                "duplicate" => {
+                    let duplicate = session["buffer_recovery"][0].clone();
+                    session["buffer_recovery"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(duplicate);
+                }
+                "unknown" => session["buffer_recovery"][0]["id"] = serde_json::json!("future:1"),
+                "empty-identity" => {
+                    session["buffer_recovery"][0]["id"] = serde_json::json!("scratch-buffer:")
+                }
+                _ => unreachable!(),
+            }
+            let bytes = serde_json::to_vec(&session).unwrap();
+            fs::write(state.session_path(), &bytes).unwrap();
+            let error = state.restore_session().unwrap_err().to_string();
+            assert!(
+                error.contains("unsupported or duplicate identity"),
+                "{variant}: {error}"
+            );
+            assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+            assert_eq!(
+                state.focused_registered_buffer_text().unwrap(),
+                "Current work"
+            );
+        }
     }
 
     #[test]
