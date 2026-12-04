@@ -21582,6 +21582,7 @@ impl AppState {
         let result = diagnostics::observe("save-project", || {
             self.app.validate_project_save_preconditions()?;
             self.validate_dirty_manuscript_revisions()?;
+            let mut assembly_scenes = std::collections::HashMap::new();
             for id in self.editor.dirty_buffer_ids() {
                 if let Some(identity) = id.strip_prefix("assembly-draft:") {
                     let draft = self.app.load_assembly_draft(story_core::AssemblyDraftId(
@@ -21592,7 +21593,19 @@ impl AppState {
                         .editor
                         .get_buffer(&id)
                         .ok_or("assembly buffer is unavailable")?;
-                    parse_assembly_draft(&draft, &buffer.join("\n"))?;
+                    let items = parse_assembly_draft(&draft, &buffer.join("\n"))?;
+                    for (scene, text) in &items {
+                        let hash = story_storage::sha256_bytes(text.as_bytes());
+                        if let Some(previous) = assembly_scenes.insert(*scene, hash.clone())
+                            && previous != hash
+                        {
+                            return Err(io::Error::other(
+                                "Cannot save project: edited assembly drafts include the same scene with different text. Save or resolve the drafts individually.",
+                            )
+                            .into());
+                        }
+                    }
+                    self.app.validate_assembly_draft_items(draft.id, &items)?;
                 }
             }
             self.save_all_dirty_buffers()?;

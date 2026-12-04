@@ -6848,6 +6848,14 @@ impl WriterApp {
         Ok(self.store.replace_assembly_draft_items(draft, items)?)
     }
 
+    pub fn validate_assembly_draft_items(
+        &self,
+        draft: AssemblyDraftId,
+        items: &[(SceneId, String)],
+    ) -> Result<()> {
+        Ok(self.store.validate_assembly_draft_items(draft, items)?)
+    }
+
     pub fn commit_assembly_draft(&mut self, draft: AssemblyDraftId) -> Result<()> {
         Ok(self.store.commit_assembly_draft(draft)?)
     }

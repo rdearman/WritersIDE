@@ -8181,6 +8181,14 @@ impl ProjectStore {
         replacements: &[(SceneId, String)],
     ) -> Result<()> {
         let mut draft = self.load_assembly_draft(id)?;
+        Self::replace_assembly_items(&mut draft, replacements)?;
+        self.persist_assembly_draft(&draft)
+    }
+
+    fn replace_assembly_items(
+        draft: &mut AssemblyDraft,
+        replacements: &[(SceneId, String)],
+    ) -> Result<()> {
         if replacements.len() != draft.items.len() {
             return Err(StorageError::Invalid(
                 "assembly draft replacement must include every scene exactly once".into(),
@@ -8202,7 +8210,18 @@ impl ProjectStore {
                 })?;
             item.text = text.clone();
         }
-        self.persist_assembly_draft(&draft)
+        Ok(())
+    }
+
+    pub fn validate_assembly_draft_items(
+        &self,
+        id: AssemblyDraftId,
+        replacements: &[(SceneId, String)],
+    ) -> Result<()> {
+        let mut draft = self.load_assembly_draft(id)?;
+        Self::replace_assembly_items(&mut draft, replacements)?;
+        self.assembly_draft_current_hashes(&draft)?;
+        Ok(())
     }
 
     /// Applies a durable assembly draft using each scene's normal optimistic journal.
@@ -8218,18 +8237,7 @@ impl ProjectStore {
 
     fn commit_assembly_draft_impl(&mut self, id: AssemblyDraftId, retain: bool) -> Result<()> {
         let mut draft = self.load_assembly_draft(id)?;
-        let mut current = Vec::with_capacity(draft.items.len());
-        for item in &draft.items {
-            let (_, hash) = self.load_text(item.scene_id)?;
-            let proposed = hash_bytes(item.text.as_bytes());
-            if hash != item.expected_hash && hash != proposed {
-                return Err(StorageError::Conflict(format!(
-                    "scene {} changed outside this assembly draft; draft preserved",
-                    item.scene_id
-                )));
-            }
-            current.push((hash, proposed));
-        }
+        let current = self.assembly_draft_current_hashes(&draft)?;
         for (item, (hash, proposed)) in draft.items.iter().zip(current) {
             if hash != proposed {
                 self.save_text(item.scene_id, Some(&hash), &item.text)?;
@@ -8246,6 +8254,25 @@ impl ProjectStore {
             sync_dir(path.parent().unwrap())?;
         }
         Ok(())
+    }
+
+    fn assembly_draft_current_hashes(
+        &self,
+        draft: &AssemblyDraft,
+    ) -> Result<Vec<(String, String)>> {
+        let mut current = Vec::with_capacity(draft.items.len());
+        for item in &draft.items {
+            let (_, hash) = self.load_text(item.scene_id)?;
+            let proposed = hash_bytes(item.text.as_bytes());
+            if hash != item.expected_hash && hash != proposed {
+                return Err(StorageError::Conflict(format!(
+                    "scene {} changed outside this assembly draft; draft preserved",
+                    item.scene_id
+                )));
+            }
+            current.push((hash, proposed));
+        }
+        Ok(current)
     }
 
     pub fn list_assemblies(&self) -> Result<Vec<AssemblySummary>> {

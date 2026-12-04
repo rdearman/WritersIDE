@@ -531,6 +531,140 @@ fn malformed_assembly_does_not_flush_other_dirty_documents_on_project_save() {
 }
 
 #[test]
+fn stale_assembly_does_not_flush_other_dirty_documents_on_project_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let second = app.create_scene(chapter, "Second", 1).unwrap();
+    let (_, hash) = app.load_scene_text(first).unwrap();
+    app.save_scene_text(first, Some(&hash), "Original").unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, first, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let draft_id = format!("assembly-draft:{}", draft.id);
+    let scene_id = format!("scene:{second}");
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_scene(second).unwrap();
+    state.insert_text_at_cursor("Scene work").unwrap();
+    state.open_assembly_draft(draft.id).unwrap();
+    let text = state.editor.get_buffer(&draft_id).unwrap().join("\n");
+    state.editor.replace_active(
+        text.replace("Original", "Draft work")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+    let (_, hash) = state.app.load_scene_text(first).unwrap();
+    state
+        .app
+        .save_scene_text(first, Some(&hash), "Newer version")
+        .unwrap();
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(
+        state
+            .message
+            .contains("changed outside this assembly draft")
+    );
+    assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
+    assert_eq!(state.app.load_scene_text(first).unwrap().0, "Newer version");
+    assert_eq!(
+        state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+        "Original"
+    );
+    assert!(state.editor.get_buffer(&scene_id).unwrap().dirty);
+    assert!(state.editor.get_buffer(&draft_id).unwrap().dirty);
+}
+
+#[test]
+fn overlapping_assembly_drafts_do_not_flush_other_dirty_documents_on_project_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let second = app.create_scene(chapter, "Second", 1).unwrap();
+    let (_, hash) = app.load_scene_text(first).unwrap();
+    app.save_scene_text(first, Some(&hash), "Original").unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, first, 0).unwrap();
+    let drafts = [
+        app.create_assembly_draft(assembly).unwrap(),
+        app.create_assembly_draft(assembly).unwrap(),
+    ];
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_scene(second).unwrap();
+    state.insert_text_at_cursor("Scene work").unwrap();
+    for (draft, replacement) in drafts.iter().zip(["First draft", "Second draft"]) {
+        state.open_assembly_draft(draft.id).unwrap();
+        let id = format!("assembly-draft:{}", draft.id);
+        let text = state.editor.get_buffer(&id).unwrap().join("\n");
+        state.editor.replace_active(
+            text.replace("Original", replacement)
+                .split('\n')
+                .map(str::to_owned)
+                .collect(),
+        );
+        state.editor.dirty = true;
+    }
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(state.message.contains("drafts include the same scene"));
+    assert_eq!(state.app.load_scene_text(first).unwrap().0, "Original");
+    assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
+    assert!(
+        state
+            .editor
+            .get_buffer(&format!("scene:{second}"))
+            .unwrap()
+            .dirty
+    );
+    for draft in &drafts {
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("assembly-draft:{}", draft.id))
+                .unwrap()
+                .dirty
+        );
+        assert_eq!(
+            state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+            "Original"
+        );
+    }
+    let active = state
+        .editor
+        .get_buffer(&format!("assembly-draft:{}", drafts[1].id))
+        .unwrap()
+        .join("\n");
+    state.editor.replace_active(
+        active
+            .replace("Second draft", "First draft")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+    state.save_project().unwrap();
+    assert_eq!(state.app.load_scene_text(first).unwrap().0, "First draft");
+    assert_eq!(state.app.load_scene_text(second).unwrap().0, "Scene work");
+    for draft in &drafts {
+        assert!(
+            !state
+                .editor
+                .get_buffer(&format!("assembly-draft:{}", draft.id))
+                .unwrap()
+                .dirty
+        );
+    }
+}
+
+#[test]
 fn legacy_assembly_save_refreshes_loaded_clean_scene_buffer() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+Project Save preflights stale assembly scene revisions and overlapping drafts
+with conflicting text before flushing any documents. Overlapping drafts with
+identical text remain saveable; later failures and races still can cause partial
+working-state saves (#38/#88).
+
 Project Save also checks dirty assembly boundaries before flushing unrelated
 documents; malformed drafts and unsaved scene edits remain open (#38/#88).
 
