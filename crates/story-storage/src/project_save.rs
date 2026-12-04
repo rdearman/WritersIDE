@@ -55,6 +55,7 @@ impl ProjectStore {
     /// is advanced only by explicit Save, never by recovery checkpoints.
     pub fn save_project_state(&mut self) -> Result<()> {
         self.validate()?;
+        self.validate_reading_sources()?;
         let config_revision = self.explicit_config_revision()?;
         let prior = self.explicit_manifest()?;
         let previous = prior.as_ref().map(|manifest| manifest.generation);
@@ -216,6 +217,7 @@ impl ProjectStore {
             .ok_or_else(|| StorageError::Invalid("no explicit project save exists".into()))?;
         // Never overwrite manuscript versions changed outside WIDE.
         self.validate()?;
+        self.validate_reading_sources()?;
         let base = self.safe_path(Path::new(&format!(
             ".writers-ide/explicit/{}",
             manifest.generation
@@ -260,6 +262,34 @@ impl ProjectStore {
             self.explicit_config_revision()?,
             false,
         )));
+        Ok(())
+    }
+
+    fn validate_reading_sources(&self) -> Result<()> {
+        let mut query = self
+            .conn
+            .prepare("SELECT title, relative_path, source_sha256 FROM reading_document")?;
+        let sources = query.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for source in sources {
+            let (title, relative, expected) = source?;
+            let path = self.safe_path(Path::new(&relative))?;
+            let actual = hash_file(&path).map_err(|error| {
+                StorageError::Conflict(format!(
+                    "reference '{title}' is missing or unreadable: {error}"
+                ))
+            })?;
+            if actual != expected {
+                return Err(StorageError::Conflict(format!(
+                    "reference '{title}' was modified externally"
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -437,6 +467,63 @@ mod tests {
             baseline
         );
         assert_eq!(fs::read(immutable).unwrap(), immutable_before);
+    }
+
+    #[test]
+    fn external_reading_source_changes_block_save_and_discard() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let source = directory.path().join("reference.txt");
+        fs::write(&source, "Imported reference").unwrap();
+        let document = story_reading::import_reference(&source).unwrap();
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        let reading = store.import_reading_document(&document, "fixture").unwrap();
+        store.save_project_state().unwrap();
+        let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+        let relative = store.get_reading_document(reading).unwrap().relative_path;
+        store.create_unplaced_scene("Working scene").unwrap();
+        fs::write(root.join(&relative), "External revision").unwrap();
+        drop(store);
+
+        let mut store = ProjectStore::open(&root).unwrap();
+        assert!(
+            store
+                .save_project_state()
+                .unwrap_err()
+                .to_string()
+                .contains("modified externally")
+        );
+        assert!(
+            store
+                .discard_project_changes()
+                .unwrap_err()
+                .to_string()
+                .contains("modified externally")
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(&relative)).unwrap(),
+            "External revision"
+        );
+        assert_eq!(
+            fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+            baseline
+        );
+        assert!(store.project_has_unsaved_changes().unwrap());
+        fs::remove_file(root.join(relative)).unwrap();
+        assert!(
+            store
+                .save_project_state()
+                .unwrap_err()
+                .to_string()
+                .contains("missing or unreadable")
+        );
+        assert!(
+            store
+                .discard_project_changes()
+                .unwrap_err()
+                .to_string()
+                .contains("missing or unreadable")
+        );
     }
 
     #[test]

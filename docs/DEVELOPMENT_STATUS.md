@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Explicit project Save and Discard now reject missing or externally modified
+managed reading sources before changing the baseline or working project.
+Other asset conflicts and concurrent changes still need protection (#38/#70).
+
 The configured menu-sequence bridge now retains a menu opener and activates
 only a matching visible row through the existing menu checks. It is not the
 complete approved menu implementation. The review-only Standard proposal
