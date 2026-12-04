@@ -17704,12 +17704,13 @@ impl AppState {
             return Ok(buffer.join("\n"));
         }
         if let Some(scene) = scene {
-            Ok(self.app.load_scene_text(scene)?.0)
+            Ok(self.app.load_scene_text(scene)?.0.replace("\r\n", "\n"))
         } else {
             Ok(self
                 .app
                 .load_content_unit_text(unit.ok_or("Spelling document is unavailable")?)?
-                .0)
+                .0
+                .replace("\r\n", "\n"))
         }
     }
     fn jump_to_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -61043,6 +61044,98 @@ mod tests {
                 .panes
                 .iter()
                 .all(|pane| pane.spelling.is_none())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spelling_broader_scope_corrects_an_unopened_crlf_scene() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("mock-aspell");
+        fs::write(&executable, "#!/bin/sh\ncat >/dev/null\nprintf 'Baad\\n'\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let prose = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, prose_hash) = app.load_content_unit_text(prose).unwrap();
+        app.save_content_unit_text(prose, Some(&prose_hash), "Café\r\nBaad prose")
+            .unwrap();
+        let (_, hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&hash), "Café\r\nBaad weather")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        assert_eq!(
+            state.spelling_source_text(None, Some(prose)).unwrap(),
+            "Café\nBaad prose"
+        );
+        state
+            .start_spelling_review_with_engine(
+                UnicodeInspectionScope::EntireManuscript,
+                &executable,
+            )
+            .unwrap();
+        for _ in 0..3 {
+            if state
+                .focused_registered_pane()
+                .unwrap()
+                .spelling
+                .as_ref()
+                .unwrap()
+                .scene_id
+                == Some(second)
+            {
+                break;
+            }
+            state.select_spelling_document(true);
+        }
+        assert_eq!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .spelling
+                .as_ref()
+                .unwrap()
+                .scene_id,
+            Some(second)
+        );
+        state.jump_to_selected_spelling_occurrence().unwrap();
+        assert!(
+            state.message.contains("selection active"),
+            "{}",
+            state.message
+        );
+        state.apply_selected_spelling_replacement("Good").unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{second}"))
+                .unwrap()
+                .join("\n"),
+            "Café\nGood weather"
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{second}"))
+                .unwrap()
+                .dirty
+        );
+        assert_eq!(
+            state.app.load_scene_text(second).unwrap().0,
+            "Café\r\nBaad weather"
         );
     }
 

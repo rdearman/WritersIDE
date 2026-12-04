@@ -49,6 +49,8 @@ Find navigation, indexed mentions and previous/next location history now map
 CRLF positions to editor text; saved bookmarks and temporary marks also resolve
 unopened CRLF documents correctly. Proofreading and other saved-offset
 consumers still need review. Replacement source semantics are unchanged.
+Broader spell-check now navigates and corrects unopened CRLF documents using
+canonical editor text; the change is automatically verified, not human accepted.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

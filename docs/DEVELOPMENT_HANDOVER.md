@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `fe4da6b`;
-this checkpoint fixes CRLF navigation for bookmarks and temporary marks.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `403fb94`;
+this checkpoint fixes broader-scope spelling for unopened CRLF documents.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -77,8 +77,11 @@ search now use editor-normalised offsets for unopened CRLF documents; indexed
 mentions translate validated raw offsets, and location history resolves
 against canonical LF text. Replacement continues to use its original source.
 Saved bookmarks and temporary marks also resolve unopened CRLF documents
-against canonical LF, including passages occurring more than once.
-Proofreading and other saved-source offset consumers still require audit.
+against canonical LF, including passages occurring more than once. Broader
+spelling checks now compare unopened scene and prose sources as canonical LF;
+an automated workflow navigates to and corrects an unopened scene while
+leaving its saved file untouched until Save. Grammar and other saved-source
+offset consumers still require audit.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -161,7 +164,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 2 temporary-mark/bookmark tests, strict terminal Clippy,
+This checkpoint passed 9 spelling-filtered tests and strict terminal Clippy,
+formatting and diff checks. A misplaced test was caught by Clippy, moved and
+executed. The preceding checkpoint passed 2 temporary-mark/bookmark tests, strict terminal Clippy,
 formatting and diff checks. The preceding checkpoint passed 6 CRLF-filtered
 tests and the indexed-mention test,
 including Unicode offsets, invalid boundaries and bidirectional location
