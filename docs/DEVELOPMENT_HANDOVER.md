@@ -2,8 +2,11 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `9e02def`;
+WIDE is **not Beta 1**. The previously verified pushed baseline is `12638e5`;
 an isolated full regression of `10a8125` is running.
+Opening an already-selected project validates its session before asking to
+discard the current workspace. The replacement-browser workflow still asks
+about the current project before a destination is selected.
 Focusing the only pane no longer incorrectly calls a scratch or reference view
 “manuscript” in the status message.
 Newly saved sessions carry their project identity; foreign sessions and
@@ -224,7 +227,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed both pane-number-one tests, strict terminal all-target
+This checkpoint passed 26 session and 4 project-open tests, strict terminal
+all-target Clippy, formatting and diff checks. The regression verifies a broken
+target session leaves the current dirty scratch buffer and recovery file intact.
+The preceding feedback checkpoint passed both pane-number-one tests, strict terminal all-target
 Clippy, formatting and diff checks.
 The preceding session checkpoint passed 25 session-filtered tests, strict terminal all-target
 Clippy, formatting and diff checks. The foreign-session test verifies the

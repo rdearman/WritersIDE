@@ -1825,6 +1825,33 @@ impl SessionSnapshot {
     }
 }
 
+fn read_session_snapshot(
+    path: &Path,
+    project_id: story_core::ProjectId,
+) -> Result<Option<SessionSnapshot>, Box<dyn std::error::Error>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Could not read the previous session: {error}").into()),
+    };
+    let snapshot: SessionSnapshot = serde_json::from_slice(&bytes).map_err(|error| {
+        format!(
+            "The saved session at {} is invalid: {error}. Preserve and move that file before opening this project.",
+            path.display()
+        )
+    })?;
+    if let Some(id) = snapshot.project_id
+        && id != project_id
+    {
+        return Err(format!(
+            "The saved session at {} belongs to another project. Preserve and move that file before opening this project.",
+            path.display()
+        )
+        .into());
+    }
+    Ok(Some(snapshot))
+}
+
 #[derive(Clone, Debug)]
 enum TimelineItem {
     Scene(Box<story_storage::SceneRecord>),
@@ -10653,28 +10680,9 @@ impl AppState {
     }
     fn restore_session_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let path = self.session_path();
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => {
-                return Err(format!("Could not read the previous session: {error}").into());
-            }
+        let Some(mut snapshot) = read_session_snapshot(&path, self.app.get_project()?.id)? else {
+            return Ok(());
         };
-        let mut snapshot: SessionSnapshot = serde_json::from_slice(&bytes).map_err(|error| {
-            format!(
-                "The saved session at {} is invalid: {error}. Preserve and move that file before opening this project.",
-                path.display()
-            )
-        })?;
-        if let Some(id) = snapshot.project_id
-            && id != self.app.get_project()?.id
-        {
-            return Err(format!(
-                "The saved session at {} belongs to another project. Preserve and move that file before opening this project.",
-                path.display()
-            )
-            .into());
-        }
         self.refresh()?;
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
@@ -14177,7 +14185,12 @@ impl AppState {
     fn request_open_project(&mut self, path: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         // Validate the selected project before prompting to leave the current
         // one. An invalid target must not disturb the active workspace.
-        drop(WriterApp::open_project(&path)?);
+        let target = WriterApp::open_project(&path)?;
+        read_session_snapshot(
+            &target.project_root().join(".writers-ide/session.json"),
+            target.get_project()?.id,
+        )?;
+        drop(target);
         if self.project_replacement_requires_confirmation() {
             self.pending_project_open = Some(path.clone());
             self.mode = Some('X');
@@ -63797,6 +63810,39 @@ mod tests {
         let error = state.restore_session().unwrap_err().to_string();
         assert!(error.contains("is invalid"), "{error}");
         assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn opening_project_with_invalid_session_preserves_current_dirty_workspace() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Current"), "Current").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        for character in "Unsaved notes".chars() {
+            state.insert(character);
+        }
+        let target_path = directory.path().join("Target");
+        let target = WriterApp::create_project(&target_path, "Target").unwrap();
+        drop(target);
+        let session_path = target_path.join(".writers-ide/session.json");
+        let broken = b"{broken recovery";
+        fs::write(&session_path, broken).unwrap();
+
+        assert!(state.project_replacement_requires_confirmation());
+        let error = state
+            .request_open_project(target_path)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("is invalid"), "{error}");
+        assert!(state.pending_project_open.is_none());
+        assert!(state.mode.is_none());
+        assert_eq!(
+            state.focused_registered_buffer_text().unwrap(),
+            "Unsaved notes"
+        );
+        assert_eq!(fs::read(session_path).unwrap(), broken);
     }
 
     #[test]

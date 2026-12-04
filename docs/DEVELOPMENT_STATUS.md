@@ -15,6 +15,9 @@ New session files record their project identity and reject foreign sessions
 without overwriting recovery data; unreadable or malformed session files also
 produce explicit errors. Untagged legacy sessions remain compatible, but their
 provenance cannot be established (#79).
+Opening an already-selected project preflights its session before prompting to
+leave the current project; the destination-browser workflow still prompts
+before a destination is selected (#79).
 Single-pane focus feedback no longer labels scratch or reference content as
 manuscript (#45/#79).
 
