@@ -15,6 +15,8 @@ New session files record their project identity and reject foreign sessions
 without overwriting recovery data; unreadable or malformed session files also
 produce explicit errors. Untagged legacy sessions remain compatible, but their
 provenance cannot be established (#79).
+Single-pane focus feedback no longer labels scratch or reference content as
+manuscript (#45/#79).
 
 The configured menu-sequence bridge now retains a menu opener and activates
 only a matching visible row through the existing menu checks. It is not the

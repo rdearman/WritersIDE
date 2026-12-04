@@ -16411,7 +16411,7 @@ impl AppState {
                 .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
                 .unwrap_or(self.pane_states.focused_id);
             if self.focus_manual_pane(pane_id) {
-                self.message = "Focused pane 1 · manuscript".into();
+                self.message = "Focused pane 1".into();
             }
             return Ok(());
         }
@@ -69182,6 +69182,19 @@ mod tests {
             Workspace::Editor
         );
         assert!(state.pane_states.get(1).is_none());
+    }
+
+    #[test]
+    fn pane_number_one_does_not_describe_scratch_as_manuscript() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        state.focus_window_number(1).unwrap();
+        assert!(state.focused_pane_is_scratch_buffer());
+        assert!(!state.message.contains("manuscript"), "{}", state.message);
     }
 
     #[test]

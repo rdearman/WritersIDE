@@ -2,8 +2,10 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `0e5a7e8`;
+WIDE is **not Beta 1**. The previously verified pushed baseline is `9e02def`;
 an isolated full regression of `10a8125` is running.
+Focusing the only pane no longer incorrectly calls a scratch or reference view
+“manuscript” in the status message.
 Newly saved sessions carry their project identity; foreign sessions and
 unreadable or malformed session files return explicit errors before restoration.
 For a foreign or malformed session, preserve and move the reported `.writers-ide/session.json`
@@ -222,7 +224,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 25 session-filtered tests, strict terminal all-target
+This checkpoint passed both pane-number-one tests, strict terminal all-target
+Clippy, formatting and diff checks.
+The preceding session checkpoint passed 25 session-filtered tests, strict terminal all-target
 Clippy, formatting and diff checks. The foreign-session test verifies the
 recovery file remains intact and its scratch buffer is not loaded; a malformed
 session is also preserved. Six Save As
