@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `d9237fc`.
+WIDE is **not Beta 1**. The previously pushed baseline is `a7a62e4`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -43,6 +43,9 @@ Preserve the project and recover from a known good backup; automatic baseline
 reconstruction is not implemented.
 Quit-after-save failure now warns that some working changes may already be
 written instead of incorrectly promising the manuscript was untouched.
+Save As now preflights and checkpoints dirty assembly drafts as well as
+scene/prose buffers before copying, preventing the project switch from losing
+assembly edits. Cancelling leaves the source's explicit baseline unchanged.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
@@ -287,6 +290,11 @@ and verifies the corrected quit warning. A manually constructed test fixture
 was updated to initialize its baseline. The quit increment passed 13
 quit-filtered tests and 20 project-persistence tests, strict terminal
 all-target Clippy, formatting and diff checks.
+
+The Save As assembly increment passed 21 project-persistence tests, 7 Save As
+tests, a focused saved-copy and restored-focus regression, strict terminal
+all-target Clippy, formatting and diff checks. Later write failures and
+concurrent modifications can still result in partial working-state saves.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

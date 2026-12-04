@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Save As now preflights and checkpoints dirty assembly drafts before copying
+and switching projects. Cancelling does not advance the source explicit
+baseline; later write failures and races remain possible (#38/#88).
+
 Quit-after-save failure no longer incorrectly promises that no manuscript
 was written; it warns that working changes may have been partially saved.
 An injected session-write failure reproduces that condition (#38/#45).

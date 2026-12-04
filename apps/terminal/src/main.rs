@@ -12545,15 +12545,9 @@ impl AppState {
                 "finish or quit the active writing challenge before saving the project".into(),
             );
         }
-        if self.editor.has_dirty_manuscript_buffers() {
-            self.save_all_dirty_buffers()?;
-            if self.editor.has_dirty_manuscript_buffers() {
-                return Err(
-                    "the manuscript still has unsaved changes; resolve the save conflict first"
-                        .into(),
-                );
-            }
-        }
+        let result = self.persist_project_buffers();
+        self.project_persistence_failed = result.is_err();
+        result?;
         self.start_file_browser(FileBrowserPurpose::SaveProjectAs)
     }
 
@@ -12576,8 +12570,16 @@ impl AppState {
         &mut self,
         destination: &Path,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_manuscript_buffers() {
-            return Err("save all manuscript buffers before copying the project".into());
+        if self.editor.has_dirty_manuscript_buffers()
+            || self
+                .editor
+                .dirty_buffer_ids()
+                .iter()
+                .any(|id| id.starts_with("assembly-draft:"))
+        {
+            return Err(
+                "save all manuscript and assembly buffers before copying the project".into(),
+            );
         }
         if self.active_challenge.is_some() {
             return Err(
@@ -21578,45 +21580,50 @@ impl AppState {
         Ok(())
     }
 
-    fn save_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let result = diagnostics::observe("save-project", || {
-            self.app.validate_project_save_preconditions()?;
-            self.validate_dirty_manuscript_revisions()?;
-            let mut assembly_scenes = std::collections::HashMap::new();
-            for id in self.editor.dirty_buffer_ids() {
-                if let Some(identity) = id.strip_prefix("assembly-draft:") {
-                    let draft = self.app.load_assembly_draft(story_core::AssemblyDraftId(
-                        uuid::Uuid::parse_str(identity)?,
-                    ))?;
-                    self.ensure_assembly_scenes_clean(&draft)?;
-                    let buffer = self
-                        .editor
-                        .get_buffer(&id)
-                        .ok_or("assembly buffer is unavailable")?;
-                    let items = parse_assembly_draft(&draft, &buffer.join("\n"))?;
-                    for (scene, text) in &items {
-                        let hash = story_storage::sha256_bytes(text.as_bytes());
-                        if let Some(previous) = assembly_scenes.insert(*scene, hash.clone())
-                            && previous != hash
-                        {
-                            return Err(io::Error::other(
+    fn persist_project_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.app.validate_project_save_preconditions()?;
+        self.validate_dirty_manuscript_revisions()?;
+        let mut assembly_scenes = std::collections::HashMap::new();
+        for id in self.editor.dirty_buffer_ids() {
+            if let Some(identity) = id.strip_prefix("assembly-draft:") {
+                let draft = self.app.load_assembly_draft(story_core::AssemblyDraftId(
+                    uuid::Uuid::parse_str(identity)?,
+                ))?;
+                self.ensure_assembly_scenes_clean(&draft)?;
+                let buffer = self
+                    .editor
+                    .get_buffer(&id)
+                    .ok_or("assembly buffer is unavailable")?;
+                let items = parse_assembly_draft(&draft, &buffer.join("\n"))?;
+                for (scene, text) in &items {
+                    let hash = story_storage::sha256_bytes(text.as_bytes());
+                    if let Some(previous) = assembly_scenes.insert(*scene, hash.clone())
+                        && previous != hash
+                    {
+                        return Err(io::Error::other(
                                 "Cannot save project: edited assembly drafts include the same scene with different text. Save or resolve the drafts individually.",
                             )
                             .into());
-                        }
                     }
-                    self.app.validate_assembly_draft_items(draft.id, &items)?;
                 }
+                self.app.validate_assembly_draft_items(draft.id, &items)?;
             }
-            self.save_all_dirty_buffers()?;
-            for id in self
-                .editor
-                .dirty_buffer_ids()
-                .into_iter()
-                .filter(|id| id.starts_with("assembly-draft:"))
-            {
-                self.save_assembly_buffer(&id)?;
-            }
+        }
+        self.save_all_dirty_buffers()?;
+        for id in self
+            .editor
+            .dirty_buffer_ids()
+            .into_iter()
+            .filter(|id| id.starts_with("assembly-draft:"))
+        {
+            self.save_assembly_buffer(&id)?;
+        }
+        Ok(())
+    }
+
+    fn save_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let result = diagnostics::observe("save-project", || {
+            self.persist_project_buffers()?;
             self.save_session()?;
             self.app.save_project_state()?;
             self.message = manual_save_confirmation();

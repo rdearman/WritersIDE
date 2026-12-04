@@ -297,6 +297,77 @@ fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
 }
 
 #[test]
+fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("source");
+    let destination = directory.path().join("copy");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original").unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, scene, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let id = format!("assembly-draft:{}", draft.id);
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    let baseline_path = root.join(".writers-ide/explicit-save.json");
+    let baseline = fs::read(&baseline_path).unwrap();
+    state.open_assembly_draft(draft.id).unwrap();
+    let text = state.editor.get_buffer(&id).unwrap().join("\n");
+    state.editor.replace_active(
+        text.replace("Original", "Draft work")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+    assert!(state.save_project_copy(&destination).is_err());
+    assert!(!destination.exists());
+
+    state
+        .dispatch_registered_command_id("file.save-as")
+        .unwrap();
+    assert!(!state.editor.get_buffer(&id).unwrap().dirty);
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Draft work");
+    assert_eq!(fs::read(&baseline_path).unwrap(), baseline);
+    state
+        .handle_file_browser_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+        .unwrap();
+    assert_eq!(state.app.project_root(), root);
+    assert_eq!(fs::read(&baseline_path).unwrap(), baseline);
+
+    state
+        .dispatch_registered_command_id("file.save-as")
+        .unwrap();
+    let browser = state.file_browser.as_mut().unwrap();
+    browser.current_dir = directory.path().to_owned();
+    browser.entries = file_browser_entries(directory.path()).unwrap();
+    browser.name = "copy".into();
+    browser.focus = 2;
+    state
+        .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .unwrap();
+    state
+        .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .unwrap();
+
+    assert_eq!(state.app.project_root(), destination);
+    assert_eq!(
+        state.focused_registered_buffer_identity(),
+        Some(id.as_str())
+    );
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Draft work");
+    assert_eq!(
+        state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+        "Draft work"
+    );
+    assert!(!state.app.project_has_unsaved_changes().unwrap());
+    assert_eq!(fs::read(baseline_path).unwrap(), baseline);
+}
+
+#[test]
 fn failed_quit_save_reports_possible_partial_writes() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");
@@ -552,6 +623,7 @@ fn assembly_save_preserves_independently_dirty_scene_buffers() {
             .to_string(),
         state.save().unwrap_err().to_string(),
         state.save_project().unwrap_err().to_string(),
+        state.start_save_project_as().unwrap_err().to_string(),
     ] {
         assert!(
             error.contains("separately open manuscript buffers"),
@@ -560,6 +632,7 @@ fn assembly_save_preserves_independently_dirty_scene_buffers() {
     }
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
     assert!(state.project_persistence_failed);
+    assert!(state.file_browser.is_none());
     assert!(
         state.message.contains("separately open manuscript buffers"),
         "{}",
