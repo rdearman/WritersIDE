@@ -32,6 +32,17 @@ pub(super) struct DocumentBuffer {
     pub(super) undo_stack: Vec<EditorSnapshot>,
     pub(super) redo_stack: Vec<EditorSnapshot>,
     render_cache: Option<BufferRenderCache>,
+    word_count_cache: std::cell::RefCell<Option<BufferWordCounts>>,
+}
+
+#[derive(Clone, Debug)]
+struct BufferWordCounts {
+    policy: story_core::WordCountPolicy,
+    lines: Vec<(String, u32)>,
+    total: u64,
+    valid: bool,
+    #[cfg(test)]
+    counted_lines: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -87,26 +98,92 @@ impl Default for DocumentBuffer {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             render_cache: None,
+            word_count_cache: std::cell::RefCell::new(None),
         }
     }
 }
 
 impl DocumentBuffer {
+    fn invalidate_text_caches(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+        self.render_cache = None;
+        if let Some(cache) = self.word_count_cache.get_mut().as_mut() {
+            cache.valid = false;
+        }
+    }
+
     pub(super) fn lines(&self) -> &[String] {
         &self.lines
     }
 
     pub(super) fn lines_mut(&mut self) -> &mut Vec<String> {
-        self.revision = self.revision.saturating_add(1);
-        self.render_cache = None;
+        self.invalidate_text_caches();
         &mut self.lines
     }
 
     pub(super) fn replace_lines(&mut self, lines: Vec<String>) {
-        self.revision = self.revision.saturating_add(1);
+        self.invalidate_text_caches();
         self.lines = lines;
         self.loaded = true;
-        self.render_cache = None;
+    }
+
+    pub(super) fn word_count(&self, policy: story_core::WordCountPolicy) -> u32 {
+        let mut saved = self.word_count_cache.borrow_mut();
+        let cache = saved.get_or_insert_with(|| BufferWordCounts {
+            policy,
+            lines: Vec::new(),
+            total: 0,
+            valid: false,
+            #[cfg(test)]
+            counted_lines: 0,
+        });
+        if cache.valid && cache.policy == policy {
+            return cache.total.min(u64::from(u32::MAX)) as u32;
+        }
+        let mut prefix = 0;
+        let mut suffix = 0;
+        if cache.policy == policy {
+            while prefix < self.lines.len()
+                && prefix < cache.lines.len()
+                && self.lines[prefix] == cache.lines[prefix].0
+            {
+                prefix += 1;
+            }
+            while suffix < self.lines.len() - prefix
+                && suffix < cache.lines.len() - prefix
+                && self.lines[self.lines.len() - suffix - 1]
+                    == cache.lines[cache.lines.len() - suffix - 1].0
+            {
+                suffix += 1;
+            }
+        }
+        let end = cache.lines.len() - suffix;
+        let removed = cache.lines[prefix..end]
+            .iter()
+            .map(|(_, words)| u64::from(*words))
+            .sum::<u64>();
+        let replacement = self.lines[prefix..self.lines.len() - suffix]
+            .iter()
+            .map(|line| {
+                (
+                    line.clone(),
+                    story_core::count_words_with_policy(line, policy),
+                )
+            })
+            .collect::<Vec<_>>();
+        let added = replacement
+            .iter()
+            .map(|(_, words)| u64::from(*words))
+            .sum::<u64>();
+        #[cfg(test)]
+        {
+            cache.counted_lines += replacement.len();
+        }
+        cache.lines.splice(prefix..end, replacement);
+        cache.total = cache.total.saturating_sub(removed).saturating_add(added);
+        cache.policy = policy;
+        cache.valid = true;
+        cache.total.min(u64::from(u32::MAX)) as u32
     }
 
     fn render_data(
@@ -148,8 +225,7 @@ impl std::ops::Deref for DocumentBuffer {
 
 impl std::ops::DerefMut for DocumentBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.revision = self.revision.saturating_add(1);
-        self.render_cache = None;
+        self.invalidate_text_caches();
         &mut self.lines
     }
 }
@@ -196,7 +272,24 @@ impl DocumentBuffers {
             .values()
             .filter_map(|buffer| buffer.render_cache.as_ref())
             .map(|cache| cache.source.len())
-            .sum();
+            .sum::<usize>()
+            + self
+                .documents
+                .values()
+                .map(|buffer| {
+                    buffer
+                        .word_count_cache
+                        .borrow()
+                        .as_ref()
+                        .map_or(0, |cache| {
+                            cache
+                                .lines
+                                .iter()
+                                .map(|(line, _)| line.capacity())
+                                .sum::<usize>()
+                        })
+                })
+                .sum::<usize>();
         (self.documents.len(), bytes, cached)
     }
 
@@ -275,6 +368,15 @@ impl DocumentBuffers {
             .filter(|(_, buffer)| buffer.loaded)
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    pub(super) fn manuscript_revisions(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.documents
+            .iter()
+            .filter(|(id, buffer)| {
+                buffer.loaded && (id.starts_with("scene:") || id.starts_with("content-unit:"))
+            })
+            .map(|(id, buffer)| (id.as_str(), buffer.revision))
     }
 
     pub(super) fn render_data(
@@ -403,6 +505,66 @@ impl DocumentBuffers {
             .expect("active document buffer must be registered")
             .lines;
         lines.len() == other.len() && lines.iter().zip(other).all(|(line, other)| line == other)
+    }
+}
+
+#[cfg(test)]
+mod word_count_tests {
+    use super::*;
+
+    #[test]
+    fn word_counts_reuse_unchanged_lines_and_follow_policy_and_line_edits() {
+        let mut buffer = DocumentBuffer::default();
+        buffer.replace_lines(vec!["北京 café don't 12,345".into(); 1000]);
+        let policy = story_core::WordCountPolicy::UnicodeWords;
+        assert_eq!(
+            buffer.word_count(policy),
+            story_core::count_words_with_policy(&buffer.join("\n"), policy)
+        );
+        assert_eq!(
+            buffer
+                .word_count_cache
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .counted_lines,
+            1000
+        );
+        buffer.lines_mut()[500].push_str(" another word");
+        let expected = story_core::count_words_with_policy(&buffer.join("\n"), policy);
+        assert_eq!(buffer.word_count(policy), expected);
+        assert_eq!(buffer.word_count(policy), expected);
+        assert_eq!(
+            buffer
+                .word_count_cache
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .counted_lines,
+            1001
+        );
+        buffer.lines_mut().insert(100, "Added words\r".into());
+        assert_eq!(
+            buffer.word_count(policy),
+            story_core::count_words_with_policy(&buffer.join("\n"), policy)
+        );
+        buffer.lines_mut().drain(400..405);
+        assert_eq!(
+            buffer.word_count(policy),
+            story_core::count_words_with_policy(&buffer.join("\n"), policy)
+        );
+        let script_policy = story_core::WordCountPolicy::UnspacedScriptGraphemes;
+        assert_eq!(
+            buffer.word_count(script_policy),
+            story_core::count_words_with_policy(&buffer.join("\n"), script_policy)
+        );
+        buffer.replace_lines(vec!["\r".into(), "".into(), "café 北京".into(), "".into()]);
+        for policy in [policy, script_policy] {
+            assert_eq!(
+                buffer.word_count(policy),
+                story_core::count_words_with_policy(&buffer.join("\n"), policy)
+            );
+        }
     }
 }
 

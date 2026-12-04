@@ -159,3 +159,31 @@ text/revision/dirty/undo, while pane-local Outline/search projections and
 common Search rendering are verified in `96ce4f6`. Project-wide search hits,
 saved-query/Find ownership, legacy compatibility controls and full equal-view
 acceptance remain outstanding. This is progress, not closure of #79.
+
+### Subsequent stale-written-count correction
+
+The Alpha 89 defect above has now been independently reproduced and corrected
+in the next increment. `DocumentBuffer::word_count` caches per-line counts;
+Outline cache keys include live document revisions, and displayed scene/prose
+counts roll up to chapter/section ancestors. `persist_manuscript_buffer_impl`
+updates the changed saved catalogue row, including after buffer closure.
+Outline/detail, Cards and scene Search use live counts; metadata-only storage/
+application reads avoid reloading/counting manuscript files in those lookups.
+Canonical text, policy inheritance, shared buffer ownership and undo are
+preserved.
+
+Evidence: all 446 non-terminal tests and 564 terminal units pass, together
+with author-workflow/diagnostic integrations, nine preserved production
+journeys, the new normal/debug two-process menu-paste/autosave/Save/undo/restart
+journey, strict Clippy and formatting. Exact manuscript bytes/order are
+asserted; incremental-count tests cover changed lines, insert/delete, Unicode
+policies and cache reuse. Metadata lookup is tested with the file absent.
+The existing exact section-label assertion now checks the intentional total
+and subsequent prose roll-up, rather than removing its equality assertion.
+
+Classification remains **Partially implemented** for OUT-02/OUT-07 as a whole:
+the reported stale written-count path is automated-verified, but separate
+effective-publication/profile counts, optimised measurements and human UAT
+remain outstanding. Contextual help must be updated alongside each shipped
+#81 editor workflow; unimplemented ruler/table/preview controls must not be
+presented as available.

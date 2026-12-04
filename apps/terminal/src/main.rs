@@ -14589,23 +14589,17 @@ impl AppState {
         scene_id: Option<SceneId>,
     ) -> Result<u32, Box<dyn std::error::Error>> {
         if let Some(scene_id) = scene_id {
-            let text = match self.editor.get_buffer(&format!("scene:{scene_id}")) {
-                Some(buffer) => buffer.join("\n"),
-                None => self.app.load_scene_text(scene_id)?.0,
-            };
+            if let Some(buffer) = self.editor.get_buffer(&format!("scene:{scene_id}")) {
+                return Ok(buffer.word_count(self.word_count_policy_for_scene(Some(scene_id))));
+            }
+            let text = self.app.load_scene_text(scene_id)?.0;
             return Ok(self.count_words_for_scene(&text, Some(scene_id)));
         }
-        let mut total = self.scenes.iter().map(|row| u64::from(row.3)).sum::<u64>();
-        if let Some(scene_id) = self.focused_scene_id()
-            && let Some(row) = self.scenes.iter().find(|row| row.0 == scene_id)
-        {
-            total = total.saturating_sub(u64::from(row.3));
-            let text = match self.focused_registered_buffer() {
-                Some(buffer) => buffer.join("\n"),
-                None => self.app.load_scene_text(scene_id)?.0,
-            };
-            total = total.saturating_add(u64::from(self.count_words_for_project(&text)));
-        }
+        let total = self
+            .scenes
+            .iter()
+            .map(|row| u64::from(self.displayed_scene_words(row.0, row.3)))
+            .sum::<u64>();
         Ok(total.min(u64::from(u32::MAX)) as u32)
     }
     fn count_words_for_project(&self, text: &str) -> u32 {
@@ -14620,6 +14614,18 @@ impl AppState {
     fn count_words_for_scene(&self, text: &str, scene_id: Option<SceneId>) -> u32 {
         story_core::count_words_with_policy(text, self.word_count_policy_for_scene(scene_id))
     }
+    fn displayed_scene_words(&self, scene: SceneId, saved_words: u32) -> u32 {
+        self.editor
+            .get_buffer(&format!("scene:{scene}"))
+            .map(|buffer| buffer.word_count(self.word_count_policy_for_scene(Some(scene))))
+            .unwrap_or(saved_words)
+    }
+    fn displayed_content_unit_words(&self, unit: &story_storage::ContentUnitRecord) -> u32 {
+        self.editor
+            .get_buffer(&format!("content-unit:{}", unit.id))
+            .map(|buffer| buffer.word_count(self.word_count_policy_for_scene(None)))
+            .unwrap_or(unit.actual_words)
+    }
     fn word_count_policy_for_scene(
         &self,
         scene_id: Option<SceneId>,
@@ -14628,12 +14634,7 @@ impl AppState {
         self.focused_scene_id()
             .filter(|editing| Some(*editing) == scene_id)
             .or(scene_id)
-            .and_then(|scene| self.app.get_scene(scene).ok())
-            .and_then(|record| {
-                project
-                    .as_ref()
-                    .map(|project| record.scene.effective_word_count_policy(project))
-            })
+            .and_then(|scene| self.app.effective_scene_word_count_policy(scene).ok())
             .or_else(|| project.map(|project| project.word_count_policy))
             .unwrap_or_default()
     }
@@ -21121,18 +21122,35 @@ impl AppState {
         } else {
             canonical_text
         };
-        let new_hash = if let Some(identity) = buffer_id.strip_prefix("scene:") {
+        let (new_hash, saved_scene_words) = if let Some(identity) = buffer_id.strip_prefix("scene:")
+        {
             let scene = SceneId(uuid::Uuid::parse_str(identity)?);
-            self.app
-                .save_scene_text(scene, Some(&expected_hash), &text)?
+            let words = buffer.word_count(self.word_count_policy_for_scene(Some(scene)));
+            (
+                self.app
+                    .save_scene_text(scene, Some(&expected_hash), &text)?,
+                Some((scene, words)),
+            )
         } else if let Some(identity) = buffer_id.strip_prefix("content-unit:") {
             let document = story_core::ContentUnitId(uuid::Uuid::parse_str(identity)?);
-            self.app
-                .save_content_unit_text(document, Some(&expected_hash), &text)?
+            (
+                self.app
+                    .save_content_unit_text(document, Some(&expected_hash), &text)?,
+                None,
+            )
         } else {
             return Err(io::Error::other("buffer identity is not a manuscript document").into());
         };
         self.editor.mark_saved(buffer_id, new_hash);
+        if let Some((scene, words)) = saved_scene_words
+            && let Some(row) = self
+                .scenes
+                .iter_mut()
+                .chain(self.removed_scene_rows.iter_mut())
+                .find(|row| row.0 == scene)
+        {
+            row.3 = words;
+        }
         Ok(())
     }
 
@@ -36823,34 +36841,30 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                 .unwrap_or("Selected outline item")
         );
     };
-    let Ok(record) = state.app.get_scene(*id) else {
+    let Ok(scene) = state.app.get_scene_metadata(*id) else {
         return "The selected scene is no longer available".into();
     };
     let words = state
         .scenes
         .iter()
         .find(|(scene, _, _, _)| scene == id)
-        .map(|(_, _, _, words)| *words)
+        .map(|(_, _, _, words)| state.displayed_scene_words(*id, *words))
         .unwrap_or_default();
     let included = state.app.scene_is_included(*id).unwrap_or(false);
     let statuses = state.app.list_manuscript_statuses().unwrap_or_default();
-    let target_words = record
-        .scene
+    let target_words = scene
         .target_words
         .map(|target| target.to_string())
         .unwrap_or_else(|| "—".into());
-    let pov = record
-        .scene
+    let pov = scene
         .pov_character
         .map(|character| custom_entity_display_name(state, "character", &character.to_string()))
         .unwrap_or_else(|| "—".into());
-    let start_location = record
-        .scene
+    let start_location = scene
         .start_location
         .map(|location| custom_entity_display_name(state, "location", &location.to_string()))
         .unwrap_or_else(|| "—".into());
-    let end_location = record
-        .scene
+    let end_location = scene
         .end_location
         .map(|location| custom_entity_display_name(state, "location", &location.to_string()))
         .unwrap_or_else(|| "—".into());
@@ -36879,18 +36893,18 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
     };
     format!(
         "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCustom metadata: {}\nEnter opens prose · Outline > Edit Metadata… edits scene metadata",
-        record.scene.title,
-        manuscript_status_label(record.scene.status, &statuses),
+        scene.title,
+        manuscript_status_label(scene.status, &statuses),
         if included { "Included" } else { "Excluded" },
         words,
         target_words,
         pov,
         start_location,
         end_location,
-        value(&record.scene.synopsis),
-        value(&record.scene.purpose),
-        value(&record.scene.goal),
-        value(&record.scene.outcome),
+        value(&scene.synopsis),
+        value(&scene.purpose),
+        value(&scene.goal),
+        value(&scene.outcome),
         if custom_fields.is_empty() {
             "—".into()
         } else {
@@ -37354,7 +37368,7 @@ fn scene_card_rows_result(
                 chapter,
                 title,
                 manuscript_status_label(*status, &status_definitions),
-                *words,
+                s.displayed_scene_words(*id, *words),
                 synopsis.clone(),
             ))
         })
@@ -37958,7 +37972,7 @@ fn draw_search_workspace(
             "Scene: {}\nStatus: {}\nWords: {}\n\nEnter opens the manuscript editor.",
             scene.1,
             manuscript_status_label(scene.2, &statuses),
-            scene.3
+            state.displayed_scene_words(scene.0, scene.3)
         )
     } else {
         "No matching scenes.".into()
@@ -45425,6 +45439,7 @@ fn search_workspace_items_for_pane(state: &AppState, pane: &PaneState) -> Vec<St
         .map(|rows| {
             rows.into_iter()
                 .map(|(id, title, status, words)| {
+                    let words = state.displayed_scene_words(*id, *words);
                     format!(
                         "{} {title}   {}   {words} words",
                         if pane.selected_scenes.contains(id) {
@@ -45821,6 +45836,39 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeMap<_, _>>();
+    let parents = match s.app.list_structural_nodes() {
+        Ok(nodes) => nodes
+            .into_iter()
+            .map(|node| (node.id, node.parent_id))
+            .collect::<BTreeMap<_, _>>(),
+        Err(error) => return vec![format!("Outline counts unavailable: {error}")],
+    };
+    let mut node_words = BTreeMap::<NodeId, u64>::new();
+    let contributions = s
+        .scenes
+        .iter()
+        .map(|scene| {
+            (
+                placements.get(&scene.0).copied().flatten(),
+                s.displayed_scene_words(scene.0, scene.3),
+            )
+        })
+        .chain(
+            content_units
+                .iter()
+                .map(|unit| (unit.parent_id, s.displayed_content_unit_words(unit))),
+        );
+    for (mut parent, words) in contributions {
+        let mut visited = BTreeSet::new();
+        while let Some(node) = parent {
+            if !visited.insert(node) {
+                diagnostics::rejected("outline-count-parent-cycle");
+                return vec!["Outline counts unavailable: structural parent cycle".into()];
+            }
+            *node_words.entry(node).or_default() += u64::from(words);
+            parent = parents.get(&node).copied().flatten();
+        }
+    }
     let excluded_scenes = s
         .app
         .list_excluded_scene_ids()
@@ -45841,10 +45889,11 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         && !unit.included
                 });
                 format!(
-                    "{} {}{}",
+                    "{} {}{} · {} words",
                     if collapsed { "▸" } else { "▾" },
                     title,
-                    if excluded { " [excluded]" } else { "" }
+                    if excluded { " [excluded]" } else { "" },
+                    node_words.get(&id).copied().unwrap_or(0),
                 )
             }
             OutlineRow::Chapter {
@@ -45853,20 +45902,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 scene_count,
                 collapsed,
             } => {
-                let mut words = s
-                    .scenes
-                    .iter()
-                    .filter(|(scene, ..)| placements.get(scene) == Some(&Some(id)))
-                    .map(|scene| u64::from(scene.3))
-                    .sum::<u64>();
-                words += content_units
-                    .iter()
-                    .filter(|unit| {
-                        unit.kind == story_core::ContentUnitKind::ChapterBody
-                            && unit.parent_id == Some(id)
-                    })
-                    .map(|unit| u64::from(unit.actual_words))
-                    .sum::<u64>();
+                let words = node_words.get(&id).copied().unwrap_or(0);
                 let excluded = content_units.iter().any(|unit| {
                     unit.kind == story_core::ContentUnitKind::ChapterBody
                         && unit.parent_id == Some(id)
@@ -45899,7 +45935,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         },
                         scene.1,
                         manuscript_status_label(scene.2, &status_definitions),
-                        scene.3
+                        s.displayed_scene_words(id, scene.3)
                     )
                 },
             ),
@@ -45913,7 +45949,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                             unit.title,
                             if unit.included { "" } else { " [excluded]" },
                             unit.kind.as_str(),
-                            unit.actual_words
+                            s.displayed_content_unit_words(unit)
                         )
                     },
                 )
@@ -54452,7 +54488,7 @@ mod tests {
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
             .unwrap();
-        assert_eq!(workspace_items(&state)[0], "▾ Part One");
+        assert_eq!(workspace_items(&state)[0], "▾ Part One · 0 words");
 
         state.selected = chapter_row;
         state
@@ -54468,6 +54504,7 @@ mod tests {
             state.app.load_content_unit_text(unit).unwrap().0,
             "Evidence belongs in the chapter."
         );
+        assert_eq!(outline_workspace_items(&state)[0], "▾ Part One · 5 words");
         assert!(state.app.list_scenes(false).unwrap().is_empty());
 
         let compile = state
@@ -64228,6 +64265,134 @@ mod tests {
         assert!(reopened.focus_manual_pane(1));
         assert!(!reopened.removed_scenes_list);
         assert_eq!(selected_scene_for_workspace(&reopened), Some(later));
+    }
+
+    #[test]
+    fn direct_prose_live_counts_roll_up_without_saving_or_creating_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Prose section", 0).unwrap();
+        let chapter = app
+            .create_chapter(Some(section), "Prose chapter", 0)
+            .unwrap();
+        let prose = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Prose chapter",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.open_content_unit(prose).unwrap();
+        let _ = outline_workspace_items(&state);
+        state.clipboard = "Direct prose\n\n".into();
+        state.paste_clipboard();
+        let rows = outline_workspace_items(&state);
+        for title in ["Prose section", "Prose chapter"] {
+            assert!(
+                rows.iter()
+                    .any(|row| row.contains(title) && row.contains("2 words")),
+                "{rows:?}"
+            );
+        }
+        assert_eq!(state.app.load_content_unit_text(prose).unwrap().0, "");
+        assert!(state.app.list_scenes(false).unwrap().is_empty());
+        state.undo_edit();
+        assert!(
+            outline_workspace_items(&state)
+                .iter()
+                .all(|row| row.contains("0 words"))
+        );
+    }
+
+    #[test]
+    fn manuscript_counts_follow_live_revisions_and_project_save_without_structural_changes() {
+        fn assert_counts(state: &AppState, scene: SceneId, expected: u32) {
+            let rows = outline_workspace_items(state);
+            assert!(
+                rows.iter()
+                    .any(|row| row.contains("Draft scene")
+                        && row.contains(&format!("{expected} words"))),
+                "{rows:?}"
+            );
+            assert!(
+                rows.iter().any(|row| row.contains("Draft chapter")
+                    && row.contains(&format!("{expected} words"))),
+                "{rows:?}"
+            );
+            assert!(
+                rows.iter().any(|row| row.contains("Draft section")
+                    && row.contains(&format!("{expected} words"))),
+                "{rows:?}"
+            );
+            let cards = scene_card_rows(state, true);
+            assert!(
+                cards.iter().any(|(id, _, text)| *id == Some(scene)
+                    && text.contains(&format!("{expected} words"))),
+                "{cards:?}"
+            );
+            let mut pane = state.focused_registered_pane().unwrap().clone();
+            pane.selected = outline_rows_for_pane(state, &pane)
+                .iter()
+                .position(|row| *row == OutlineRow::Scene(scene))
+                .unwrap();
+            assert!(
+                selected_outline_detail_for_pane(state, &pane)
+                    .contains(&format!("Words: {expected} /")),
+                "{}",
+                selected_outline_detail_for_pane(state, &pane)
+            );
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let section = app.create_section("Draft section", 0).unwrap();
+        let chapter = app
+            .create_chapter(Some(section), "Draft chapter", 0)
+            .unwrap();
+        let scene = app.create_scene(chapter, "Draft scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.open_scene(scene).unwrap();
+        assert_counts(&state, scene, 0);
+        state.clipboard = "Alpha beta.\n\nGamma delta.\n".into();
+        state.paste_clipboard();
+        assert_counts(&state, scene, 4);
+        state.undo_edit();
+        assert_counts(&state, scene, 0);
+        state.redo_edit();
+        assert_counts(&state, scene, 4);
+        state.save_all_dirty_buffers().unwrap();
+        assert_counts(&state, scene, 4);
+        state.save_project().unwrap();
+        assert_counts(&state, scene, 4);
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        assert_counts(&state, scene, 4);
+        state.editor.activate("scratch-buffer:unrelated");
+        assert!(
+            state
+                .editor
+                .remove_buffer(&format!("scene:{scene}"))
+                .is_some()
+        );
+        assert_counts(&state, scene, 4);
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Alpha beta.\n\nGamma delta.\n"
+        );
+        drop(state);
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.refresh().unwrap();
+        assert_counts(&reopened, scene, 4);
     }
 
     #[test]

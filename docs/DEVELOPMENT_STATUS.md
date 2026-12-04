@@ -848,6 +848,48 @@ bounded human pass, not complete import fidelity or performance acceptance.
 The authoring corrections continue within the existing implementation;
 no architectural restart, scope reduction or issue closure follows.
 
+### Alpha 89 stale-count correction
+
+An independent failing regression reproduced stale scene/chapter counts after
+editing an initially empty manuscript. The catalogue retained its initial saved
+counts, autosave/project Save did not update that projection, and the Outline
+cache did not observe live buffer revisions. A structural refresh concealed
+the defect by rebuilding the catalogue.
+
+The correction derives displayed counts from canonical loaded buffers, caches
+per-line counts and recounts only changed line ranges. Counts follow paste,
+undo/redo and direct chapter prose; Outline cache keys include document
+revisions. Section/chapter totals roll up prose and scenes through their
+ancestors. Successful persistence updates only the changed catalogue row so
+counts remain correct after the buffer closes. Outline/detail, Cards and scene
+Search use live counts without replacing document buffers or refreshing every
+manuscript file. Existing writing-count policies are preserved.
+
+Metadata-only scene/policy application/storage reads replace file-reading
+lookups on these render/count paths. A missing-manuscript fixture verifies
+metadata/policy lookup does not read the file; ordinary text loading/saving
+continues enforcing hashes and conflicts.
+
+Focused units, strict workspace Clippy/formatting and the new two-process
+production PTY pass: copy another document, Edit > Paste into an empty scene,
+inactive Outline/Cards counts and ancestor totals, undo/redo, actual autosave,
+explicit Save, contextual return, focus and restart. Exact source/destination
+bytes and manuscript order are checked. The harness explicitly distinguishes
+initial source-editor focus from restored pane-3 focus.
+
+The clean serial gate passes **446 non-terminal workspace tests**, all
+**564 terminal units**, three author-workflow integrations and the production
+diagnostic/privacy integration. Nine preserved split/Outline/Cards/search/
+archive journeys also pass, followed by the new count journey with `--debug`.
+Strict workspace all-target Clippy and formatting pass. The original exact
+non-fiction section-label assertion was updated to include the intentional
+section word total, and strengthened to check its five-word prose roll-up;
+no assertion was relaxed. This is not a full rerun of every production PTY.
+
+Optimised retained-project measurements and human UAT remain outstanding.
+Separate effective-publication counts/profile-policy completeness remains
+existing scope; correcting displayed written counts does not certify it.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

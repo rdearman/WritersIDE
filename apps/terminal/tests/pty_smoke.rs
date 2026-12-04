@@ -3658,6 +3658,59 @@ fn removed_scenes_remain_pane_local_across_restart_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn live_manuscript_counts_follow_menu_paste_save_and_restart_through_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Live counts");
+    let mut app = WriterApp::create_project(&project, "Live counts").unwrap();
+    let section = app.create_section("Draft section", 0).unwrap();
+    let chapter = app
+        .create_chapter(Some(section), "Draft chapter", 0)
+        .unwrap();
+    let source = app.create_scene(chapter, "Source Passage", 0).unwrap();
+    let destination = app.create_scene(chapter, "Draft scene", 1).unwrap();
+    let text = "Alpha beta.\n\nGamma delta.\n";
+    let (_, hash) = app.load_scene_text(source).unwrap();
+    app.save_scene_text(source, Some(&hash), text).unwrap();
+    drop(app);
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["live-counts", "live-counts-restored"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join("home"))
+            .arg(mode)
+            .output()
+            .expect("run the live-count production journey");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in [source, destination] {
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, text);
+        assert_eq!(reopened.get_scene(scene).unwrap().actual_words, 4);
+    }
+    assert_eq!(
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .map(|record| record.scene.id)
+            .collect::<Vec<_>>(),
+        [source, destination]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_scope_and_scene_search_are_independent_through_a_real_pty_restart() {
     let _guard = lock_pty_test();
     use std::process::Command;

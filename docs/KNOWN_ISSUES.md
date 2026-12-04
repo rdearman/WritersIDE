@@ -296,6 +296,20 @@ incrementally; optional presentation enhancements do not displace reliability.
 Human target-terminal questions remain recorded rather than blocking independent
 work. #44/#76/#77/#79 remain open; #75 remains explicitly vNext.
 
+The stale-count correction is implemented and independently automated-tested,
+with human acceptance outstanding. A failing regression established the live-count defect; source
+tracing identified stale saved catalogue counts and missing live-revision
+invalidation. Per-line buffer counts, ancestor roll-up, changed-row persistence
+updates and metadata-only rendering reads now pass focused units and a
+two-process production menu-paste/autosave/Save/undo/restart journey.
+Strict workspace Clippy/formatting, all 446 non-terminal tests, all 564 terminal
+units, three author-workflow integrations, the diagnostic/privacy integration,
+nine preserved production journeys and the new normal/debug count journey
+pass. This is targeted production coverage, not a full PTY-suite rerun.
+Optimised retained-project measurements, human acceptance and separate
+effective-publication-count completeness remain outstanding.
+Frozen Alpha 89 does not contain this correction.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

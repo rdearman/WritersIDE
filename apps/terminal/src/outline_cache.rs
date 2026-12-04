@@ -46,6 +46,10 @@ thread_local! {
 fn key(state: &AppState, pane: &PaneState) -> u64 {
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     state.app.cache_revision().hash(&mut hash);
+    for (id, revision) in state.editor.manuscript_revisions() {
+        id.hash(&mut hash);
+        revision.hash(&mut hash);
+    }
     pane.collapsed_outline_nodes.hash(&mut hash);
     pane.selected_scenes.hash(&mut hash);
     pane.removed_content_units_list.hash(&mut hash);

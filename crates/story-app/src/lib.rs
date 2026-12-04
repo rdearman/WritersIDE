@@ -6696,6 +6696,12 @@ impl WriterApp {
     ) -> Result<Vec<SceneId>> {
         Ok(self.store.filter_scenes_by_custom_field(field, value)?)
     }
+    pub fn effective_scene_word_count_policy(&self, id: SceneId) -> Result<WordCountPolicy> {
+        Ok(self.store.effective_scene_word_count_policy(id)?)
+    }
+    pub fn get_scene_metadata(&self, id: SceneId) -> Result<Scene> {
+        Ok(self.store.get_scene_metadata(id)?)
+    }
     pub fn save_scene_text(
         &mut self,
         id: SceneId,

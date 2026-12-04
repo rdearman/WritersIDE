@@ -4599,18 +4599,24 @@ impl ProjectStore {
         }
         Ok(())
     }
-    pub fn get_scene(&self, id: SceneId) -> Result<SceneRecord> {
+    pub fn effective_scene_word_count_policy(&self, id: SceneId) -> Result<WordCountPolicy> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(s.word_count_policy,p.word_count_policy) FROM scene s CROSS JOIN project p WHERE s.id=?1 AND p.singleton=1",
+                [id.to_string()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(id.to_string()))?;
+        WordCountPolicy::parse(&value)
+            .ok_or_else(|| StorageError::Config(format!("invalid scene word-count policy {value}")))
+    }
+
+    fn scene_metadata(&self, id: SceneId) -> Result<(Scene, Option<NodeId>, Option<u32>, String)> {
         let row=self.conn.query_row("SELECT s.title,s.synopsis,s.status,s.target_words,s.purpose,s.goal,s.outcome,s.start_nominal,s.start_lower,s.start_upper,s.start_precision,s.end_nominal,s.end_lower,s.end_upper,s.end_precision,s.pov_character_id,s.start_location_id,s.end_location_id,s.archived,p.chapter_id,p.position,c.sha256,c.byte_length,s.language_code,s.word_count_policy FROM scene s LEFT JOIN scene_placement p ON p.scene_id=s.id JOIN scene_content c ON c.scene_id=s.id WHERE s.id=?1",[id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<u64>>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,Option<i64>>(7)?,r.get::<_,Option<i64>>(8)?,r.get::<_,Option<i64>>(9)?,r.get::<_,String>(10)?,r.get::<_,Option<i64>>(11)?,r.get::<_,Option<i64>>(12)?,r.get::<_,Option<i64>>(13)?,r.get::<_,String>(14)?,r.get::<_,Option<String>>(15)?,r.get::<_,Option<String>>(16)?,r.get::<_,Option<String>>(17)?,r.get::<_,bool>(18)?,r.get::<_,Option<String>>(19)?,r.get::<_,Option<u32>>(20)?,r.get::<_,String>(21)?,r.get::<_,u64>(22)?,r.get::<_,Option<String>>(23)?,r.get::<_,Option<String>>(24)?))).map_err(|_|StorageError::NotFound(id.to_string()))?;
         let st = read_time(row.7, row.8, row.9, &row.10)?;
         let et = read_time(row.11, row.12, row.13, &row.14)?;
-        let content = fs::read(self.safe_path(&self.content_path(id)?)?)?;
-        // Scene metadata and outline structure remain readable when an
-        // external editor changes the manuscript file. Text loading and saves
-        // still enforce the stored content hash and report the conflict; this
-        // metadata projection lets the application open the project and guide
-        // the author to a safe resolution path.
-        let text = String::from_utf8_lossy(&content);
-        let project = self.get_project()?;
         let scene_policy = row
             .24
             .as_deref()
@@ -4620,40 +4626,61 @@ impl ProjectStore {
                 })
             })
             .transpose()?;
-        let actual =
-            count_words_with_policy(&text, scene_policy.unwrap_or(project.word_count_policy));
+        let scene = Scene {
+            id,
+            title: row.0,
+            synopsis: row.1,
+            status: parse_status(&row.2),
+            target_words: row.3,
+            purpose: row.4,
+            goal: row.5,
+            outcome: row.6,
+            start_time: st,
+            end_time: et,
+            pov_character: row
+                .15
+                .and_then(|x| Uuid::parse_str(&x).ok())
+                .map(CharacterId),
+            start_location: row
+                .16
+                .and_then(|x| Uuid::parse_str(&x).ok())
+                .map(LocationId),
+            end_location: row
+                .17
+                .and_then(|x| Uuid::parse_str(&x).ok())
+                .map(LocationId),
+            language_code: row.23,
+            word_count_policy: scene_policy,
+            archived: row.18,
+        };
+        Ok((
+            scene,
+            row.19.and_then(|x| Uuid::parse_str(&x).ok()).map(NodeId),
+            row.20,
+            row.21,
+        ))
+    }
+
+    pub fn get_scene_metadata(&self, id: SceneId) -> Result<Scene> {
+        Ok(self.scene_metadata(id)?.0)
+    }
+
+    pub fn get_scene(&self, id: SceneId) -> Result<SceneRecord> {
+        let (scene, chapter_id, position, content_hash) = self.scene_metadata(id)?;
+        let content = fs::read(self.safe_path(&self.content_path(id)?)?)?;
+        // Metadata remains readable after an external edit; text loading and
+        // saving still enforce the stored hash and report conflicts.
+        let text = String::from_utf8_lossy(&content);
+        let actual_words = count_words_with_policy(
+            &text,
+            scene.effective_word_count_policy(&self.get_project()?),
+        );
         Ok(SceneRecord {
-            scene: Scene {
-                id,
-                title: row.0,
-                synopsis: row.1,
-                status: parse_status(&row.2),
-                target_words: row.3,
-                purpose: row.4,
-                goal: row.5,
-                outcome: row.6,
-                start_time: st,
-                end_time: et,
-                pov_character: row
-                    .15
-                    .and_then(|x| Uuid::parse_str(&x).ok())
-                    .map(CharacterId),
-                start_location: row
-                    .16
-                    .and_then(|x| Uuid::parse_str(&x).ok())
-                    .map(LocationId),
-                end_location: row
-                    .17
-                    .and_then(|x| Uuid::parse_str(&x).ok())
-                    .map(LocationId),
-                language_code: row.23,
-                word_count_policy: scene_policy,
-                archived: row.18,
-            },
-            chapter_id: row.19.and_then(|x| Uuid::parse_str(&x).ok()).map(NodeId),
-            position: row.20,
-            actual_words: actual,
-            content_hash: row.21,
+            scene,
+            chapter_id,
+            position,
+            actual_words,
+            content_hash,
         })
     }
     pub fn scene_interval_boundaries(
@@ -19129,6 +19156,40 @@ mod tests {
         );
         assert_eq!(reopened.load_text(scene).unwrap().0, "한국어");
     }
+    #[test]
+    fn scene_count_policy_lookup_does_not_read_manuscript_files() {
+        let directory = tempdir().unwrap();
+        let root = directory.path().join("Count policies");
+        let mut store = ProjectStore::create(&root, "Count policies").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        store
+            .set_project_word_count_policy(WordCountPolicy::UnspacedScriptGraphemes)
+            .unwrap();
+        assert_eq!(
+            store.effective_scene_word_count_policy(scene).unwrap(),
+            WordCountPolicy::UnspacedScriptGraphemes
+        );
+        let mut metadata = store.get_scene(scene).unwrap().scene;
+        metadata.word_count_policy = Some(WordCountPolicy::UnicodeWords);
+        store.update_scene(&metadata).unwrap();
+        let path = store
+            .safe_path(&store.content_path(scene).unwrap())
+            .unwrap();
+        fs::rename(&path, path.with_extension("retained")).unwrap();
+        assert_eq!(store.get_scene_metadata(scene).unwrap().title, "Scene");
+        assert_eq!(
+            store.effective_scene_word_count_policy(scene).unwrap(),
+            WordCountPolicy::UnicodeWords
+        );
+        assert!(matches!(
+            store.effective_scene_word_count_policy(SceneId(Uuid::new_v4())),
+            Err(StorageError::NotFound(_))
+        ));
+    }
+
     #[test]
     fn backup_contains_consistent_database_and_manuscript() {
         let d = tempdir().unwrap();

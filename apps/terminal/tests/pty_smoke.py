@@ -276,6 +276,7 @@ def main():
         ["outline-scope-panes"],
         ["outline-scope-panes-restored"],
     )
+    live_counts = modes in (["live-counts"], ["live-counts-restored"])
     outline_view = modes == ["outline-view"]
     switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
@@ -362,6 +363,7 @@ def main():
         or cached_pane_focus
         or removed_outline_panes
         or outline_scope_panes
+        or live_counts
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -5834,6 +5836,111 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after insertion")
             print("PTY editing workflow passed: Insert Date/Time and Insert File work through the menus.")
+            return
+
+        if live_counts:
+            restored_counts = modes == ["live-counts-restored"]
+            wait_for_authoring_pane(
+                3 if restored_counts else 1,
+                ("Draft scene",) if restored_counts else ("Source Passage",),
+            )
+            set_size(master, 60, 180)
+            screen_rows, screen_columns = 60, 180
+            read_for(0.3)
+
+            def assert_live_counts(words):
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline:
+                    outline = current_pane_text(1) or ""
+                    cards = current_pane_text(2) or ""
+                    if (
+                        re.search(rf"Draft scene[^\n]*\b{words} words\b", outline)
+                        and re.search(rf"Draft chapter[^\n]*\b{words + 4} words\b", outline)
+                        and re.search(rf"Draft section[^\n]*\b{words + 4} words\b", outline)
+                        and re.search(rf"Draft scene.*?\b{words} words\b", cards, re.S)
+                    ):
+                        return
+                    read_for(0.1)
+                raise AssertionError(
+                    f"live counts did not update to {words}: outline={outline!r}; cards={cards!r}"
+                )
+
+            if modes == ["live-counts"]:
+                show_outline_tree_presentation()
+                if not move_outline_selection_until(
+                    lambda row: "Source Passage" in row, "down"
+                ):
+                    raise AssertionError("count regression source could not be selected")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(1, ("Alpha beta.",), timeout=3.0):
+                    raise AssertionError("count regression source did not open")
+                os.write(master, b"\x01\x03")
+                if not wait_for_screen_fragments(
+                    (b"Selection copied to the local clipboard",), timeout=3.0
+                ):
+                    raise AssertionError("source prose was not copied")
+                show_outline_tree_presentation()
+                os.write(master, b"\x1cV\x1c2")
+                if not wait_for_focused_pane(2, timeout=3.0):
+                    raise AssertionError("count regression Cards pane did not receive focus")
+                choose_pane_view(2, "Scene Cards")
+                os.write(master, b"\x1cH\x1c3")
+                if not wait_for_focused_pane(3, timeout=3.0):
+                    raise AssertionError("count regression manuscript pane did not receive focus")
+                choose_pane_view(3, "Outline")
+                if not move_outline_selection_until_in_pane(
+                    3, lambda row: "Draft scene" in row, "down", attempts=10
+                ):
+                    raise AssertionError("empty destination scene could not be selected")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(3, ("Draft scene",), timeout=3.0):
+                    raise AssertionError("empty destination scene did not open")
+                assert_live_counts(0)
+                open_global_menu_category("Edit")
+                select_visible_menu_item("Paste")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(3, ("Alpha beta.",), timeout=3.0):
+                    raise AssertionError("Edit > Paste did not populate the destination")
+                assert_live_counts(4)
+                os.write(master, b"\x1a")
+                assert_live_counts(0)
+                os.write(master, b"\x19")
+                assert_live_counts(4)
+                expected = "Alpha beta.\n\nGamma delta.\n"
+                deadline = time.monotonic() + 8.0
+                while time.monotonic() < deadline:
+                    saved = [
+                        path for path in pathlib.Path(project).joinpath("manuscript").rglob("*.md")
+                        if path.read_text(encoding="utf-8") == expected
+                    ]
+                    if len(saved) == 2:
+                        break
+                    read_for(0.1)
+                else:
+                    raise AssertionError("autosave did not persist both exact manuscript texts")
+                assert_live_counts(4)
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
+                    raise AssertionError("explicit Save did not complete")
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(3, ("Outline", "Draft scene"), timeout=3.0):
+                    raise AssertionError("contextual return did not restore the destination Outline")
+            assert_live_counts(4)
+            for number in [1, 2, 3]:
+                os.write(master, b"\x1c" + str(number).encode("ascii"))
+                if not wait_for_focused_pane(number, timeout=3.0):
+                    raise AssertionError(f"count regression pane {number} lost focus")
+                assert_live_counts(4)
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("live-count regression did not exit cleanly")
+            print("PTY live-count workflow passed: menu paste, undo/redo, peer ancestors, autosave, Save and restart.")
             return
 
         if outline_scope_panes:
