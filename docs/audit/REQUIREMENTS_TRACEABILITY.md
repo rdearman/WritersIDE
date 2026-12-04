@@ -297,6 +297,10 @@ defaults, while ordinary selection and find/replace remain mandatory. The
 approved contextual Table menu, case prefix, bookmarks, pane controls, outline,
 dialogue and reference bindings are recorded in the menu and keymap review
 documents; registry/schema/dispatcher gaps and human acceptance remain open.
+Uppercase, lowercase and title case now transform the selection or the word
+at the caret and advance to the next word, with undo; title case lowercases
+the rest of each Unicode word. Document-language-aware casing, semantic editing,
+sentence/invert case and the approved Alt+C prefix remain incomplete.
 
 | Requirement / source | Status and production access | Existing evidence and automated tests | Human acceptance / remaining work |
 |---|---|---|---|

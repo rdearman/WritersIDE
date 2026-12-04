@@ -450,7 +450,8 @@ fn reference(config: &KeymapFile) -> String {
          | Table menu and cells | Alt+A and the approved contextual Table rows/grid controls \
          require a table context, registered commands and dispatcher support. No fictitious IDs are emitted. |\n\
          | Case conversion | Alt+C then U/L/T/S/I is approved. U/L/T use candidate existing IDs; \
-         their paragraph fallback is wrong and must change to word-at-caret/advance. Sentence \
+         they support selection or word-at-caret/advance, but document-language and semantic \
+         editing handling remain incomplete. Sentence \
          and invert lack IDs; all require correct Unicode, language and undo semantics. |\n\
          | Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered \
          commands and a menu-prefix bridge; existing passage bookmarks are not equivalent. |\n\
@@ -663,7 +664,7 @@ fn registry_disposition_inventory(config: &KeymapFile) -> String {
                     "edit.uppercase" | "edit.lowercase" | "edit.title-case"
                 )
             }) {
-                "Current paragraph fallback differs from approved word/advance behavior"
+                "Document-language and semantic editing support remain incomplete"
             } else if has_menu {
                 "Menu bridge and equivalent dialogue/effects require verification"
             } else if commands.iter().any(|command| command.takes_arguments) {

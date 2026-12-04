@@ -15,7 +15,8 @@
 # Approved but not natively expressible/registered (see the generated reference):
 # Alt+A opens the contextual Table menu; its fourteen rows require table commands.
 # Alt+C then U/L/T/S/I converts case; S/I have no registered commands. Existing
-# U/L/T act on the current paragraph without a selection, not the approved word.
+# U/L/T support selection or word-at-caret and advance, but document-language
+# handling and complete semantic editing still need implementation and testing.
 # Alt+N then 0-9 jumps to numbered bookmarks; Alt+N,K opens their dialogue.
 # Ctrl+\ then 1-4, Tab/Shift+Tab, H/V, X/M/P/S/G/R/L/?/Esc controls panes.
 # Outline/Cards also use Insert, Enter, Delete, Space, Ctrl+Space, Ctrl+A,

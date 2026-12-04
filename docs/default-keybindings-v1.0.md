@@ -281,7 +281,7 @@ Further baseline conflicts/constraints: F3 names both Cards and Find Next in the
 | Requirement | Proposal / reason not assigned in TOML |
 |---|---|
 | Table menu and cells | Alt+A and the approved contextual Table rows/grid controls require a table context, registered commands and dispatcher support. No fictitious IDs are emitted. |
-| Case conversion | Alt+C then U/L/T/S/I is approved. U/L/T use candidate existing IDs; their paragraph fallback is wrong and must change to word-at-caret/advance. Sentence and invert lack IDs; all require correct Unicode, language and undo semantics. |
+| Case conversion | Alt+C then U/L/T/S/I is approved. U/L/T use candidate existing IDs; they support selection or word-at-caret/advance, but document-language and semantic editing handling remain incomplete. Sentence and invert lack IDs; all require correct Unicode, language and undo semantics. |
 | Numbered bookmarks | Alt+N then 0–9 and the Bookmarks dialogue need registered commands and a menu-prefix bridge; existing passage bookmarks are not equivalent. |
 | Outline and Cards | Ctrl+G/group, Ctrl+Shift+G/ungroup, Ctrl+D/duplicate, branch expansion, bare navigation/selection and fine-grained context require additional IDs, reserved-key and dispatcher changes. |
 | Underline | Ctrl+U approved; no registered underline command, so no fictitious ID is emitted. |

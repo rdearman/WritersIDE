@@ -172,8 +172,9 @@ Alt+C prefix followed by U/L/T/S/I invokes the corresponding operation.
 Selection is transformed; otherwise transform the word at the caret and
 advance. Title/capitalise lowercases the other letters; use Unicode and document
 language, and make the operation a single undo step. Current uppercase,
-lowercase and title-case handlers use a current paragraph when no selection,
-so they require correction before these bindings are usable. Dedicated
+lowercase and title-case handlers support selection or word-at-caret and
+advance; document-language handling and semantic editing remain incomplete.
+Dedicated
 Delete and granular Select rows are not visible; retain their commands and
 standard selection/deletion/navigation. Keep Together belongs in Format and
 comments in Review.

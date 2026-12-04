@@ -33747,16 +33747,39 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return;
         };
-        let (start, end) = self.editor_operation_range(true);
+        let selection = self.selection_bounds();
+        let (start, end) = if selection.is_some() {
+            self.editor_operation_range(false)
+        } else if let Some(range) = self.word_range_at_cursor() {
+            (range.start, range.end)
+        } else {
+            self.message = "Place the cursor on a word or select text to change case".into();
+            return;
+        };
         let Some(selected) = source.get(start..end) else {
             self.message = "The current text could not be changed safely".into();
             return;
+        };
+        if self
+            .narrowed_passage
+            .is_some_and(|(low, high)| start < low || end > high)
+        {
+            self.message = "The selected text extends outside the narrowed passage".into();
+            return;
+        }
+        let next_word = if selection.is_none() {
+            source[end..]
+                .split_word_bound_indices()
+                .find(|(_, word)| word.chars().any(char::is_alphanumeric))
+                .map(|(offset, _)| end + offset)
+        } else {
+            None
         };
         let transformed = match mode {
             "upper" => selected.to_uppercase(),
             "lower" => selected.to_lowercase(),
             "title" => selected
-                .split_inclusive(char::is_whitespace)
+                .split_word_bounds()
                 .map(|segment| {
                     let Some((offset, first)) =
                         segment.char_indices().find(|(_, ch)| ch.is_alphabetic())
@@ -33766,11 +33789,7 @@ impl AppState {
                     let mut result = String::with_capacity(segment.len());
                     result.push_str(&segment[..offset]);
                     result.extend(first.to_uppercase());
-                    result.extend(
-                        segment[offset + first.len_utf8()..]
-                            .chars()
-                            .flat_map(char::to_lowercase),
-                    );
+                    result.push_str(&segment[offset + first.len_utf8()..].to_lowercase());
                     result
                 })
                 .collect(),
@@ -33781,7 +33800,25 @@ impl AppState {
             "lower" => "Text changed to lowercase",
             _ => "Text changed to title case",
         };
+        let mut expected = source.clone();
+        expected.replace_range(start..end, &transformed);
         self.replace_editor_range(start, end, &transformed, label);
+        if selection.is_none()
+            && self.focused_registered_buffer_text().as_deref() == Some(expected.as_str())
+        {
+            let next_byte = next_word
+                .map(|next| start + transformed.len() + (next - end))
+                .unwrap_or(start + transformed.len());
+            let next_byte = if let Some((_, high)) = self.narrowed_passage {
+                next_byte.min(high)
+            } else {
+                next_byte
+            };
+            if let Some(position) = editor_position_from_byte(&expected, next_byte) {
+                self.cursor = position;
+                self.ensure_editor_cursor_visible();
+            }
+        }
     }
     fn update_narrowed_passage_with_text(&mut self, old_text: &str, new_text: &str) {
         let Some((start, end)) = self.narrowed_passage else {
@@ -82876,9 +82913,10 @@ mod tests {
         state.editor_selection = None;
         state.cursor = (0, 0);
         run_menu(&mut state, FORMAT_MENU_INDEX, "edit.title-case");
-        assert_eq!(state.editor[0], "The First Line Wraps");
+        assert_eq!(state.editor[0], "The FIRST line wraps");
+        assert_eq!(state.cursor, (0, 4));
         run_menu(&mut state, FORMAT_MENU_INDEX, "edit.lowercase");
-        assert_eq!(state.editor[0], "the first line wraps");
+        assert_eq!(state.editor[0], "The first line wraps");
 
         let long_line = format!("{} second line", "word ".repeat(18).trim_end());
         state.editor.replace_active(vec![long_line.clone()]);
@@ -82889,6 +82927,59 @@ mod tests {
         assert_eq!(state.editor.join(" ").split_whitespace().count(), 20);
         run_menu(&mut state, 1, "edit.undo");
         assert_eq!(state.editor.join("\n"), long_line);
+    }
+
+    #[test]
+    fn case_conversion_changes_current_word_and_advances_without_losing_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&hash), "élan ßETa! next")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 1);
+
+        state.transform_text_case("upper");
+        assert_eq!(state.editor.join("\n"), "ÉLAN ßETa! next");
+        assert_eq!(state.cursor, (0, 5));
+
+        state.transform_text_case("title");
+        assert_eq!(state.editor.join("\n"), "ÉLAN SSeta! next");
+        assert_eq!(state.cursor, (0, 12));
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), "ÉLAN ßETa! next");
+
+        state.cursor = (0, 0);
+        state.transform_text_case("upper");
+        assert_eq!(state.cursor, (0, 5));
+        assert!(state.message.contains("no changes needed"));
+
+        state.cursor = (0, 4);
+        state.transform_text_case("lower");
+        assert_eq!(state.editor.join("\n"), "ÉLAN ßETa! next");
+        assert_eq!(state.cursor, (0, 4));
+        assert!(state.message.contains("cursor on a word"));
+
+        state.cursor = (0, 5);
+        state.narrowed_passage = Some((0, "ÉLAN".len()));
+        state.transform_text_case("title");
+        assert_eq!(state.editor.join("\n"), "ÉLAN ßETa! next");
+        assert_eq!(state.cursor, (0, 5));
+        assert!(state.message.contains("outside the narrowed passage"));
+
+        state.narrowed_passage = None;
+        state
+            .editor
+            .replace_active(vec!["THis HAppens-with WORDS".into()]);
+        state.editor_selection = Some((0, 0));
+        state.cursor = (0, 23);
+        state.transform_text_case("title");
+        assert_eq!(state.editor.join("\n"), "This Happens-With Words");
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), "THis HAppens-with WORDS");
     }
 
     #[test]

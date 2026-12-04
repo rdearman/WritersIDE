@@ -108,7 +108,7 @@ These entries describe observed handlers, not a full production acceptance.
 | Register | Copy current line without selection | Editor | No verified distinct default | None | Ctrl+Shift+C is frequently intercepted or aliases Ctrl+C | Distinct action and fallback required |
 | `edit.delete-sentence` | Delete sentence | Editor | No registered default | None | No arbitrary assignment | Registered; actual result and custom dispatch unverified |
 | `edit.delete-paragraph` | Delete paragraph | Editor | No registered default | None | Preserve undo and paragraph boundaries | Registered; effect/route needs verification |
-| `edit.uppercase`, `edit.lowercase`, `edit.title-case`; register sentence/invert | Case conversion | Editor | No registered defaults | Alt+C then U/L/T/S/I; approved | Requires prefix dispatch; current handlers use a paragraph when selection is absent, not the approved current-word-and-advance behavior | First three IDs are candidates, not equivalent implementations; sentence/invert and complete Unicode-aware behavior remain open |
+| `edit.uppercase`, `edit.lowercase`, `edit.title-case`; register sentence/invert | Case conversion | Editor | No registered defaults | Alt+C then U/L/T/S/I; approved | Requires prefix dispatch; document-language and semantic editing support remain incomplete | First three IDs support selection or word-at-caret and advance; sentence/invert and complete language-aware behavior remain open |
 | `edit.copy-selection`, `edit.cut-selection`, `edit.paste-clipboard` | Copy/cut/paste selected content | Editor and applicable read-only views | Ctrl+C/X/V where delivered | Preserve; approved | Terminal interception, Ctrl+V absent in Alpha 89 log; preserve internal clipboard | Registered/handlers exist; semantic clipboard and full UAT remain open |
 | Register | Underline, alignment, hyperlink and page break | Manuscript editor | No equivalent registered IDs verified | Ctrl+U, Ctrl+L/E/R/J, Ctrl+K, Ctrl+Enter; approved #81 targets | Ctrl+I=Tab, Ctrl+J=LF, Ctrl+Enter may equal Enter; require usable menu alternatives | Commands, insertion formatting state and contextual dispatch incomplete |
 
@@ -447,10 +447,10 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 | `edit.italic-selection` | Italic Selection | Format | None declared; implicit handlers unreviewed | Ctrl+I (editor); Alt+O, i (menu) | Direct default candidate | Menu bridge and equivalent dialogue/effects require verification |
 | `menu.format` | Open Format Menu | Format | None declared; implicit handlers unreviewed | Alt+O (global) | Internal menu/search infrastructure or alias | Infrastructure; not counted as coverage for other actions |
 | `edit.reflow-paragraph` | Reflow Paragraph | Format | None declared; implicit handlers unreviewed | Alt+O, r (menu) | Menu mnemonic candidate | Menu bridge and equivalent dialogue/effects require verification |
-| `edit.title-case` | Title Case | Format | None declared; implicit handlers unreviewed | Alt+C, t (editor) | Direct default candidate | Current paragraph fallback differs from approved word/advance behavior |
-| `edit.uppercase` | UPPERCASE | Format | None declared; implicit handlers unreviewed | Alt+C, u (editor) | Direct default candidate | Current paragraph fallback differs from approved word/advance behavior |
+| `edit.title-case` | Title Case | Format | None declared; implicit handlers unreviewed | Alt+C, t (editor) | Direct default candidate | Document-language and semantic editing support remain incomplete |
+| `edit.uppercase` | UPPERCASE | Format | None declared; implicit handlers unreviewed | Alt+C, u (editor) | Direct default candidate | Document-language and semantic editing support remain incomplete |
 | `edit.unindent` | Unindent Paragraph | Format | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
-| `edit.lowercase` | lowercase | Format | None declared; implicit handlers unreviewed | Alt+C, l (editor) | Direct default candidate | Current paragraph fallback differs from approved word/advance behavior |
+| `edit.lowercase` | lowercase | Format | None declared; implicit handlers unreviewed | Alt+C, l (editor) | Direct default candidate | Document-language and semantic editing support remain incomplete |
 
 ### Help
 
