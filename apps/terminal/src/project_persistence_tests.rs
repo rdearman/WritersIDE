@@ -1410,6 +1410,33 @@ fn session_conflict_blocks_project_discard_before_working_state_changes() {
 }
 
 #[test]
+fn quit_checkpoint_failure_keeps_project_open_without_discard_marker() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("project");
+    let app = WriterApp::create_project(&project, "Project").unwrap();
+    write_staged_project_marker(&project).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.temporary_project = true;
+    state.app.create_character("Working character").unwrap();
+    state.request_quit();
+    assert!(key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+    let original = fs::read(state.session_path()).unwrap();
+    let mut session: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    session["selected"] = serde_json::json!(42);
+    let external = serde_json::to_vec(&session).unwrap();
+    fs::write(state.session_path(), &external).unwrap();
+
+    let error = prepare_to_quit(&mut state, true).unwrap_err().to_string();
+    assert!(error.contains("changed outside WIDE"), "{error}");
+    assert_eq!(fs::read(state.session_path()).unwrap(), external);
+    assert!(project.exists());
+    assert!(!project.join(".writers-ide/discard-on-exit").exists());
+    fs::write(state.session_path(), original).unwrap();
+    prepare_to_quit(&mut state, true).unwrap();
+    assert!(project.join(".writers-ide/discard-on-exit").is_file());
+}
+
+#[test]
 fn discard_does_not_depend_on_an_absent_scratch_directory() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

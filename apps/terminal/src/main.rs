@@ -8338,10 +8338,21 @@ fn mark_staged_project_for_discard(path: &Path) -> Result<(), Box<dyn std::error
     if let Some(parent) = marker.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut file = fs::File::create(marker)?;
     use std::io::Write;
-    file.write_all(b"discard requested by author\n")?;
-    file.sync_all()?;
+    let parent = marker.parent().ok_or("discard marker has no parent")?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(b"discard requested by author\n")?;
+    temporary.as_file().sync_all()?;
+    temporary.persist_noclobber(&marker)?;
+    if let Err(error) = fs::File::open(parent).and_then(|directory| directory.sync_all()) {
+        if let Err(cleanup) = fs::remove_file(&marker) {
+            return Err(format!(
+                "Could not sync or remove the temporary-project discard marker; preserve the project before restarting: {error}; cleanup failed: {cleanup}"
+            )
+            .into());
+        }
+        return Err(error.into());
+    }
     Ok(())
 }
 
@@ -37114,6 +37125,24 @@ fn clear_terminal_for_redraw(
     terminal.resize(Rect::new(0, 0, size.width, size.height))
 }
 
+fn prepare_to_quit(
+    state: &mut AppState,
+    discard_temporary: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if state.active_challenge.is_some() {
+        state.finish_active_challenge("quit")?;
+    }
+    diagnostics::observe("shutdown-session-checkpoint", || state.save_session())?;
+    if discard_temporary {
+        let project = state.app.project_root();
+        if let Some(recent_path) = state.recent_projects_path.as_deref() {
+            forget_recent_project(recent_path, project)?;
+        }
+        mark_staged_project_for_discard(project)?;
+    }
+    Ok(())
+}
+
 fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
@@ -37190,6 +37219,9 @@ fn run(
             match terminal_event {
                 Event::Key(k) => {
                     diagnostics::key(s, k);
+                    let discard_temporary = matches!(s.mode, Some('q' | 'c'))
+                        && matches!(k.code, KeyCode::Char('d' | 'D'))
+                        && is_staged_project(s.app.project_root());
                     let previous_render_context = render_context_key(s);
                     let input_started = render_trace_path.as_ref().map(|_| Instant::now());
                     let should_quit = handle_interactive_key(s, k);
@@ -37235,6 +37267,22 @@ fn run(
                         *session_save_max_deadline.get_or_insert(now + Duration::from_secs(2));
                     session_save_deadline = Some((now + Duration::from_millis(500)).min(maximum));
                     if should_quit {
+                        let session_exit_started =
+                            render_trace_path.as_ref().map(|_| Instant::now());
+                        if let Err(error) = prepare_to_quit(s, discard_temporary) {
+                            s.message = format!(
+                                "Could not quit; the project and buffers remain open. Changes may already have been saved or discarded: {error}"
+                            );
+                            s.quit_requested = false;
+                            needs_redraw = true;
+                            continue;
+                        }
+                        if let Some(started) = session_exit_started {
+                            persistence_samples.push(serde_json::json!({
+                                "operation": "exit_session",
+                                "duration_us": started.elapsed().as_micros(),
+                            }));
+                        }
                         break;
                     }
                 }
@@ -37386,17 +37434,6 @@ fn run(
         }
     }
     diagnostics::lifecycle("shutdown_initiated", "ok");
-    if s.active_challenge.is_some() {
-        s.finish_active_challenge("quit")?;
-    }
-    let session_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
-    diagnostics::observe("shutdown-session-checkpoint", || s.save_session())?;
-    if let Some(started) = session_exit_started {
-        persistence_samples.push(serde_json::json!({
-            "operation": "exit_session",
-            "duration_us": started.elapsed().as_micros(),
-        }));
-    }
     let snapshot_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
     diagnostics::observe("shutdown-git-snapshot", || {
         s.app.git_auto_snapshot_on_exit()
@@ -51197,21 +51234,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     if let Err(error) = s.discard_project_changes() {
                         s.message = format!(
                             "Discard stopped; the project remains open. Resolve the reported conflict or recovery error before retrying: {error}"
-                        );
-                        return Ok(false);
-                    }
-                    if let Err(error) = mark_staged_project_for_discard(s.app.project_root()) {
-                        s.message = format!(
-                            "Temporary project was not discarded; it remains available for recovery: {error}"
-                        );
-                        return Ok(false);
-                    }
-                    if is_staged_project(s.app.project_root())
-                        && let Some(recent_path) = s.recent_projects_path.as_deref()
-                        && let Err(error) = forget_recent_project(recent_path, s.app.project_root())
-                    {
-                        s.message = format!(
-                            "The project is marked for discard, but its Recent Projects entry could not be removed: {error}"
                         );
                         return Ok(false);
                     }

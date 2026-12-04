@@ -2,7 +2,30 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `724b983`.
+WIDE is **not Beta 1**. The latest verified commit before this milestone is
+`f8cc177`; use `git log -1` for the current committed revision. The active
+priority is project persistence and recovery (#38/#63/#69/#70/#79).
+
+Quit now checkpoints the session before leaving the event loop. If that
+checkpoint fails, the application stays open and warns that Save or Discard
+may already have changed working state. Temporary-project Discard publishes a
+staged, synced deletion marker only after the checkpoint succeeds. If removal
+from Recent Projects succeeds but marker publication fails, the project remains
+on disk but may no longer be listed. A directory-sync and marker-cleanup
+failure requires preserving the project before restart. The marker does not
+make multi-document persistence atomic.
+
+This milestone passed 33 project-persistence units, 17 quit-filtered units,
+strict terminal all-target Clippy and the production PTY project Save/Discard
+and no-function-key authoring journeys. A full exact-revision regression is
+still required; the last full successful revision remains `59d47b3`. The
+working tree also contains an unrelated historical status edit and untracked
+UAT and Python cache directories, which must not be committed or removed.
+Next: commit and push this milestone, run the complete regression in an
+isolated worktree, and package only a passing exact revision. Continue with
+atomic/recoverable multi-document saves and independent pane state; human UAT
+and the unresolved Alpha 82 pane-focus report remain open (#76/#77/#79).
+
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test

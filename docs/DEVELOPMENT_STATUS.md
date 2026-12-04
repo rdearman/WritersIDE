@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+Quit now checkpoints the session before exiting; failure keeps the application
+open. For a temporary-project Discard, the deletion marker is staged and
+synced only after that checkpoint succeeds (#70). The project may already have
+been restored before a final checkpoint fails; feedback says so.
+
 Discard now checkpoints session state before and after restoring the project,
 rather than deleting it. A session conflict stops Discard before project
 changes; temporary-project Discard blocks unsaved scratch until it is saved
