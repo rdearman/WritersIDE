@@ -218,7 +218,7 @@ close them on automated evidence.
 ## Verification and worktree
 
 This checkpoint passed 6 temporary-pane tests, the relative compile-path test,
-strict terminal and story-app all-target Clippy, formatting and diff checks.
+workspace all-target Clippy with warnings denied, formatting and diff checks.
 The preceding storage checkpoint passed all 6 project-save tests, including modified and
 missing reference sources after reopening, storage all-target Clippy with
 warnings denied, formatting and diff checks.
