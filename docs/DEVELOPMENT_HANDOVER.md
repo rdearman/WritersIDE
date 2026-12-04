@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `04e9c09`.
+WIDE is **not Beta 1**. The previously pushed baseline is `c287fed`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -26,7 +26,8 @@ it, preserving malformed or foreign recovery files and reporting failures even
 from focus-mode and split-ratio controls. After observing a session, a SHA-256
 revision check also blocks overwriting its external modification or deletion.
 Changes before observation and the check/write race are not protected; hashing
-and parsing large changed checkpoints may add latency.
+large checkpoints may add latency. An unchanged, already validated previous
+session is not reparsed on each checkpoint.
 For a foreign or malformed session, preserve and move the reported `.writers-ide/session.json`
 file before reopening; it may contain recoverable scratch text. Older sessions
 without an identity remain compatible but their provenance cannot be verified.
@@ -316,7 +317,9 @@ stopped at 633 terminal unit passes, one failure and four ignored, before
 PTY tests: the discard warning no longer contained the tested "last explicit
 Save" wording. That wording has been restored; 15 quit-filtered units and the
 48-column asset-warning regression pass. Rerun the complete suite on the next
-exact committed revision. Human acceptance remains outstanding.
+exact committed revision. An isolated full run of `c287fed` is underway;
+inspect this session's `files/workspace-full-c287fed.log` before packaging.
+Human acceptance remains outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
 8 project-save tests (including one PTY workflow), 4 close-project tests,
@@ -344,7 +347,8 @@ The checkpoint precondition increment passed 23 session-filtered terminal
 units and strict terminal all-target Clippy.
 The session revision increment passed 24 session-filtered terminal units and
 strict terminal all-target Clippy, followed by 30 project-persistence and 18
-tutorial-filtered terminal units.
+tutorial-filtered terminal units. Its validation optimization passed the 24
+session-filtered units and strict terminal all-target Clippy.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.

@@ -11,7 +11,8 @@ Session checkpoints validate the existing session before replacing it and
 preserve malformed or foreign files; focus-mode and split-ratio checkpoint
 failures are reported. A session revision check also detects external
 modification or deletion after observation; pre-observation changes and races
-remain unprotected (#79/#70).
+remain unprotected. An already validated unchanged previous session is not
+reparsed at every checkpoint (#79/#70).
 
 Session restoration rejects recovered buffers with an empty line array before
 changing the workspace or overwriting recovery data; editor clamping requires

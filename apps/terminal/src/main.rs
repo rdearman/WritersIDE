@@ -10711,7 +10711,9 @@ impl AppState {
                 self.session_revision = Some(observed);
                 return Ok(());
             }
-            parse_session_snapshot(&path, self.app.get_project()?.id, previous)?;
+            if self.session_revision.is_none() {
+                parse_session_snapshot(&path, self.app.get_project()?.id, previous)?;
+            }
         }
         let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         {
