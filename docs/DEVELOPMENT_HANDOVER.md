@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `98d5f75`;
-this checkpoint hardens scoped replacement line endings and recovery.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `385f995`;
+this checkpoint hardens legacy single-scene replacement.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -107,6 +107,9 @@ buffer it creates a labelled snapshot of the unsaved text. Tests cover CRLF
 apply/undo and simulated interrupted recovery; actual crash and injected
 multi-write failure testing remain outstanding. Snapshot recovery may require
 an author to select the labelled revision explicitly.
+Legacy single-scene replacement also honours configured line endings, snapshots
+dirty source text, and refreshes hidden loaded buffers. It refuses replacement
+from an assembly draft instead of writing draft text directly to a scene.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -189,7 +192,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 25 replacement-filtered tests and strict terminal
+This checkpoint passed 26 replacement-filtered tests and strict terminal
+Clippy, formatting and diff checks. The preceding checkpoint passed 25
+replacement-filtered tests and strict terminal
 Clippy, formatting and diff checks. The preceding checkpoint passed 2
 scoped-replace and 2 replacement-recovery tests,
 strict terminal Clippy, formatting and diff checks. The preceding checkpoint

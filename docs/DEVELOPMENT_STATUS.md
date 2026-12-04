@@ -65,6 +65,8 @@ Scoped replacement undo refreshes all affected loaded scene buffers.
 Replacement separates disk rollback from editor snapshots, honours configured
 line endings for loaded scenes and snapshots dirty source text before writing;
 real crash and injected multi-write failure validation remain outstanding.
+Legacy single-scene replacement also preserves configured line endings,
+snapshots dirty text and refreshes hidden buffers; assembly drafts are refused.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

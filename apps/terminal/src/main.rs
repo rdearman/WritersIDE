@@ -33259,6 +33259,11 @@ impl AppState {
             let mode = parse_find_mode(parts.next().ok_or("missing replace mode")?)?;
             let scope = parts.next().ok_or("missing replace scope")?;
             let pattern = parts.next().ok_or("missing replace pattern")?;
+            if scope == "open" && self.focused_assembly_draft_id().is_some() {
+                return Err(
+                    "save and close the assembly buffer before replacing scene text".into(),
+                );
+            }
             let scenes = self.scenes_for_scope(scope)?;
             if scenes.len() > 1 {
                 return Err(
@@ -33273,16 +33278,32 @@ impl AppState {
                 let (updated, count) =
                     story_core::replace_matches(&text, pattern, replacement, mode)?;
                 if count != 0 {
+                    let buffer_key = format!("scene:{}", record.scene.id);
+                    let buffer = self.editor.get_buffer(&buffer_key);
+                    let disk_text = if buffer.is_some() {
+                        manuscript_storage_text(&updated, &self.editor_preferences.line_ending)
+                    } else {
+                        updated
+                    };
+                    if buffer.is_some_and(|buffer| buffer.dirty) {
+                        let before =
+                            manuscript_storage_text(&text, &self.editor_preferences.line_ending);
+                        self.app.create_snapshot_from_text(
+                            record.scene.id,
+                            "Before replacement (unsaved text)",
+                            &before,
+                            &hash,
+                        )?;
+                    }
                     let saved_hash =
                         self.app
-                            .save_scene_text(record.scene.id, Some(&hash), &updated)?;
+                            .save_scene_text(record.scene.id, Some(&hash), &disk_text)?;
                     changed += 1;
                     replacements += count;
-                    if self.focused_scene_id() == Some(record.scene.id) {
-                        let buffer_key = format!("scene:{}", record.scene.id);
+                    if self.editor.get_buffer(&buffer_key).is_some() {
                         self.editor.seed_loaded_buffer(
                             buffer_key.clone(),
-                            manuscript_editor_lines(&updated),
+                            manuscript_editor_lines(&disk_text),
                         );
                         self.editor.mark_saved(&buffer_key, saved_hash);
                     }
@@ -65231,15 +65252,19 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Cats", 0).unwrap();
         let (saved, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "A CAT catfish waits.")
+        app.save_scene_text(scene, Some(&hash), "A CAT catfish waits.\r\nBefore.")
             .unwrap();
         let saved_hash = app.load_scene_text(scene).unwrap().1;
         let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.line_ending = "crlf".into();
         state.set_focused_scene_identity(scene);
         let scene_buffer = format!("scene:{scene}");
         state.editor.seed_loaded_buffer(
             scene_buffer.clone(),
-            vec!["A cat waits, and the new sentence remains.".into()],
+            vec![
+                "A cat waits, and the new sentence remains.".into(),
+                "After.".into(),
+            ],
         );
         {
             let buffer = state.editor.get_buffer_mut(&scene_buffer).unwrap();
@@ -65256,11 +65281,22 @@ mod tests {
         assert!(state.message.contains("1 occurrence(s)"));
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
-            "A fox waits, and the new sentence remains."
+            "A fox waits, and the new sentence remains.\r\nAfter."
         );
         assert_eq!(
             state.editor.get_buffer(&scene_buffer).unwrap().join("\n"),
-            "A fox waits, and the new sentence remains."
+            "A fox waits, and the new sentence remains.\nAfter."
+        );
+        let snapshot = state
+            .app
+            .list_snapshots(scene)
+            .unwrap()
+            .into_iter()
+            .find(|snapshot| snapshot.label == "Before replacement (unsaved text)")
+            .unwrap();
+        assert_eq!(
+            state.app.load_snapshot(snapshot.id).unwrap().1,
+            "A cat waits, and the new sentence remains.\r\nAfter."
         );
         assert!(!state.editor.get_buffer(&scene_buffer).unwrap().dirty);
         assert_eq!(state.editor.join("\n"), "unrelated");
@@ -65268,6 +65304,33 @@ mod tests {
             saved,
             state.editor.get_buffer(&scene_buffer).unwrap().join("\n")
         );
+    }
+
+    #[test]
+    fn legacy_replace_refreshes_a_hidden_loaded_scene() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Replace"), "Replace").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&hash), "line\r\ncat")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.line_ending = "crlf".into();
+        state.open_scene(first).unwrap();
+        state.open_scene(second).unwrap();
+        state
+            .execute_legacy_palette_command(&format!("replace normal {first} cat => fox"))
+            .unwrap();
+        let buffer = state.editor.get_buffer(&format!("scene:{first}")).unwrap();
+        assert_eq!(buffer.join("\n"), "line\nfox");
+        assert_eq!(
+            buffer.saved_hash,
+            state.app.load_scene_text(first).unwrap().1
+        );
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "line\r\nfox");
+        assert_eq!(state.focused_scene_id(), Some(second));
     }
 
     #[test]
