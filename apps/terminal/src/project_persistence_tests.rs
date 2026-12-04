@@ -201,6 +201,36 @@ fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
 }
 
 #[test]
+fn external_database_commit_blocks_project_save_before_dirty_buffers_are_flushed() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved work").unwrap();
+    let mut external = WriterApp::open_project(&root).unwrap();
+    external.create_character("External character").unwrap();
+    drop(external);
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(state.message.contains("another connection"));
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+    assert_eq!(state.app.list_characters().unwrap().len(), 1);
+    assert_eq!(
+        fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+        baseline
+    );
+    let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+    assert!(buffer.dirty);
+    assert_eq!(buffer.join("\n"), "Unsaved work");
+}
+
+#[test]
 fn damaged_save_manifest_cannot_leave_project_visibly_saved_or_quit_without_prompt() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

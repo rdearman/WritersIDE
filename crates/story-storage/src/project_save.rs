@@ -52,6 +52,7 @@ impl ProjectStore {
     }
 
     pub fn validate_project_save_preconditions(&self) -> Result<()> {
+        self.validate_external_database_revision()?;
         self.validate_project_save_inputs()?;
         self.explicit_manifest()?.ok_or_else(|| {
             StorageError::Invalid("explicit project baseline is unavailable".into())
@@ -68,6 +69,7 @@ impl ProjectStore {
     /// Canonical records/files are the working state; this immutable generation
     /// is advanced only by explicit Save, never by recovery checkpoints.
     pub fn save_project_state(&mut self) -> Result<()> {
+        self.validate_external_database_revision()?;
         self.validate_project_save_inputs()?;
         let prior = self.explicit_manifest()?;
         if prior.is_none() {
@@ -219,15 +221,16 @@ impl ProjectStore {
     pub fn project_has_unsaved_changes(&self) -> Result<bool> {
         let revision = self.conn.total_changes();
         let config_revision = self.explicit_config_revision()?;
+        let external_change = self.database_data_version()? != self.observed_database_version;
         if let Some((saved, config, dirty)) = self.explicit_revision.get() {
-            return Ok(dirty || revision != saved || config_revision != config);
+            return Ok(dirty || revision != saved || config_revision != config || external_change);
         }
         let manifest = self.explicit_manifest()?.ok_or_else(|| {
             StorageError::Invalid("explicit project baseline is unavailable".into())
         })?;
         let current = self.explicit_config_files()?;
-        let mut dirty =
-            sha256_bytes(sql_dump(&self.conn, true)?.as_bytes()) != manifest.database_hash;
+        let mut dirty = external_change
+            || sha256_bytes(sql_dump(&self.conn, true)?.as_bytes()) != manifest.database_hash;
         let saved_configs = manifest
             .files
             .keys()
@@ -248,6 +251,7 @@ impl ProjectStore {
     }
 
     pub fn discard_project_changes(&mut self) -> Result<()> {
+        self.validate_external_database_revision()?;
         let manifest = self
             .explicit_manifest()?
             .ok_or_else(|| StorageError::Invalid("no explicit project save exists".into()))?;
@@ -298,6 +302,21 @@ impl ProjectStore {
             self.explicit_config_revision()?,
             false,
         )));
+        Ok(())
+    }
+
+    pub(super) fn database_data_version(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+
+    pub(super) fn validate_external_database_revision(&self) -> Result<()> {
+        if self.database_data_version()? != self.observed_database_version {
+            return Err(StorageError::Conflict(
+                "project database changed through another connection; preserve the project and resolve the external changes before saving or discarding".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -454,6 +473,71 @@ pub(super) fn explicit_config(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_database_commit_invalidates_clean_state_and_blocks_save_and_discard() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        assert!(!store.project_has_unsaved_changes().unwrap());
+        let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+        let attachment = root.join("attachments/reference.txt");
+        fs::write(&attachment, "Original asset").unwrap();
+        let external = Connection::open(root.join("story.db")).unwrap();
+        external
+            .execute("UPDATE project SET title = 'External title'", [])
+            .unwrap();
+        assert!(store.project_has_unsaved_changes().unwrap());
+        for error in [
+            store.save_project_state().unwrap_err().to_string(),
+            store.discard_project_changes().unwrap_err().to_string(),
+            store
+                .restore_git_files(&[GitRestoreFile {
+                    relative_path: "attachments/reference.txt".into(),
+                    contents: Some(b"Historical asset".to_vec()),
+                }])
+                .unwrap_err()
+                .to_string(),
+        ] {
+            assert!(error.contains("another connection"), "{error}");
+        }
+        assert_eq!(store.get_project().unwrap().title, "External title");
+        assert_eq!(fs::read_to_string(attachment).unwrap(), "Original asset");
+        assert_eq!(
+            fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+            baseline
+        );
+    }
+
+    #[test]
+    fn external_database_commit_is_detected_before_first_dirty_state_query() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        drop(store);
+        let mut store = ProjectStore::open(&root).unwrap();
+        let external = Connection::open(root.join("story.db")).unwrap();
+        external
+            .execute("UPDATE project SET title = 'External title'", [])
+            .unwrap();
+        assert!(
+            store
+                .save_project_state()
+                .unwrap_err()
+                .to_string()
+                .contains("another connection")
+        );
+        assert!(
+            store
+                .discard_project_changes()
+                .unwrap_err()
+                .to_string()
+                .contains("another connection")
+        );
+        assert_eq!(store.get_project().unwrap().title, "External title");
+    }
 
     #[test]
     fn external_manifest_changes_invalidate_cached_clean_state() {

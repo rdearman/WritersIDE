@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `8744296`.
+WIDE is **not Beta 1**. The previously pushed baseline is `ad959d4`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -66,6 +66,12 @@ on every redraw (#38/#42/#70).
 The manifest metadata check detects missing files and ordinary size/mtime
 changes; it is not a content-integrity check against same-size modifications
 with a preserved timestamp.
+SQLite commits made through another connection while the project is open now
+invalidate the clean status and block project Save, Discard and Git restore.
+The guard begins when the database connection opens and is reset after an
+internal restore. It cannot identify external changes made before opening,
+detect replacement of the database file behind an open connection, or close
+the race between checking and writing.
 Pane retirement now clears obsolete cursor, selection and return state when
 the last temporary pane becomes an author Outline. Its regression reproduced
 an unexpected Outline return before the fix.
@@ -336,6 +342,11 @@ project-persistence tests and the project status/identity test, strict
 affected-crate all-target Clippy, formatting and diff checks. A production
 handler test verifies damaged metadata changes `[SAVED]` to `[UNSAVED]`, asks
 before quitting and reports `[SAVE FAILED]` when Save is attempted.
+
+The database-conflict increment passed all 142 storage library tests, 27
+project-persistence tests, 10 story-app Git tests, strict affected-crate
+all-target Clippy, formatting and diff checks. It is not a substitute for
+transactional multi-document Save or human acceptance.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

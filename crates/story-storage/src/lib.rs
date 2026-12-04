@@ -482,6 +482,7 @@ pub struct ProjectStore {
     pre_upgrade_backup: Option<PathBuf>,
     instance_id: Uuid,
     explicit_revision: std::cell::Cell<Option<(u64, u64, bool)>>,
+    observed_database_version: i64,
 }
 
 fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf> {
@@ -1279,6 +1280,7 @@ impl ProjectStore {
         if changes.is_empty() {
             return Ok(());
         }
+        self.validate_external_database_revision()?;
         let checkpoint: (i64, i64, i64) =
             self.conn
                 .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
@@ -1424,6 +1426,8 @@ impl ProjectStore {
             journal.committed = true;
             write_git_restore_journal(&transaction_dir, &journal)?;
             self.conn = std::mem::replace(&mut restored.conn, Connection::open_in_memory()?);
+            self.observed_database_version = self.database_data_version()?;
+            self.explicit_revision.set(None);
             if fs::remove_dir_all(&transaction_dir).is_ok() {
                 sync_dir(transaction_dir.parent().unwrap())?;
             }
@@ -1434,7 +1438,11 @@ impl ProjectStore {
             let reopened = Self::open_without_git_restore_recovery(&self.root);
             let rollback_error = rollback.err();
             match reopened {
-                Ok(reopened) => self.conn = reopened.conn,
+                Ok(reopened) => {
+                    self.conn = reopened.conn;
+                    self.observed_database_version = self.database_data_version()?;
+                    self.explicit_revision.set(None);
+                }
                 Err(reopen_error) => {
                     return Err(StorageError::RecoveryConflict(format!(
                         "Git restore failed ({error}); rollback result: {}; reopening also failed: {reopen_error}",
@@ -1713,6 +1721,8 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
+        let observed_database_version =
+            conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
         Ok(Self {
             root: root.to_path_buf(),
             conn,
@@ -1720,6 +1730,7 @@ impl ProjectStore {
             pre_upgrade_backup: None,
             instance_id: Uuid::new_v4(),
             explicit_revision: std::cell::Cell::new(None),
+            observed_database_version,
         })
     }
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -2045,6 +2056,8 @@ impl ProjectStore {
                 database: dbid,
             });
         }
+        let observed_database_version =
+            conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
         let mut this = Self {
             root: root.to_path_buf(),
             conn,
@@ -2052,6 +2065,7 @@ impl ProjectStore {
             pre_upgrade_backup: None,
             instance_id: Uuid::new_v4(),
             explicit_revision: std::cell::Cell::new(None),
+            observed_database_version,
         };
         fs::create_dir_all(this.root.join("research/readings"))?;
         let _ = this
