@@ -201,6 +201,57 @@ fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
 }
 
 #[test]
+fn missing_or_corrupt_save_baseline_does_not_flush_dirty_documents() {
+    for missing in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut app = WriterApp::create_project(&root, "Project").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.save_project().unwrap();
+        state.open_scene(scene).unwrap();
+        state.insert_text_at_cursor("Unsaved work").unwrap();
+        let baseline = root.join(".writers-ide/explicit-save.json");
+        if missing {
+            fs::remove_file(&baseline).unwrap();
+        } else {
+            fs::write(&baseline, b"broken baseline").unwrap();
+        }
+
+        assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert!(state.project_persistence_failed);
+        assert!(
+            state.message.contains(if missing {
+                "baseline is unavailable"
+            } else {
+                "invalid explicit save"
+            }),
+            "{}",
+            state.message
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+        if missing {
+            assert!(!baseline.exists());
+        } else {
+            assert_eq!(fs::read(&baseline).unwrap(), b"broken baseline");
+        }
+        let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+        assert!(buffer.dirty);
+        assert_eq!(buffer.join("\n"), "Unsaved work");
+        drop(state);
+        let reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+        assert!(reopened.message.contains("baseline unavailable"));
+        if missing {
+            assert!(reopened.message.contains("saved generations remain"));
+            assert!(!baseline.exists());
+        } else {
+            assert_eq!(fs::read(&baseline).unwrap(), b"broken baseline");
+        }
+    }
+}
+
+#[test]
 fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

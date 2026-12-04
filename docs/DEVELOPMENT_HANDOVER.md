@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `57bc345`.
+WIDE is **not Beta 1**. The previously pushed baseline is `0400821`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -36,6 +36,11 @@ Malformed assembly boundaries are likewise detected before unrelated dirty
 documents are flushed. Project Save also preflights stale assembly scene
 revisions and divergent overlapping drafts; overlapping drafts proposing
 identical scene text can still be saved.
+Missing or malformed explicit-save manifests now block Save before dirty
+buffers are flushed. If a manifest is missing while saved generations remain,
+baseline initialization also stops instead of deleting those generations.
+Preserve the project and recover from a known good backup; automatic baseline
+reconstruction is not implemented.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
@@ -270,6 +275,10 @@ The assembly-revision increment passed 18 project-persistence tests, the
 storage assembly-draft regression, strict affected-crate all-target Clippy,
 formatting and diff checks. Later I/O failures and concurrent writers can
 still leave partial working-state writes.
+
+The baseline-loss increment passed 19 project-persistence tests, 7 storage
+baseline tests, strict affected-crate all-target Clippy, formatting and diff
+checks. Recovery of a lost baseline identity remains outstanding.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

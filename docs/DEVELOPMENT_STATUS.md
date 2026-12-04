@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+Missing or malformed explicit-save manifests now block project Save before
+dirty buffers are flushed. Baseline initialization preserves existing
+generations if the manifest is missing rather than deleting them (#38/#70).
+Automatic reconstruction of a lost baseline remains outstanding.
+
 Project Save preflights stale assembly scene revisions and overlapping drafts
 with conflicting text before flushing any documents. Overlapping drafts with
 identical text remain saveable; later failures and races still can cause partial

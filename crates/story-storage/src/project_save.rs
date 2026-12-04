@@ -52,6 +52,14 @@ impl ProjectStore {
     }
 
     pub fn validate_project_save_preconditions(&self) -> Result<()> {
+        self.validate_project_save_inputs()?;
+        self.explicit_manifest()?.ok_or_else(|| {
+            StorageError::Invalid("explicit project baseline is unavailable".into())
+        })?;
+        Ok(())
+    }
+
+    fn validate_project_save_inputs(&self) -> Result<()> {
         self.validate()?;
         self.validate_reading_sources()?;
         Ok(())
@@ -60,9 +68,30 @@ impl ProjectStore {
     /// Canonical records/files are the working state; this immutable generation
     /// is advanced only by explicit Save, never by recovery checkpoints.
     pub fn save_project_state(&mut self) -> Result<()> {
-        self.validate_project_save_preconditions()?;
+        self.validate_project_save_inputs()?;
         let config_revision = self.explicit_config_revision()?;
         let prior = self.explicit_manifest()?;
+        if prior.is_none() {
+            let generations = self.safe_path(Path::new(".writers-ide/explicit"))?;
+            match fs::read_dir(generations) {
+                Ok(entries) => {
+                    for entry in entries {
+                        let name = entry?.file_name();
+                        if name
+                            .to_str()
+                            .and_then(|name| Uuid::parse_str(name).ok())
+                            .is_some()
+                        {
+                            return Err(StorageError::RecoveryConflict(
+                                "explicit save manifest is missing but saved generations remain; preserve the project and recover the baseline before saving".into(),
+                            ));
+                        }
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         let previous = prior.as_ref().map(|manifest| manifest.generation);
         if let Some(prior) = &prior
             && !self.project_has_unsaved_changes()?
@@ -413,6 +442,32 @@ pub(super) fn explicit_config(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_manifest_preserves_existing_generations_instead_of_reinitializing() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.ensure_explicit_save().unwrap();
+        let generations = root.join(".writers-ide/explicit");
+        let generation = fs::read_dir(&generations)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let database = fs::read(generation.join("story.db")).unwrap();
+        let manifest = root.join(".writers-ide/explicit-save.json");
+        fs::remove_file(&manifest).unwrap();
+        for error in [
+            store.ensure_explicit_save().unwrap_err().to_string(),
+            store.save_project_state().unwrap_err().to_string(),
+        ] {
+            assert!(error.contains("saved generations remain"), "{error}");
+        }
+        assert!(!manifest.exists());
+        assert_eq!(fs::read(generation.join("story.db")).unwrap(), database);
+    }
 
     #[test]
     fn discard_restores_explicit_project_after_working_checkpoints_and_reopen() {
