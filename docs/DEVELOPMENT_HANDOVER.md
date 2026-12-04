@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `b6b9ccd`;
-this checkpoint clamps stale peer-view coordinates after shared text shrinks.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `8baa6a5`;
+this documentation checkpoint records additional PTY reruns.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -121,10 +121,12 @@ assembly-filtered unit tests. Earlier checkpoints passed pane-content,
 View-menu and keybinding regressions and keymap proposal validation.
 A full workspace regression was started on an earlier checkpoint and is
 not yet verified for this one. Its running PTY suite has reported failures
-in contextual Research and external text in pane one; failure details and
-reproduction remain outstanding. Its binary predates this checkpoint, and its
-Python harness was modified while it was running, so it cannot certify this
-revision. No PTY resize/swap/bridge test or new UAT package was
+in contextual Research and external text in pane one; both passed when rerun
+individually on `8baa6a5`. Original failure details remain outstanding. Its
+binary predates this checkpoint, and its Python harness was modified while it
+was running, so it cannot certify this revision. A separate workspace
+library/binary run against `8baa6a5` is in progress. No PTY resize/swap/bridge
+test or new UAT package was
 run. Individual keyboard routes and effects still need testing.
 
 The worktree may contain an unrelated pre-existing historical edit in
