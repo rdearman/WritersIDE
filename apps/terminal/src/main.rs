@@ -513,7 +513,6 @@ struct AppState {
     planning_drag: Option<PlanningBoardDrag>,
     planning_connector_source: Option<story_core::PlanningBoardItemId>,
     planning_board_view: Option<PlanningBoardView>,
-    collapsed_outline_nodes: BTreeSet<story_core::NodeId>,
     writing_stats_enabled: bool,
     typed_characters: u64,
     pasted_characters: u64,
@@ -1601,6 +1600,8 @@ struct PaneViewSnapshot {
     title: Option<String>,
     #[serde(default)]
     display: Option<EditorDisplay>,
+    #[serde(default)]
+    collapsed_outline_nodes: Option<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1679,7 +1680,7 @@ struct SessionSnapshot {
     planning_board_id: Option<String>,
     #[serde(default)]
     planning_board_view: Option<PlanningBoardView>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     collapsed_outline_nodes: Vec<String>,
     #[serde(default)]
     writing_stats_enabled: bool,
@@ -9467,7 +9468,6 @@ impl AppState {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: writing_session.is_some(),
             typed_characters: 0,
             pasted_characters: 0,
@@ -10487,11 +10487,7 @@ impl AppState {
             assembly_draft: session_assembly_draft.map(|id| id.to_string()),
             planning_board_id: self.planning_board_id.map(|id| id.to_string()),
             planning_board_view: self.planning_board_view.clone(),
-            collapsed_outline_nodes: self
-                .collapsed_outline_nodes
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
+            collapsed_outline_nodes: Vec::new(),
             writing_stats_enabled: self.writing_stats_enabled,
             typed_characters: self.typed_characters,
             pasted_characters: self.pasted_characters,
@@ -10585,6 +10581,12 @@ impl AppState {
                         }),
                         title: Some(pane.title.clone()),
                         display: Some(pane.display),
+                        collapsed_outline_nodes: Some(
+                            pane.collapsed_outline_nodes
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect(),
+                        ),
                     }
                 })
                 .collect(),
@@ -10969,16 +10971,19 @@ impl AppState {
             None => None,
         };
         let structural_nodes = self.app.list_structural_nodes()?;
-        self.collapsed_outline_nodes = snapshot
-            .collapsed_outline_nodes
-            .iter()
-            .filter_map(|value| value.parse::<uuid::Uuid>().ok().map(story_core::NodeId))
-            .filter(|id| {
-                structural_nodes
-                    .iter()
-                    .any(|node| node.id == *id && node.kind == "chapter")
-            })
-            .collect();
+        let restore_outline_expansion = |values: &[String]| {
+            values
+                .iter()
+                .filter_map(|value| value.parse::<uuid::Uuid>().ok().map(story_core::NodeId))
+                .filter(|id| {
+                    structural_nodes.iter().any(|node| {
+                        node.id == *id && matches!(node.kind.as_str(), "chapter" | "section")
+                    })
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let legacy_collapsed_outline_nodes =
+            restore_outline_expansion(&snapshot.collapsed_outline_nodes);
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
         self.reference_layout = snapshot.reference_layout;
@@ -11049,7 +11054,11 @@ impl AppState {
             saved_references.push((pane_id, format!("scene:{legacy}")));
         }
         let mut restored_panes = if legacy_reference_snapshot {
-            self.pane_states.panes.clone()
+            let mut panes = self.pane_states.panes.clone();
+            for pane in &mut panes {
+                pane.collapsed_outline_nodes = legacy_collapsed_outline_nodes.clone();
+            }
+            panes
         } else {
             Vec::new()
         };
@@ -11351,6 +11360,12 @@ impl AppState {
                 };
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
+                    collapsed_outline_nodes: saved_view
+                        .and_then(|pane| pane.collapsed_outline_nodes.as_ref())
+                        .map_or_else(
+                            || legacy_collapsed_outline_nodes.clone(),
+                            |collapsed| restore_outline_expansion(collapsed),
+                        ),
                     display: saved_view
                         .and_then(|pane| pane.display)
                         .unwrap_or_else(|| EditorDisplay::from(&self.editor_preferences)),
@@ -15915,6 +15930,7 @@ impl AppState {
             return Err("cannot add an Outline pane without a registered editor pane".into());
         };
         let root_layout_id = focused_pane.layout_id.unwrap_or(focused_pane_id);
+        let collapsed_outline_nodes = focused_pane.collapsed_outline_nodes.clone();
 
         let mut layout = pane_layout::PaneLayout::default();
         // The preset tree survives narrow terminals; visible geometry collapses.
@@ -15969,6 +15985,7 @@ impl AppState {
         self.pane_states.push(PaneState {
             pane_id,
             layout_id: Some(outline_layout_id),
+            collapsed_outline_nodes,
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
@@ -16049,6 +16066,7 @@ impl AppState {
         }
         let new_pane = PaneState {
             pane_id: new_pane_id,
+            collapsed_outline_nodes: BTreeSet::new(),
             layout_id: Some(new_id),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
@@ -18367,8 +18385,10 @@ impl AppState {
             if let Some(pane) = self.pane_states.get_mut(focused) {
                 let focused_layout_id = pane.layout_id;
                 let display = pane.display;
+                let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
                 *pane = PaneState {
                     pane_id: focused,
+                    collapsed_outline_nodes,
                     layout_id: focused_layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18441,6 +18461,7 @@ impl AppState {
             }
             let scroll = existing.scroll;
             let display = existing.display;
+            let collapsed_outline_nodes = existing.collapsed_outline_nodes.clone();
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18449,6 +18470,7 @@ impl AppState {
             if let Some(existing) = self.pane_states.get_mut(pane_id) {
                 *existing = PaneState {
                     pane_id,
+                    collapsed_outline_nodes,
                     layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18487,6 +18509,7 @@ impl AppState {
             let pane_id = new_pane_id.expect("a new view has an allocated stable pane identity");
             self.pane_states.push(PaneState {
                 pane_id,
+                collapsed_outline_nodes: BTreeSet::new(),
                 layout_id,
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
@@ -36685,18 +36708,19 @@ fn detail_panel_title(state: &AppState) -> &'static str {
 }
 
 fn selected_outline_detail(state: &AppState) -> String {
-    selected_outline_detail_at(state, state.selected)
+    selected_outline_detail_for_pane(state, state)
 }
 
-fn selected_outline_detail_at(state: &AppState, selected: usize) -> String {
-    let rows = outline_rows(state);
+fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> String {
+    let selected = pane.selected;
+    let rows = outline_rows_for_pane(state, pane);
     let Some(row) = rows.get(selected) else {
         return "No outline item selected".into();
     };
     let OutlineRow::Scene(id) = row else {
         return format!(
             "{}\n\nEnter opens this item in the manuscript. Use the Outline menu to edit or organise it.",
-            outline_workspace_items(state)
+            outline_workspace_items_for_pane(state, pane)
                 .get(selected)
                 .map(String::as_str)
                 .unwrap_or("Selected outline item")
@@ -37751,8 +37775,8 @@ fn draw_outline_preview(
             Constraint::Percentage(100 - ratio),
         ])
         .split(inner);
-    let rows = outline_workspace_items(state);
-    let visible_height = body[0].height.saturating_sub(2) as usize;
+    let rows = outline_workspace_items_for_pane(state, pane);
+    let visible_height = body[0].height.saturating_sub(1) as usize;
     let mut scroll = pane
         .scroll
         .min(rows.len().saturating_sub(visible_height.max(1)));
@@ -37790,7 +37814,7 @@ fn draw_outline_preview(
         body[0],
     );
     f.render_widget(
-        Paragraph::new(selected_outline_detail_at(state, pane.selected))
+        Paragraph::new(selected_outline_detail_for_pane(state, pane))
             .wrap(Wrap { trim: false })
             .block(
                 Block::default()
@@ -45213,10 +45237,14 @@ fn load_proposal_review_rows(app: &WriterApp) -> Result<Vec<String>, Box<dyn std
 }
 
 fn outline_rows(s: &AppState) -> Vec<OutlineRow> {
-    outline_cache::rows(s, || outline_rows_uncached(s))
+    outline_rows_for_pane(s, s)
 }
 
-fn outline_rows_uncached(s: &AppState) -> Vec<OutlineRow> {
+fn outline_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
+    outline_cache::rows(s, pane, || outline_rows_uncached(s, pane))
+}
+
+fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     if s.removed_structural_nodes_list {
         return s
             .app
@@ -45331,7 +45359,7 @@ fn outline_rows_uncached(s: &AppState) -> Vec<OutlineRow> {
             &nodes,
             &scenes,
             &content_units,
-            &s.collapsed_outline_nodes,
+            &pane.collapsed_outline_nodes,
             &mut rows,
         );
     }
@@ -45406,10 +45434,14 @@ fn selected_card_collection_is_included(s: &AppState) -> bool {
 }
 
 fn outline_workspace_items(s: &AppState) -> Vec<String> {
-    outline_cache::items(s, || outline_workspace_items_uncached(s))
+    outline_workspace_items_for_pane(s, s)
 }
 
-fn outline_workspace_items_uncached(s: &AppState) -> Vec<String> {
+fn outline_workspace_items_for_pane(s: &AppState, pane: &PaneState) -> Vec<String> {
+    outline_cache::items(s, pane, || outline_workspace_items_uncached(s, pane))
+}
+
+fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<String> {
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
     let content_units = s.app.list_content_units(false).unwrap_or_default();
     let placements = s
@@ -45424,7 +45456,7 @@ fn outline_workspace_items_uncached(s: &AppState) -> Vec<String> {
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeSet<_>>();
-    outline_rows(s)
+    outline_rows_for_pane(s, pane)
         .into_iter()
         .map(|row| match row {
             OutlineRow::Section {
@@ -62454,7 +62486,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -63705,6 +63736,188 @@ mod tests {
         )
         .unwrap();
         assert_eq!(workspace_items(&reopened).len(), 4);
+    }
+
+    #[test]
+    fn outline_panes_keep_expansion_details_and_session_state_independent() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        app.create_scene(chapter, "Opening", 0).unwrap();
+        let later = app.create_scene(chapter, "Later", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Outline);
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(later))
+            .unwrap();
+        assert!(state.focus_manual_pane(1));
+        state.toggle_outline_node(section).unwrap();
+        assert_eq!(workspace_items(&state).len(), 1);
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 40)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let (_, peer_area) = state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .rectangles(state.pane_bounds, 18, 6)
+            .into_iter()
+            .find(|(id, _)| *id == 2)
+            .unwrap();
+        let screen = (peer_area.y..peer_area.y + peer_area.height)
+            .map(|y| {
+                (peer_area.x..peer_area.x + peer_area.width)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(screen.contains("Scene: Later"), "{screen}");
+        assert!(screen.contains("[ ] Later"), "{screen}");
+        assert!(state.focus_manual_pane(2));
+        assert!(!state.collapsed_outline_nodes.contains(&section));
+        assert_eq!(workspace_items(&state).len(), 4);
+        assert!(selected_outline_detail(&state).contains("Scene: Later"));
+        state.toggle_outline_node(chapter).unwrap();
+        assert_eq!(workspace_items(&state).len(), 2);
+
+        for id in [1, 2] {
+            assert!(state.focus_manual_pane(id));
+            workspace_items(&state);
+        }
+        let (_, initial_hits, initial_misses) = outline_cache::statistics();
+        for _ in 0..5 {
+            for (id, count, collapsed, expanded) in
+                [(1, 1, section, chapter), (2, 2, chapter, section)]
+            {
+                assert!(state.focus_manual_pane(id));
+                assert_eq!(workspace_items(&state).len(), count);
+                assert!(state.collapsed_outline_nodes.contains(&collapsed));
+                assert!(!state.collapsed_outline_nodes.contains(&expanded));
+            }
+        }
+        let (_, hits, misses) = outline_cache::statistics();
+        assert!(hits > initial_hits);
+        assert_eq!(
+            misses, initial_misses,
+            "focus cycling must reuse both Outline projections"
+        );
+        state.save_session().unwrap();
+        let snapshot: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert!(snapshot.get("collapsed_outline_nodes").is_none());
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(reopened.pane_states.focused_id, 2);
+        for (id, count, collapsed, expanded) in [(1, 1, section, chapter), (2, 2, chapter, section)]
+        {
+            assert!(reopened.focus_manual_pane(id));
+            assert_eq!(workspace_items(&reopened).len(), count);
+            assert!(reopened.collapsed_outline_nodes.contains(&collapsed));
+            assert!(!reopened.collapsed_outline_nodes.contains(&expanded));
+        }
+    }
+
+    #[test]
+    fn legacy_outline_expansion_migrates_to_each_pane_including_sections() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Outline);
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state.save_session().unwrap();
+        let path = state.session_path();
+        let mut snapshot: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        snapshot["collapsed_outline_nodes"] =
+            serde_json::json!([section.to_string(), chapter.to_string()]);
+        for pane in snapshot["pane_view_states"].as_array_mut().unwrap() {
+            pane.as_object_mut()
+                .unwrap()
+                .remove("collapsed_outline_nodes");
+        }
+        fs::write(&path, serde_json::to_vec_pretty(&snapshot).unwrap()).unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        for id in [1, 2] {
+            assert!(reopened.focus_manual_pane(id));
+            assert_eq!(
+                reopened.collapsed_outline_nodes,
+                BTreeSet::from([section, chapter])
+            );
+            assert_eq!(workspace_items(&reopened).len(), 1);
+        }
+        reopened.save_session().unwrap();
+        let mut migrated: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(migrated.get("collapsed_outline_nodes").is_none());
+        migrated["collapsed_outline_nodes"] =
+            serde_json::json!([section.to_string(), chapter.to_string()]);
+        let panes = migrated["pane_view_states"].as_array_mut().unwrap();
+        panes[0]["collapsed_outline_nodes"] = serde_json::json!([]);
+        panes[1]
+            .as_object_mut()
+            .unwrap()
+            .remove("collapsed_outline_nodes");
+        fs::write(&path, serde_json::to_vec_pretty(&migrated).unwrap()).unwrap();
+        let mut mixed = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        mixed.restore_session().unwrap();
+        assert!(mixed.focus_manual_pane(1));
+        assert!(mixed.collapsed_outline_nodes.is_empty());
+        assert_eq!(workspace_items(&mixed).len(), 3);
+        assert!(mixed.focus_manual_pane(2));
+        assert_eq!(
+            mixed.collapsed_outline_nodes,
+            BTreeSet::from([section, chapter])
+        );
+
+        migrated["pane_view_states"] = serde_json::json!([]);
+        migrated["pane_layout"] = serde_json::Value::Null;
+        migrated["restore_pane_layout"] = serde_json::Value::Null;
+        migrated["primary_pane_workspace"] = serde_json::to_value(Workspace::Outline).unwrap();
+        migrated["workspace"] = serde_json::json!("Outline");
+        fs::write(&path, serde_json::to_vec_pretty(&migrated).unwrap()).unwrap();
+        let mut legacy_root = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        legacy_root.restore_session().unwrap();
+        assert!(legacy_root.focus_manual_pane(1));
+        assert_eq!(
+            legacy_root.collapsed_outline_nodes,
+            BTreeSet::from([section, chapter])
+        );
+        assert_eq!(workspace_items(&legacy_root).len(), 1);
     }
 
     #[test]
@@ -70552,7 +70765,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -70736,7 +70948,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -71040,7 +71251,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -71228,7 +71438,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -71571,7 +71780,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -71758,7 +71966,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -73907,7 +74114,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -74312,7 +74518,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -76159,7 +76364,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -76357,7 +76561,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -76607,7 +76810,6 @@ mod tests {
             planning_drag: None,
             planning_connector_source: None,
             planning_board_view: None,
-            collapsed_outline_nodes: BTreeSet::new(),
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -82031,6 +82233,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: reference_id,
+            collapsed_outline_nodes: BTreeSet::new(),
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82142,6 +82345,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: second_pane,
+            collapsed_outline_nodes: BTreeSet::new(),
             layout_id: Some(second_pane),
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
@@ -82211,6 +82415,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: reference_id,
+            collapsed_outline_nodes: BTreeSet::new(),
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82301,6 +82506,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: peer_id,
+            collapsed_outline_nodes: BTreeSet::new(),
             layout_id: Some(peer_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,

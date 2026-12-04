@@ -481,6 +481,37 @@ state are still global; inactive non-editor projections and legacy reference
 layout/visibility/swap controls still need common-model migration. Long
 metadata detail scrolling and sustained human SSH acceptance remain outstanding.
 
+### Independent Outline expansion and session migration
+
+The next increment removes the global Outline expansion set. Each stable pane
+now owns its collapsed chapters and sections, retaining that state when its
+displayed buffer is replaced. Inactive Outline rows and Selected Outline Item
+details use that pane's own projection rather than the focused pane's rows.
+The bounded presentation cache retains four recently used projections, avoiding
+rebuilding both Outlines on every focus change.
+
+New session writes store expansion with each pane and omit the old global
+field. Legacy sessions migrate the old set, including sections previously
+filtered out; an explicitly empty per-pane set takes precedence over legacy
+state. Both pre-registry and mixed old/new session representations are covered.
+Two new behavior tests verify independent rendered details, repeated focus
+without cache misses, stable associations after reopen and migration authority.
+
+Verification passes: 40 Outline-filtered units, 90 pane-filtered units, the
+extended production split-workspace journey, strict workspace all-target Clippy
+and formatting. The production journey collapses one Outline while its peer
+retains Later and its matching details, then focuses the peer, expands the
+original and continues the existing insertion/reordering/edit/save workflow.
+Its added waits observe actual focus and restored rows before subsequent input;
+without them the test could navigate past Arrival before observing its frame.
+The preceding complete workspace gate above applies to `b19779e`, not this
+subsequent increment. Optimized retained-import remeasurement remains pending.
+
+Neither frozen UAT package changes. Bulk selection, Scene Cards and other
+workspace navigation still have global state; inactive non-editor projection
+parity, legacy reference controls, focused-frame presentation and wider #79
+human acceptance remain open. This is not completion of the pane migration.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

@@ -1,24 +1,52 @@
 use super::*;
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 
 #[derive(Default)]
-struct Cache {
+struct Entry {
     key: u64,
     rows: Option<Vec<OutlineRow>>,
     items: Option<Vec<String>>,
+}
+
+#[derive(Default)]
+struct Cache {
+    entries: VecDeque<Entry>,
     hits: u64,
     misses: u64,
+}
+
+impl Cache {
+    fn entry(&mut self, key: u64) -> &mut Entry {
+        let entry = match self.entries.iter().position(|entry| entry.key == key) {
+            Some(index) => self
+                .entries
+                .remove(index)
+                .expect("cached Outline entry exists"),
+            None => Entry {
+                key,
+                ..Entry::default()
+            },
+        };
+        if self.entries.len() == 4 {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(entry);
+        self.entries
+            .back_mut()
+            .expect("Outline entry was just inserted")
+    }
 }
 
 thread_local! {
     static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
 }
 
-fn key(state: &AppState) -> u64 {
+fn key(state: &AppState, pane: &PaneState) -> u64 {
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     state.app.cache_revision().hash(&mut hash);
-    state.collapsed_outline_nodes.hash(&mut hash);
+    pane.collapsed_outline_nodes.hash(&mut hash);
     state.selected_scenes.hash(&mut hash);
     state.removed_content_units_list.hash(&mut hash);
     state.removed_structural_nodes_list.hash(&mut hash);
@@ -31,50 +59,48 @@ fn key(state: &AppState) -> u64 {
     hash.finish()
 }
 
-pub(super) fn rows(state: &AppState, build: impl FnOnce() -> Vec<OutlineRow>) -> Vec<OutlineRow> {
-    let key = key(state);
+pub(super) fn rows(
+    state: &AppState,
+    pane: &PaneState,
+    build: impl FnOnce() -> Vec<OutlineRow>,
+) -> Vec<OutlineRow> {
+    let key = key(state, pane);
     if let Some(rows) = CACHE.with_borrow_mut(|cache| {
-        if cache.key == key && cache.rows.is_some() {
+        let rows = cache.entry(key).rows.clone();
+        if rows.is_some() {
             cache.hits += 1;
-            cache.rows.clone()
-        } else {
-            None
         }
+        rows
     }) {
         return rows;
     }
     let rows = build();
     CACHE.with_borrow_mut(|cache| {
-        if cache.key != key {
-            cache.items = None;
-        }
-        cache.key = key;
         cache.misses += 1;
-        cache.rows = Some(rows.clone());
+        cache.entry(key).rows = Some(rows.clone());
     });
     rows
 }
 
-pub(super) fn items(state: &AppState, build: impl FnOnce() -> Vec<String>) -> Vec<String> {
-    let key = key(state);
+pub(super) fn items(
+    state: &AppState,
+    pane: &PaneState,
+    build: impl FnOnce() -> Vec<String>,
+) -> Vec<String> {
+    let key = key(state, pane);
     if let Some(items) = CACHE.with_borrow_mut(|cache| {
-        if cache.key == key && cache.items.is_some() {
+        let items = cache.entry(key).items.clone();
+        if items.is_some() {
             cache.hits += 1;
-            cache.items.clone()
-        } else {
-            None
         }
+        items
     }) {
         return items;
     }
     let items = build();
     CACHE.with_borrow_mut(|cache| {
-        if cache.key != key {
-            cache.rows = None;
-        }
-        cache.key = key;
         cache.misses += 1;
-        cache.items = Some(items.clone());
+        cache.entry(key).items = Some(items.clone());
     });
     items
 }
@@ -83,9 +109,12 @@ pub(super) fn statistics() -> (usize, u64, u64) {
     CACHE.with_borrow(|cache| {
         (
             cache
-                .items
-                .as_ref()
-                .map_or(0, |items| items.iter().map(String::capacity).sum()),
+                .entries
+                .iter()
+                .filter_map(|entry| entry.items.as_ref())
+                .flat_map(|items| items.iter())
+                .map(String::capacity)
+                .sum(),
             cache.hits,
             cache.misses,
         )

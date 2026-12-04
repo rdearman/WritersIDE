@@ -147,6 +147,17 @@ Outline expansion/navigation state, inactive non-editor projections and legacy
 reference layout/visibility/swap controls. Long metadata details still need
 author-accessible scrolling; restoring baseline visibility is not that feature.
 
+Subsequent source makes chapter/section expansion pane-owned and persists it
+by stable pane identity. Inactive Outline rows and details use the correct
+pane projection, with four bounded cached contexts. Legacy global expansion
+migrates, including sections and pre-registry sessions; explicit per-pane empty
+state remains authoritative. Forty Outline-filtered units, 90 pane-filtered
+units, the extended production split-workspace journey, strict workspace Clippy
+and formatting pass. The full 1,115-test gate above predates this increment;
+optimized remeasurement is pending. Bulk selection, Scene Cards navigation,
+inactive projection parity, legacy reference controls, focused-frame styling
+and human acceptance remain outstanding. Alpha 87 and Alpha 88 are unchanged.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

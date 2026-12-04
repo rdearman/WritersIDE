@@ -2769,6 +2769,46 @@ def main():
                 (b"Arrival",), primary_outline_start, timeout=3.0
             ):
                 raise AssertionError("pane 1 did not restore Arrival in the interactive outline")
+
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Chapter One" in row, "up", attempts=8
+            ):
+                raise AssertionError("pane 1 could not select its chapter before collapsing it")
+            os.write(master, b"\x1b[D")
+            if not wait_for_pane_fragments(1, ("\u25b8 Chapter One",), timeout=3.0):
+                raise AssertionError("Left did not collapse the chapter in pane 1")
+            collapsed_pane = current_pane_text(1) or ""
+            if "Arrival" in collapsed_pane or "Later" in collapsed_pane:
+                raise AssertionError("pane 1 still displayed scene rows from its collapsed chapter")
+            if not wait_for_pane_fragments(
+                2, ("[ ] Later", "Scene: Later"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "collapsing pane 1 changed pane 2's expansion or selected-item details"
+                )
+            os.write(master, b"\x1c2")
+            if not wait_for_screen_fragments(
+                ("Pane 2 · Outline · focused".encode(),), timeout=3.0
+            ) or not wait_for_pane_fragments(2, ("[ ] Later", "Scene: Later"), timeout=3.0):
+                raise AssertionError("focusing pane 2 lost its independently expanded Later selection")
+            os.write(master, b"\x1c1")
+            if not wait_for_screen_fragments(
+                ("Pane 1 · Outline · focused".encode(),), timeout=3.0
+            ):
+                raise AssertionError("pane 1 did not regain explicit keyboard focus")
+            os.write(master, b"\x1b[C")
+            if not wait_for_pane_fragments(1, ("[ ] Arrival", "[ ] Later"), timeout=3.0):
+                raise AssertionError("Right did not restore pane 1's expanded scene rows")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down", attempts=8
+            ):
+                raise AssertionError(
+                    "pane 1 could not expand its chapter and reselect Arrival; pane: "
+                    + repr(current_pane_text(1))
+                    + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
             insertion_start = len(output)
             menu_start = open_outline_menu()
             select_visible_menu_item("New Scene")
