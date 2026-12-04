@@ -551,7 +551,19 @@ double frame instead of the removed label, and parses both frame glyph sets;
 document-content, persistence and input assertions are retained. Strict workspace
 all-target Clippy and formatting pass.
 
-A new complete serial workspace/PTY gate remains pending for this increment.
+The source-pinned `fbd9269ed03af626d95c7be56b8dac95ffdf0aea` broad run
+completed with 1,115 passes, three PTY failures and one protected gate ignored.
+The tested production executable SHA-256 was
+`1bf7898317d896ba580b4a46e643a07a9f524229417b2f8317ebe1e44bad123b`.
+Two failures asserted concatenated redraw bytes instead of the current screen;
+the separate Outline-shortcut harness still expected the removed focus label.
+Reconstructed-screen assertions and actual double-frame checks correct those
+three harness paths. All three journeys then passed against that unchanged
+executable, retaining manuscript-order and source-preservation checks.
+The reference-removal assertion now requires its actual success message.
+Cargo stopped before doctests after the failed PTY target; this is not claimed
+as a clean end-to-end workspace run. A complete rerun remains required.
+
 Neither Alpha 87 nor Alpha 88 is changed. Remaining global navigation state,
 inactive-view functional parity, legacy reference commands and human acceptance
 still prevent claiming the equal-pane migration or Beta 1 complete.

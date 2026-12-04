@@ -93,11 +93,11 @@ try:
     wait("Pane 2")
     send(b"\x1c")
     send(b"2")
-    wait("Pane 2 · focused")
+    wait("╔ Pane 2 ·")
     for attempt in range(3):
         send(b"\x1bOQ")  # F2: Outline in pane 2
         try:
-            wait("Pane 2 · Outline · focused", timeout=5)
+            wait("╔ Pane 2 · Outline", timeout=5)
             break
         except AssertionError:
             if attempt == 2:

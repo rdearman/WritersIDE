@@ -166,8 +166,13 @@ views and implements WS-08's double focused/single inactive frames with padded
 headings and no redundant focus label. A new red/green renderer regression,
 91 pane-filtered units, nine focused production journeys and strict workspace
 Clippy/formatting pass. Production focus assertions inspect actual pane-local
-frame glyphs, not colour or a replacement status string. A fresh complete gate
-is pending. This is automated evidence, not human focus-frame acceptance or
+frame glyphs, not colour or a replacement status string. Its source-pinned
+`fbd9269` broad run completed with 1,115 passes, three PTY harness failures and
+one protected gate ignored. The three repaired journeys passed against the
+unchanged executable: current-screen checks replace redraw-stream checks and
+the remaining Outline-shortcut path inspects the actual double focus frame.
+Cargo did not reach doctests after that failed target; a clean complete rerun
+is still required. This is automated evidence, not human focus-frame acceptance or
 completion of the remaining equal-pane migration; both frozen packages remain
 unchanged.
 

@@ -7419,8 +7419,8 @@ def main():
                     )
                 prompt_start = len(output)
                 os.write(master, title.encode("utf-8") + b"\r")
-                if not wait_for_fragments(
-                    (title.encode("utf-8"), b"0scene(s)"),
+                if not wait_for_screen_fragments(
+                    (title.encode("utf-8"), b"0 scene(s)"),
                     prompt_start,
                     timeout=3.0,
                 ):
@@ -7648,13 +7648,13 @@ def main():
             os.write(master, b"\x1b[21~")
             read_for(0.2)
             os.write(master, b"\x1b[C" * 4 + b"\x1b[B" * 2 + b"\r")
-            if not wait_for_fragments(
+            if not wait_for_screen_fragments(
                 (b"Field", b"Notes", b"ReferenceLibrary"), timeout=3.0
             ):
                 raise AssertionError("Reference Library did not open for removal")
             dialog_start = len(output)
             os.write(master, b"\x1b[3~")  # Delete
-            if not wait_for_fragments(
+            if not wait_for_screen_fragments(
                 (b"Remove", b"Reference", b"source", b"preserved", b"Esc/N cancels"),
                 dialog_start,
                 timeout=3.0,
@@ -7664,8 +7664,10 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
             os.write(master, b"\r")  # confirm recoverable project removal
-            if not wait_for_fragments(
-                (b"Removed", b"reference"), dialog_start, timeout=3.0
+            if not wait_for_screen_fragments(
+                (b"Moved 'Field Notes' to Removed References",),
+                dialog_start,
+                timeout=3.0,
             ):
                 raise AssertionError(
                     "confirmed reference removal did not report success; visible tail: "
