@@ -201,6 +201,33 @@ fn project_save_preflights_external_conflicts_before_writing_dirty_buffers() {
 }
 
 #[test]
+#[cfg(unix)]
+fn replaced_database_blocks_project_save_before_dirty_buffers_are_flushed() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved work").unwrap();
+    let database = root.join("story.db");
+    let replacement = root.join("replacement.db");
+    fs::copy(&database, &replacement).unwrap();
+    let replacement_bytes = fs::read(&replacement).unwrap();
+    fs::rename(&replacement, &database).unwrap();
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(state.message.contains("database file was replaced"));
+    assert_eq!(fs::read(database).unwrap(), replacement_bytes);
+    let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+    assert!(buffer.dirty);
+    assert_eq!(buffer.join("\n"), "Unsaved work");
+}
+
+#[test]
 fn external_database_commit_blocks_project_save_before_dirty_buffers_are_flushed() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

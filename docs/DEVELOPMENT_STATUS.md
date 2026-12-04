@@ -3,9 +3,10 @@
 ## Current checkpoint
 
 SQLite commits by another connection while a project is open now invalidate
-the saved indicator and block Save, Discard and Git restore. Pre-open changes,
-database-file replacement and validation/write races remain unresolved
-(#38/#70).
+the saved indicator and block Save, Discard and Git restore. Unix also detects
+replacement of the open database file by device/inode. Pre-open changes,
+in-place corruption, non-Unix replacement and validation/write races remain
+unresolved (#38/#70).
 
 Ordinary explicit-save manifest metadata changes invalidate the cached
 `[SAVED]` indicator and trigger the quit prompt. Same-size changes with a

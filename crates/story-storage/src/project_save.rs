@@ -221,7 +221,8 @@ impl ProjectStore {
     pub fn project_has_unsaved_changes(&self) -> Result<bool> {
         let revision = self.conn.total_changes();
         let config_revision = self.explicit_config_revision()?;
-        let external_change = self.database_data_version()? != self.observed_database_version;
+        let external_change = self.database_data_version()? != self.observed_database_version
+            || project_database_identity(&self.root)? != self.observed_database_identity;
         if let Some((saved, config, dirty)) = self.explicit_revision.get() {
             return Ok(dirty || revision != saved || config_revision != config || external_change);
         }
@@ -312,6 +313,11 @@ impl ProjectStore {
     }
 
     pub(super) fn validate_external_database_revision(&self) -> Result<()> {
+        if project_database_identity(&self.root)? != self.observed_database_identity {
+            return Err(StorageError::Conflict(
+                "project database file was replaced while open; preserve the project before saving or discarding".into(),
+            ));
+        }
         if self.database_data_version()? != self.observed_database_version {
             return Err(StorageError::Conflict(
                 "project database changed through another connection; preserve the project and resolve the external changes before saving or discarding".into(),
@@ -473,6 +479,56 @@ pub(super) fn explicit_config(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn replaced_database_file_invalidates_clean_state_and_blocks_restore_and_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        assert!(!store.project_has_unsaved_changes().unwrap());
+        let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+        let database = root.join("story.db");
+        let replacement = root.join("replacement.db");
+        fs::copy(&database, &replacement).unwrap();
+        let replacement_bytes = fs::read(&replacement).unwrap();
+        fs::rename(&replacement, &database).unwrap();
+
+        assert!(store.project_has_unsaved_changes().unwrap());
+        for error in [
+            store.save_project_state().unwrap_err().to_string(),
+            store.discard_project_changes().unwrap_err().to_string(),
+            store
+                .restore_git_files(&[GitRestoreFile {
+                    relative_path: "attachments/reference.txt".into(),
+                    contents: Some(b"Historical asset".to_vec()),
+                }])
+                .unwrap_err()
+                .to_string(),
+        ] {
+            assert!(error.contains("database file was replaced"), "{error}");
+        }
+        assert_eq!(fs::read(database).unwrap(), replacement_bytes);
+        assert_eq!(
+            fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+            baseline
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn missing_database_path_blocks_save_without_creating_a_new_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        let database = root.join("story.db");
+        fs::remove_file(&database).unwrap();
+        let error = store.save_project_state().unwrap_err().to_string();
+        assert!(error.contains("project database is missing or unreadable"));
+        assert!(!database.exists());
+    }
 
     #[test]
     fn external_database_commit_invalidates_clean_state_and_blocks_save_and_discard() {

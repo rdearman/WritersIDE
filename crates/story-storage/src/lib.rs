@@ -483,6 +483,40 @@ pub struct ProjectStore {
     instance_id: Uuid,
     explicit_revision: std::cell::Cell<Option<(u64, u64, bool)>>,
     observed_database_version: i64,
+    observed_database_identity: ProjectDatabaseIdentity,
+}
+
+#[derive(PartialEq, Eq)]
+struct ProjectDatabaseIdentity {
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+fn project_database_identity(root: &Path) -> Result<ProjectDatabaseIdentity> {
+    let metadata = fs::symlink_metadata(root.join("story.db")).map_err(|error| {
+        StorageError::Conflict(format!(
+            "project database is missing or unreadable: {error}"
+        ))
+    })?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(StorageError::Conflict(
+            "project database path is not a regular file".into(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(ProjectDatabaseIdentity {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(ProjectDatabaseIdentity {})
+    }
 }
 
 fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf> {
@@ -1427,6 +1461,7 @@ impl ProjectStore {
             write_git_restore_journal(&transaction_dir, &journal)?;
             self.conn = std::mem::replace(&mut restored.conn, Connection::open_in_memory()?);
             self.observed_database_version = self.database_data_version()?;
+            self.observed_database_identity = project_database_identity(&self.root)?;
             self.explicit_revision.set(None);
             if fs::remove_dir_all(&transaction_dir).is_ok() {
                 sync_dir(transaction_dir.parent().unwrap())?;
@@ -1441,6 +1476,7 @@ impl ProjectStore {
                 Ok(reopened) => {
                     self.conn = reopened.conn;
                     self.observed_database_version = self.database_data_version()?;
+                    self.observed_database_identity = project_database_identity(&self.root)?;
                     self.explicit_revision.set(None);
                 }
                 Err(reopen_error) => {
@@ -1723,6 +1759,7 @@ impl ProjectStore {
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         let observed_database_version =
             conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        let observed_database_identity = project_database_identity(root)?;
         Ok(Self {
             root: root.to_path_buf(),
             conn,
@@ -1731,6 +1768,7 @@ impl ProjectStore {
             instance_id: Uuid::new_v4(),
             explicit_revision: std::cell::Cell::new(None),
             observed_database_version,
+            observed_database_identity,
         })
     }
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -2058,6 +2096,7 @@ impl ProjectStore {
         }
         let observed_database_version =
             conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        let observed_database_identity = project_database_identity(root)?;
         let mut this = Self {
             root: root.to_path_buf(),
             conn,
@@ -2066,6 +2105,7 @@ impl ProjectStore {
             instance_id: Uuid::new_v4(),
             explicit_revision: std::cell::Cell::new(None),
             observed_database_version,
+            observed_database_identity,
         };
         fs::create_dir_all(this.root.join("research/readings"))?;
         let _ = this
