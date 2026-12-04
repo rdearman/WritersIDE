@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+Session checkpoints validate the existing session before replacing it and
+preserve malformed or foreign files; focus-mode and split-ratio checkpoint
+failures are reported. Valid external changes and races remain unprotected
+(#79/#70).
+
 Session restoration rejects recovered buffers with an empty line array before
 changing the workspace or overwriting recovery data; editor clamping requires
 at least one line. Duplicate or unsupported recovery-buffer identities also

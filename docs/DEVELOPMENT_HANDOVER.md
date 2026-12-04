@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `27130d7`.
+WIDE is **not Beta 1**. The previously pushed baseline is `9c1e0a2`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -21,6 +21,11 @@ before modifying the workspace; otherwise editor cursor clamping can panic.
 Duplicate or unsupported recovery-buffer identities are rejected as well,
 instead of silently overwriting or ignoring recovered text. Newer session
 formats introducing additional buffer types require explicit compatibility.
+Session checkpoints also validate an existing changed session before replacing
+it, preserving malformed or foreign recovery files and reporting failures even
+from focus-mode and split-ratio controls. Valid externally changed sessions
+and check/write races are not yet protected; parsing large changed checkpoints
+may add latency.
 For a foreign or malformed session, preserve and move the reported `.writers-ide/session.json`
 file before reopening; it may contain recoverable scratch text. Older sessions
 without an identity remain compatible but their provenance cannot be verified.
@@ -332,6 +337,8 @@ The session-recovery validation increment passed 21 session-filtered terminal
 unit tests, strict terminal all-target Clippy, formatting and diff checks.
 The identity-validation follow-up passed 22 session-filtered terminal units
 and strict terminal all-target Clippy.
+The checkpoint precondition increment passed 23 session-filtered terminal
+units and strict terminal all-target Clippy.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.

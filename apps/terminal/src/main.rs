@@ -1840,7 +1840,15 @@ fn read_session_snapshot(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("Could not read the previous session: {error}").into()),
     };
-    let snapshot: SessionSnapshot = serde_json::from_slice(&bytes).map_err(|error| {
+    Ok(Some(parse_session_snapshot(path, project_id, &bytes)?))
+}
+
+fn parse_session_snapshot(
+    path: &Path,
+    project_id: story_core::ProjectId,
+    bytes: &[u8],
+) -> Result<SessionSnapshot, Box<dyn std::error::Error>> {
+    let snapshot: SessionSnapshot = serde_json::from_slice(bytes).map_err(|error| {
         format!(
             "The saved session at {} is invalid: {error}. Preserve and move that file before opening this project.",
             path.display()
@@ -1878,7 +1886,7 @@ fn read_session_snapshot(
         )
         .into());
     }
-    Ok(Some(snapshot))
+    Ok(snapshot)
 }
 
 #[derive(Clone, Debug)]
@@ -10676,7 +10684,9 @@ impl AppState {
         let bytes = serde_json::to_vec_pretty(&snapshot)?;
         match fs::read(&path) {
             Ok(previous) if previous == bytes => return Ok(()),
-            Ok(_) => {}
+            Ok(previous) => {
+                parse_session_snapshot(&path, self.app.get_project()?.id, &previous)?;
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
@@ -51818,7 +51828,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         } else {
             "Focus mode disabled".into()
         };
-        let _ = s.save_session();
+        if let Err(error) = s.save_session() {
+            s.message = format!("Focus mode changed, but the session was not saved: {error}");
+        }
         return Ok(false);
     }
     if s.workspace == Workspace::Editor && k.modifiers.contains(KeyModifiers::CONTROL) {
@@ -51835,7 +51847,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 "Split ratio updated: horizontal {}%, vertical {}%",
                 s.horizontal_split_ratio, s.vertical_split_ratio
             );
-            let _ = s.save_session();
+            if let Err(error) = s.save_session() {
+                s.message = format!("Split ratio changed, but the session was not saved: {error}");
+            }
             return Ok(false);
         }
     }
@@ -63943,6 +63957,51 @@ mod tests {
         let error = state.restore_session().unwrap_err().to_string();
         assert!(error.contains("is invalid"), "{error}");
         assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn session_checkpoint_does_not_replace_damaged_or_foreign_session() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Project"), "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        state.insert_text_at_cursor("Current work").unwrap();
+        state.save_session().unwrap();
+        let other = WriterApp::create_project(directory.path().join("Other"), "Other").unwrap();
+        let mut foreign = AppState::new(other, default_bindings());
+        foreign.save_session().unwrap();
+        let foreign_bytes = fs::read(foreign.session_path()).unwrap();
+
+        for bytes in [b"{unfinished scratch".to_vec(), foreign_bytes] {
+            fs::write(state.session_path(), &bytes).unwrap();
+            let error = state.save_session().unwrap_err().to_string();
+            assert!(
+                error.contains("invalid") || error.contains("another project"),
+                "{error}"
+            );
+            assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+            assert_eq!(
+                state.focused_registered_buffer_text().unwrap(),
+                "Current work"
+            );
+            state.workspace = Workspace::Editor;
+            state.editor_focus_mode = false;
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL),
+            )
+            .unwrap();
+            assert!(state.message.contains("session was not saved"));
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL),
+            )
+            .unwrap();
+            assert!(state.message.contains("session was not saved"));
+            assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
+        }
     }
 
     #[test]
