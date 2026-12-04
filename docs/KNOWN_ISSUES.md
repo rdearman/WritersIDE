@@ -228,6 +228,24 @@ Alpha 89 full gate and frozen package do not cover this newer work. Broader
 integration, other global Outline filters/narrowing and Search projections,
 inactive-view parity, legacy controls and human acceptance remain outstanding.
 
+The `de69ad6` serial workspace run completed with 1,121 passes, one Cards PTY
+failure and one protected gate ignored, stopping before doctests. Its failed
+journey accepted view text from an open menu before the pane switched.
+Stronger pane-content/menu-dismissal checks pass normally and diagnostically
+against the unchanged post-build executable; this is not a clean broad gate.
+
+The following increment also makes removed-prose/structure filters pane-owned,
+including session state and cache keys. Archived prose titles are now resolved
+instead of displaying missing internal identifiers. All 560 terminal units,
+strict workspace Clippy/formatting and three removed-view production journeys
+(twice normally, once diagnostically) pass. A new three-pane, two-process
+journey verifies independent normal/prose-archive/structure-archive views and
+named contextual restore/cancel without changing canonical prose or archival
+state. These focused journeys now wait for actual startup/welcome readiness
+rather than sending menu commands before the first frame. Broader integration,
+global narrowing/Search projections, legacy layout controls and human
+acceptance remain open. No frozen Alpha 87/88/89 package contains this increment.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

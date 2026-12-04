@@ -2,6 +2,7 @@
 """Exercise the built terminal application through a real Linux PTY."""
 
 import atexit
+from collections import deque
 import fcntl
 import gzip
 import json
@@ -267,6 +268,10 @@ def main():
         ["removed-scenes-panes"],
         ["removed-scenes-panes-restored"],
     )
+    removed_outline_panes = modes in (
+        ["removed-outline-panes"],
+        ["removed-outline-panes-restored"],
+    )
     outline_view = modes == ["outline-view"]
     switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
@@ -351,6 +356,7 @@ def main():
         or project_save_recovery
         or scratch_view_identity
         or cached_pane_focus
+        or removed_outline_panes
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -394,13 +400,21 @@ def main():
         environment["WIDE_RENDER_TRACE"] = render_trace
     os.makedirs(environment["SCREENDIR"], exist_ok=True)
     os.chmod(environment["SCREENDIR"], 0o700)
-    if input_diagnostic or cached_pane_focus or project_save_recovery:
-        environment["WIDE_DEBUG_LOG_DIR"] = os.path.join(isolated_home, "diagnostics")
+    debug_enabled = (
+        input_diagnostic
+        or cached_pane_focus
+        or project_save_recovery
+        or environment.get("WIDE_PTY_DEBUG") == "1"
+    )
+    if debug_enabled:
+        environment["WIDE_DEBUG_LOG_DIR"] = environment.get(
+            "WIDE_PTY_TRACE_DIR", os.path.join(isolated_home, "diagnostics")
+        )
     child_pid, master = pty.fork()
     if child_pid == 0:
         application = (
             [binary, "--diagnose-input", project]
-            if input_diagnostic or cached_pane_focus or project_save_recovery
+            if debug_enabled
             else [binary] if project == "-" else [binary, project]
         )
         if pty_wrapper == "tmux":
@@ -622,6 +636,27 @@ def main():
                     return True
             read_for(0.1)
         return False
+
+    def wait_for_authoring_pane(number, markers, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        welcome_dismissed = False
+        while time.monotonic() < deadline:
+            screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Welcome to Writer's IDE" in screen:
+                if not welcome_dismissed:
+                    os.write(master, b"\x1b")
+                    welcome_dismissed = True
+            elif wait_for_focused_pane(
+                number, markers, timeout=0.12
+            ) and "Welcome to Writer's IDE" not in "\n".join(
+                terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                return
+            read_for(0.1)
+        raise AssertionError(
+            "the initial manuscript pane did not become ready: "
+            + repr(terminal_snapshot(output, screen_rows, screen_columns))
+        )
 
     def current_pane_text(number, rows=None):
         if rows is None:
@@ -4862,7 +4897,10 @@ def main():
                 raise AssertionError("focused pane could not choose Scene Cards")
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Scene Cards", b"Harbour"), start, timeout=3.0):
+            if not wait_for_focused_pane(
+                2, ("Scene Cards", "Included", "Excluded", "Harbour", "Morning", "Daybreak synopsis"),
+                timeout=3.0,
+            ) or not wait_for_screen_absence("View · actions".encode("utf-8"), timeout=3.0):
                 raise AssertionError("scene-card view did not appear in the focused pane")
 
             def assert_card_pane(number, chapter):
@@ -5793,8 +5831,82 @@ def main():
             print("PTY editing workflow passed: Insert Date/Time and Insert File work through the menus.")
             return
 
+        if removed_outline_panes:
+            wait_for_authoring_pane(1, ("Arrival",))
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            read_for(0.3)
+            restored = modes == ["removed-outline-panes-restored"]
+            if not restored:
+                show_outline_tree_presentation()
+                os.write(master, b"\x1cV")
+                if not wait_for_screen_fragments((b"Split side-by-side",), timeout=3.0):
+                    raise AssertionError("could not split the ordinary Outline")
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, timeout=3.0):
+                    raise AssertionError("the second pane could not receive focus")
+                choose_pane_view(2, "Outline")
+                open_outline_menu()
+                select_visible_menu_item("Show Removed Prose Documents")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(2, ("Removed", "Discarded preface"), timeout=3.0):
+                    raise AssertionError("removed prose did not display its author-facing title")
+                os.write(master, b"\x1cH")
+                if not wait_for_screen_fragments((b"Split top-to-bottom",), timeout=3.0):
+                    raise AssertionError("could not split the second Outline")
+                os.write(master, b"\x1c3")
+                if not wait_for_focused_pane(3, timeout=3.0):
+                    raise AssertionError("the third pane could not receive focus")
+                choose_pane_view(3, "Outline")
+                open_outline_menu()
+                select_visible_menu_item("Show Removed Sections and Chapters")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(3, ("Discarded chapter",), timeout=3.0):
+                    raise AssertionError("the third pane did not show the removed chapter")
+            for number, expected, forbidden in (
+                (1, "Arrival", "Discarded"),
+                (2, "Discarded preface", "Arrival"),
+                (3, "Discarded chapter", "Arrival"),
+                (1, "Arrival", "Discarded"),
+            ):
+                os.write(master, b"\x1c" + str(number).encode("ascii"))
+                if not wait_for_focused_pane(number, (expected,), timeout=3.0):
+                    raise AssertionError(f"pane {number} lost its Outline filter or named item")
+                region = current_pane_text(number) or ""
+                if forbidden in region or "<missing" in region:
+                    raise AssertionError(f"pane {number} mixed or lost Outline records: {region!r}")
+            if restored:
+                for number, action, dialog_title, item in (
+                    (2, "Restore Selected Prose Document", "Restore Prose Document", "Discarded preface"),
+                    (3, "Restore Selected Section or Chapter", "Restore its original hierarchy", "Discarded chapter"),
+                ):
+                    os.write(master, b"\x1c" + str(number).encode("ascii"))
+                    if not wait_for_focused_pane(number, (item,), timeout=3.0):
+                        raise AssertionError("the restored pane could not receive contextual input")
+                    open_outline_menu()
+                    select_visible_menu_item(action)
+                    os.write(master, b"\r")
+                    if not wait_for_screen_fragments(
+                        (dialog_title.encode("utf-8"), item.encode("utf-8")), timeout=3.0
+                    ):
+                        raise AssertionError(f"pane {number} did not target its own restore dialog")
+                    os.write(master, b"\x1b")
+                    if not wait_for_screen_absence(dialog_title.encode("utf-8"), timeout=3.0):
+                        raise AssertionError("Escape did not cancel restoration")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("application did not exit after the independent Outline journey")
+            print("PTY removed Outline workflow passed: three projections, real restart and contextual restore/cancel.")
+            return
+
         if removed_scenes_panes:
-            os.write(master, b"\x1b")
+            wait_for_authoring_pane(1, ("Arrival",))
             set_size(master, 44, 160)
             screen_rows, screen_columns = 44, 160
             read_for(0.3)
@@ -5859,7 +5971,7 @@ def main():
             return
 
         if removed_scenes:
-            os.write(master, b"\x1b")  # dismiss the first-run welcome/tutorial panel
+            wait_for_authoring_pane(1, ("Arrival",))
             read_for(0.25)
             show_scene_cards_presentation()
             menu_start = open_outline_menu()
@@ -8764,6 +8876,16 @@ def main():
         print("PTY smoke passed: scene rendered at 80x24; F10 opened File; resize to 201x60; Ctrl+Q exited cleanly.")
     finally:
         cleanup_child()
+        if debug_enabled and sys.exc_info()[0] is not None:
+            for path in sorted(pathlib.Path(environment["WIDE_DEBUG_LOG_DIR"]).glob("*.jsonl*"))[-3:]:
+                opener = gzip.open if path.suffix == ".gz" else open
+                with opener(path, "rt", encoding="utf-8") as stream:
+                    tail = "".join(deque(stream, maxlen=40))
+                print(
+                    f"Production diagnostics ({path.name}):\n"
+                    + tail,
+                    file=sys.stderr,
+                )
         atexit.unregister(cleanup_child)
         for signum, handler in previous_signal_handlers.items():
             signal.signal(signum, handler)

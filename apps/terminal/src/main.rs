@@ -529,8 +529,6 @@ struct AppState {
     reading_removed_list: bool,
     pending_reading_removal: Option<ReadingRemovalDialog>,
     pending_scene_removal: Option<SceneRemovalDialog>,
-    removed_content_units_list: bool,
-    removed_structural_nodes_list: bool,
     pending_content_unit_removal: Option<ContentUnitRemovalDialog>,
     pending_structural_node_removal: Option<StructuralNodeRemovalDialog>,
     structural_conversion: Option<StructuralConversionDialog>,
@@ -1608,6 +1606,10 @@ struct PaneViewSnapshot {
     removed_scenes_list: bool,
     #[serde(default)]
     removed_scenes_return: Option<RemovedScenesReturn>,
+    #[serde(default)]
+    removed_content_units_list: bool,
+    #[serde(default)]
+    removed_structural_nodes_list: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -9487,8 +9489,6 @@ impl AppState {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root,
@@ -10597,6 +10597,8 @@ impl AppState {
                             .collect(),
                         removed_scenes_list: pane.removed_scenes_list,
                         removed_scenes_return: pane.removed_scenes_return,
+                        removed_content_units_list: pane.removed_content_units_list,
+                        removed_structural_nodes_list: pane.removed_structural_nodes_list,
                     }
                 })
                 .collect(),
@@ -11084,6 +11086,8 @@ impl AppState {
                 pane.selected_card_chapter = restore_card_chapter(pane.selection_key.as_deref());
                 pane.removed_scenes_list = false;
                 pane.removed_scenes_return = None;
+                pane.removed_content_units_list = false;
+                pane.removed_structural_nodes_list = false;
             }
             panes
         } else {
@@ -11414,6 +11418,10 @@ impl AppState {
                     selected_scenes,
                     removed_scenes_list: saved_view.is_some_and(|pane| pane.removed_scenes_list),
                     removed_scenes_return: saved_view.and_then(|pane| pane.removed_scenes_return),
+                    removed_content_units_list: saved_view
+                        .is_some_and(|pane| pane.removed_content_units_list),
+                    removed_structural_nodes_list: saved_view
+                        .is_some_and(|pane| pane.removed_structural_nodes_list),
                     selected_card_chapter: restore_card_chapter(selection_key.as_deref()),
                     collapsed_outline_nodes: saved_view
                         .and_then(|pane| pane.collapsed_outline_nodes.as_ref())
@@ -16086,6 +16094,8 @@ impl AppState {
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
+            removed_content_units_list: false,
+            removed_structural_nodes_list: false,
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
@@ -16171,6 +16181,8 @@ impl AppState {
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
+            removed_content_units_list: false,
+            removed_structural_nodes_list: false,
             layout_id: Some(new_id),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
@@ -18482,6 +18494,8 @@ impl AppState {
                 let selected_scenes = std::mem::take(&mut pane.selected_scenes);
                 let removed_scenes_list = pane.removed_scenes_list;
                 let removed_scenes_return = pane.removed_scenes_return;
+                let removed_content_units_list = pane.removed_content_units_list;
+                let removed_structural_nodes_list = pane.removed_structural_nodes_list;
                 *pane = PaneState {
                     pane_id: focused,
                     collapsed_outline_nodes,
@@ -18489,6 +18503,8 @@ impl AppState {
                     selected_scenes,
                     removed_scenes_list,
                     removed_scenes_return,
+                    removed_content_units_list,
+                    removed_structural_nodes_list,
                     layout_id: focused_layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18566,6 +18582,8 @@ impl AppState {
             let selected_scenes = existing.selected_scenes.clone();
             let removed_scenes_list = existing.removed_scenes_list;
             let removed_scenes_return = existing.removed_scenes_return;
+            let removed_content_units_list = existing.removed_content_units_list;
+            let removed_structural_nodes_list = existing.removed_structural_nodes_list;
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18579,6 +18597,8 @@ impl AppState {
                     selected_scenes,
                     removed_scenes_list,
                     removed_scenes_return,
+                    removed_content_units_list,
+                    removed_structural_nodes_list,
                     layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18622,6 +18642,8 @@ impl AppState {
                 selected_scenes: BTreeSet::new(),
                 removed_scenes_list: false,
                 removed_scenes_return: None,
+                removed_content_units_list: false,
+                removed_structural_nodes_list: false,
                 layout_id,
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
@@ -45406,7 +45428,7 @@ fn outline_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
 }
 
 fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
-    if s.removed_structural_nodes_list {
+    if pane.removed_structural_nodes_list {
         return s
             .app
             .list_archived_structural_nodes()
@@ -45433,9 +45455,9 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     let content_units = s.app.list_content_units(true).unwrap_or_default();
     let content_units = content_units
         .into_iter()
-        .filter(|unit| unit.archived == s.removed_content_units_list)
+        .filter(|unit| unit.archived == pane.removed_content_units_list)
         .collect::<Vec<_>>();
-    if s.removed_content_units_list {
+    if pane.removed_content_units_list {
         return content_units
             .into_iter()
             .map(|unit| OutlineRow::ContentUnit(unit.id))
@@ -45615,7 +45637,10 @@ fn outline_workspace_items_for_pane(s: &AppState, pane: &PaneState) -> Vec<Strin
 
 fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<String> {
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
-    let content_units = s.app.list_content_units(false).unwrap_or_default();
+    let content_units = s
+        .app
+        .list_content_units(pane.removed_content_units_list)
+        .unwrap_or_default();
     let placements = s
         .app
         .list_scene_placements(false)
@@ -62671,8 +62696,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -64006,6 +64029,102 @@ mod tests {
         assert!(reopened.focus_manual_pane(1));
         assert!(!reopened.removed_scenes_list);
         assert_eq!(selected_scene_for_workspace(&reopened), Some(later));
+    }
+
+    #[test]
+    fn removed_outline_filters_keep_peer_views_and_titles_across_restore() {
+        fn assert_views(state: &AppState) {
+            for (pane, expected, forbidden) in [
+                (1, "Arrival", "Discarded preface"),
+                (2, "Discarded preface", "Arrival"),
+                (3, "Discarded chapter", "Arrival"),
+            ] {
+                let items =
+                    outline_workspace_items_for_pane(state, state.pane_states.get(pane).unwrap());
+                assert!(
+                    items.iter().any(|item| item.contains(expected))
+                        && items.iter().all(|item| !item.contains(forbidden)),
+                    "pane {pane} has the wrong Outline projection: {items:?}"
+                );
+                assert!(items.iter().all(|item| !item.contains("<missing")));
+            }
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        app.create_scene(chapter, "Arrival", 0).unwrap();
+        let removed_chapter = app.create_chapter(None, "Discarded chapter", 1).unwrap();
+        app.archive_structural_subtree(removed_chapter).unwrap();
+        let preface = app
+            .create_content_unit(
+                story_core::ContentUnitKind::FrontMatter,
+                "Discarded preface",
+                None,
+                0,
+                None,
+            )
+            .unwrap();
+        app.archive_content_unit(preface).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state.toggle_removed_content_units().unwrap();
+        let normal = outline_workspace_items_for_pane(&state, state.pane_states.get(1).unwrap());
+        assert!(
+            normal.iter().any(|item| item.contains("Arrival")),
+            "Removed Prose Documents replaced the ordinary Outline: {normal:?}"
+        );
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        assert!(state.focus_manual_pane(3));
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state.toggle_removed_structural_nodes().unwrap();
+        assert_views(&state);
+        for pane in [2, 1, 3, 1] {
+            assert!(state.focus_manual_pane(pane));
+            assert_views(&state);
+        }
+        state.save_session().unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_views(&reopened);
+        assert!(reopened.focus_manual_pane(2));
+        reopened.begin_content_unit_removal(true).unwrap();
+        assert_eq!(
+            reopened.pending_content_unit_removal.as_ref().unwrap().id,
+            preface
+        );
+        handle(
+            &mut reopened,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(reopened.focus_manual_pane(3));
+        reopened.begin_structural_node_removal(true).unwrap();
+        assert_eq!(
+            reopened
+                .pending_structural_node_removal
+                .as_ref()
+                .unwrap()
+                .id,
+            removed_chapter
+        );
     }
 
     #[test]
@@ -71375,8 +71494,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -71555,8 +71672,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -71855,8 +71970,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -72039,8 +72152,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -72378,8 +72489,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -72561,8 +72670,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -74706,8 +74813,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -75107,8 +75212,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -76950,8 +77053,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -77144,8 +77245,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -77390,8 +77489,6 @@ mod tests {
             reading_removed_list: false,
             pending_reading_removal: None,
             pending_scene_removal: None,
-            removed_content_units_list: false,
-            removed_structural_nodes_list: false,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
             selected_series_root: None,
@@ -82802,6 +82899,8 @@ mod tests {
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
+            removed_content_units_list: false,
+            removed_structural_nodes_list: false,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82918,6 +83017,8 @@ mod tests {
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
+            removed_content_units_list: false,
+            removed_structural_nodes_list: false,
             layout_id: Some(second_pane),
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
@@ -82992,6 +83093,8 @@ mod tests {
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
+            removed_content_units_list: false,
+            removed_structural_nodes_list: false,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -83087,6 +83190,8 @@ mod tests {
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
+            removed_content_units_list: false,
+            removed_structural_nodes_list: false,
             layout_id: Some(peer_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,

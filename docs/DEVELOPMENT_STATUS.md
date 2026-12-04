@@ -722,6 +722,55 @@ Other global Outline filters/narrowing and Search projections, inactive-view
 parity and legacy reference controls remain priority-1 debt; #79 and the
 wider release gates remain open. No author decision blocks this increment.
 
+The serial workspace run on `de69ad6c1ac04dad05ac8c3b6b2d860885a8dabb`
+completed with **1,121 passes, one PTY failure and one protected gate ignored**.
+All 559 terminal units and 113 other active production PTYs passed. The
+failed Cards journey could accept its target view's name from an open menu
+before the pane had switched. It now requires the focused pane's actual
+Included/Excluded contents, both scene names and synopsis, plus menu dismissal.
+The isolated diagnostic journey passed before the assertion change; normal
+and diagnostic repaired journeys passed against the unchanged post-build
+executable SHA-256
+`1e396eea6ac5a9856dff5a40921a69254de4152055886c7c46168e6959b24091`.
+The build embeds its source commit, so the pre-build executable checksum is
+not the newly compiled image's checksum. Cargo stopped before doctests after
+the failed PTY target; this is not a clean full-workspace gate.
+
+### Independent removed-prose and removed-structure Outlines
+
+Source inspection found that the remaining global removed-prose and
+removed-structure filters also changed peer Outlines. Both filters now belong
+to the pane and its session snapshot, and the bounded presentation cache keys
+the actual pane's filters. New panes start with normal filters; replacing a
+pane's association preserves its navigation state. Historical sessions default
+to ordinary Outlines. Existing archive and restore services are reused.
+
+Removed prose rows previously looked up their titles only among active
+documents, displaying a missing-object identifier. The named projection now
+includes archived metadata when that pane requests it. A regression verifies
+three simultaneous normal/prose-archive/structure-archive views, focus changes,
+restart and the identities targeted by contextual restore actions.
+
+Automated evidence: **all 560 terminal units**, strict workspace all-target
+Clippy and formatting pass. Three removed-view production journeys pass twice
+normally and once with permanent diagnostics. The new two-process journey
+checks all three pane-local rendered projections, named restore dialogues and
+cancellation after restart; canonical prose and archival state remain intact.
+Initial broader focused runs exposed startup/menu synchronization assumptions
+in the harness. These journeys now wait for the real initial pane, dismiss
+the welcome panel when it actually appears, and only then send author actions.
+The separate startup-input compatibility tests are unchanged. Optional
+`WIDE_PTY_DEBUG=1` and `WIDE_PTY_TRACE_DIR` retain production diagnostics;
+failure reporting understands compressed logs and bounds the displayed tail.
+
+This increment and the repaired harness still need a clean broader integration
+gate. No frozen Alpha 87/88/89 files were changed. Human multi-pane restoration
+and removed-item acceptance remain outstanding; #79 is not complete.
+Global Outline narrowing/Search projections and legacy reference/layout
+controls remain actionable debt. In particular, legacy layout/swap settings
+currently change compatibility values rather than the common split geometry;
+their old unit checks do not prove visible behavior. No release issue is closed.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
