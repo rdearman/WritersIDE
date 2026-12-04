@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `d0b5071`.
+WIDE is **not Beta 1**. The previously pushed baseline is `6c2acfc`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -292,6 +292,11 @@ compatibility clearance.
    author journey.
 5. **#41:** verify tutorial recovery and escape routes in human UAT, including
    starting from a temporary project and restarting during the tutorial.
+6. **#70/#79:** fix quit handling: the event loop currently exits before its
+   final session checkpoint, so a checkpoint error can terminate the process
+   with scratch text only in memory. Temporary-project Discard also deletes
+   the project-local session that contains scratch recovery. Preserve scratch
+   independently and do not leave a staged discard marker if quitting fails.
 
 Collections (#90), individual document templates/autocomplete (#98),
 typewriter scrolling (#99), advanced expressions (#100), multiple subject
