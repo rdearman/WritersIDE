@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `0e0a03f`;
-this checkpoint avoids cloning cached mention source on buffer switches.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `50e1654`;
+this checkpoint avoids redundant hashing of already-loaded search sources.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -96,7 +96,9 @@ Entity-mention results also skip loaded buffers whose saved hashes no longer
 match disk. Find and indexed-mention results retain a text fingerprint and
 refuse navigation if their source changes; rerun the search. An assembly
 snapshot differing from its underlying scene is also refused rather than
-selecting the wrong passage. This is not the #88 continuous editor.
+selecting the wrong passage. Already-loaded sources are hashed once per
+navigation; unopened sources are checked again after loading to catch changes
+during the transition. This is not the #88 continuous editor.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -179,7 +181,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed the bounded-cache test, 4 mention-filtered tests and
+This checkpoint passed 17 find-filtered tests, strict terminal Clippy,
+formatting and diff checks. The preceding checkpoint passed the bounded-cache
+test, 4 mention-filtered tests and
 strict terminal Clippy, formatting and diff checks. The preceding code
 checkpoint passed 16 find-filtered, 10 assembly-filtered, 2 entity-mention,
 and 2 stale-search tests, strict terminal Clippy, formatting and diff checks.

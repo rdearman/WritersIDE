@@ -19076,7 +19076,9 @@ impl AppState {
         };
         let (scene, start, end, fingerprint) = self.search_locations[index];
         let buffer_key = format!("scene:{scene}");
-        let source = if let Some(buffer) = self.editor.get_buffer(&buffer_key) {
+        let cached = self.editor.get_buffer(&buffer_key);
+        let was_unloaded = cached.is_none();
+        let source = if let Some(buffer) = cached {
             buffer.join("\n")
         } else {
             self.app.load_scene_text(scene)?.0.replace("\r\n", "\n")
@@ -19087,13 +19089,17 @@ impl AppState {
         if self.focused_scene_id() != Some(scene) || self.editor.get_buffer(&buffer_key).is_none() {
             self.open_scene(scene)?;
         }
-        let opened = self
-            .editor
-            .get_buffer(&buffer_key)
-            .ok_or("search result scene buffer is not loaded")?
-            .join("\n");
-        if search_source_fingerprint(&opened) != fingerprint {
-            return Err("Search results are stale; run the search again before navigating".into());
+        if was_unloaded {
+            let opened = self
+                .editor
+                .get_buffer(&buffer_key)
+                .ok_or("search result scene buffer is not loaded")?
+                .join("\n");
+            if search_source_fingerprint(&opened) != fingerprint {
+                return Err(
+                    "Search results are stale; run the search again before navigating".into(),
+                );
+            }
         }
         let (start_row, start_col) = editor_position_from_byte(&source, start)
             .ok_or("match no longer aligns with manuscript UTF-8")?;
