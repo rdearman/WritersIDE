@@ -53,7 +53,7 @@ Broader spell-check now navigates and corrects unopened CRLF documents using
 canonical editor text; the change is automatically verified, not human accepted.
 Indexed mention preview and legacy mention-jump now translate CRLF offsets and
 refuse stale content. Highlighting also maps saved offsets into the editor,
-with a per-buffer source cache rather than per-redraw manuscript reads.
+with a bounded, memory-accounted source cache rather than per-redraw reads.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

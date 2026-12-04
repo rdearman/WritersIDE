@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `308a4c0`;
-this checkpoint aligns indexed-mention highlighting with CRLF editor text.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `a2f3508`;
+this checkpoint bounds and accounts for the indexed-mention source cache.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -85,7 +85,8 @@ maps validated saved offsets into the editor and refuses externally changed
 files. Mention highlighting now maps validated raw offsets to canonical
 editor text, caching saved source and CRLF positions per buffer to avoid
 reading the manuscript file on every redraw. The cache is invalidated on
-edits or a changed saved hash. Legacy mention-jump validates its quote and
+edits or a changed saved hash, evicted with the existing four-buffer render
+LRU and included in cached-memory diagnostics. Legacy mention-jump validates its quote and
 disk hash, rejects dirty buffers, and uses grapheme-aware canonical
 coordinates. Grammar and other saved-offset consumers require separate review;
 external changes after a highlight cache is populated are detected by the
@@ -172,7 +173,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 3 mention-filtered tests, including a rendered CRLF
+This checkpoint passed the bounded-cache test, 3 mention-filtered tests,
+strict terminal Clippy, formatting and diff checks. An initial missing test
+import was corrected. The preceding checkpoint passed 3 mention-filtered tests, including a rendered CRLF
 highlight, strict terminal Clippy, formatting and diff checks. The preceding
 checkpoint passed mention-preview/jump and dirty-buffer tests, strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed

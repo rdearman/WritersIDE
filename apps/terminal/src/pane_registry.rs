@@ -299,6 +299,16 @@ impl DocumentBuffers {
                                 .sum::<usize>()
                         })
                 })
+                .sum::<usize>()
+            + self
+                .documents
+                .values()
+                .filter_map(|buffer| buffer.mention_source_cache.as_ref())
+                .map(|cache| {
+                    cache.text.capacity()
+                        + cache.crlf_starts.capacity() * std::mem::size_of::<usize>()
+                        + cache.hash.capacity()
+                })
                 .sum::<usize>();
         (self.documents.len(), bytes, cached)
     }
@@ -411,6 +421,7 @@ impl DocumentBuffers {
                 && let Some(buffer) = self.documents.get_mut(&evicted_id)
             {
                 buffer.render_cache = None;
+                buffer.mention_source_cache = None;
             }
         }
         self.get_buffer_mut(id)
@@ -898,10 +909,24 @@ mod tests {
             buffers.seed_loaded_buffer(&id, vec![format!("Buffer {index}")]);
             let (source, _) = buffers.render_data(&id, false).unwrap();
             if index == 0 {
+                buffers.get_buffer_mut(&id).unwrap().mention_source_cache =
+                    Some(super::MentionSourceCache {
+                        hash: "hash".into(),
+                        text: "saved\r\ntext".into(),
+                        crlf_starts: vec![5],
+                    });
+                assert!(buffers.resource_statistics().2 >= "saved\r\ntext".len());
                 first_source = Some(source);
             }
         }
 
+        assert!(
+            buffers
+                .get_buffer("scratch-buffer:0")
+                .unwrap()
+                .mention_source_cache
+                .is_none()
+        );
         let (reloaded_source, _) = buffers.render_data("scratch-buffer:0", false).unwrap();
         assert!(!Arc::ptr_eq(
             &first_source.expect("first source was recorded"),
