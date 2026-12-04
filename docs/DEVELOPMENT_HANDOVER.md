@@ -78,6 +78,9 @@ These supersede the older Writing Statistics/Analysis menu locations. The
 menu specification, proposal, generated reference and coverage denominator
 have **not yet** been reconciled with these decisions; no Alt+Y default is
 activated. Implement and test the actual functionality, not placeholder rows.
+Next incremental task: add the real existing Writing Progress dashboard to a
+permanent Analysis menu without enabling the review-only keymap; preserve
+the registry ID and make the menu bar usable at narrow terminal widths.
 
 1. **#79/#77, panes and buffers:** continue removing privileged-pane and active
    buffer compatibility paths incrementally; verify independent cursor,
