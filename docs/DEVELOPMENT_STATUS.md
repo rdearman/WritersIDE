@@ -989,6 +989,84 @@ safe raw/non-printable input correlation without manuscript content, actual
 action outcome versus handler completion, transition/dialogue stages, count
 cache revisions and final compressed shutdown filename.
 
+### Alpha 89 project identity and explicit-save status correction
+
+A failing rendered-view regression reproduces missing persistent project
+identity after a manuscript working-state save. Source inspection confirms
+the non-editor footers inferred "saved" from a clean focused buffer, rather
+than the explicit project baseline. All footer branches now share one
+baseline-aware project indicator, including Cards, Outline, dialogues and
+contextual-help-disabled views. A permanent bottom row in the existing footer carries the
+current project title, temporary state, location and indicator without
+changing pane geometry or adding a pane. Footer content moves into the former
+border row so full-height file dialogues cannot obscure project identity.
+
+Autosaved working changes remain UNSAVED until explicit Save; failed
+persistence remains visible. Dirty assembly drafts are project-owned working
+changes. Scratch/named buffers remain distinct: the project may be SAVED
+while the separate "buffers unsaved" notice remains. The cached storage
+baseline comparison is reused; this does not add whole-manuscript hashing or
+persistence to rendering.
+
+Open, replacement browsers and Close now share the existing startup ownership
+guard. An untouched application-owned startup scratch project no longer
+requests Save/Discard merely because it is temporary. Dirty/recovered buffers
+and named/imported temporary projects retain confirmation. Focused units
+exercise clean and modified owned startup states, failed destinations,
+baseline state across views/help/dialogues, independent scratch text and
+unsaved assembly drafts. The production startup journey deliberately expects
+no redundant confirmation while still asserting populated target structure
+and exact manuscript text. Genuine temporary confirmation remains covered
+by the separate Recent Projects Save As/cancel/Discard journey.
+
+The broader gate exposed an older focused-buffer test that prohibited every
+UNSAVED notice, including the newly required warning about an unrelated dirty
+scratch buffer. Its assertions now distinguish the clean project's `[SAVED]`
+and absence of project `[UNSAVED]` from the separate `buffers UNSAVED` notice;
+the exact focused text and exclusion of unrelated text remain asserted.
+The serial workspace run passed 569 terminal units (two intentionally
+ignored generator tests), all earlier workspace suites and author/diagnostic
+integrations, but its production PTY suite reported 116 passed, two failed
+and one ignored. The permanent diagnostics showed the startup prefix was
+received and armed, but the welcome overlay covered its status row. The same
+overlay obscured a metadata validation message. Restricting the ordinary help
+overlay by one row keeps the status visible; both original production journeys
+now pass unchanged in a focused normal run. The latter also reports the
+screen on a future failure rather than hiding diagnostic evidence.
+
+The debug startup journey initially failed before project startup: the PTY
+harness passed its no-project `-` sentinel as a literal project path whenever
+diagnostics were enabled. The harness now omits that argument consistently;
+the real no-project debug startup/Open journey passes. Live-count, Recent
+confirmation and startup-prefix debug PTYs also pass, along with a repeat of
+all 569 terminal units, strict workspace Clippy and formatting. These are
+serial, source-specific results, **not** a single clean full-suite rerun or
+human acceptance. One earlier intermittent initial-input readiness failure
+in the Recent journey has not been root-caused; the harness now waits for
+actual manuscript text and retains diagnostic context rather than treating a
+title as readiness.
+
+### Review-only Standard keymap proposal
+
+Source `f7758e412a5b4846f90126bad89dd7f0287bccfb` is pushed. The author-editable
+native configuration is `docs/default-keybindings-v1.0.proposed.toml`; its
+configuration/registry-derived reference is `docs/default-keybindings-v1.0.md`.
+The latter contains regeneration commands, menu/context tables, inherited
+alternatives, coverage, terminal risks and unresolved implementation needs.
+All 417 registry IDs have proposed routes, covering 414 distinct dispatch
+actions after alias deduplication. This is 100% proposed allocation, not
+100% functional shortcut availability: only 44 actions have explicit
+non-menu bindings, and mnemonic traversal needs a dispatcher bridge.
+Native schema/command/context/workspace validation, reference regeneration,
+focused tests, strict terminal Clippy and formatting pass.
+
+Approved Alt menu families and existing pane-prefix controls are retained.
+No active defaults or live preferences were changed. Bare Insert/finer
+contexts, reserved/unbind limitations, unregistered underline/line commands,
+legacy key aliases and the proposed Ctrl+W role change are explicitly recorded,
+not silently implemented. Individual assignments await author review and a
+separate implementation issue; other authorised development continues.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

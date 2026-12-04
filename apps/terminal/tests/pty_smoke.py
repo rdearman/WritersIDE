@@ -215,7 +215,7 @@ def main():
     challenge_buffer = modes == ["challenge-buffer"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
-    temporary_project_open_confirmation = modes == ["temporary-project-open-confirmation"]
+    startup_project_open = modes == ["startup-project-open"]
     startup_chooser_restored = modes == ["startup-chooser-restored"]
     pty_wrapper = (
         "tmux" if modes == ["split-navigation-tmux"]
@@ -361,7 +361,7 @@ def main():
         or shared_buffer_peer_edit
         or scrivener_current_exclude
         or editor_scenes_pane_focus
-        or temporary_project_open_confirmation
+        or startup_project_open
         or latency_probe
         or project_save_recovery
         or scratch_view_identity
@@ -425,11 +425,11 @@ def main():
         )
     child_pid, master = pty.fork()
     if child_pid == 0:
-        application = (
-            [binary, "--diagnose-input", project]
-            if debug_enabled
-            else [binary] if project == "-" else [binary, project]
-        )
+        application = [binary]
+        if debug_enabled:
+            application.append("--diagnose-input")
+        if project != "-":
+            application.append(project)
         if pty_wrapper == "tmux":
             arguments = [
                 "tmux", "-L", "wide-prefix-pty", "-f", "/dev/null",
@@ -3777,13 +3777,26 @@ def main():
             return
 
         if recent_confirmation:
-            wait_for_authoring_pane(1, ("Current scene",))
+            wait_for_authoring_pane(1, ("Current scene", "Original"))
             set_size(master, 40, 160)
             screen_rows, screen_columns = 40, 160
             read_for(0.3)
             os.write(master, b"\x1b[1;5HX")
             if not wait_for_focused_pane(1, ("XOriginal",), timeout=3.0):
-                raise AssertionError("current manuscript edit did not become visible")
+                records = []
+                log_dir = environment.get("WIDE_DEBUG_LOG_DIR")
+                if log_dir:
+                    for path in pathlib.Path(log_dir).glob("debug-*.jsonl"):
+                        records.extend(
+                            json.loads(line)
+                            for line in path.read_text().splitlines(keepends=True)
+                            if line.endswith("\n")
+                        )
+                raise AssertionError(
+                    "current manuscript edit did not become visible: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; diagnostics: " + repr(records[-20:])
+                )
 
             def activate_recent_target():
                 open_global_menu_category("File")
@@ -3830,6 +3843,10 @@ def main():
             if modes == ["recent-confirmation-save-as"]:
                 if not wait_for_screen_fragments((b"Save Project As",), timeout=3.0):
                     raise AssertionError("temporary Save did not open Save Project As")
+                if not wait_for_screen_fragments(
+                    (b"Project: Current", b"[UNSAVED]"), timeout=3.0
+                ):
+                    raise AssertionError("Save As obscured current project identity or save state")
                 os.write(master, b"\x1b")
                 if not wait_for_screen_fragments(
                     (b"Save Project and Open Selected",), timeout=3.0
@@ -3899,13 +3916,13 @@ def main():
             print("PTY Recent Projects workflow passed: File menu → select recent book → open its outline.")
             return
 
-        if temporary_project_open_confirmation:
+        if startup_project_open:
             target = os.environ.get("WIDE_PTY_OPEN_TARGET")
             if not target:
                 raise AssertionError("temporary project-open PTY requires a populated target project")
-            # The starting no-argument application is a temporary project.
-            # The target is not active until the explicit Discard and Open
-            # confirmation is accepted.
+            # The application-owned untouched startup project has no author
+            # work to save or discard. Named/modified temporary projects are
+            # covered separately by the Recent Projects confirmation journey.
             if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=5.0):
                 raise AssertionError("the temporary project did not reach the startup chooser")
             # Use the ordinary author-facing startup action to reach Open
@@ -3927,23 +3944,16 @@ def main():
             os.write(master, b"\x15")  # Ctrl+U selects the path field
             os.write(master, target.encode("utf-8"))
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Save Project and Open Selected",), timeout=5.0):
-                raise AssertionError(
-                    "the temporary workspace did not request an explicit transition; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                )
-            if wait_for_screen_fragments((b"The Opening Chapter",), timeout=0.2):
-                raise AssertionError("the target manuscript appeared active before confirmation")
-
-            os.write(master, b"d")  # discard the empty temporary workspace and open the target
             if not wait_for_screen_fragments(
                 (b"Outline", b"The Opening Chapter", b"The First Scene", b"Selected outline item"),
                 timeout=8.0,
             ):
                 raise AssertionError(
-                    "confirming Open Project did not render the populated target outline; screen: "
+                    "Open Project did not render the populated target outline without confirmation; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if not wait_for_screen_absence(b"Save Project and Open Selected", timeout=1.0):
+                raise AssertionError("untouched startup project still requested Save/Discard")
             if wait_for_screen_fragments((b"No outline item selected",), timeout=0.2):
                 raise AssertionError("the opened project outline has no selected item")
             if wait_for_screen_fragments((b"Included", b"Excluded"), timeout=0.2):
@@ -3973,7 +3983,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after opening the target manuscript")
-            print("PTY temporary-project open passed: explicit confirmation activated the populated outline and its persisted scene.")
+            print("PTY startup-project open passed: no redundant confirmation; populated outline and persisted scene.")
             return
 
         if save_as_populated:
@@ -6004,8 +6014,16 @@ def main():
                 else:
                     raise AssertionError("autosave did not persist both exact manuscript texts")
                 assert_live_counts(4)
+                for pane in (2, 1, 3):
+                    os.write(master, b"\x1c" + str(pane).encode())
+                    if not wait_for_focused_pane(pane, ("Draft scene",), timeout=3.0):
+                        raise AssertionError("save-state regression could not focus its peer pane")
+                    if not wait_for_screen_fragments(
+                        (b"Project: Live counts", b"[UNSAVED]"), timeout=3.0
+                    ) or not wait_for_screen_absence(b"[SAVED]", timeout=1.0):
+                        raise AssertionError("autosave falsely presented the project as explicitly saved")
                 os.write(master, b"\x13")
-                if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
+                if not wait_for_screen_fragments((b"[SAVED]",), timeout=5.0):
                     raise AssertionError("explicit Save did not complete")
                 os.write(master, b"\x1b")
                 if not wait_for_focused_pane(3, ("Outline", "Draft scene"), timeout=3.0):
@@ -7743,7 +7761,10 @@ def main():
                 read_for(0.22)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Field requirement was not changed",), menu_start, timeout=3.0):
-                raise AssertionError("requiring a field without a default was not rejected")
+                raise AssertionError(
+                    "requiring a field without a default was not rejected; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             for _ in range(5):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)

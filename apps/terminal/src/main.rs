@@ -14073,10 +14073,7 @@ impl AppState {
         // Validate the selected project before prompting to leave the current
         // one. An invalid target must not disturb the active workspace.
         drop(WriterApp::open_project(&path)?);
-        if self.project_has_unsaved_changes()
-            || self.editor.has_dirty_buffers()
-            || self.temporary_project
-        {
+        if self.project_replacement_requires_confirmation() {
             self.pending_project_open = Some(path.clone());
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
@@ -21266,8 +21263,14 @@ impl AppState {
     }
 
     fn project_has_unsaved_changes(&self) -> bool {
-        self.editor.has_dirty_manuscript_buffers()
+        self.editor.has_dirty_project_buffers()
             || self.app.project_has_unsaved_changes().unwrap_or(true)
+    }
+
+    fn project_replacement_requires_confirmation(&self) -> bool {
+        self.project_has_unsaved_changes()
+            || self.editor.has_dirty_buffers()
+            || (self.temporary_project && self.scratch_guard.is_none())
     }
 
     fn save_project(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -26230,10 +26233,7 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish the active writing challenge before changing projects".into());
         }
-        if self.project_has_unsaved_changes()
-            || self.editor.has_dirty_buffers()
-            || (self.temporary_project && self.scratch_guard.is_none())
-        {
+        if self.project_replacement_requires_confirmation() {
             self.pending_project_browser = Some(purpose);
             self.request_close_project()?;
             self.prompt = "Save Current Project and Continue (s) · Discard Project Changes and Continue (d) · Cancel (Esc)".into();
@@ -26251,10 +26251,7 @@ impl AppState {
         self.menu = None;
         self.command_palette = None;
         self.help_panel = None;
-        if self.project_has_unsaved_changes()
-            || self.editor.has_dirty_buffers()
-            || self.temporary_project
-        {
+        if self.project_replacement_requires_confirmation() {
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
                 "Save Project and Close (s) · Discard and Close (d) · Cancel (Esc)".into()
@@ -38718,6 +38715,22 @@ fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     diagnostics::draw(f);
 }
 
+fn project_save_indicator(s: &AppState) -> (&'static str, Color) {
+    if s.project_persistence_failed
+        || s.message.starts_with("Save conflict/error:")
+        || s.message.starts_with("Autosave failed")
+        || s.message.starts_with("Autosave could not save")
+    {
+        ("[SAVE FAILED]", Color::Red)
+    } else if s.project_has_unsaved_changes() {
+        ("[UNSAVED]", Color::Yellow)
+    } else if s.temporary_project {
+        ("[TEMPORARY]", Color::Yellow)
+    } else {
+        ("[SAVED]", Color::Green)
+    }
+}
+
 fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let area = diagnostics::workspace_area(f.area());
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
@@ -39456,6 +39469,25 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             );
         }
     }
+    let (project_identity, save_state) = match s.app.get_project() {
+        Ok(project) => (
+            format!(
+                " Project: {}{} · {}",
+                project.title,
+                if s.temporary_project {
+                    " (temporary)"
+                } else {
+                    ""
+                },
+                s.app.project_root().display()
+            ),
+            project_save_indicator(s),
+        ),
+        Err(error) => (
+            format!(" Project unavailable: {error}"),
+            ("[PROJECT ERROR]", Color::Red),
+        ),
+    };
     if let Some(panel) = &s.find_panel {
         let focused = |field| {
             if panel.field == field {
@@ -39559,15 +39591,13 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 truncate_display_cells(&s.message, rows[2].width.saturating_sub(2) as usize)
             )),
         ];
-        f.render_widget(
-            Paragraph::new(lines).block(Block::default().borders(Borders::TOP)),
-            rows[2],
-        );
+        f.render_widget(Paragraph::new(lines), rows[2]);
     } else {
         let _footer = if let Some(mode) = s.mode {
-            let block = Block::default().borders(Borders::TOP);
-            let inner = block.inner(rows[2]);
-            f.render_widget(block, rows[2]);
+            let inner = Rect {
+                height: rows[2].height.saturating_sub(1),
+                ..rows[2]
+            };
             let sections = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -39644,40 +39674,17 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && !s.window_prefix_active
                 && tutorial_footer_status(s).is_none()
             {
-                format!(
-                    " Active:{focus} · {}",
-                    if s.focused_pane_buffer_is_dirty() {
-                        "unsaved"
-                    } else if s.temporary_project {
-                        "temporary"
-                    } else {
-                        "saved"
-                    }
-                )
+                format!(" Active:{focus}")
             } else if s.window_prefix_active {
                 r" Pane prefix · 1–4 focus · Tab next · Shift+Tab previous · H/V split · X close · M maximise · P layouts · ? help · Esc cancel".to_owned()
             } else if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
-                    " Active:{focus} · {} · Save {} · {tutorial}",
-                    if s.focused_pane_buffer_is_dirty() {
-                        "UNSAVED"
-                    } else if s.temporary_project {
-                        "temporary · not saved to a project folder"
-                    } else {
-                        "saved"
-                    },
+                    " Active:{focus} · Save {} · {tutorial}",
                     effective_shortcut_label(s, "file.save", "Ctrl+S")
                 )
             } else {
                 format!(
-                    " Active:{focus} · {} · Save {} · Menu {} · Help {} · {pane_hint}",
-                    if s.focused_pane_buffer_is_dirty() {
-                        "UNSAVED"
-                    } else if s.temporary_project {
-                        "temporary · not saved to a project folder"
-                    } else {
-                        "saved"
-                    },
+                    " Active:{focus} · Save {} · Menu {} · Help {} · {pane_hint}",
                     effective_shortcut_label(s, "file.save", "Ctrl+S"),
                     effective_shortcut_label(s, "menu.main", "F10"),
                     effective_shortcut_label(s, "help.context", "Help menu")
@@ -39708,15 +39715,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             };
             if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
-                    " {tutorial} · Ctrl+/ Menu · {} · {}{}",
+                    " {tutorial} · Ctrl+/ Menu · {}{}",
                     workspace_action_hint(s),
-                    if s.focused_pane_buffer_is_dirty() {
-                        "unsaved"
-                    } else if s.temporary_project {
-                        "temporary · File > Save Project chooses a permanent location"
-                    } else {
-                        "saved"
-                    },
                     if s.message.is_empty() {
                         String::new()
                     } else {
@@ -39734,18 +39734,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 )
             } else if s.workspace == Workspace::Cards {
                 format!(
-                    " {} · {}",
+                    " {}",
                     if s.message.is_empty() {
                         workspace_action_hint(s)
                     } else {
                         s.message.clone()
-                    },
-                    if s.editor.has_dirty_buffers() {
-                        "[UNSAVED]"
-                    } else if s.temporary_project {
-                        "[TEMPORARY]"
-                    } else {
-                        "[SAVED]"
                     }
                 )
             } else {
@@ -39760,23 +39753,16 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     "navigation"
                 };
-                let save_state = if s.focused_pane_buffer_is_dirty() {
-                    "unsaved"
-                } else if s.temporary_project {
-                    "temporary"
-                } else {
-                    "saved"
-                };
                 if s.message.is_empty() {
                     format!(
-                        " Active:{focus} · Menu {} · Help {} · Save {} · q quit · {save_state}{challenge}",
+                        " Active:{focus} · Menu {} · Help {} · Save {} · q quit{challenge}",
                         effective_shortcut_label(s, "menu.main", "F10"),
                         effective_shortcut_label(s, "help.context", "Help menu"),
                         effective_shortcut_label(s, "file.save", "unbound"),
                     )
                 } else {
                     format!(
-                        " {} · Active:{focus} · Save {} · {save_state}",
+                        " {} · Active:{focus} · Save {}",
                         s.message,
                         effective_shortcut_label(s, "file.save", "unbound"),
                     )
@@ -39789,17 +39775,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && tutorial_footer_status(s).is_none()
                 && s.scrivener_import.is_none()
             {
-                format!(
-                    " {} · {}",
-                    s.message,
-                    if s.focused_pane_buffer_is_dirty() {
-                        "unsaved"
-                    } else if s.temporary_project {
-                        "temporary"
-                    } else {
-                        "saved"
-                    }
-                )
+                format!(" {}", s.message)
             } else {
                 _footer
             };
@@ -39807,14 +39783,14 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 Paragraph::new(truncate_display_cells(
                     &footer,
                     rows[2].width.saturating_sub(2) as usize,
-                ))
-                .block(Block::default().borders(Borders::TOP)),
+                )),
                 rows[2],
             );
         } else if s.mode.is_none() {
-            let block = Block::default().borders(Borders::TOP);
-            let inner = block.inner(rows[2]);
-            f.render_widget(block, rows[2]);
+            let inner = Rect {
+                height: rows[2].height.saturating_sub(1),
+                ..rows[2]
+            };
             let footer_rows = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Length(1), Constraint::Length(1)])
@@ -39829,39 +39805,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .unwrap_or_else(|_| "Book".into());
                 format!("{book} > {}", destination_title(s.workspace))
             };
-            let save_state = if s.project_persistence_failed
-                || s.message.starts_with("Save conflict/error:")
-                || s.message.starts_with("Autosave failed")
-                || s.message.starts_with("Autosave could not save")
-            {
-                ("[SAVE FAILED]", Color::Red)
-            } else if s.project_has_unsaved_changes() || s.focused_pane_buffer_is_dirty() {
-                ("[UNSAVED]", Color::Yellow)
-            } else if s.temporary_project {
-                ("[TEMPORARY]", Color::Yellow)
-            } else if s.message == "Autosaved" {
-                ("[AUTOSAVED]", Color::Green)
-            } else {
-                ("[SAVED]", Color::Green)
-            };
-            let state_width = save_state
-                .0
-                .width()
-                .saturating_add(2)
-                .min(inner.width as usize) as u16;
-            let top = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Min(1), Constraint::Length(state_width)])
-                .split(footer_rows[0]);
-            f.render_widget(Paragraph::new(format!(" {breadcrumb}")), top[0]);
-            f.render_widget(
-                Paragraph::new(save_state.0).style(
-                    Style::default()
-                        .fg(save_state.1)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                top[1],
-            );
+            f.render_widget(Paragraph::new(format!(" {breadcrumb}")), footer_rows[0]);
             let pane_hint: String = if s.window_prefix_active {
                 r"Pane prefix · 1–4 pane · Tab/Shift+Tab · H/V split · X close · M maximise · P layouts · ? help · Esc cancels".into()
             } else if s.workspace == Workspace::Editor {
@@ -39976,6 +39920,40 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 footer_rows[1],
             );
         }
+    }
+    if rows[2].height > 0 {
+        let buffer_notice = if s.editor.has_dirty_buffers() {
+            " · buffers UNSAVED"
+        } else {
+            ""
+        };
+        let working_notice = if s.message == "Autosaved" {
+            " · [AUTOSAVED]"
+        } else {
+            ""
+        };
+        let status_text = format!(" {}{working_notice}{buffer_notice} ", save_state.0);
+        let status_width = status_text.width().min(rows[2].width as usize) as u16;
+        let identity_row = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Min(1), Constraint::Length(status_width)])
+            .split(Rect::new(
+                rows[2].x,
+                rows[2].bottom().saturating_sub(1),
+                rows[2].width,
+                1,
+            ));
+        f.render_widget(
+            Paragraph::new(truncate_display_cells(
+                &project_identity,
+                identity_row[0].width as usize,
+            )),
+            identity_row[0],
+        );
+        f.render_widget(
+            Paragraph::new(status_text).style(Style::default().fg(save_state.1)),
+            identity_row[1],
+        );
     }
     if s.workspace != Workspace::Editor
         && let Some(layout) = s.pane_layout.clone()
@@ -40820,7 +40798,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let height = if tutorial {
         area.height.min(5)
     } else {
-        area.height.saturating_sub(2).clamp(1, 22)
+        area.height.saturating_sub(3).clamp(1, 22)
     };
     let rect = Rect::new(
         area.x + (area.width - width) / 2,
@@ -53326,6 +53304,151 @@ mod tests {
             load_recent_projects(&store_path).unwrap()[0],
             older_path.canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn untouched_startup_workspace_opens_without_confirmation_but_retains_modified_work() {
+        let root = tempfile::tempdir().unwrap();
+        let target_path = root.path().join("Target");
+        drop(WriterApp::create_project(&target_path, "Target").unwrap());
+        for modified in [false, true] {
+            let scratch = tempfile::tempdir().unwrap();
+            let current_path = scratch.path().join("Temporary Start Project");
+            let current =
+                WriterApp::create_project(&current_path, "Temporary Start Project").unwrap();
+            let mut state = AppState::new(current, default_bindings());
+            state.temporary_project = true;
+            state.scratch_guard = Some(scratch);
+            assert!(!state.project_has_unsaved_changes());
+            if modified {
+                state
+                    .dispatch_registered_command_id("buffer.new-scratch")
+                    .unwrap();
+                state.insert('S');
+            }
+            assert!(
+                state
+                    .request_open_project(root.path().join("Missing"))
+                    .is_err()
+            );
+            assert!(state.scratch_guard.is_some());
+            assert!(current_path.exists());
+            state.request_open_project(target_path.clone()).unwrap();
+            if modified {
+                assert_eq!(state.mode, Some('X'));
+                assert!(current_path.exists());
+                handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+                assert_eq!(state.app.project_root(), current_path.as_path());
+                assert_eq!(state.focused_registered_buffer_text().unwrap(), "S");
+            } else {
+                assert_eq!(state.mode, None);
+                assert!(state.pending_project_open.is_none());
+                assert_eq!(state.app.get_project().unwrap().title, "Target");
+                assert!(!current_path.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn project_save_status_and_identity_follow_the_baseline_across_views_and_dialogues() {
+        fn render(state: &mut AppState) -> String {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 40)).unwrap();
+            terminal.draw(|frame| draw(frame, state)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect()
+        }
+        let root = tempfile::tempdir().unwrap();
+        let project_path = root.path().join("Status Project");
+        let mut app = WriterApp::create_project(&project_path, "Status Project").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Draft", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.save_project().unwrap();
+        state.insert('X');
+        state.save_all_dirty_buffers().unwrap();
+        assert!(!state.editor.has_dirty_manuscript_buffers());
+        assert!(state.project_has_unsaved_changes());
+        state.message = "Autosaved".into();
+        let screen = render(&mut state);
+        assert!(screen.contains("[UNSAVED]"), "{screen}");
+        assert!(screen.contains("[AUTOSAVED]"), "{screen}");
+        assert!(!screen.contains("[SAVED]"), "{screen}");
+        for help in [false, true] {
+            state.editor_preferences.contextual_help = help;
+            for workspace in [Workspace::Editor, Workspace::Outline, Workspace::Cards] {
+                state.switch_view_in_focused_window(workspace).unwrap();
+                for modal in [false, true] {
+                    if modal {
+                        state.request_close_project().unwrap();
+                        assert_eq!(state.mode, Some('X'));
+                    }
+                    let screen = render(&mut state);
+                    assert!(screen.contains("Project: Status Project"), "{screen}");
+                    assert!(
+                        screen.contains(&project_path.display().to_string()),
+                        "{screen}"
+                    );
+                    assert!(screen.contains("[UNSAVED]"), "{screen}");
+                    assert!(!screen.contains("[SAVED]"), "{screen}");
+                    if modal {
+                        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+                            .unwrap();
+                    }
+                }
+            }
+        }
+        state.save_project().unwrap();
+        let screen = render(&mut state);
+        assert!(screen.contains("[SAVED]"), "{screen}");
+        assert!(!screen.contains("[UNSAVED]"), "{screen}");
+
+        state
+            .start_file_browser(FileBrowserPurpose::SaveProjectAs)
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.current_dir = root.path().to_owned();
+        browser.entries = file_browser_entries(root.path()).unwrap();
+        let screen = render(&mut state);
+        assert!(screen.contains("Save Project As"), "{screen}");
+        assert!(screen.contains("Project: Status Project"), "{screen}");
+        assert!(
+            screen.contains(&project_path.display().to_string()),
+            "{screen}"
+        );
+        assert!(screen.contains("[SAVED]"), "{screen}");
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        state.insert('S');
+        assert!(!state.project_has_unsaved_changes());
+        let screen = render(&mut state);
+        assert!(screen.contains("[SAVED]"), "{screen}");
+        assert!(screen.contains("buffers UNSAVED"), "{screen}");
+
+        let assembly = state.app.create_assembly("Reading order").unwrap();
+        state.app.add_assembly_scene(assembly, scene, 0).unwrap();
+        let draft = state.app.create_assembly_draft(assembly).unwrap();
+        state.open_assembly_draft(draft.id).unwrap();
+        state.save_project().unwrap();
+        assert!(!state.project_has_unsaved_changes());
+        state.insert('X');
+        assert!(!state.app.project_has_unsaved_changes().unwrap());
+        assert!(!state.editor.has_dirty_manuscript_buffers());
+        assert!(state.project_has_unsaved_changes());
+        assert!(render(&mut state).contains("[UNSAVED]"));
+        state.project_persistence_failed = true;
+        assert!(render(&mut state).contains("[SAVE FAILED]"));
     }
 
     #[test]
@@ -83128,7 +83251,8 @@ mod tests {
         assert!(screen.contains("focused sentence"), "{screen}");
         assert!(!screen.contains("Other text"), "{screen}");
         assert!(screen.contains("[SAVED]"), "{screen}");
-        assert!(!screen.contains("UNSAVED"), "{screen}");
+        assert!(!screen.contains("[UNSAVED]"), "{screen}");
+        assert!(screen.contains("buffers UNSAVED"), "{screen}");
     }
 
     #[test]

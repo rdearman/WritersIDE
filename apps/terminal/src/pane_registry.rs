@@ -441,6 +441,15 @@ impl DocumentBuffers {
         })
     }
 
+    pub(super) fn has_dirty_project_buffers(&self) -> bool {
+        self.documents.iter().any(|(id, buffer)| {
+            buffer.dirty
+                && (id.starts_with("scene:")
+                    || id.starts_with("content-unit:")
+                    || id.starts_with("assembly-draft:"))
+        })
+    }
+
     pub(super) fn has_dirty_buffers(&self) -> bool {
         self.documents.values().any(|buffer| buffer.dirty)
     }

@@ -322,6 +322,23 @@ not a per-project reset; the reported decreasing samples remain unexplained.
 Six rare latency spikes, including an 870 ms checkpoint, are lower-priority
 investigation items.
 
+Subsequent project-state development corrects the false saved inference using
+one explicit-baseline indicator across footer branches. Project title,
+temporary state, location and status occupy the existing footer's bottom row,
+independently of focused pane; separate dirty buffers remain identified.
+Unsaved assembly drafts participate in project state, unlike scratch text.
+Untouched owned startup scratch skips redundant confirmation; modified work
+and named/imported temporary projects retain it. Automated/human acceptance
+must remain source-specific; these changes are not in frozen Alpha 89.
+The full serial PTY gate exposed two help-overlay/footer collisions: startup
+pane-prefix state and a metadata requirement rejection were hidden, although
+the prefix diagnostic showed the command armed. Both journeys pass after
+the help overlay leaves the status row visible. The debug no-project PTY
+also now omits its harness sentinel from the application command line.
+The full gate itself was not rerun as one clean invocation after these fixes;
+targeted normal/debug journeys and the terminal unit suite passed. A prior
+intermittent Recent initial-input readiness failure remains unexplained.
+
 The stale-count correction is implemented and independently automated-tested,
 with human acceptance outstanding. A failing regression established the live-count defect; source
 tracing identified stale saved catalogue counts and missing live-revision

@@ -1131,7 +1131,7 @@ fn recent_projects_confirmation_routes_the_first_response_through_the_production
 
 #[cfg(target_os = "linux")]
 #[test]
-fn temporary_project_open_confirmation_activates_the_selected_manuscript_outline() {
+fn clean_startup_open_activates_the_selected_manuscript_without_redundant_confirmation() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -1162,7 +1162,7 @@ fn temporary_project_open_confirmation_activates_the_selected_manuscript_outline
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg("-")
         .arg(&home)
-        .arg("temporary-project-open-confirmation")
+        .arg("startup-project-open")
         .env("WIDE_PTY_OPEN_TARGET", &project)
         .output()
         .expect("open a populated project from a temporary workspace through the production PTY");

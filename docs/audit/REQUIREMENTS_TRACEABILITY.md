@@ -213,3 +213,27 @@ File > Recent Projects journey checks immediate Cancel, Save, Discard,
 temporary Save As cancellation and exact persisted source/target bytes.
 This narrow path is independently automated-verified; human/mouse acceptance
 and SHELL-05 global identity/clean-startup behavior remain outstanding.
+
+SHELL-05 subsequent implementation: project title, temporary ownership,
+location and explicit-baseline status now occupy a common bottom footer row,
+including Outline, Cards, confirmation and full-height Save As views.
+Working-state autosave retains `[UNSAVED]`; `[AUTOSAVED]` is a separate notice,
+not an explicit-save claim. Dirty assembly drafts count as project changes;
+scratch/named text has a separate unsaved-buffer notice. Persistence failure
+retains the recovery controls and a visible failure state.
+
+Open, replacement browsers and Close share a confirmation predicate that
+exempts only clean application-owned startup scratch. Dirty buffers and
+named/imported temporary projects remain protected. Rendered-view and
+startup-state units cover these distinctions; production startup and
+live-count journeys assert actual manuscript contents and baseline status
+across pane focus and autosave. Classification remains **Partially
+implemented** for the complete lifecycle requirement pending a clean
+single-invocation full PTY gate and target-terminal human acceptance; frozen
+Alpha 89 is unchanged. The full serial gate passed 116 production journeys
+but exposed two footer/overlay collisions. Both failed journeys subsequently
+pass in a focused normal run after the help overlay was kept clear of the
+status row. The no-project diagnostic harness sentinel was also corrected;
+the startup, Recent, live-count and pane-prefix debug journeys pass. Terminal
+units, workspace Clippy and formatting pass. One earlier intermittent Recent
+initial-input readiness failure remains unexplained.
