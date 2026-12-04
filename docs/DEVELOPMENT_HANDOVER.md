@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `403fb94`;
-this checkpoint fixes broader-scope spelling for unopened CRLF documents.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `0e03c07`;
+this checkpoint fixes CRLF indexed-mention preview and rejects stale disk text.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -80,8 +80,10 @@ Saved bookmarks and temporary marks also resolve unopened CRLF documents
 against canonical LF, including passages occurring more than once. Broader
 spelling checks now compare unopened scene and prose sources as canonical LF;
 an automated workflow navigates to and corrects an unopened scene while
-leaving its saved file untouched until Save. Grammar and other saved-source
-offset consumers still require audit.
+leaving its saved file untouched until Save. Indexed-mention preview now
+maps validated saved offsets into the editor and refuses externally changed
+files. Editor mention highlighting still uses raw indexed offsets and may be
+misplaced after CRLF; legacy mention-jump and grammar require separate review.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -164,7 +166,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 9 spelling-filtered tests and strict terminal Clippy,
+This checkpoint passed mention-preview and dirty-buffer tests, strict
+terminal Clippy, formatting and diff checks. The preceding checkpoint passed
+9 spelling-filtered tests and strict terminal Clippy,
 formatting and diff checks. A misplaced test was caught by Clippy, moved and
 executed. The preceding checkpoint passed 2 temporary-mark/bookmark tests, strict terminal Clippy,
 formatting and diff checks. The preceding checkpoint passed 6 CRLF-filtered

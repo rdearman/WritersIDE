@@ -29697,19 +29697,32 @@ impl AppState {
                 .focused_registered_pane()
                 .ok_or("the focused scene pane is not registered")?
                 .cursor;
-            let cursor = u64::try_from(editor_position_byte(
-                scene_buffer.lines(),
-                cursor_row,
-                cursor_column,
-            ))?;
+            let cursor = editor_position_byte(scene_buffer.lines(), cursor_row, cursor_column);
+            let (text, hash) = self.app.load_scene_text(scene)?;
+            if scene_buffer.saved_hash != hash {
+                self.message = "Scene changed on disk · reload before previewing mentions".into();
+                return Ok(());
+            }
             let mentions = self.app.list_scene_mentions(scene)?;
+            let editor_range = |mention: &story_storage::DetectedMentionRecord| {
+                let start = usize::try_from(mention.start_byte).ok()?;
+                let end = usize::try_from(mention.end_byte).ok()?;
+                if text.get(start..end)? != mention.quote {
+                    return None;
+                }
+                manuscript_editor_offset(&text, start).zip(manuscript_editor_offset(&text, end))
+            };
             let mention = mentions
                 .iter()
-                .find(|mention| mention.start_byte <= cursor && cursor < mention.end_byte)
+                .find(|mention| {
+                    editor_range(mention)
+                        .is_some_and(|(start, end)| start <= cursor && cursor < end)
+                })
                 .or_else(|| {
-                    mentions
-                        .iter()
-                        .find(|mention| mention.start_byte <= cursor && cursor == mention.end_byte)
+                    mentions.iter().find(|mention| {
+                        editor_range(mention)
+                            .is_some_and(|(start, end)| start <= cursor && cursor == end)
+                    })
                 });
             let Some(mention) = mention else {
                 self.message = "No indexed story-bible mention at the cursor".into();
@@ -65506,7 +65519,7 @@ mod tests {
             .create_story_object("Silver Key", "A small brass key with a red thread.")
             .unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "Mara found the Silver Key.")
+        app.save_scene_text(scene, Some(&hash), "Café\r\nMara found the Silver Key.")
             .unwrap();
         let mention = app
             .list_scene_mentions(scene)
@@ -65562,6 +65575,19 @@ mod tests {
                 .contains("A small brass key with a red thread")
         );
         assert!(state.message.contains("participation is separate"));
+        let (_, hash) = state.app.load_scene_text(scene).unwrap();
+        state
+            .app
+            .save_scene_text(scene, Some(&hash), "Changed outside the open buffer.")
+            .unwrap();
+        state
+            .execute_legacy_palette_command("mention-preview")
+            .unwrap();
+        assert!(
+            state.message.contains("changed on disk"),
+            "{}",
+            state.message
+        );
     }
 
     #[test]
