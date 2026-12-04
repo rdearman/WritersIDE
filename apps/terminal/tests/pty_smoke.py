@@ -969,8 +969,11 @@ def main():
                     open_scene(0)
                     focus(2)
                     before = state()
-                    palette("view.rendered-markdown")
-                    palette("view.formatting-marks")
+                    for label in ("Show Source", "Show Formatting Marks"):
+                        open_global_menu_category("View")
+                        select_visible_menu_item(label)
+                        os.write(master, b"\r")
+                        read_for(0.3)
                     read_for(0.3)
                     after = state()
                     if before["revision"] != after["revision"] or before["buffer_id"] != after["buffer_id"]:

@@ -277,6 +277,50 @@ Remaining pane-local display preferences and privileged presentation routes
 still require migration. Alpha 87 is unchanged; #79 and human release gates
 remain open. Other workstreams are not represented as complete.
 
+### Pane-local source and formatting-mark modes
+
+Source `e377e85e38c4acad5df3cbbaba0386cd7d4ce4ca` implements the
+WS-06/ED-05 author-approved display-state migration. Source/formatted mode
+and formatting-mark visibility now belong to each pane, including inactive
+rendering and cursor-wrap measurement, and persist in its session record.
+Focus and toggles do not rewrite the shared document. Legacy records without
+display state inherit the existing project preference once during migration.
+The preferences dialogue explicitly labels its display choices as applying
+to the current and new panes; existing peers keep their own presentation.
+
+The new red/green unit verifies simultaneous source/formatted views, independent
+marks, focus cycling, unchanged text/revision/dirty state and restoration.
+A production PTY verifies both presentations and marks at once, edits the
+canonical source through the source pane, checks both views update, and checks
+exact manuscript bytes after Save and a second process reopen. The preferences
+and legacy migration test verifies existing peers are not overwritten.
+The literal-tab production test now enables marks through the author command
+rather than assuming an external default change overrides a saved pane.
+Its exact four-column indentation and visible-arrow assertions are retained.
+
+All 550 unit cases pass across the broad run and isolated timing rerun:
+the unchanged tutorial cold-entry limit failed at 26.55 seconds amid parallel
+fixtures, then passed at 466 ms cold / 17 ms warm in isolation. No timing
+assertion was relaxed. All 113 active production PTYs pass across the broad
+run and corrected tab-command rerun, together with the three author workflows,
+diagnostic integration, strict workspace Clippy and formatting. The subsequent
+serial full-workspace gate passed **1,112 tests**, including all 550 terminal
+units and all 113 active production PTYs together. One protected corpus gate
+remains ignored. Strict workspace all-target Clippy and formatting also pass.
+Alpha 87 remains immutable. Remaining common-view/dispatch migration and
+human #79 acceptance are still open.
+
+Independent inspection then reproduced an author-access defect: the actual
+View menu excluded Source in Editor, although command search and an earlier
+constant-membership assertion passed. The menu now exposes **Show Source /
+Hide Source**, matching ED-05, while retaining the command ID and old search
+aliases. A red/green actual-menu test activates both directions. The shared
+source/formatted production journey now activates Source and Formatting Marks
+through the visible View menu, retaining identity, revision, shared-edit and
+exact Save/reopen assertions. Five menu units, the semantic rendering unit,
+the updated production journey, strict workspace Clippy and formatting pass.
+A separate Alpha 88 package remains pending at this source checkpoint.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

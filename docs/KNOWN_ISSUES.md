@@ -88,8 +88,26 @@ the harness assumed 200 ms was enough for command completion. It now waits
 for the palette to close and the complete scratch input before Save, with the
 same save/discard/file-rejection assertions. The diagnostic isolated journey
 and complete final production integration run pass. Independent pane-local
-display modes and remaining primary/secondary presentation routes are still
-outstanding; neither this correction nor its tests close #79.
+display modes were completed in the subsequent source below; remaining
+primary/secondary presentation routes and human acceptance still leave #79 open.
+
+Source `e377e85e38c4acad5df3cbbaba0386cd7d4ce4ca` makes source/formatted
+mode and formatting marks independent, persisted pane state. Production
+coverage verifies simultaneous shared-buffer presentations, local marks,
+focus isolation, shared edits and exact Save/reopen bytes. Legacy sessions
+inherit existing preferences; changing display defaults does not alter peers.
+The final serial full-workspace gate passes 1,112 tests, including all 550
+terminal units and 113 active production PTYs; strict workspace Clippy and
+formatting pass. One protected corpus gate remains ignored.
+Subsequent inspection reproduced the actual View menu filtering Source out
+of Editor despite command-search access. The subsequent correction exposes
+Show Source / Hide Source, retains old search aliases and verifies actual
+menu activation in unit and production shared-view regressions. A separate
+Alpha 88 package remains pending; these changes do not modify Alpha 87.
+Production source-view exercise also observed Ctrl+End behaving as line End,
+not document End. Ordinary Down/End navigation was used for the display-state
+journey's exact-byte insertion; document-boundary keyboard behavior still needs
+a focused correction rather than treating that journey as its acceptance.
 
 ## Priority blockers and acceptance dependencies
 

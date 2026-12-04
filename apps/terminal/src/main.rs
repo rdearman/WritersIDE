@@ -2931,12 +2931,12 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "view.rendered-markdown",
-            label: "Show Rendered Markdown",
-            description: "Display supported Markdown as formatted prose while preserving the canonical source",
+            label: "Show Source",
+            description: "Switch this pane between formatted prose and its canonical Markdown source",
             category: "View",
             default_shortcuts: &[],
             mnemonic: None,
-            palette_aliases: &["wysiwym", "render markdown", "source view"],
+            palette_aliases: &["wysiwym", "render markdown", "source view", "Show Rendered Markdown", "Show Markdown Source"],
             palette_prefix: None,
             takes_arguments: false,
             action: CommandAction::ToggleRenderedMarkdown,
@@ -22449,7 +22449,7 @@ impl AppState {
                 || has_references;
             direct.retain(|command| match command.id {
                 "view.formatting-marks" => editor,
-                "view.rendered-markdown" => self.workspace == Workspace::Reading,
+                "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
                 "view.pin-reference" => {
                     editor && !self.pane_states.focused_is_root() && has_references
@@ -43115,9 +43115,9 @@ fn displayed_command_label(state: &AppState, command: CommandSpec) -> String {
     }
     if command.id == "view.rendered-markdown" {
         return if state.editor_display().rendered_markdown {
-            "Show Markdown Source".into()
+            "Show Source".into()
         } else {
-            "Show Rendered Markdown".into()
+            "Hide Source".into()
         };
     }
     if command.id == "window.maximize"
@@ -81307,6 +81307,13 @@ mod tests {
 
         open_view_menu(&mut state);
         assert!(has_action(&state, "view.formatting-marks"));
+        assert!(has_action(&state, "view.rendered-markdown"));
+        assert!(state.editor_display().rendered_markdown);
+        activate(&mut state, "view.rendered-markdown");
+        assert!(!state.editor_display().rendered_markdown);
+        activate(&mut state, "view.rendered-markdown");
+        assert!(state.editor_display().rendered_markdown);
+        open_view_menu(&mut state);
         assert!(has_action(&state, "view.reference-outline"));
         assert!(has_action(&state, "window.maximize"));
         for id in [
@@ -81618,10 +81625,7 @@ mod tests {
         assert!(MENU_COMMON_COMMANDS[view_menu].contains(&"view.rendered-markdown"));
         let command = command_by_id("view.rendered-markdown").unwrap();
         assert!(state.editor_preferences.rendered_markdown);
-        assert_eq!(
-            displayed_command_label(&state, command),
-            "Show Markdown Source"
-        );
+        assert_eq!(displayed_command_label(&state, command), "Show Source");
 
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
@@ -81641,10 +81645,7 @@ mod tests {
         assert!(screen.contains("rendered"));
         assert_eq!(state.editor.join("\n"), original_source);
         assert!(!state.editor.dirty);
-        assert_eq!(
-            displayed_command_label(&state, command),
-            "Show Markdown Source"
-        );
+        assert_eq!(displayed_command_label(&state, command), "Show Source");
         assert!(
             load_editor_preferences(state.app.project_root())
                 .unwrap()
@@ -81657,10 +81658,7 @@ mod tests {
         state
             .dispatch_registered(CommandAction::ToggleRenderedMarkdown)
             .unwrap();
-        assert_eq!(
-            displayed_command_label(&state, command),
-            "Show Rendered Markdown"
-        );
+        assert_eq!(displayed_command_label(&state, command), "Hide Source");
         let mut source_terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
         source_terminal
