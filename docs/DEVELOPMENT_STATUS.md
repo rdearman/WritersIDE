@@ -2,6 +2,9 @@
 
 ## Current checkpoint
 
+Autosave failure feedback now warns about possible partial document writes and
+points to Ctrl+Q for quit choices (#38/#45).
+
 Project Save and Save As now detect unattached dirty buffers before flushing
 other documents; independent Save All still saves available documents (#38).
 

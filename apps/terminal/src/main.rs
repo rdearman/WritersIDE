@@ -76,6 +76,12 @@ fn manual_save_confirmation() -> String {
     format!("Saved at {:02}:{:02} UTC", minutes / 60, minutes % 60)
 }
 
+fn autosave_failure_message(error: &dyn std::error::Error) -> String {
+    format!(
+        "Autosave failed: some documents may already have been written; unresolved edits remain open. Review the error and your documents: {error}"
+    )
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Workspace {
@@ -37170,12 +37176,11 @@ fn run(
             }
             if let Err(error) = save_result {
                 autosave_max_deadline = Some(Instant::now() + Duration::from_secs(2));
-                s.message =
-                    format!("Autosave failed; in-memory text remains open and unsaved: {error}");
+                s.message = autosave_failure_message(error.as_ref());
             } else if s.editor.has_dirty_manuscript_buffers() {
                 autosave_max_deadline = Some(Instant::now() + Duration::from_secs(2));
                 s.message = format!(
-                    "Autosave could not save this buffer. Your in-memory text remains open and unsaved. Press q for safe quit choices or Ctrl+S to retry. {}",
+                    "Autosave could not save every document. Some changes may already be written; unresolved edits remain open. Press Ctrl+Q for quit choices or Ctrl+S to retry. {}",
                     s.message
                 );
             } else {
@@ -72002,7 +72007,10 @@ mod tests {
             .save_scene_text(conflicted_scene, Some(&external_hash), "external revision")
             .unwrap();
 
-        let error = state.save_all_dirty_buffers().unwrap_err().to_string();
+        let error = state.save_all_dirty_buffers().unwrap_err();
+        let message = autosave_failure_message(error.as_ref());
+        assert!(message.contains("some documents may already have been written"));
+        let error = error.to_string();
         assert!(error.contains("conflict resolution"), "{error}");
         let (conflicted_scene, unaffected_scene, conflicted_text, unaffected_text) =
             if conflicted_scene == first {
