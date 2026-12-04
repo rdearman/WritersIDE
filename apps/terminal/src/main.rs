@@ -20580,28 +20580,18 @@ impl AppState {
             self.narrowed_passage = None;
             self.extra_cursors.clear();
         }
-        let cached = self.editor.get_buffer(&buffer_key).cloned();
-        let same_live_document = pane_keeps_view_state && cached.is_some();
+        let cached = self.editor.get_buffer(&buffer_key).is_some();
+        let same_live_document = pane_keeps_view_state && cached;
         let already_shown_in_pane = self
             .pane_states
             .get(self.pane_states.focused_id)
             .is_some_and(|pane| pane.source_key == buffer_key);
         self.editor.ensure_buffer(buffer_key.clone());
-        let (text, hash) = if same_live_document {
-            let buffer = self
-                .editor
-                .get_buffer(&buffer_key)
-                .expect("active scene buffer must remain loaded");
-            (buffer.join("\n"), buffer.saved_hash.clone())
-        } else if let Some(buffer) = cached.as_ref() {
-            (buffer.join("\n"), buffer.saved_hash.clone())
-        } else {
-            self.app.load_scene_text(id)?
-        };
         if !same_live_document && !pane_keeps_view_state {
             self.narrowed_passage = None;
         }
-        if !same_live_document && cached.is_none() {
+        if !cached {
+            let (text, hash) = self.app.load_scene_text(id)?;
             self.app.reindex_scene_mentions(id, &text, &hash)?;
             // Preserve the final empty editor row when prose ends in a newline
             // so restored end-of-document cursors remain after the last paragraph.
@@ -20969,26 +20959,20 @@ impl AppState {
             self.narrowed_passage = None;
             self.extra_cursors.clear();
         }
-        let cached = self.editor.get_buffer(&buffer_key).cloned();
-        let same_live_document = pane_keeps_view_state && cached.is_some();
+        let cached = self.editor.get_buffer(&buffer_key).is_some();
+        let same_live_document = pane_keeps_view_state && cached;
         let already_shown_in_pane = self
             .pane_states
             .get(focused_identity)
             .is_some_and(|pane| pane.source_key == buffer_key);
         self.editor.ensure_buffer(buffer_key.clone());
-        let (text, hash) = if same_live_document {
-            let buffer = self
-                .editor
-                .get_buffer(&buffer_key)
-                .expect("active content-unit buffer must remain loaded");
-            (buffer.join("\n"), buffer.saved_hash.clone())
-        } else if let Some(buffer) = cached.as_ref() {
-            (buffer.join("\n"), buffer.saved_hash.clone())
+        let source = if cached {
+            None
         } else {
-            self.app.load_content_unit_text(id)?
+            Some(self.app.load_content_unit_text(id)?)
         };
         let title = self.app.get_content_unit(id)?.title;
-        if !same_live_document && cached.is_none() {
+        if let Some((text, hash)) = source {
             self.editor
                 .seed_loaded_buffer(buffer_key.clone(), manuscript_editor_lines(&text));
             self.cursor = (0, 0);

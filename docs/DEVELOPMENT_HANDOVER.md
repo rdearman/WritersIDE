@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `199bf56`;
-this checkpoint adds regression coverage for assembly replacement refusal.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `91acfcb`;
+this checkpoint avoids cloning cached manuscript buffers during reopening.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -12,6 +12,10 @@ When focus returns to a shared editor view whose cursor, selection or narrowed
 range was left outside text shortened in another pane, it is clamped before
 editing. Valid view state remains independent; mapping positions through edits
 and comprehensive peer-view behaviour still need work.
+Opening an already-loaded scene or prose document no longer clones its entire
+buffer and undo history or joins its text unnecessarily. Cached buffer identity,
+text and undo history remain authoritative; performance on large projects
+still requires production measurement.
 
 Save Buffer As now requires a destination outside the active project, including
 through directory symlinks. Project Discard refuses while a loaded legacy
@@ -192,7 +196,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed the assembly-draft replacement refusal test, strict
+This checkpoint passed 5 cached-buffer, 5 shared-document and 13
+project-persistence tests, strict terminal Clippy, formatting and diff checks.
+The preceding checkpoint passed the assembly-draft replacement refusal test, strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed
 26 replacement-filtered tests and strict terminal
 Clippy, formatting and diff checks. The preceding checkpoint passed 25
