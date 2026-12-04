@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `499d816`.
+WIDE is **not Beta 1**. The previously pushed baseline is `c05a221`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -50,6 +50,8 @@ unchanged. Session snapshots already include loaded assembly buffers as
 transient recovery; that is not equivalent to committing their scene edits.
 Low-level project switch and close paths now reject dirty assembly buffers as
 well as dirty scene/prose.
+Project Save and Save As also reject unattached dirty buffers before flushing
+other documents; independent Save All retains its partial-success behaviour.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
@@ -303,6 +305,10 @@ concurrent modifications can still result in partial working-state saves.
 The transition-guard increment passed 22 project-persistence tests, the
 project-switch regression, 4 close-project tests, strict terminal all-target
 Clippy, formatting and diff checks.
+
+The unattached-buffer increment passed 23 project-persistence tests and the
+independent Save All conflict test, strict terminal all-target Clippy,
+formatting and diff checks.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

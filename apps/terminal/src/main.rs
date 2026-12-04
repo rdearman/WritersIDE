@@ -21482,16 +21482,7 @@ impl AppState {
                 Err(error) => failures.push(format!("{buffer_id}: {error}")),
             }
         }
-        let dirty_buffer_ids = self.editor.dirty_buffer_ids();
-        let dirty_unattached_buffers = dirty_buffer_ids
-            .iter()
-            .filter(|buffer_id| {
-                !buffer_id.starts_with("scene:")
-                    && !buffer_id.starts_with("content-unit:")
-                    && !buffer_id.starts_with("assembly-draft:")
-                    && !buffer_id.starts_with("scratch-buffer:")
-            })
-            .count();
+        let dirty_unattached_buffers = self.editor.dirty_unattached_buffer_count();
         if dirty_unattached_buffers > 0 {
             failures.push(format!(
                 "{dirty_unattached_buffers} unattached editor buffer(s) remain unsaved; open or create a document before saving"
@@ -21581,6 +21572,13 @@ impl AppState {
     fn persist_project_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.app.validate_project_save_preconditions()?;
         self.validate_dirty_manuscript_revisions()?;
+        let unattached = self.editor.dirty_unattached_buffer_count();
+        if unattached > 0 {
+            return Err(io::Error::other(format!(
+                "{unattached} unattached editor buffer(s) remain unsaved; open or create a document before saving"
+            ))
+            .into());
+        }
         let mut assembly_scenes = std::collections::HashMap::new();
         for id in self.editor.dirty_buffer_ids() {
             if let Some(identity) = id.strip_prefix("assembly-draft:") {

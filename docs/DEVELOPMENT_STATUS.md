@@ -2,6 +2,9 @@
 
 ## Current checkpoint
 
+Project Save and Save As now detect unattached dirty buffers before flushing
+other documents; independent Save All still saves available documents (#38).
+
 Project switch and close now reject dirty assembly buffers at their low-level
 boundaries, preventing a direct transition with uncommitted draft edits
 (#38/#46/#88). Session snapshots already include loaded assembly buffers as

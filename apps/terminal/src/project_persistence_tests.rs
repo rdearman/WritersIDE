@@ -422,6 +422,35 @@ fn project_switch_and_close_guard_dirty_assembly_buffers() {
 }
 
 #[test]
+fn unattached_buffer_blocks_project_save_before_other_documents_are_flushed() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_project().unwrap();
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Scene work").unwrap();
+    let unattached = state.editor.get_buffer_mut("manuscript-editor").unwrap();
+    unattached.replace_lines(vec!["Unattached work".into()]);
+    unattached.dirty = true;
+
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(state.message.contains("unattached editor buffer"));
+    assert!(state.start_save_project_as().is_err());
+    assert!(state.file_browser.is_none());
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+    let scene = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+    assert!(scene.dirty);
+    assert_eq!(scene.join("\n"), "Scene work");
+    let unattached = state.editor.get_buffer("manuscript-editor").unwrap();
+    assert!(unattached.dirty);
+    assert_eq!(unattached.join("\n"), "Unattached work");
+}
+
+#[test]
 fn failed_quit_save_reports_possible_partial_writes() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");
