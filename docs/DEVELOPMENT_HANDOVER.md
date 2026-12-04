@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `ce45113`;
-this checkpoint prevents navigation to stale search results.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `aec9cf6`;
+this checkpoint records the ongoing integration regression failures.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -221,9 +221,9 @@ The first menu run exposed loss of visible roots at 80 columns; the layout
 was corrected and the affected test passed. The earlier full workspace
 regression completed successfully but had mixed inputs and cannot certify a
 revision. A clean full regression on isolated committed revision `fe4da6b` is running and has reported
-PTY failures in `empty_chapters_created_from_the_scene_outliner_persist_in_a_real_pty`
-and `last_scene_cards_pane_can_return_to_interactive_outline_in_a_real_pty`;
-inspect the completed log and rerun those exact-revision tests before packaging.
+at least eight PTY failures across startup, outline, clipboard and pane
+workflows. Their causes are not yet established. Inspect the completed log,
+investigate and rerun failing tests at that exact revision before packaging.
 Newer production changes have not had a full regression or PTY acceptance.
 The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed
