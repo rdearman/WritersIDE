@@ -887,16 +887,20 @@ def main():
 
             directory = pathlib.Path(environment["WIDE_DEBUG_LOG_DIR"])
 
-            def state():
+            def events():
                 paths = list(directory.glob("debug-*.jsonl*"))
                 if not paths:
-                    return None
+                    return []
                 session = max(path.name.split(".", 1)[0] for path in paths)
                 records = []
                 for path in sorted(path for path in paths if path.name.split(".", 1)[0] == session):
                     text = gzip.open(path, "rt").read() if path.suffix == ".gz" else path.read_text()
                     records.extend(json.loads(line) for line in text.splitlines(keepends=True) if line.endswith("\n"))
                 records.sort(key=lambda event: event["sequence"])
+                return records
+
+            def state():
+                records = events()
                 states = [event["after"] for event in records if event["event"] == "state_transition"]
                 return states[-1] if states else None
 
@@ -913,13 +917,31 @@ def main():
                 raise AssertionError(f"command palette did not dispatch {command}; state={state()}")
 
             def focus(number):
+                before = max((event["sequence"] for event in events()), default=-1)
                 os.write(master, b"\x1c" + str(number).encode())
                 deadline = time.monotonic() + 3
                 while time.monotonic() < deadline:
                     read_for(0.1)
                     current = state()
                     pane = next((pane for pane in (current or {}).get("panes", []) if pane["number"] == number), None)
-                    if pane and current["focus"]["pane_id"] == pane["pane_id"]:
+                    records = events()
+                    completed = next(
+                        (
+                            event for event in reversed(records)
+                            if event["sequence"] > before
+                            and event["event"] == "dispatch_completed"
+                            and event.get("command") == "window.focus-number"
+                        ),
+                        None,
+                    )
+                    if pane and current["focus"]["pane_id"] == pane["pane_id"] and completed:
+                        operations = [
+                            event["operation"] for event in records
+                            if event["event"] == "operation_entry"
+                            and completed["correlation_id"] < event["sequence"] < completed["sequence"]
+                        ]
+                        if operations:
+                            raise AssertionError(f"pane focus performed synchronous operations: {operations}")
                         return
                 raise AssertionError(f"pane {number} did not receive focus; state={state()}")
 
@@ -997,9 +1019,32 @@ def main():
                 if current and current["cursor"] == [cursor[0], cursor[1] + 1]:
                     break
             else:
-                raise AssertionError("the restored document buffer was not actually navigable")
+                raise AssertionError(f"the restored document buffer was not actually navigable; state={current}")
             if current["revision"] != revision or current["buffer_id"] != f"scene:{expected}":
                 raise AssertionError("cursor navigation changed the document or its revision")
+            panes = current["panes"]
+            focus(3)
+            peer = state()
+            palette("window.maximize")
+            if not wait_for_pane_fragments(3, ("CACHED-DOC-THREE",), timeout=3):
+                raise AssertionError("maximizing the peer editor lost its document")
+            if "**CACHED-DOC-THREE**" in current_pane_text(3):
+                raise AssertionError("maximizing the peer editor changed formatted prose to source text")
+            palette("window.maximize")
+            if not wait_for_pane_fragments(1, ("CACHED-DOC-ONE",), timeout=3) or not wait_for_pane_fragments(3, ("CACHED-DOC-THREE",), timeout=3):
+                raise AssertionError("restoring the workspace lost another document view")
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                current = state()
+                if current and current["panes"] == panes and current["revision"] == peer["revision"] and current["buffer_id"] == peer["buffer_id"]:
+                    break
+            else:
+                raise AssertionError("maximizing/restoring changed pane associations or document state")
+            focus(2)
+            current = state()
+            if current["revision"] != revision or current["buffer_id"] != f"scene:{expected}" or current["cursor"] != [cursor[0], cursor[1] + 1]:
+                raise AssertionError("returning from the maximized peer changed the first document's view")
             os.kill(child_pid, signal.SIGTERM)
             os.waitpid(child_pid, 0)
             return

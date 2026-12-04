@@ -4539,7 +4539,12 @@ fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_
             )
             .unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), marker).unwrap();
+        let text = if position == 2 {
+            format!("**{marker}**")
+        } else {
+            marker.to_owned()
+        };
+        app.save_scene_text(scene, Some(&hash), &text).unwrap();
         scenes.push(scene);
     }
     drop(app);
@@ -4568,7 +4573,7 @@ fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_
     );
     for (scene, expected) in [
         (scenes[0], "CACHED-DOC-ONE"),
-        (scenes[2], "CACHED-DOC-THREE"),
+        (scenes[2], "**CACHED-DOC-THREE**"),
     ] {
         assert_eq!(
             std::fs::read_to_string(project.join("manuscript").join(format!("{scene}.md")))

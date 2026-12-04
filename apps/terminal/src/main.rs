@@ -1601,6 +1601,8 @@ struct PaneViewSnapshot {
     ownership: PaneOwnership,
     #[serde(default)]
     transient_buffer_contents: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -10534,6 +10536,7 @@ impl AppState {
                                 .map(|buffer| buffer.join("\n"))
                                 .unwrap_or_else(|| pane.content.clone())
                         }),
+                        title: Some(pane.title.clone()),
                     }
                 })
                 .collect(),
@@ -11222,11 +11225,28 @@ impl AppState {
                             format!("Object: {}\n{}", row.name, row.description),
                         ))
                     }),
-                _ => None,
+                _ => saved_view
+                    .and_then(|pane| pane.transient_buffer_contents.as_ref())
+                    .map(|content| {
+                        if self.editor.get_buffer(value).is_none() {
+                            self.editor.seed_loaded_buffer(
+                                value.clone(),
+                                content.split('\n').map(str::to_owned).collect(),
+                            );
+                        }
+                        (
+                            None,
+                            saved_view
+                                .and_then(|pane| pane.title.clone())
+                                .unwrap_or_else(|| "Recovered view".into()),
+                            String::new(),
+                        )
+                    }),
             };
             if let Some((loaded_scene_id, title, content)) = loaded {
-                let document_owned =
-                    is_editable_buffer_key(value) || source_kind == "external-text";
+                let document_owned = is_editable_buffer_key(value)
+                    || source_kind == "external-text"
+                    || self.editor.get_buffer(value).is_some();
                 if document_owned && self.editor.get_buffer(value).is_none() {
                     self.editor.seed_loaded_buffer(
                         value.clone(),
@@ -16021,7 +16041,6 @@ impl AppState {
             if !reverse {
                 self.message = "Focused next window".into();
             }
-            self.save_session()?;
         } else {
             self.message = "No other window is open".into();
         }
@@ -16054,7 +16073,6 @@ impl AppState {
             return Ok(());
         }
         self.message = format!("Focused pane {number}");
-        self.save_session()?;
         Ok(())
     }
     fn resize_focused_window(&mut self, grow: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -36225,21 +36243,18 @@ fn run(
                         continue;
                     }
                     diagnostics::handler("mouse", "handle_author_mouse");
-                    let save_view = s.workspace == Workspace::PlanningBoards
-                        && matches!(
-                            mouse.kind,
-                            MouseEventKind::ScrollUp
-                                | MouseEventKind::ScrollDown
-                                | MouseEventKind::ScrollLeft
-                                | MouseEventKind::ScrollRight
-                        );
+                    let checkpoint_view = !matches!(mouse.kind, MouseEventKind::Moved);
                     if let Err(error) = handle_author_mouse(s, mouse)
                         .and_then(|()| handle_planning_board_mouse(s, mouse))
                     {
                         s.message = error.to_string();
                     }
-                    if save_view && let Err(error) = s.save_session() {
-                        s.message = format!("Planning board view could not be saved: {error}");
+                    if checkpoint_view {
+                        let now = Instant::now();
+                        let maximum =
+                            *session_save_max_deadline.get_or_insert(now + Duration::from_secs(2));
+                        session_save_deadline =
+                            Some((now + Duration::from_millis(500)).min(maximum));
                     }
                 }
                 _ => {}
@@ -38422,10 +38437,6 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .filter(|mention| matches!(mention.state.as_str(), "detected" | "confirmed"))
             .map(|mention| (mention.start_byte, mention.end_byte))
             .collect::<Vec<_>>();
-        let maximized_reference = s.editor_focus_mode
-            && !s.pane_states.focused_is_root()
-            && !s.secondary_panes_hidden
-            && s.pane_states.panes.len() > 1;
         let has_open_document = s.focused_scene_id().is_some()
             || s.focused_content_unit_id().is_some()
             || s.focused_assembly_draft_id().is_some()
@@ -38513,41 +38524,6 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             (
                 vec![Line::from(UNAVAILABLE_DOCUMENT_BUFFER)],
                 "Unavailable document".into(),
-            )
-        } else if maximized_reference {
-            let reference = s
-                .pane_states
-                .get(s.pane_states.focused_id)
-                .expect("focused reference pane must be registered");
-            let shared_scene = reference.shared_scene && reference.scene_id == s.focused_scene_id();
-            let content = if reference.source_key.starts_with("external-text:") {
-                let text = pane_text_buffer(&s.editor, reference);
-                external_reference_render_lines(
-                    reference,
-                    &text,
-                    true,
-                    reference.scroll,
-                    s.editor_preferences.indent_width.clamp(1, 8),
-                )
-            } else {
-                let lines = pane_text_lines(&s.editor, reference);
-                lines
-                    .iter()
-                    .enumerate()
-                    .skip(reference.scroll)
-                    .map(|(row, line)| {
-                        let prefix = if shared_scene && row == s.cursor.0 {
-                            "> "
-                        } else {
-                            "  "
-                        };
-                        Line::from(format!("{prefix}{line}"))
-                    })
-                    .collect()
-            };
-            (
-                content,
-                format!("Maximized reference — {}", reference.title),
             )
         } else if let Some(targets) = &s.pending_replace {
             let target = targets
@@ -61779,6 +61755,14 @@ mod tests {
                 .source_key,
             buffer_id
         );
+        assert_eq!(
+            restored
+                .pane_states
+                .get(restored.pane_states.focused_id)
+                .unwrap()
+                .title,
+            "Language review"
+        );
     }
 
     #[test]
@@ -65710,6 +65694,46 @@ mod tests {
     }
 
     #[test]
+    fn pane_focus_does_not_require_available_session_storage() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Retained manuscript.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 3);
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let scratch = state.pane_states.get(2).unwrap().source_key.clone();
+        fs::remove_file(state.session_path()).unwrap();
+        fs::create_dir(state.session_path()).unwrap();
+
+        state.focus_window_next(false).unwrap();
+        assert_eq!(state.pane_states.focused_id, 2);
+        state.focus_window_number(1).unwrap();
+
+        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(state.cursor, (0, 3));
+        assert_eq!(state.focused_scene_id(), Some(scene));
+        assert_eq!(state.pane_states.get(2).unwrap().source_key, scratch);
+        assert!(state.session_path().is_dir());
+        assert_eq!(
+            state.focused_registered_buffer_text().unwrap(),
+            "Retained manuscript."
+        );
+    }
+
+    #[test]
     fn modern_session_restore_does_not_invent_a_scratch_scene_from_legacy_fields() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -66135,6 +66159,52 @@ mod tests {
         assert_eq!(second_context.focused_pane_id, second_pane);
         assert_eq!(second_context.pane_count, 2);
         assert_ne!(first_context, second_context);
+    }
+
+    #[test]
+    fn maximized_peer_editor_keeps_semantic_formatting_and_its_caret() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, hash) = app.load_scene_text(second).unwrap();
+        let source = "**Meaningful**\n\nSecond paragraph.";
+        app.save_scene_text(second, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.rendered_markdown = true;
+        state.open_scene(first).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 120,
+            height: 40,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state.open_scene(second).unwrap();
+
+        state
+            .execute_legacy_palette_command("window-maximize")
+            .unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let cells = &terminal.backend().buffer().content;
+        let rendered = cells.iter().map(|cell| cell.symbol()).collect::<String>();
+
+        assert!(rendered.contains("Meaningful"), "{rendered}");
+        assert!(!rendered.contains("**Meaningful**"), "{rendered}");
+        assert!(cells.iter().any(|cell| {
+            cell.symbol() == "M"
+                && cell.modifier.contains(Modifier::BOLD)
+                && cell.modifier.contains(Modifier::REVERSED)
+        }));
+        assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(state.focused_registered_buffer_text().unwrap(), source);
+        assert_eq!(state.pane_states.panes.len(), 2);
     }
 
     #[test]
