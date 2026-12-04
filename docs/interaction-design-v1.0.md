@@ -1,12 +1,20 @@
 # WIDE — User Experience and Interaction Design Specification v1.0
 
-Status: Author-approved, 27 November 2026. Normative for interaction behaviour. Implementation and human acceptance remain outstanding.
+Status: Author-approved, 27 November 2026, with the Alpha 89 refinement in #81
+(4 December 2026). Normative for interaction behaviour. Implementation and
+human acceptance remain outstanding.
 
 ## 1. Authority and scope
 
 WIDE is a hierarchical document editor with integrated novel-development tools, local-first, keyboard-first and terminal-first. Fiction and non-fiction share the same hierarchy and editor, with different templates and relevant planning metadata. The default workspace is outliner plus manuscript editor; Dashboard is optional. Refactor incrementally, not by rewriting the application. Preserve all previously approved functionality and visual information unless explicitly superseded here. No unrelated feature expansion; deferred #75 remains deferred.
 
 This specification supersedes conflicting interaction proposals, including the rejected cascading-menu design. The SRS and engineering specifications continue to govern functional scope and technical invariants. Preserve stable IDs, one SQLite database per book, portable canonical UTF-8 Markdown, application-service mutation boundaries, transactional ordering, durable write journal, conflict recovery, provenance, separate optional chronology and renderer-neutral Compile IR. Do not infer permission to weaken these invariants.
+
+The author-approved #81 refinement extends the editor, keyboard and publication
+interaction requirements below. It does not replace the existing requirements,
+resolve outstanding UAT defects, authorise a rewrite or relax release gates.
+Illustrative font sizes and the proposed 80-column editing default are not
+mandated defaults.
 
 ## 2. Manuscript hierarchy (HIER)
 
@@ -15,6 +23,13 @@ HIER-01: Flexible typed tree, with Book root, Part, Section, Chapter, Scene, Doc
 HIER-02: A container's own prose precedes its children. Independently ordered prose documents can be interleaved with scenes and structural children. No fabricated scenes for non-fiction. Preserve stable identity, metadata, links and content when moving or renaming. Type conversion must preserve data; reject incompatible conversions safely or request explicit resolution. Scene placement is singular; unplaced scenes remain accessible. Heading visibility and generated numbering are independent of title and structural identity.
 
 HIER-03: Common structural operations: insert before/after/as child, rename, move, duplicate, promote/demote, include/exclude, recoverable delete. Validate destinations, preserve descendants, provide explicit handling of subtree removal and undo/recovery. Newly created items must be visible and selected; reveal their location even when filters would hide them. Use author terms, not internal content-unit or UUID terminology.
+
+HIER-04 (Alpha 89 reaffirmation, #77): expose Change Outline Type in the Outline
+context menu for applicable scenes as well as chapters/sections. Conversion is
+distinct from promote/demote. Valid scene/chapter/section conversions preserve
+stable identity, prose, metadata, inclusion, relationships and order, with
+undo/recovery. Validate parent/child constraints; never drop children or
+fabricate a prose child merely to make conversion possible.
 
 ## 3. Outliner (OUT)
 
@@ -27,6 +42,19 @@ OUT-03: Independent indicators for expansion (▾/▸), inclusion (✓/×), mixe
 OUT-04: Hoisting temporarily isolates a branch. Filters include status, inclusion, characters, plotline, location, labels and custom metadata. Metadata sorting is presentation only, never manuscript reordering. Explicit structural commands alone change canonical order.
 
 OUT-05: Scene Cards are an alternative presentation of the same manuscript identities, hierarchy, order and inclusion, with synopsis, metadata and progress. Preserve existing rich cards and optional Included/Excluded grouping and filters. No separate conflicting state.
+
+OUT-06 (Alpha 75 requirement reaffirmed by Alpha 89, #79): the Selected Outline
+Item is an editable composite detail form, not merely a read-only inspector or
+a link to a menu dialogue. Tab/Shift+Tab traverse the tree/form and applicable
+typed fields; mouse selects controls. Calculated counts remain read-only.
+Validate and persist edits without silent loss on selection change. Preserve
+Ctrl+Backslash then Tab/Shift+Tab for independent pane focus.
+
+OUT-07 (Alpha 89, #79): scene counts and ancestor aggregates update after
+editing, paste, undo and redo, including inactive Outline/Cards panes and
+effective publication counts. No explicit Save or later structural mutation
+may be required to refresh them. Use document-revision-based targeted
+invalidation; do not reintroduce per-keystroke whole-manuscript scans.
 
 ## 4. Workspace (WS)
 
@@ -68,6 +96,22 @@ KEY-05: Traditional terminal baseline, optional enhanced keyboard protocols. Aud
 
 KEY-09 (issue #62 navigation-history contract): Navigate exposes Return to Previous Position and Return to Next Position as paired history actions. They restore the manuscript document and cursor position left by the opposite action. An empty history boundary reports a concise, non-fatal message and preserves focus, cursor and unsaved text. History movement requires a clean editor buffer; the author must save before switching documents, and a missing or ambiguous passage leaves the current document unchanged.
 
+KEY-10 (author-approved #81): the Standard editor profile intends Ctrl+B/I/U
+for bold/italic/underline, Ctrl+L/E/R/J for left/centre/right/justified
+alignment, Ctrl+Enter for a hard page break and Ctrl+K for a hyperlink.
+Preserve Ctrl+Z/Y/A/C/X/V, WordStar/custom profiles, Outline contextual Rename
+and accepted pane navigation. Audit actual terminal encoding and conflicts
+before adopting defaults: Ctrl+I may equal Tab, Ctrl+J may equal LF and
+Ctrl+Enter may equal Enter. Use enhanced protocols where supported and
+configurable portable alternatives with menu parity elsewhere. Never globally
+remap Ctrl to Alt or reinterpret an indistinguishable ordinary editing key
+destructively.
+
+The Alpha 89 proposal for Outline-only Insert / Alt+Insert / Alt+Shift+Insert
+is pending actual event/conflict verification; it does not yet replace KEY-03.
+Menu creation remains available. A missing Ctrl+V event must be investigated
+as transport/interception or instrumentation, not assumed clipboard loss.
+
 ## 6. Menus (MENU) — supersedes rejected cascading proposal
 
 MENU-01: Persistent conventional root menus File, Edit, Insert, Format, Navigate, View, Tools, Help. Add dynamic context-specific root menus based on focused pane: Outline, Scenes, Timeline, Characters, Research, Diagnostics and equivalent relevant views. Focus, not mere pane visibility, determines context. Preserve originating context while menu is open.
@@ -90,6 +134,50 @@ ED-04: Inline proofreading indicators plus navigable diagnostics, including comm
 
 ED-05 (author-approved #79 Alpha 65 editor-display clarification): retain Show/Hide Formatting Marks and add View > Show Source / Hide Source for literal underlying Markdown. Formatting-mark and source/formatted modes are independent pane-local presentation state and persist across focus changes and session restoration. Formatted editing is the default. Two panes may show the same buffer in different modes; toggling either mode or changing focus must not rewrite canonical text. Copying from an external read-only source uses the internal clipboard. Provide Paste Special for literal plain text (preserving characters and line breaks and escaping semantic markup as needed) and supported semantic/formatted paste, with a configurable default and an optional prompt only when interpretation is ambiguous. Do not require a prompt for every paste. Verify stored source and rendered output separately.
 
+ED-06 (#81): selection formatting and insertion-formatting state support
+semantic styles, bold, italic, underline, strike, configurable colour/attribute
+presentation, indentation and alignment. Show Formatting Marks and Show Source
+remain independent, non-mutating views of the same canonical buffer. Preserve
+shared editing, independent view state and undo/redo.
+
+ED-07 (#81): provide an optional WordStar-style ruler with L/R margins and
+tab-stop markers, optional margin guides, configurable editing width
+(60/72/80/100/full pane), optional centred manuscript and persistent relevant
+view preferences. Width is independent of publication page geometry. Resize
+and narrow panes must not clip content or alter source; soft wrapping never
+inserts hard breaks. Support monochrome and theme-aware presentation.
+
+ED-08 (#81): support first-line/hanging indents and configurable tab stops,
+with cursor line/column, editing width, style and word-count status.
+
+ED-09 (#81/#64): Insert Table asks for rows/columns and opens an editable
+Unicode box-drawing grid with active cell/caret, multiline cells, row/column
+insertion/deletion, column resizing, cell alignment, header rows, border
+styles, Tab/Shift+Tab navigation and undo/redo. Editing gridlines remain
+visible even for borderless publication tables. Authors need not manipulate
+Markdown pipes. Reuse the canonical semantic model/shared buffers and preserve
+import/export fidelity.
+
+ED-10 (#81): title, chapter/section headings, normal paragraphs, quotations,
+footnotes and code have distinguishable configurable attributes, indentation
+and colours, never colour alone. Store actual font family/size and publication
+layout in semantic/publication styles; illustrative point sizes are
+not mandatory terminal settings. The portable fixed-cell baseline must not
+depend on DEC double-height/width, inline graphics protocols or physical font
+size changes. Optional enhancements degrade safely; a future GUI uses the same
+semantic model.
+
+ED-11 (#81): show page-break indicators and image/equation placeholders using
+existing asset/semantic facilities. Preserve canonical content and publication
+meaning rather than introducing a separate presentation document.
+
+ED-12 (Alpha 89 clipboard reaffirmation, #79): the application-wide clipboard
+survives document, workspace and pane changes independently of the OS
+clipboard. Copy/cut/paste preserve selected semantic content and line breaks;
+verify source remainder, destination, repeated paste, independent undo and
+save/reopen. Failure must not lose the cut content. Retain menu paste and
+usable configurable keyboard alternatives when a host intercepts Ctrl+V.
+
 SHELL-04 import acceptance clarification (#53, Alpha 65): Import Scrivener as New Project must work from temporary and saved WIDE projects with safe handling of unsaved work. Automatic mapping preserves ordinary nested hierarchy through valid generic structural containers without requiring manual mapping. If a source structure is genuinely ambiguous, show a dedicated actionable report with full binder paths, the mapping rule, proposed resolution and Cancel/Retry; do not leave the author with only a truncated file-browser footer. Preserve source immutability. This remains an import acceptance item and does not change the current pane-migration priority.
 
 ## 8. Publication (PUB)
@@ -100,6 +188,14 @@ PUB-02: Select front/back matter independently per profile. Configurable heading
 
 PUB-03: Research and private metadata excluded unless explicitly selected through an appropriate publication mechanism; never silently publish private notes, character sheets or Trash. Publishing is non-mutating, including profile-specific suppression of bodies/headings. Preserve supported Scrivener settings and report unsupported settings. Use common Compile IR, semantic structural comparisons and independent format validation; EPUBCheck alone is insufficient. Retain existing approved formats and publication compatibility requirements.
 
+PUB-04 (#81): Preview Publication generates temporary PDF or HTML from the
+selected named profile using the existing compilation pipeline, not a second
+layout engine. Open an appropriate external viewer; represent actual fonts,
+margins, tables, images, headers/footers and supported pagination (PDF for
+paginated fidelity). Handle headless/SSH environments, missing viewers,
+failures and private temporary output explicitly, with a path/export
+alternative. Preview does not modify manuscript or explicit-save baseline.
+
 ## 9. Application shell and lifecycle (SHELL)
 
 SHELL-01: Startup restores previous session, optional recent-project selector. New project compact title/type choice (or separate fiction/non-fiction actions), no filesystem selection. Import selects source, analyses/maps/validates automatically and opens manuscript directly in WIDE-managed temporary working storage. No mandatory review, destination or Open Book confirmation. Advanced mapping/report optional; genuine blocking ambiguity requires clear author decision. Source read-only, Trash ancestry excluded, private notes nonpublishing. Imported book type visible/editable without structural rewrite.
@@ -109,6 +205,15 @@ SHELL-02: Temporary project is a real working project with normal SQLite/files/a
 SHELL-03: Status bar shows active document, focus, word count, save state, relevant effective shortcuts and latest outcome; narrow width prioritises critical outcome/identity/save state. Compact consistent keyboard-accessible dialogues. Routine notifications non-blocking; errors explain failure, cause and recovery actions. No raw UUID dumps as ordinary author feedback.
 
 SHELL-04: Long operations show progress/stage and elapsed time, remain responsive and cancellable where safe; no false success or frozen appearance. Themes configurable, monochrome and ASCII fallback, responsive terminal layouts, SSH and optional mouse. Context-sensitive help and effective bindings.
+
+SHELL-05 (Alpha 89, #77): permanently show current project identity and save
+state independently of the focused pane. Distinguish explicit saved baseline,
+working-state recovery and individual buffer cleanliness. Untouched temporary
+and clean permanent projects switch without an unnecessary save prompt;
+modified/recovered unsaved projects require appropriate confirmation naming
+the current project, temporary/permanent/recovered state and applicable
+location, separately from the destination. Preserve the current project if
+destination opening fails. Never bypass genuine dirty/recovery/conflict checks.
 
 ## 10. Mandatory cross-feature acceptance (ACC)
 
@@ -131,6 +236,12 @@ SHELL-04: Long operations show progress/stage and elapsed time, remain responsiv
 - Test complete author journeys: new fiction/non-fiction, create/restructure/edit/include/save/reopen, import protected source/edit/publish, continuous editing and shared buffers, pane focus/resize/pin/restore, project switching, research/story links, diagnostics and proofreading, revision/backup/recovery, publication profiles and privacy. Verify rendered state, actual persisted data and output; include narrow/wide terminals, empty/populated and temporary/saved projects.
 - Maintain synthetic public tests and protected local real-manuscript regressions. Never commit private source, generated publications or content-bearing reports. Preserve source checksums.
 - Run fmt, warnings-denied Clippy, workspace tests and production PTY journeys; package isolated frozen UAT builds with checksums and checklists. Automated evidence and human acceptance are distinct; #44/#76 remain open until genuinely accepted.
+- #81 acceptance exercises actual Standard/menu formatting parity, selection
+  and subsequent typing, semantic undo/redo, ruler/width/resize with unchanged
+  source, native table editing/export, shared-pane caret/rendering, monochrome,
+  publication preview and failure paths. Inspect persisted semantic content,
+  not just status text; preserve performance, privacy, save/discard/recovery
+  and accepted pane navigation. No private manuscripts or screenshots in Git.
 
 ## 11. Reconciliation and implementation
 
@@ -148,5 +259,6 @@ Reviewed repository sources: engineering-design-v0.1.md, engineering-design-v0.2
 | Engineering v2.43 structural undo, #55/#63 | Retain recoverable structural undo/redo and visible feedback; ED context determines text versus structural undo. |
 | #7/#16/#53/#67/#68/#73 | PUB and SHELL govern publication UI, import lifecycle, inclusion and fidelity; preserve backend scope. |
 | #44/#76 | Existing release gates remain; this specification supplies normative interaction requirements and author journeys. |
+| #81 and Alpha 89 comments on #77/#79 | Later author-approved editor refinement is additive (KEY-10, ED-06–12, PUB-04). HIER-04, OUT-06/07 and SHELL-05 reaffirm authoring requirements exposed by UAT. Proposed shortcut/default choices remain proposals pending audit; no outstanding defect or release gate is superseded. |
 
 Implementation order: (1) reconcile all specifications and registry; record gap matrix and migration risks; (2) stabilise shared state/dispatch and project lifecycle; (3) prove dynamic flat menus and unified outline; (4) workspace/pane/buffer management and keyboard profiles; (5) semantic editor and continuous editing; (6) publication and shell integration; (7) full regression and human UAT. Dependencies and already implemented work may justify smaller reordered milestones; document rationale. Fix data-integrity blockers immediately. Do not rewrite or duplicate working services. Exact key conflicts, pane minima, menu-entry classification and schema migration mechanics are engineering deliverables, not permission to invent new UX. If a material design ambiguity remains, record it and continue independent work. Commit verified milestones, update issues and DEVELOPMENT_STATUS.md, continue persistent v1 goal until actionable work exhausted or hard blocker/limit. No voluntary stop at a routine milestone.

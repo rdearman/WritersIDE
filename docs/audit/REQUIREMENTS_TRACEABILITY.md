@@ -3,6 +3,12 @@
 **Revision:** `33cd407c97c74f1b9c494fefcc5a6c2c9009191f`  
 **Status vocabulary:** Complete and independently verified; Implemented but not independently verified; Partially implemented; Implemented internally but inaccessible through the author interface; Missing; Defective or regressed; Blocked; Explicitly deferred with author approval.
 
+The original tables below describe the pinned audit revision, not current
+implementation acceptance. The dated supplement at the end reconciles later
+Alpha 89 findings and #81; it overrides conflicting historical observations
+only where explicitly stated. Current source evidence is also recorded in
+`../DEVELOPMENT_STATUS.md` and `../KNOWN_ISSUES.md`.
+
 ## Authority and scope reconciliation
 
 1. `docs/software-requirements-v0.2-addendum.md` explicitly says the original SRS v0.1 is not present. It supplements, but does not reproduce, that baseline.
@@ -113,3 +119,43 @@ Sources: [interaction-design-v1.0.md](../interaction-design-v1.0.md), especially
 - Human mouse-click pane focus was explicitly accepted in a comment on #79, but only for that behavior. The same issue records failures of keyboard focus and the Scenes pane.
 - No complete requirement is upgraded to “Complete and independently verified” solely because it has a command, migration, test or implementation status note. Evidence must include its full author-facing workflow and acceptance criteria.
 - See `FUNCTIONAL_REVIEW.md`, `ARCHITECTURE_REVIEW.md`, `TEST_AND_QUALITY_REVIEW.md`, and `DATA_SAFETY_REVIEW.md` for detailed findings.
+
+## Alpha 89 and author-approved #81 supplement (4 December 2026)
+
+Authority: [#81](https://github.com/rdearman/WritersIDE/issues/81) is the
+later author-approved refinement, now incorporated into
+[interaction-design-v1.0.md](../interaction-design-v1.0.md). It adds to the
+agreed scope; it does not replace the SRS, remove prior defects or waive UAT.
+The source-pinned pane increment `96ce4f6` has 561 passing terminal units,
+strict workspace Clippy/formatting and targeted production PTY evidence;
+it is not evidence that the new #81 requirements are complete.
+
+Implementation references below identify existing integration points, not
+proof that every listed operation is implemented. No new requirement is
+classified complete without its actual production workflow.
+
+| Requirement / authority | Classification | Existing implementation / production accessibility | Automated evidence and remaining implementation | Human acceptance / limits |
+|---|---|---|---|---|
+| KEY-10 / #81 contextual Standard formatting/alignment/link/page-break bindings | Partially implemented | Terminal registry/dispatch and editor keymaps in `apps/terminal/src/main.rs`; named formatting/menu foundations, Standard/WordStar/custom profiles | Audit contextual conflicts, enhanced/legacy encoding, defaults, configurable alternatives and menu parity. Preserve Ctrl+I/Tab, Ctrl+J/LF, Ctrl+Enter/Enter safety, Outline Rename and Ctrl+Backslash pane prefix; no global Ctrl-to-Alt substitution | Target-terminal reception and complete keyboard/menu parity outstanding |
+| ED-06 / #81 selection and insertion formatting; styles, bold/italic/underline/strike, colours/attributes, indent/alignment | Partially implemented | `story-document` semantic/source projection, shared document buffers and terminal formatting commands; author routes incomplete | Complete selection/subsequent-typing state, shared canonical operations and undo/redo; test persisted semantics, source/formatted parity and unchanged display toggles | Full semantic word-processor journey outstanding |
+| ED-07 / #81 optional ruler, margins/guides, 60/72/80/100/full width, centred text, persistent view preferences | Partially implemented | Existing terminal focus-width/view and pane-local display infrastructure; complete ruler workflow not established | Implement/integrate ruler/tab markers/guides and width/resize behavior without clipping or hard-break insertion; test narrow/monochrome/themes and unchanged source | Width 80 is proposed, not adopted default; human presentation acceptance outstanding |
+| ED-08 / #81 first/hanging indent, tab stops, line/column/width/style/word-count status | Partially implemented | Terminal editor cursor/status and semantic rendering foundations | Complete applicable commands/preferences and coherent status; test Unicode display/caret, tabs, indents and persistence | Human editing ergonomics outstanding |
+| ED-09 / #81/#64 native interactive tables | Partially implemented | `story-document` semantic tables and terminal insertion/rendering foundations; full interactive grid not established | Rows/columns dialogue, active cell/multiline editing, row/column changes/resizing, alignment/header/borders, Tab/Shift+Tab, undo, always-visible editing grid, import/export/shared-view tests; no mandatory Markdown-pipe manipulation | Actual production table creation/edit/export and human acceptance outstanding |
+| ED-10 / #81 semantic paragraph styles, stored publication font/layout, portable terminal presentation | Partially implemented | Semantic roles in `story-document`, terminal renderer/themes and compilation profile/renderer foundations | Integrate distinguishable title/heading/normal/quote/footnote/code attributes/indents/colours and semantic/publication font properties; fixed-cell baseline, safe optional enhancements, future GUI reuse | Illustrative point sizes are not mandates; monochrome/theme acceptance outstanding |
+| ED-11 / #81 page-break indicators, image/equation placeholders and assets | Partially implemented | Semantic/source projection and existing asset/compile paths | Complete author-facing insertion/rendering and lossless shared-buffer/export behavior without a second presentation document | Persisted semantics and actual output inspection outstanding |
+| PUB-04 / #81 Preview Publication | Partially implemented | Existing named profiles and `story-app`/`story-pipeline` compilation; dedicated external-preview workflow not established | Reuse selected profile/Compile IR for temporary PDF/HTML, external viewer/path alternative, headless/SSH/missing-viewer/failure/privacy handling; assert unchanged manuscript and explicit baseline | Actual layout, paginated PDF fidelity and failure-path UAT outstanding |
+| #81 cross-feature acceptance | Partially implemented | Existing production PTYs in `apps/terminal/tests/pty_smoke.{rs,py}`, semantic/compile tests and private local corpus | Add focused real-event-loop evidence for completed deltas, actual persisted semantics, menu/key parity, undo, resize/ruler, tables/output, shared carets, monochrome and preview failures; preserve performance/privacy/recovery | No blanket acceptance; #44/#76/#77/#79 remain open |
+| OUT-07 / #79 Alpha 89 counts | Defective or regressed | Terminal scene catalogue, Outline cache/rows, Cards/detail and document-save paths | Reproduce paste/autosave/explicit-Save/return stale counts; correct revision-targeted scene/ancestor invalidation and test edit/paste/undo/redo/inactive panes/reopen without whole-project per-key scans | [Author failure](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410406736); independent root cause still unverified |
+| SHELL-05 / #77 explicit-save identity and clean switching | Defective or regressed | Terminal project-transition confirmation/status, application working-state and explicit-save baseline | Preserve project if destination fails; omit confirmation only for genuinely clean state. Distinguish current project/state/location, explicit Save, recovery and buffer cleanliness across pane focus | [Clean-switch failure](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7409910855), [misleading saved indicator](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410104137); no loss confirmed |
+| HIER-04 / #77 Change Outline Type on scenes | Partially implemented | Existing terminal conversion registry/availability and application/storage conversion services; scene command disabled in observed UI | Inspect backend and predicate; safely integrate valid scene/chapter/section conversions with identity/prose/metadata/inclusion/relationships/order, constraints and undo; actual menu/save/reopen tests | [Author failure](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410584315); enabling menu alone is not completion |
+| OUT-06 / #79 editable composite Selected Outline Item | Implemented internally but inaccessible through the author interface | Metadata services and Edit Metadata dialogue exist; approved direct composite form inaccessible | Reuse services for typed tree/form controls, Tab/Shift+Tab/mouse, read-only counts, validation/persistence; retain pane-prefix focus | [Author failure](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410465307); dialogue workaround does not satisfy composite interaction |
+| ED-12 / #79 clipboard and target-terminal delivery | Partially implemented | Shared application clipboard and Edit > Paste; diagnostic input facility and keyboard dispatch | Keep working clipboard; investigate missing Ctrl+V reception, document/configure usable alternative, test cut/menu-paste exact semantics/newlines, repeated paste, separate undo and save/reopen | [Later menu-Paste/copy-retention PASS](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410339967) supersedes suspected lifetime failure. Keyboard delivery remains unresolved; no permanent loss confirmed |
+| KEY-03 / #77 structural insertion | Partially implemented | Outline menu/Insert variants and terminal event dispatch | Actual target-terminal event/conflict audit before changing defaults; Alt+Insert/Alt+Shift+Insert proposal unverified | [Human PASS](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410104137) scene Insert, section Ctrl+Shift+Insert, all three menus; chapter Shift+Insert failure has no captured event |
+| SHELL import / #53 observation | Implemented but not independently verified for the complete requirement | Existing production import/open pipeline | Retain corpus fidelity, privacy, import/edit/save/reopen/compile and quantitative performance gates | [Human PASS](https://github.com/rdearman/WritersIDE/issues/53#issuecomment-7411032634) observed import/open and qualitative responsiveness only; not full fidelity/publication acceptance |
+
+Existing equal-pane work supersedes the original table's assertion that all
+live text/undo necessarily remains global: canonical document buffers now own
+text/revision/dirty/undo, while pane-local Outline/search projections and
+common Search rendering are verified in `96ce4f6`. Project-wide search hits,
+saved-query/Find ownership, legacy compatibility controls and full equal-view
+acceptance remain outstanding. This is progress, not closure of #79.

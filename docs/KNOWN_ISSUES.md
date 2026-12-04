@@ -267,9 +267,34 @@ open. Development has not written the frozen packages. Alpha 87/88 each still
 match all 28 original files. Alpha 89's binaries/release assets remain
 unchanged; its current author-UAT runtime preference/data changes are
 preserved without resetting the original inventory.
-The author's subsequent Alpha 89 UAT comments and approved #81 editor
-refinement are queued for the next corrective register reconciliation; they
-do not supersede outstanding defects or existing release gates.
+### Alpha 89 author findings and #81 reconciliation (4 December 2026)
+
+The later author correction supersedes the earlier clipboard-lifetime
+diagnosis: **cross-document Copy retention and menu Paste passed human UAT**.
+Ctrl+V was not received/dispatched in the captured diagnostics. Transport,
+host interception or instrumentation remains unresolved; do not rewrite the
+clipboard based on the superseded report. No permanent data loss was confirmed.
+These findings concern frozen Alpha 89, not an acceptance of `96ce4f6`.
+
+| Priority / classification | Authoritative evidence | Outstanding work and acceptance |
+|---|---|---|
+| P0, Defective or regressed | [#79 stale counts](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410374992), [follow-up](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410406736) | Successful paste, autosave, explicit Save and contextual return leave scene/chapter/detail counts at zero until another scene is created. Independently reproduce before assuming the root cause. Correct document-revision invalidation and ancestor aggregates across Outline/Cards/peer panes; test edit, paste, undo/redo, save/reopen and exact bytes without requiring structural changes or whole-project counting per key. |
+| P0, Defective or regressed | [#77 misleading saved status](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410104137) | Footer says saved while project diagnostics remain dirty after autosave. Distinguish explicit-save baseline, recoverable working state and clean individual buffers; keep current project identity/save state visible independently of focused pane. |
+| P0 transport investigation; menu workaround human-pass | [#79 absent Ctrl+V event](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410317775), [author correction/menu Paste pass](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410339967) | Preserve working shared clipboard. Diagnose actual target-terminal delivery; provide documented/configurable alternative and menu parity. Cut-to-menu-paste, exact formatting/newlines, repeated paste, separate source/destination undo and save/reopen still require acceptance. #80 extraction remains outstanding; manual copy/menu-paste is a workaround, not completion. |
+| P1, Defective or regressed | [#77 clean temporary-project switch](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7409910855) | Untouched empty temporary project prompts despite dirty=false/revision=0. Skip only genuinely unnecessary confirmation; identify the current project/state/location separately from destination. Retain confirmation for modified/recovered work and preserve current project if opening destination fails. Root cause not established; no loss confirmed. |
+| P1 authoring blocker, Partially implemented | [#77 scene type conversion](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410584315) | Change Outline Type is disabled for scenes and absent from the shown Outline menu. Inspect availability and backend together; implement valid scene/chapter/section transitions preserving identity, prose, metadata, inclusion, relationships and order with constraints and undo. Do not merely enable an unsupported backend or fabricate a prose child. Verify menu, save/reopen and undo. |
+| P1, Implemented internally but inaccessible through the author interface for the approved composite form | [#79 editable Selected Outline Item](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410465307) | Edit Metadata dialogue is a workaround, not the approved editable master/detail form. Provide typed controls, tree/form Tab/Shift+Tab, mouse focus, read-only calculated counts, validation/persistence across selection, while retaining the pane prefix. Existing metadata services must be reused. |
+| P1, partial keyboard acceptance | [#77 insertion UAT](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410104137), [proposed alternatives](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410226802) | Insert scene, Ctrl+Shift+Insert section and all three menu actions human-pass. Shift+Insert chapter fails with no captured event; actual interception is unproven. Outline-only Insert/Alt+Insert/Alt+Shift+Insert is a proposal pending actual event/conflict verification, not an adopted global Ctrl-to-Alt replacement. |
+| P1, Partially implemented requirement group | [#81 approved editor refinement](https://github.com/rdearman/WritersIDE/issues/81) | KEY-10, ED-06–12 and PUB-04 in the normative interaction specification retain conventional contextual formatting, insertion state, ruler/width/indents/tabs/status, native table editing, semantic styles/assets and profile-based external publication preview. Reuse shared canonical buffers/Compile IR. Core editing reliability first; proposed default width and illustrative point sizes are not mandates. Detailed traceability below remains partial, not acceptance. |
+| Bounded human pass only | [#53 import observation](https://github.com/rdearman/WritersIDE/issues/53#issuecomment-7411032634) | Author observed successful Scrivener import/open and qualitative responsiveness. Record that pass without extending it to full fidelity, publication correctness, quantitative performance or all source projects. Preserve private sources and full import/publication gates. |
+
+Implementation order within continuing work: reproduce/correct stale content
+counts and truthful project/save identity first; follow with lifecycle and
+conversion/form blockers. Investigate keyboard delivery without disturbing
+working menu routes. Continue #81 core editing and the existing nine workstreams
+incrementally; optional presentation enhancements do not displace reliability.
+Human target-terminal questions remain recorded rather than blocking independent
+work. #44/#76/#77/#79 remain open; #75 remains explicitly vNext.
 
 ## Priority blockers and acceptance dependencies
 

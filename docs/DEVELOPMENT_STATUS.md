@@ -812,15 +812,41 @@ until that pinned run finished.
 
 Project-wide search hits, saved-query ownership and Find result navigation
 remain global and require a further migration; this increment does not
-complete #79. No frozen UAT package contains this work. The next corrective
-register update will reconcile the author's Alpha 89 comments and approved
-editor refinement #81 without dropping existing scope.
+complete #79. No frozen UAT package contains this work. Implementation is
+committed and pushed as `96ce4f6f2f35ea61ede4b0227e715187b25eb3b7`.
 
 Frozen-package verification still matches all 28 files in each Alpha 87/88
 inventory. Alpha 89's binaries and other release assets match the original
 inventory; its runtime preferences/data have changed during the author's
 current UAT. Those author-owned changes are preserved, not reset or treated
 as development writes. The original inventory remains retained unchanged.
+
+### Alpha 89 authoring findings and approved editor refinement
+
+Reviewed the new #77/#79/#53 author comments and full approved #81 at the
+pane-scope milestone. The normative interaction specification now records
+the additive keyboard, semantic formatting, ruler/width, native-table,
+semantic/publication-style and Preview Publication requirements. Existing
+scope, canonical Markdown/shared buffers, Compile IR, accepted pane chords
+and release gates are retained. The traceability supplement distinguishes
+existing foundations from outstanding production integration and human UAT.
+
+The outstanding-work register now prioritises stale scene/ancestor counts
+after paste/save/return and misleading explicit-save/project identity,
+then unnecessary clean-project confirmation, valid scene type conversion
+and the editable Selected Outline Item form. These are author-observed
+defects/gaps, not yet independently reproduced fixes.
+
+Reconciled the clipboard correction: cross-document Copy and menu Paste
+human-pass; no Ctrl+V event was captured. Do not treat the superseded paste
+report as demonstrated clipboard-lifetime loss. Cut/menu-paste fidelity,
+undo/reopen and target-terminal delivery remain acceptance work. Insert scene,
+Ctrl+Shift+Insert section and all three creation menus human-pass; proposed
+Alt insertion alternatives remain unverified, not new defaults.
+The author's #53 import/open/responsiveness observation is recorded as a
+bounded human pass, not complete import fidelity or performance acceptance.
+The authoring corrections continue within the existing implementation;
+no architectural restart, scope reduction or issue closure follows.
 
 ## Alpha 82 keyboard navigation investigation
 
