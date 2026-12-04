@@ -29819,28 +29819,34 @@ impl AppState {
                 .focused_scene_id()
                 .or_else(|| self.active_scene())
                 .ok_or("open or select a scene first")?;
+            if self.scene_buffer_is_dirty(scene_id) {
+                return Err("save the scene before jumping to indexed mentions".into());
+            }
             let mention = self
                 .app
                 .list_scene_mentions(scene_id)?
                 .into_iter()
                 .find(|mention| mention.id == mention_id)
                 .ok_or("mention is not in the current scene")?;
+            let (text, hash) = self.app.load_scene_text(scene_id)?;
+            if self
+                .editor
+                .get_buffer(&format!("scene:{scene_id}"))
+                .is_some_and(|buffer| buffer.saved_hash != hash)
+            {
+                return Err("scene changed on disk; reload before jumping to mentions".into());
+            }
+            let start = usize::try_from(mention.start_byte)?;
+            let end = usize::try_from(mention.end_byte)?;
+            if text.get(start..end) != Some(mention.quote.as_str()) {
+                return Err("mention is stale; update the index before jumping".into());
+            }
+            let offset = manuscript_editor_offset(&text, start)
+                .ok_or("mention offset is no longer a valid editor boundary")?;
+            let cursor = editor_position_from_byte(&text.replace("\r\n", "\n"), offset)
+                .ok_or("mention offset is no longer a valid editor position")?;
             self.open_scene(scene_id)?;
-            let text = self.app.load_scene_text(scene_id)?.0;
-            let offset = usize::try_from(mention.start_byte)?;
-            let prefix = text
-                .get(..offset)
-                .ok_or("mention offset is no longer valid")?;
-            self.cursor.0 = prefix
-                .chars()
-                .filter(|character| *character == '\n')
-                .count();
-            self.cursor.1 = prefix
-                .rsplit('\n')
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .count();
+            self.cursor = cursor;
             self.message = format!("Jumped to {} · {}", mention.state, mention.quote);
         } else if let Some(rest) = cmd.strip_prefix("mention-appearances ") {
             let mut parts = rest.split_whitespace();
@@ -65463,6 +65469,7 @@ mod tests {
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), "Mara found the Silver Key.")
             .unwrap();
+        let mention_id = app.list_scene_mentions(scene).unwrap()[0].id;
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         state
@@ -65480,6 +65487,13 @@ mod tests {
                 .is_ok()
         );
         assert!(state.message.contains("Save the scene"));
+        assert!(
+            state
+                .execute_legacy_palette_command(&format!("mention-jump {mention_id}"))
+                .unwrap_err()
+                .to_string()
+                .contains("save the scene")
+        );
         assert!(
             state
                 .execute_legacy_palette_command("typography-preview")
@@ -65519,7 +65533,7 @@ mod tests {
             .create_story_object("Silver Key", "A small brass key with a red thread.")
             .unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        app.save_scene_text(scene, Some(&hash), "Café\r\nMara found the Silver Key.")
+        app.save_scene_text(scene, Some(&hash), "Café\r\ne\u{301} Silver Key.")
             .unwrap();
         let mention = app
             .list_scene_mentions(scene)
@@ -65575,6 +65589,10 @@ mod tests {
                 .contains("A small brass key with a red thread")
         );
         assert!(state.message.contains("participation is separate"));
+        state
+            .execute_legacy_palette_command(&format!("mention-jump {}", mention.id))
+            .unwrap();
+        assert_eq!(state.cursor, (1, 2));
         let (_, hash) = state.app.load_scene_text(scene).unwrap();
         state
             .app
@@ -65587,6 +65605,11 @@ mod tests {
             state.message.contains("changed on disk"),
             "{}",
             state.message
+        );
+        assert!(
+            state
+                .execute_legacy_palette_command(&format!("mention-jump {}", mention.id))
+                .is_err()
         );
     }
 

@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `0e03c07`;
-this checkpoint fixes CRLF indexed-mention preview and rejects stale disk text.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `6dab809`;
+this checkpoint hardens indexed-mention jumps.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -83,7 +83,9 @@ an automated workflow navigates to and corrects an unopened scene while
 leaving its saved file untouched until Save. Indexed-mention preview now
 maps validated saved offsets into the editor and refuses externally changed
 files. Editor mention highlighting still uses raw indexed offsets and may be
-misplaced after CRLF; legacy mention-jump and grammar require separate review.
+misplaced after CRLF. Legacy mention-jump now validates its quote and disk
+hash, rejects dirty buffers, and uses grapheme-aware canonical coordinates.
+Grammar and other saved-offset consumers require separate review.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -166,7 +168,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed mention-preview and dirty-buffer tests, strict
+This checkpoint passed mention-preview/jump and dirty-buffer tests, strict
+terminal Clippy, formatting and diff checks. The preceding checkpoint passed
+mention-preview and dirty-buffer tests, strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed
 9 spelling-filtered tests and strict terminal Clippy,
 formatting and diff checks. A misplaced test was caught by Clippy, moved and
