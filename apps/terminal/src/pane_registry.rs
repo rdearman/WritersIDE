@@ -494,6 +494,7 @@ impl PaneState {
 pub(super) struct PaneStates {
     pub(super) panes: Vec<PaneState>,
     pub(super) focused_id: u64,
+    next_id: u64,
     /// Stable target for actions that switch from the manuscript to another pane.
     pub(super) preferred_other_pane_id: Option<u64>,
 }
@@ -503,12 +504,44 @@ impl Default for PaneStates {
         Self {
             panes: vec![PaneState::primary()],
             focused_id: 1,
+            next_id: 2,
             preferred_other_pane_id: None,
         }
     }
 }
 
 impl PaneStates {
+    pub(super) fn allocate_id(&mut self) -> Result<u64, pane_layout::LayoutError> {
+        let after_existing = self
+            .panes
+            .iter()
+            .map(|pane| pane.pane_id)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(pane_layout::LayoutError::PaneIdExhausted)?;
+        let id = self.next_id.max(after_existing);
+        self.next_id = id
+            .checked_add(1)
+            .ok_or(pane_layout::LayoutError::PaneIdExhausted)?;
+        Ok(id)
+    }
+
+    pub(super) fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    pub(super) fn restore_allocation_state(&mut self, next_id: Option<u64>) {
+        self.next_id = self.next_id.max(next_id.unwrap_or(1)).max(
+            self.panes
+                .iter()
+                .map(|pane| pane.pane_id)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1),
+        );
+    }
+
     pub(super) fn for_workspace(workspace: Workspace) -> Self {
         let mut panes = Self::default();
         panes.panes[0].workspace = workspace;
@@ -557,6 +590,7 @@ impl PaneStates {
     }
 
     pub(super) fn push(&mut self, pane: PaneState) {
+        self.next_id = self.next_id.max(pane.pane_id.saturating_add(1));
         self.panes.push(pane);
     }
 

@@ -1707,6 +1707,8 @@ struct SessionSnapshot {
     pane_view_states: Vec<PaneViewSnapshot>,
     #[serde(default = "default_focused_pane_id")]
     focused_pane_id: u64,
+    #[serde(default)]
+    next_pane_id: Option<u64>,
     #[serde(default, skip_serializing)]
     reference_layout_ids: Vec<Option<u64>>,
     #[serde(default, skip_serializing)]
@@ -1723,6 +1725,43 @@ struct SessionSnapshot {
     reference_narrowed_passages: Vec<Option<(usize, usize)>>,
     #[serde(default, skip_serializing)]
     reference_extra_cursors: Vec<Vec<(usize, usize)>>,
+}
+
+impl SessionSnapshot {
+    fn repair_duplicate_pane_ids(&mut self) -> Result<bool, pane_layout::LayoutError> {
+        let identities = self
+            .pane_view_states
+            .iter()
+            .map(|pane| pane.pane_id)
+            .collect::<BTreeSet<_>>();
+        if identities.len() == self.pane_view_states.len() {
+            return Ok(false);
+        }
+        let mut next = identities
+            .last()
+            .copied()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(pane_layout::LayoutError::PaneIdExhausted)?
+            .max(self.next_pane_id.unwrap_or(1));
+        let focused_layout = self.pane_layout.as_ref().map(|layout| layout.focused());
+        let mut retained = BTreeSet::new();
+        for pane in &mut self.pane_view_states {
+            if retained.insert(pane.pane_id) {
+                continue;
+            }
+            let identity = next;
+            next = next
+                .checked_add(1)
+                .ok_or(pane_layout::LayoutError::PaneIdExhausted)?;
+            pane.pane_id = identity;
+            if focused_layout.is_some() && pane.layout_id == focused_layout {
+                self.focused_pane_id = identity;
+            }
+        }
+        self.next_pane_id = Some(next);
+        Ok(true)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -10541,6 +10580,7 @@ impl AppState {
                 })
                 .collect(),
             focused_pane_id: self.pane_states.focused_id,
+            next_pane_id: Some(self.pane_states.next_id()),
             reference_layout_ids: Vec::new(),
             reference_ownership: Vec::new(),
             reference_workspaces: Vec::new(),
@@ -10602,6 +10642,15 @@ impl AppState {
         self.refresh()?;
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
+        let repaired_pane_ids = match snapshot.repair_duplicate_pane_ids() {
+            Ok(repaired) => repaired,
+            Err(error) => {
+                self.message = format!(
+                    "Previous pane arrangement could not be restored: {error}. Recovered buffers remain available through Buffer."
+                );
+                return Ok(());
+            }
+        };
         let mut stale_reference = false;
         let externally_changed_documents = self
             .app
@@ -11441,6 +11490,8 @@ impl AppState {
             stale_reference = true;
         }
         self.pane_states.panes = restored_panes;
+        self.pane_states
+            .restore_allocation_state(snapshot.next_pane_id);
         if self.pane_states.get(self.pane_states.focused_id).is_none() {
             self.pane_states.focused_id = self.pane_states.panes[0].pane_id;
             stale_reference = true;
@@ -11728,6 +11779,14 @@ impl AppState {
                 pane.workspace = Workspace::Outline;
             }
             self.message = "The last active manuscript document has external changes. Opened the outline without adopting either version; use Tools > Inspect Unicode for read-only review, then resolve the document conflict before editing or compiling.".into();
+        }
+        if repaired_pane_ids {
+            if stale_reference || active_document_needs_external_review {
+                self.message
+                    .push_str("; conflicting pane records were repaired");
+            } else {
+                self.message = "Previous session restored; conflicting pane records were repaired without changing document buffers".into();
+            }
         }
         Ok(())
     }
@@ -15848,20 +15907,15 @@ impl AppState {
             18,
             6,
         )?;
-        let occupied = self
-            .pane_states
-            .panes
-            .iter()
-            .flat_map(|pane| [Some(pane.pane_id), pane.layout_id])
-            .flatten()
-            .collect::<BTreeSet<_>>();
-        let mut pane_id = generated_pane_id;
-        while occupied.contains(&pane_id) {
-            pane_id = pane_id
+        let pane_id = self.pane_states.allocate_id()?;
+        let outline_layout_id = if generated_pane_id == root_layout_id {
+            root_layout_id
                 .checked_add(1)
-                .ok_or("pane identifiers are exhausted")?;
-        }
-        layout.remap_panes(&[(1, root_layout_id), (generated_pane_id, pane_id)])?;
+                .ok_or(pane_layout::LayoutError::PaneIdExhausted)?
+        } else {
+            generated_pane_id
+        };
+        layout.remap_panes(&[(1, root_layout_id), (generated_pane_id, outline_layout_id)])?;
         self.pane_states
             .get_mut(focused_pane_id)
             .ok_or("the editor pane disappeared while adding the Outline pane")?
@@ -15901,7 +15955,7 @@ impl AppState {
 
         self.pane_states.push(PaneState {
             pane_id,
-            layout_id: Some(pane_id),
+            layout_id: Some(outline_layout_id),
             workspace: Workspace::Outline,
             selected,
             selection_key: selected_key,
@@ -15950,6 +16004,7 @@ impl AppState {
             .map(|(_, rect)| rect)
             .unwrap_or(self.pane_bounds);
         let new_id = layout.split(orientation, 5_000, bounds, 18, 6)?;
+        let new_pane_id = self.pane_states.allocate_id()?;
         let focused_pane_id = self.pane_states.focused_id;
         let focused_scene = self.focused_scene_id();
         let selected_scene = selected_scene_for_workspace(self);
@@ -15979,7 +16034,7 @@ impl AppState {
             }
         }
         let new_pane = PaneState {
-            pane_id: new_id,
+            pane_id: new_pane_id,
             layout_id: Some(new_id),
             workspace: Workspace::Editor,
             selected: focused_selected,
@@ -18285,7 +18340,11 @@ impl AppState {
             PaneOwnership::ApplicationTemporary { .. } => matching_pane_ids.first().copied(),
         };
         if existing_pane_id.is_none()
-            && let Some(focused) = self.pane_layout.as_ref().map(|layout| layout.focused())
+            && let Some(focused) = self
+                .pane_layout
+                .as_ref()
+                .and_then(|layout| self.pane_states.for_layout(layout.focused()))
+                .map(|pane| pane.pane_id)
             && self.pane_states.get(focused).is_some_and(|pane| {
                 matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
                     || (reuse_focused_author_pane
@@ -18312,9 +18371,10 @@ impl AppState {
             let cursor = if shared_scene { self.cursor } else { (0, 0) };
             let selected = self.selected;
             if let Some(pane) = self.pane_states.get_mut(focused) {
+                let focused_layout_id = pane.layout_id;
                 *pane = PaneState {
                     pane_id: focused,
-                    layout_id: Some(focused),
+                    layout_id: focused_layout_id,
                     workspace: Workspace::Editor,
                     selected,
                     selection_key: None,
@@ -18338,11 +18398,27 @@ impl AppState {
                     ownership: ownership.clone(),
                     return_contexts: Vec::new(),
                 };
-                self.focus_manual_pane(focused);
-                let _ = self.save_session();
+                if let Some(layout_id) = focused_layout_id {
+                    self.focus_manual_pane(layout_id);
+                }
+                if let Err(error) = self.save_session() {
+                    self.message =
+                        format!("View opened, but session state could not be saved: {error}");
+                }
                 return;
             }
         }
+        let new_pane_id = if existing_pane_id.is_none() {
+            match self.pane_states.allocate_id() {
+                Ok(id) => Some(id),
+                Err(error) => {
+                    self.message = format!("Could not open view: {error}");
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let mut layout_id = existing_pane_id.and_then(|pane_id| {
             self.pane_states
                 .get(pane_id)
@@ -18350,12 +18426,12 @@ impl AppState {
         });
         let selected = self.selected;
         if self.pane_layout.is_some() && layout_id.is_none() {
-            layout_id = self.add_reference_window_to_layout();
-            if layout_id.is_none() {
-                self.message =
-                    "The terminal is too small to open another view; resize it and try again"
-                        .into();
-                return;
+            match self.add_reference_window_to_layout() {
+                Ok(id) => layout_id = Some(id),
+                Err(error) => {
+                    self.message = format!("Could not open view: {error}");
+                    return;
+                }
             }
         }
         if let Some(pane_id) = existing_pane_id {
@@ -18410,15 +18486,7 @@ impl AppState {
                 self.pane_states.preferred_other_pane_id = Some(pane_id);
             }
         } else {
-            let pane_id = layout_id.unwrap_or_else(|| {
-                self.pane_states
-                    .panes
-                    .iter()
-                    .map(|pane| pane.pane_id)
-                    .max()
-                    .unwrap_or(1)
-                    + 1
-            });
+            let pane_id = new_pane_id.expect("a new view has an allocated stable pane identity");
             self.pane_states.push(PaneState {
                 pane_id,
                 layout_id,
@@ -18449,21 +18517,26 @@ impl AppState {
         }
         if let Some(layout_id) = layout_id {
             self.focus_manual_pane(layout_id);
-            let _ = self.save_session();
+            if let Err(error) = self.save_session() {
+                self.message =
+                    format!("View opened, but session state could not be saved: {error}");
+            }
         }
     }
-    fn add_reference_window_to_layout(&mut self) -> Option<u64> {
+    fn add_reference_window_to_layout(&mut self) -> Result<u64, pane_layout::LayoutError> {
         let bounds = self.pane_bounds;
-        let layout = self.pane_layout.as_mut()?;
+        let layout = self
+            .pane_layout
+            .as_mut()
+            .ok_or(pane_layout::LayoutError::UnknownPane)?;
         let focused = layout.focused();
         let rect = layout
             .rectangles(bounds, 18, 6)
             .into_iter()
             .find(|(id, _)| *id == focused)
-            .map(|(_, rect)| rect)?;
-        layout
-            .split(pane_layout::Orientation::Vertical, 5_000, rect, 18, 6)
-            .ok()
+            .map(|(_, rect)| rect)
+            .ok_or(pane_layout::LayoutError::UnknownPane)?;
+        layout.split(pane_layout::Orientation::Vertical, 5_000, rect, 18, 6)
     }
     fn open_external_text_file(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let canonical_path = path.canonicalize()?;
@@ -65694,6 +65767,170 @@ mod tests {
     }
 
     #[test]
+    fn pane_identity_allocation_survives_layout_id_reuse() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_states.panes[0].pane_id = 3;
+        state.pane_states.focused_id = 3;
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        let mut retired = BTreeSet::new();
+        for _ in 0..2 {
+            state
+                .split_focused_window(pane_layout::Orientation::Vertical)
+                .unwrap();
+            assert_eq!(
+                state.pane_states.panes.len(),
+                state
+                    .pane_states
+                    .panes
+                    .iter()
+                    .map(|pane| pane.pane_id)
+                    .collect::<BTreeSet<_>>()
+                    .len(),
+                "a geometry identity collided with a restored pane identity"
+            );
+            state.focus_window_number(2).unwrap();
+            let id = state.focused_pane_id();
+            assert_ne!(id, 3);
+            assert!(retired.insert(id), "a closed pane identity was reused");
+            let buffer = state.focused_registered_pane().unwrap().source_key.clone();
+            state.close_focused_window().unwrap();
+            assert!(state.editor.get_buffer(&buffer).is_some());
+            assert_eq!(state.focused_pane_id(), 3);
+            assert_eq!(state.focused_scene_id(), Some(scene));
+        }
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        reopened.pane_bounds = state.pane_bounds;
+        reopened
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        reopened.focus_window_number(2).unwrap();
+        assert!(!retired.contains(&reopened.focused_pane_id()));
+        assert_ne!(reopened.focused_pane_id(), 3);
+    }
+
+    #[test]
+    fn pane_identity_is_preserved_when_reusing_remapped_temporary_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state.open_temporary_activity_buffer(
+            "analysis",
+            "analysis:first".into(),
+            None,
+            "Analysis".into(),
+            "First analysis".into(),
+        );
+        state.pane_states.get_mut(2).unwrap().pane_id = 17;
+        state.pane_states.focused_id = 17;
+        state.pane_states.preferred_other_pane_id = Some(17);
+        state.open_pane_buffer(
+            "analysis:second".into(),
+            None,
+            "Second analysis".into(),
+            "Updated analysis".into(),
+            PaneOwnership::Author,
+            true,
+        );
+
+        assert_eq!(state.pane_states.panes.len(), 2);
+        assert_eq!(state.focused_pane_id(), 17);
+        let pane = state.pane_states.get(17).unwrap();
+        assert_eq!(pane.layout_id, Some(2));
+        assert_eq!(pane.source_key, "analysis:second");
+        assert_eq!(pane.ownership, PaneOwnership::Author);
+        assert_eq!(
+            state.pane_states.get(1).unwrap().source_key,
+            format!("scene:{scene}")
+        );
+    }
+
+    #[test]
+    fn pane_identity_recovers_a_session_with_colliding_view_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        state.focus_window_number(2).unwrap();
+        let scratch = state.focused_registered_pane().unwrap().source_key.clone();
+        state
+            .editor
+            .replace_active(vec!["Recovered working text".into()]);
+        state.editor.dirty = true;
+        state.cursor = (0, 4);
+        state.save_session().unwrap();
+        let mut snapshot: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        snapshot["pane_view_states"][1]["pane_id"] = serde_json::json!(1);
+        snapshot["focused_pane_id"] = serde_json::json!(1);
+        snapshot.as_object_mut().unwrap().remove("next_pane_id");
+        fs::write(state.session_path(), serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+
+        reopened.restore_session().unwrap();
+
+        assert_eq!(reopened.pane_states.panes.len(), 2);
+        assert_ne!(
+            reopened.pane_states.for_layout(1).unwrap().pane_id,
+            reopened.pane_states.for_layout(2).unwrap().pane_id
+        );
+        assert_eq!(
+            reopened.focused_registered_pane().unwrap().source_key,
+            scratch
+        );
+        assert_eq!(reopened.cursor, (0, 4));
+        let buffer = reopened.editor.get_buffer(&scratch).unwrap();
+        assert_eq!(buffer.join("\n"), "Recovered working text");
+        assert!(buffer.dirty);
+        assert_eq!(
+            reopened.pane_states.for_layout(1).unwrap().source_key,
+            format!("scene:{scene}")
+        );
+        assert!(
+            reopened
+                .message
+                .contains("conflicting pane records were repaired")
+        );
+    }
+
+    #[test]
     fn pane_focus_does_not_require_available_session_storage() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
@@ -65830,7 +66067,8 @@ mod tests {
         assert_eq!(layout.focused(), 2);
         assert_eq!(state.pane_states.focused_id, 17);
         assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(2));
-        let outline = state.pane_states.get(3).unwrap();
+        let outline = state.pane_states.for_layout(3).unwrap();
+        assert!(outline.pane_id > 17);
         assert_eq!(outline.workspace, Workspace::Outline);
         assert_eq!(outline.layout_id, Some(3));
         assert!(state.pane_states.get(1).is_none());

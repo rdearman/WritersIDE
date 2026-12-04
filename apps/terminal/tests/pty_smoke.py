@@ -387,13 +387,13 @@ def main():
         environment["WIDE_RENDER_TRACE"] = render_trace
     os.makedirs(environment["SCREENDIR"], exist_ok=True)
     os.chmod(environment["SCREENDIR"], 0o700)
-    if input_diagnostic or cached_pane_focus:
+    if input_diagnostic or cached_pane_focus or project_save_recovery:
         environment["WIDE_DEBUG_LOG_DIR"] = os.path.join(isolated_home, "diagnostics")
     child_pid, master = pty.fork()
     if child_pid == 0:
         application = (
             [binary, "--diagnose-input", project]
-            if input_diagnostic or cached_pane_focus
+            if input_diagnostic or cached_pane_focus or project_save_recovery
             else [binary] if project == "-" else [binary, project]
         )
         if pty_wrapper == "tmux":
@@ -1045,6 +1045,38 @@ def main():
             current = state()
             if current["revision"] != revision or current["buffer_id"] != f"scene:{expected}" or current["cursor"] != [cursor[0], cursor[1] + 1]:
                 raise AssertionError("returning from the maximized peer changed the first document's view")
+            if environment.get("WIDE_PTY_PANE_IDENTITY_STRESS") == "1":
+                retained = current["panes"]
+                original_ids = {pane["pane_id"] for pane in retained}
+                retired_ids = set()
+                for round_number in range(2):
+                    palette("window.split-side-by-side")
+                    focus(4)
+                    current = state()
+                    identities = [pane["pane_id"] for pane in current["panes"]]
+                    new_id = current["focus"]["pane_id"]
+                    if len(identities) != 4 or len(set(identities)) != 4 or new_id in original_ids | retired_ids:
+                        raise AssertionError(f"a new layout leaf reused a stable pane identity; state={current}")
+                    if not current["buffer_id"].startswith("scratch-buffer:"):
+                        raise AssertionError("the new pane acquired another pane's manuscript buffer")
+                    retired_ids.add(new_id)
+                    marker = f"PANE-ID-ROUND-{round_number}"
+                    os.write(master, b"\x1b[200~" + marker.encode() + b"\x1b[201~")
+                    if not wait_for_pane_fragments(4, (marker,), timeout=3):
+                        raise AssertionError("the independently identified scratch pane was not editable")
+                    os.write(master, b"\x1cx")
+                    deadline = time.monotonic() + 3
+                    while time.monotonic() < deadline:
+                        read_for(0.1)
+                        current = state()
+                        if current and current["panes"] == retained:
+                            break
+                    else:
+                        raise AssertionError(f"closing the new pane changed retained views; state={current}")
+                    focus(2)
+                    current = state()
+                    if current["revision"] != revision or current["buffer_id"] != f"scene:{expected}" or current["cursor"] != [cursor[0], cursor[1] + 1]:
+                        raise AssertionError("split/close changed the retained manuscript's independent state")
             os.kill(child_pid, signal.SIGTERM)
             os.waitpid(child_pid, 0)
             return
@@ -1120,6 +1152,24 @@ def main():
             raise AssertionError("scratch view regression did not exit normally")
 
         if project_save_recovery:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            read_for(0.2)
+
+            def save_failure_evidence():
+                started = time.monotonic()
+                screen = terminal_snapshot(output, screen_rows, screen_columns)
+                replay_seconds = time.monotonic() - started
+                records = []
+                for path in pathlib.Path(environment["WIDE_DEBUG_LOG_DIR"]).glob("debug-*.jsonl*"):
+                    text = gzip.open(path, "rt").read() if path.suffix == ".gz" else path.read_text()
+                    records.extend(json.loads(line) for line in text.splitlines(keepends=True) if line.endswith("\n"))
+                records = [
+                    record for record in records
+                    if record["event"] in ("state_transition", "command_dispatched", "dispatch_completed", "operation_entry", "operation_completed", "runtime_statistics")
+                ]
+                return f"bytes={len(output)}, replay_seconds={replay_seconds}, screen={screen}; diagnostics={records[-30:]}"
+
             def palette(command):
                 read_for(0.2)
                 start = len(output)
@@ -1127,7 +1177,12 @@ def main():
                 if not wait_for_screen_fragments((b"Command Palette",), start, timeout=3.0):
                     raise AssertionError("the production command palette did not open")
                 os.write(master, command.encode() + b"\r")
-                read_for(0.2)
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    if not any("Command Palette" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                        return
+                raise AssertionError(f"the production command palette did not dispatch {command}; {save_failure_evidence()}")
 
             def switch_buffer(title):
                 open_global_menu_category("Buffer")
@@ -1153,9 +1208,11 @@ def main():
                 os.write(master, b"\x1b[1;5HPROJECT-SAVE ")
                 palette("buffer.new-scratch")
                 os.write(master, b"SCRATCH-RECOVERY")
+                if not wait_for_screen_fragments((b"SCRATCH-RECOVERY",), timeout=3.0):
+                    raise AssertionError(f"scratch input did not finish before Save Project; {save_failure_evidence()}")
                 os.write(master, b"\x13")
                 if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                    raise AssertionError("Save Project from a dirty scratch buffer failed")
+                    raise AssertionError(f"Save Project from a dirty scratch buffer failed; {save_failure_evidence()}")
                 if any("Save Buffer As" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
                     raise AssertionError("project Save incorrectly requested a scratch filename")
                 switch_buffer("Arrival")

@@ -1,8 +1,8 @@
 //! Recursive geometry model for terminal panes.
 //!
-//! The tree stores layout and stable pane identity only. Pane-owned buffer and
-//! interaction state is attached separately by the terminal application, so
-//! changing focus never moves or swaps content.
+//! The tree stores geometry leaf identities. Stable pane identities, buffers,
+//! and interaction state are associated separately by the terminal application,
+//! so changing focus never moves or swaps content.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

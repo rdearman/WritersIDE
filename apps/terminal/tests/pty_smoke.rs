@@ -4521,6 +4521,17 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
 #[cfg(target_os = "linux")]
 #[test]
 fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_real_pty() {
+    run_restored_pane_focus_journey(false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn remapped_pane_identities_survive_split_close_and_hidden_draft_recovery_in_a_real_pty() {
+    run_restored_pane_focus_journey(true);
+}
+
+#[cfg(target_os = "linux")]
+fn run_restored_pane_focus_journey(remap_identities: bool) {
     let _guard = lock_pty_test();
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Cached pane focus");
@@ -4558,6 +4569,10 @@ fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_
             .arg(mode)
             .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &changed)
             .env("WIDE_PTY_EXTERNAL_DOCUMENT_ID", scenes[1].to_string())
+            .env(
+                "WIDE_PTY_PANE_IDENTITY_STRESS",
+                if remap_identities { "1" } else { "0" },
+            )
             .output()
             .expect("run restored document-owned focus regression");
         assert!(
@@ -4566,6 +4581,37 @@ fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
+        if remap_identities && mode == "cached-pane-focus-create" {
+            let session = project.join(".writers-ide/session.json");
+            let mut snapshot: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&session).unwrap()).unwrap();
+            assert_eq!(snapshot["pane_view_states"][0]["pane_id"], 1);
+            snapshot["pane_view_states"][0]["pane_id"] = serde_json::json!(4);
+            std::fs::write(session, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        }
+    }
+    if remap_identities {
+        let snapshot: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(project.join(".writers-ide/session.json")).unwrap(),
+        )
+        .unwrap();
+        for round in 0..2 {
+            let marker = format!("PANE-ID-ROUND-{round}");
+            let recovered = snapshot["buffer_recovery"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|buffer| buffer["lines"] == serde_json::json!([marker]))
+                .expect("closed-pane working text remains in document recovery");
+            assert_eq!(recovered["dirty"], true);
+            assert!(
+                snapshot["pane_view_states"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|pane| pane["source_key"] != recovered["id"])
+            );
+        }
     }
     assert_eq!(
         std::fs::read_to_string(changed).unwrap(),
