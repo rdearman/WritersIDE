@@ -182,10 +182,10 @@ terminal all-target Clippy and formatting pass. A menu-navigation harness
 off-by-one was corrected: it now checks the result of its final arrow, without
 relaxing the required menu or subsequent author operations. The new setup waits
 for actual dispatch/focus rather than assuming fixed sleeps completed them.
-Broader milestone verification and sustained human UAT remain outstanding.
-Prefix actions still synchronously checkpoint session/recovery metadata;
-removing that focus-path I/O and remaining privileged presentation routes
-are the next architectural work, not claims of completed #79 acceptance.
+At this restoration milestone, broader verification and sustained human UAT
+remained outstanding. Prefix actions still synchronously checkpointed
+session/recovery metadata; the subsequent correction is recorded below.
+Remaining privileged presentation routes are not completed #79 acceptance.
 
 Broader verification of pushed `bb9a9f2` encountered another intermittent
 already-open error after an application test dropped its writer. A deterministic
@@ -203,8 +203,43 @@ distinguishes an actual busy lock from other filesystem errors. All 85
 application tests and 136 storage tests, including the new inherited-description
 regression and existing cross-process exclusion test, pass together; strict
 workspace all-target Clippy and formatting pass. Full workspace verification
-is being repeated. Native non-Unix project locking remains a pre-existing
-limitation, not a correction claimed by this change.
+was subsequently completed as recorded below. Native non-Unix project locking
+remains a pre-existing limitation, not a correction claimed by this change.
+
+### Common editor rendering and bounded focus checkpoints
+
+Verified source commit: `4ba399bfad2c07a2b40f8e0f8af21e54801eab2d`.
+Full offline workspace verification passes: **1,105 tests**, including
+545 terminal units, three author-workflow tests and all 111 active production
+PTY journeys; one protected corpus gate remains ignored. Strict offline
+workspace all-target Clippy and formatting checks pass. All 28 files in the
+frozen Alpha 87 inventory still match their retained checksums.
+
+Broader verification found that cached transient review text survived reopen
+but its pane association was dropped. Restoration now retains cached transient
+associations and titles. This restores the saved display, not a claim that
+every interactive review's live findings and actions survive restart.
+
+Numbered/cyclic prefix focus no longer writes session metadata synchronously.
+Keyboard and significant mouse events use the existing 500 ms debounce with
+a two-second maximum checkpoint delay; orderly shutdown still checkpoints.
+An unavailable session destination no longer prevents focus. The permanent
+production trace independently verifies matching dispatch completion and no
+operation nested inside numbered focus dispatch.
+
+A separate maximized-peer branch rendered editable manuscripts as plain
+reference text, exposing Markdown and omitting the normal semantic caret.
+It has been removed. TestBackend verifies bold styling and the caret; the
+production journey verifies formatted peer maximization/restoration, unchanged
+associations/revisions, retained independent cursor position and exact
+external/unrelated manuscript bytes. Existing plain-text navigation assertions
+are retained; a separate bold peer exercises the semantic renderer.
+
+These corrections are pushed, but are not in Alpha 87. Human sustained
+authoring/SSH acceptance and the remaining equal-pane migration remain open.
+Stable/layout identity allocation and pane-local display preferences are the
+next implementation work; the other eight ordered workstreams have not been
+claimed complete. No later package or Beta 1 acceptance is claimed here.
 
 ## Alpha 82 keyboard navigation investigation
 

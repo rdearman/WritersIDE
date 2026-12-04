@@ -59,6 +59,18 @@ origin of the intermittent application-test busy-lock failures was not captured.
 Alpha 87 retains its original lock implementation; non-Unix locking remains
 unsupported.
 
+Source `4ba399bfad2c07a2b40f8e0f8af21e54801eab2d` completes broader
+verification: 1,105 passing workspace tests, including 545 terminal units
+and 111 active production PTYs; strict workspace Clippy and formatting pass.
+It also corrects dropped cached transient associations/titles, synchronous
+focus checkpoints, and a maximized-peer plain-text rendering branch.
+Production evidence preserves cached/external text, independent cursor state,
+pane associations and semantic display across maximize/restore. Live review
+actions across restart, independent source/formatting-mark modes and remaining
+stable/layout identity assumptions still require work. Alpha 87 remains
+unchanged, with all 28 retained file checksums matching; these corrections
+require a later separately packaged source, not mutation of that baseline.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
