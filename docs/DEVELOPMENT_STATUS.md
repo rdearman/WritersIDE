@@ -1108,6 +1108,26 @@ tests also passed. Workspace Clippy with warnings denied, formatting and diff
 checks passed in the same gate. This verifies the pre-#83 code, not the
 unimplemented approved menu design or human acceptance.
 
+**Non-fiction amendments:** [#84](https://github.com/rdearman/WritersIDE/issues/84)
+and [#85](https://github.com/rdearman/WritersIDE/issues/85) are mandatory
+v1.0; the updated menu specification and non-menu inventory record their
+object, index and generated-content requirements and unresolved mnemonic/
+registry work. #86 (v1.1), #87 (v2.0) and #82 (post-v1.0) are not current
+implementation gates. A read-only heuristic inspection of the two protected
+non-fiction sources found embedded-picture controls and picture dimensions in
+16 of 95 RTF documents, and fields in 29; historical reference EPUBs contain
+image alt, width and height attributes. Checksums passed before and after.
+Those are aggregate observations, not an exhaustive object inventory or
+fidelity acceptance; reference EPUBs are not authoritative for current source.
+
+Existing Scrivener import extracts supported embedded image assets and simple
+tables, and the semantic Markdown projection recognises images, tables,
+footnotes and horizontal rules. This does not establish preservation of source
+dimensions, captions, stable object identities, boxes, equations, numbering,
+generated references or editing/publication fidelity. Generic DOCX/ODT import
+explicitly reports flattened tables and unsupported embedded images. Maintain
+the public synthetic and private source-to-rendered-output acceptance gates.
+
 The author has approved **File, Edit, Insert, Format, Navigate, View, Buffer,
 Review, Publish, Tools and Help** in the dated [#31 comments](https://github.com/rdearman/WritersIDE/issues/31).
 Outline and Research remain under review. These decisions supersede conflicting

@@ -5,6 +5,10 @@
 # partial command semantics, terminal conflicts and coverage limitations.
 # Reserved Ctrl+S/Z/Y/G/F3 and bare Insert require schema/dispatcher changes.
 # Preserve Ctrl+Backslash pane commands. Author approval precedes activation.
+# #84/#85 add Figure, Text Box, Custom Box, Equation, Rule, Object Properties,
+# index/cross-reference/generated-content and publication settings actions.
+# Their ordering/mnemonics and missing command IDs are unresolved; no invented
+# IDs or bindings are included here. Existing approved mnemonics are retained.
 
 profile = "standard"
 

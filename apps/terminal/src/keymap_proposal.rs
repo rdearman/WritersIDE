@@ -359,7 +359,11 @@ fn reference(config: &KeymapFile) -> String {
          [the consolidated design](menu-design-v1.0.md); this proposal includes only rows \
          with candidate existing registry IDs. Some IDs are partial implementations, not \
          equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. \
-         Menus must be visibly labelled and accept rapid input before rendering.\n\n\
+         Menus must be visibly labelled and accept rapid input before rendering. The table \
+         above reflects the original #31 rows: #84/#85 additionally replace Picture with \
+         Figure and add object, index, cross-reference and generated-content actions; \
+         their placement, mnemonics and registry mappings remain to be reviewed. See \
+         the consolidated design. They are not represented in this TOML or its counts.\n\n\
          ## Required implementation and conflict audit\n\n\
          **Do not install this proposal yet.** Native parsing and same-context validation \
          pass, but do not prove runtime menu traversal. Current global menu openers consume \
@@ -533,4 +537,23 @@ fn regenerate_reference() {
     let config = proposal();
     validate(&config);
     fs::write(path(REFERENCE), reference(&config)).unwrap();
+}
+
+#[test]
+#[ignore = "emit registry data for review inventories without loading user configuration"]
+fn export_registry_inventory() {
+    for command in command_registry() {
+        println!(
+            "REGISTRY\t{}",
+            serde_json::json!({
+                "id": command.id,
+                "action": action_identity(&command),
+                "label": command.label,
+                "description": command.description,
+                "category": command.category,
+                "shortcuts": command.default_shortcuts,
+                "takes_arguments": command.takes_arguments,
+            })
+        );
+    }
 }

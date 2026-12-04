@@ -369,6 +369,16 @@ See [menu-design-v1.0.md](menu-design-v1.0.md) for the approved target and
 the development handover for registry/dispatcher/schema gaps and the
 MOBI/KF8 output reversal. Automated and human acceptance remain outstanding.
 
+Mandatory non-fiction object and generated-content scope is recorded in
+[#84](https://github.com/rdearman/WritersIDE/issues/84) and
+[#85](https://github.com/rdearman/WritersIDE/issues/85). Semantic identities,
+object properties and editing, captions/numbering/cross-references, index and
+generated publication content, import fidelity and format-specific
+diagnostics are not yet independently accepted. The menu amendments need
+registry entries, placement/mnemonic review and real dispatch; the proposed
+TOML deliberately invents neither IDs nor approved shortcuts. #86/#87 remain
+deferred; don't conflate named box styles with extensible object types.
+
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |
 |---|---|---|---|
 | P0 | [#79](https://github.com/rdearman/WritersIDE/issues/79) | Complete equal-pane architecture. Remove primary/secondary compatibility routing and duplicated editor ownership; every displayed working view must be registered, numbered, independently focusable, and share one geometry for rendering and mouse focus. Focus changes must not save, reload, copy, or swap document state. | Switch/List/Next/Previous Buffer plus Close Buffer and Close Buffer and Pane are exposed and covered by production PTYs. Closing a pane alone keeps its buffer open; explicit buffer close safely replaces all views. Editor cursor movement, semantic-render offsets, register/cursor commands, Spell Check, viewport checks, pane rendering and mouse hit testing, session restoration, undo/recovery, dirty-buffer quit checks, challenge penalties, selected-text byte offsets and challenge footer now use registered buffer identity, with stale-facade regressions. A production three-pane PTY now opens the selected scene from focused Pane 1 Outline while Pane 2 has unsaved scratch text and Pane 3 displays a distinct manuscript, then verifies all three views survive. Production buffer setup uses `ensure_buffer`; the binary does not compile `active_id` or the active-buffer `Deref` facade, while tests retain the old activation behavior to simulate stale state. The full terminal suite passed (510 unit, 3 author-workflow, 101 production PTYs; 1 protected PTY ignored). Release PTY baseline on a 100,013-byte synthetic scene: editing p95 27.1 ms, navigation p95 31.9 ms, max 51.9 ms. Still outstanding: pane-1 and primary/secondary compatibility routes, full shared-buffer multi-view acceptance, structured metadata form, and human verification of Ctrl+Backslash+Tab on target terminals. |

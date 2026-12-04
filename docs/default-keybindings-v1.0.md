@@ -228,7 +228,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Research | `S` | Search Research… |  | **Unmapped** |
 | Research | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 
-The single-letter menu mnemonics are approved in [the consolidated design](menu-design-v1.0.md); this proposal includes only rows with candidate existing registry IDs. Some IDs are partial implementations, not equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. Menus must be visibly labelled and accept rapid input before rendering.
+The single-letter menu mnemonics are approved in [the consolidated design](menu-design-v1.0.md); this proposal includes only rows with candidate existing registry IDs. Some IDs are partial implementations, not equivalent complete dialogues. Missing rows must not be assigned to unrelated IDs. Menus must be visibly labelled and accept rapid input before rendering. The table above reflects the original #31 rows: #84/#85 additionally replace Picture with Figure and add object, index, cross-reference and generated-content actions; their placement, mnemonics and registry mappings remain to be reviewed. See the consolidated design. They are not represented in this TOML or its counts.
 
 ## Required implementation and conflict audit
 

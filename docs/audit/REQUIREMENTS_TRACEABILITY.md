@@ -256,6 +256,19 @@ manuscript import is not mandatory. Verify the complete Scrivener-supported
 compile/export matrix against official Windows/macOS manuals and separately
 track manuscript imports, structured imports and reference attachments.
 
+### Mandatory non-fiction amendments (#84/#85)
+
+| Requirement | Existing evidence | Status / remaining acceptance |
+|---|---|---|
+| Figures, tables, boxes, equations and rules with stable identity, editable properties, undo, captions, alt text and numbering | `crates/story-document/src/lib.rs` semantic Markdown nodes include images, tables, footnotes and horizontal rule; `crates/story-import/src/lib.rs` extracts supported Scrivener embedded assets and simple RTF tables | Partial. Stable semantic object IDs, complete properties/editing/undo, boxes, LaTeX objects and cross-reference fidelity need implementation and production/human acceptance. |
+| Preserve source object and property fidelity with actionable unsupported diagnostics | Scrivener image extraction and unsupported table/image warnings exist; generic DOCX/ODT imports explicitly report flattened tables and missing embedded images | Partial. Protected source inspection observed embedded pictures and dimensions; source-property preservation, malformed/unsupported fallback and rendered comparisons remain open. |
+| Index, TOC, lists of figures/tables, notes, numbering and cross-references regenerated semantically | Markdown projection recognises footnote nodes; existing compile IR and publication formats provide reusable infrastructure | Partial/unverified. Persistent identity, settings, profile inclusion, pagination, links, unresolved-target diagnostics, undo and real publication fidelity remain open. |
+| Updated Insert/Format/Publish rows, registry IDs, keyboard routes and dialogues | `docs/menu-design-v1.0.md`; review-only `docs/default-keybindings-v1.0.proposed.toml`; `docs/non-menu-keybindings-v1.0.proposed.md` | Required functionality recorded; placement/mnemonics, command mapping, dispatch and human keymap review pending. No fictitious IDs or activated defaults. |
+
+[#86](https://github.com/rdearman/WritersIDE/issues/86) is deferred to v1.1;
+[#87](https://github.com/rdearman/WritersIDE/issues/87) targets v2.0. Preserve
+semantic and service boundaries but do not implement these deferred features.
+
 ED-13 / #33 remains **Partially implemented**. A narrow lifecycle increment
 checks successful application-owned pane allocation before attaching spelling
 state, closes the temporary review on Escape and restores the originating

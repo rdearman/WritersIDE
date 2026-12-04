@@ -22,6 +22,14 @@ not keymap approval. Implementation, automated verification and human
 acceptance are separate states. The item-by-item status and test mapping
 remains incomplete; a row here does not imply a functional dialogue.
 
+The [#83 amendment](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418096173)
+adds mandatory v1.0 requirements from [#84](https://github.com/rdearman/WritersIDE/issues/84)
+and [#85](https://github.com/rdearman/WritersIDE/issues/85). The additional
+Insert, Format and Publish actions and their pending mnemonic decisions are
+specified below; their exact positions and replacement mnemonic assignments
+have not yet been approved. Do not silently drop an existing row or assign a
+conflicting mnemonic. #86 (v1.1) and #87 (v2.0) are deferred.
+
 ## Common behaviour
 
 Menus are flat, not cascading. Alt plus the indicated letter opens each menu;
@@ -141,6 +149,36 @@ manuscript document, story entity and research reference. Break offers page,
 section or scene separator. Structural creation is in Outline. Insert toggles
 insert/overtype in the editor and creates a scene in Outline.
 
+### Mandatory object and generated-content amendments
+
+The approved amendments expand Picture into **Figure**, retaining images,
+illustrations and photographs, and retain Table. Add **Text Box**, **Custom
+Box**, **Equation** and **Rule** (horizontal/vertical as applicable). Add
+**Mark Index Entry…**, **Cross-Reference…** and **Generated Content…** for
+table of contents, index and lists of figures/tables; note insertion supports
+footnotes and endnotes. Bibliography and authorities options are future scope.
+Exact menu order and mnemonics for these additions are **pending author
+review**; P is already assigned to Picture in the original design, and T/B/N
+are already used. Preserve approved assignments where possible and propose
+conflict-free alternatives rather than inventing approved bindings.
+
+Figures, tables, boxes, equations and rules require editable semantic content,
+stable object IDs, create/edit/duplicate/delete with undo and properties as
+applicable. Support image replacement; table cells/headers/alignment/borders;
+captions and alt text; automatic numbering by document/chapter/section, manual
+overrides and renumbering; stable cross-references; named styles; dimensions,
+alignment, borders, padding, backgrounds, positioning and wrapping; and
+inclusion in generated lists. Custom boxes provide named reusable container
+styles, not v1.1 extensible custom object types. Terminal editing uses image
+placeholders/captions, editable tables, bordered text containers, LaTeX source
+and properties dialogues. No visual equation editor or arbitrary graphical
+page positioning is required in v1.0.
+
+Index entries support selected text, subentries and alternate terms.
+Cross-references cover chapters, sections, figures, tables, equations and
+bookmarks. Generated content remains semantic and regenerable, never merely
+stale static prose. Preserve imported structure where supported.
+
 ## Format — Alt+O
 
 Source: [Format approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7415983023).
@@ -174,6 +212,10 @@ checklist and removal. Keep Together offers lines together, keep with next,
 widow/orphan protection and removal. Preserve semantics in supported output and
 report unsupported features. Page layout defaults belong to Publish profiles.
 Do not assign Ctrl+M or Shift+F3 to formatting.
+
+[#84](https://github.com/rdearman/WritersIDE/issues/84) adds **Object
+Properties…** for a selected object. Its position and mnemonic remain pending
+author review; do not displace an approved Format action silently.
 
 ## Navigate — Alt+N
 
@@ -339,6 +381,27 @@ not mandatory. MOBI/KF8 output is no longer required, while legacy import is
 required. Separate manuscript import, structured metadata/outline import and
 reference attachment from publication output. Native Scrivener project
 export remains deferred under #75.
+
+[#84](https://github.com/rdearman/WritersIDE/issues/84) extends Publication
+Styles to object styles and numbering. [#85](https://github.com/rdearman/WritersIDE/issues/85)
+adds **Generated Content Settings…**, **Numbering Schemes…** and **Regenerate
+References**, with consolidation of overlapping dialogues to be reviewed.
+Their positions and mnemonics are not yet approved. Configure hierarchy/
+heading-based TOC, alphabetical index, figure/table lists, numbering and
+reference styles; regenerate on compile and explicit request. Resolve
+numbers/page references during paginated compilation and hyperlinks in EPUB/
+HTML. Diagnose missing or excluded targets and unsupported format properties.
+
+Supported import/export must preserve semantic objects and presentation
+properties where possible, report actionable fidelity gaps and provide
+reasonable fallbacks without silently dropping content. Validate actual
+illustrated non-fiction manuscripts privately alongside synthetic fixtures:
+round-trip, editing, undo, stable references, captions, numbering, layout,
+inclusion and rendered publication. EPUBCheck alone is insufficient; human
+acceptance remains required. Citation/bibliography, authorities and external
+subdocument assembly are deferred to #86; visual equation editing and optional
+graphical page positioning are deferred to #87. Other #85 candidates require
+separate scope allocation rather than automatic promotion or deferral.
 
 ## Tools — Alt+T
 
