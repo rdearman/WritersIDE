@@ -2,6 +2,9 @@
 
 ## Current checkpoint
 
+The assembly Save As regression now also covers a staged temporary project's
+first Ctrl+S, cancellation and later promotion (#38/#88).
+
 Autosave failure feedback now warns about possible partial document writes and
 points to Ctrl+Q for quit choices (#38/#45).
 

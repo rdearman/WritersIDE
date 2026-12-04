@@ -298,6 +298,15 @@ fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
 
 #[test]
 fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
+    check_save_as_preserves_dirty_assembly(false);
+}
+
+#[test]
+fn temporary_first_save_preserves_dirty_assembly_and_recovers_after_cancel() {
+    check_save_as_preserves_dirty_assembly(true);
+}
+
+fn check_save_as_preserves_dirty_assembly(temporary: bool) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("source");
     let destination = directory.path().join("copy");
@@ -314,6 +323,10 @@ fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
     state.save_project().unwrap();
     let baseline_path = root.join(".writers-ide/explicit-save.json");
     let baseline = fs::read(&baseline_path).unwrap();
+    if temporary {
+        write_staged_project_marker(&root).unwrap();
+        state.temporary_project = true;
+    }
     state.open_assembly_draft(draft.id).unwrap();
     let text = state.editor.get_buffer(&id).unwrap().join("\n");
     state.editor.replace_active(
@@ -326,9 +339,13 @@ fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
     assert!(state.save_project_copy(&destination).is_err());
     assert!(!destination.exists());
 
-    state
-        .dispatch_registered_command_id("file.save-as")
-        .unwrap();
+    if temporary {
+        assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    } else {
+        state
+            .dispatch_registered_command_id("file.save-as")
+            .unwrap();
+    }
     assert!(!state.editor.get_buffer(&id).unwrap().dirty);
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Draft work");
     assert_eq!(fs::read(&baseline_path).unwrap(), baseline);
@@ -338,9 +355,13 @@ fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
     assert_eq!(state.app.project_root(), root);
     assert_eq!(fs::read(&baseline_path).unwrap(), baseline);
 
-    state
-        .dispatch_registered_command_id("file.save-as")
-        .unwrap();
+    if temporary {
+        assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    } else {
+        state
+            .dispatch_registered_command_id("file.save-as")
+            .unwrap();
+    }
     let browser = state.file_browser.as_mut().unwrap();
     browser.current_dir = directory.path().to_owned();
     browser.entries = file_browser_entries(directory.path()).unwrap();
@@ -364,7 +385,12 @@ fn save_as_preserves_dirty_assembly_and_keeps_source_baseline_on_cancel() {
         "Draft work"
     );
     assert!(!state.app.project_has_unsaved_changes().unwrap());
-    assert_eq!(fs::read(baseline_path).unwrap(), baseline);
+    if temporary {
+        assert!(!root.exists());
+        assert!(!state.temporary_project);
+    } else {
+        assert_eq!(fs::read(baseline_path).unwrap(), baseline);
+    }
 }
 
 #[test]

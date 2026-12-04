@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `e26f1d6`.
+WIDE is **not Beta 1**. The previously pushed baseline is `f55b4b7`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -315,6 +315,11 @@ formatting and diff checks.
 The autosave feedback increment passed the partial multi-document Save All
 regression and 23 project-persistence tests, strict terminal all-target Clippy,
 formatting and diff checks.
+
+A staged-project regression now covers first Ctrl+S, cancellation without
+baseline advancement, later promotion, retained assembly focus and saved
+scene text. All 24 project-persistence tests and strict terminal all-target
+Clippy passed; formatting and diff checks passed.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken
