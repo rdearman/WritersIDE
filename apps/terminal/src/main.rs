@@ -1667,6 +1667,8 @@ impl From<&EditorPreferences> for EditorDisplay {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct SessionSnapshot {
     #[serde(default)]
+    project_id: Option<story_core::ProjectId>,
+    #[serde(default)]
     #[serde(alias = "scratch_recovery")]
     buffer_recovery: Vec<pane_registry::RecoveryBuffer>,
     workspace: String,
@@ -10459,6 +10461,7 @@ impl AppState {
         let parent = path.parent().ok_or("session file has no parent")?;
         fs::create_dir_all(parent)?;
         let snapshot = SessionSnapshot {
+            project_id: Some(self.app.get_project()?.id),
             buffer_recovery: self.editor.transient_recovery(),
             workspace: session_workspace.title().to_owned(),
             selected_scene: self.active_scene().map(|id| id.to_string()),
@@ -10650,8 +10653,12 @@ impl AppState {
     }
     fn restore_session_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let path = self.session_path();
-        let Ok(bytes) = fs::read(&path) else {
-            return Ok(());
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                return Err(format!("Could not read the previous session: {error}").into());
+            }
         };
         let mut snapshot: SessionSnapshot = match serde_json::from_slice(&bytes) {
             Ok(snapshot) => snapshot,
@@ -10660,6 +10667,15 @@ impl AppState {
                 return Ok(());
             }
         };
+        if let Some(id) = snapshot.project_id
+            && id != self.app.get_project()?.id
+        {
+            return Err(format!(
+                "The saved session at {} belongs to another project. Preserve and move that file before opening this project.",
+                path.display()
+            )
+            .into());
+        }
         self.refresh()?;
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
@@ -63728,6 +63744,83 @@ mod tests {
         assert!(state.editor.get_buffer(&buffer_id).is_none());
         assert_eq!(state.workspace, Workspace::Outline);
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Saved prose.");
+    }
+
+    #[test]
+    fn session_from_another_project_is_not_restored_or_overwritten() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = WriterApp::create_project(directory.path().join("Source"), "Source").unwrap();
+        let mut source = AppState::new(source, default_bindings());
+        source
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        for character in "Recoverable scratch".chars() {
+            source.insert(character);
+        }
+        let buffer_id = source
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        source.save_session().unwrap();
+        let bytes = fs::read(source.session_path()).unwrap();
+
+        let target = WriterApp::create_project(directory.path().join("Target"), "Target").unwrap();
+        let mut target = AppState::new(target, default_bindings());
+        fs::write(target.session_path(), &bytes).unwrap();
+        let error = target.restore_session().unwrap_err().to_string();
+        assert!(error.contains("belongs to another project"), "{error}");
+        assert_eq!(fs::read(target.session_path()).unwrap(), bytes);
+        assert!(target.editor.get_buffer(&buffer_id).is_none());
+    }
+
+    #[test]
+    fn session_read_failures_are_reported() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Project"), "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        fs::create_dir(state.session_path()).unwrap();
+        assert!(
+            state
+                .restore_session()
+                .unwrap_err()
+                .to_string()
+                .contains("Could not read the previous session")
+        );
+    }
+
+    #[test]
+    fn legacy_session_without_project_identity_remains_recoverable() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Project");
+        let app = WriterApp::create_project(&project, "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        for character in "Legacy recovery".chars() {
+            state.insert(character);
+        }
+        let buffer_id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        state.save_session().unwrap();
+        let path = state.session_path();
+        let mut session: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        session.as_object_mut().unwrap().remove("project_id");
+        fs::write(&path, serde_json::to_vec(&session).unwrap()).unwrap();
+        drop(state);
+
+        let mut restored = AppState::new(
+            WriterApp::open_project(project).unwrap(),
+            default_bindings(),
+        );
+        restored.restore_session().unwrap();
+        assert_eq!(
+            restored.editor.get_buffer(&buffer_id).unwrap().join("\n"),
+            "Legacy recovery"
+        );
     }
 
     #[test]
