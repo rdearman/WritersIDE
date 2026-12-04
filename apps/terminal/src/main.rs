@@ -485,6 +485,8 @@ struct AppState {
     app: WriterApp,
     temporary_project: bool,
     project_persistence_failed: bool,
+    // Outer None means unobserved; inner None records an observed missing file.
+    session_revision: Option<Option<String>>,
     scratch_guard: Option<tempfile::TempDir>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
@@ -1834,13 +1836,16 @@ impl SessionSnapshot {
 fn read_session_snapshot(
     path: &Path,
     project_id: story_core::ProjectId,
-) -> Result<Option<SessionSnapshot>, Box<dyn std::error::Error>> {
+) -> Result<Option<(SessionSnapshot, String)>, Box<dyn std::error::Error>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("Could not read the previous session: {error}").into()),
     };
-    Ok(Some(parse_session_snapshot(path, project_id, &bytes)?))
+    Ok(Some((
+        parse_session_snapshot(path, project_id, &bytes)?,
+        story_storage::sha256_bytes(&bytes),
+    )))
 }
 
 fn parse_session_snapshot(
@@ -9508,6 +9513,7 @@ impl AppState {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -10682,13 +10688,30 @@ impl AppState {
             reference_cursors: Vec::new(),
         };
         let bytes = serde_json::to_vec_pretty(&snapshot)?;
-        match fs::read(&path) {
-            Ok(previous) if previous == bytes => return Ok(()),
-            Ok(previous) => {
-                parse_session_snapshot(&path, self.app.get_project()?.id, &previous)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        let previous = match fs::read(&path) {
+            Ok(previous) => Some(previous),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
+        };
+        let observed = previous
+            .as_ref()
+            .map(|previous| story_storage::sha256_bytes(previous));
+        if self
+            .session_revision
+            .as_ref()
+            .is_some_and(|expected| *expected != observed)
+        {
+            return Err(
+                "The saved session changed outside WIDE; preserve it and resolve the conflict before checkpointing."
+                    .into(),
+            );
+        }
+        if let Some(previous) = &previous {
+            if *previous == bytes {
+                self.session_revision = Some(observed);
+                return Ok(());
+            }
+            parse_session_snapshot(&path, self.app.get_project()?.id, previous)?;
         }
         let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         {
@@ -10701,6 +10724,7 @@ impl AppState {
             file.sync_all()?;
         }
         fs::rename(&temp, &path)?;
+        self.session_revision = Some(Some(story_storage::sha256_bytes(&bytes)));
         fs::File::open(parent)?.sync_all()?;
         Ok(())
     }
@@ -10719,9 +10743,13 @@ impl AppState {
     }
     fn restore_session_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let path = self.session_path();
-        let Some(mut snapshot) = read_session_snapshot(&path, self.app.get_project()?.id)? else {
+        let Some((mut snapshot, revision)) =
+            read_session_snapshot(&path, self.app.get_project()?.id)?
+        else {
+            self.session_revision = Some(None);
             return Ok(());
         };
+        self.session_revision = Some(Some(revision));
         self.refresh()?;
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
@@ -63976,6 +64004,7 @@ mod tests {
 
         for bytes in [b"{unfinished scratch".to_vec(), foreign_bytes] {
             fs::write(state.session_path(), &bytes).unwrap();
+            state.session_revision = None;
             let error = state.save_session().unwrap_err().to_string();
             assert!(
                 error.contains("invalid") || error.contains("another project"),
@@ -64002,6 +64031,45 @@ mod tests {
             assert!(state.message.contains("session was not saved"));
             assert_eq!(fs::read(state.session_path()).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn session_checkpoint_preserves_external_changes_and_deletion() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Project"), "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        state.insert_text_at_cursor("Current work").unwrap();
+        state.save_session().unwrap();
+        let mut session: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        session["selected"] = serde_json::json!(42);
+        let changed = serde_json::to_vec(&session).unwrap();
+        fs::write(state.session_path(), &changed).unwrap();
+
+        assert!(
+            state
+                .save_session()
+                .unwrap_err()
+                .to_string()
+                .contains("changed outside WIDE")
+        );
+        assert_eq!(fs::read(state.session_path()).unwrap(), changed);
+        fs::remove_file(state.session_path()).unwrap();
+        assert!(
+            state
+                .save_session()
+                .unwrap_err()
+                .to_string()
+                .contains("changed outside WIDE")
+        );
+        assert!(!state.session_path().exists());
+        assert_eq!(
+            state.focused_registered_buffer_text().unwrap(),
+            "Current work"
+        );
     }
 
     #[test]
@@ -64934,6 +65002,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -74874,6 +74943,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -75052,6 +75122,7 @@ mod tests {
                 .unwrap(),
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -75350,6 +75421,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -75532,6 +75604,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes,
             removed_scene_rows: Vec::new(),
@@ -75869,6 +75942,7 @@ mod tests {
             app: WriterApp::create_project(directory.path().join("N"), "N").unwrap(),
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -76051,6 +76125,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes,
             removed_scene_rows: Vec::new(),
@@ -78216,6 +78291,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes,
             removed_scene_rows: Vec::new(),
@@ -78615,6 +78691,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -80547,6 +80624,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: scenes.into_iter().take(1).collect(),
             removed_scene_rows: Vec::new(),
@@ -80739,6 +80817,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
@@ -80983,6 +81062,7 @@ mod tests {
             app,
             temporary_project: false,
             project_persistence_failed: false,
+            session_revision: None,
             scratch_guard: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
