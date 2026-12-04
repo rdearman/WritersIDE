@@ -51,6 +51,14 @@ preservation. This correction is likewise not in the frozen package.
 The remaining equal-pane migration and all nine overnight workstream gates
 remain open.
 
+Broader development verification also reproduced lock retention by a duplicated,
+non-writing file description after the final project-store owner was dropped.
+Subsequent source explicitly releases the shared OS lock at that ownership
+boundary and preserves the existing cross-process exclusion checks. The exact
+origin of the intermittent application-test busy-lock failures was not captured.
+Alpha 87 retains its original lock implementation; non-Unix locking remains
+unsupported.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

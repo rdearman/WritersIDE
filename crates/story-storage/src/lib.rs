@@ -478,7 +478,7 @@ pub struct ProjectStore {
     // Present on ordinary project stores. Internal recovery reopen operations
     // temporarily use an unlocked connection while this store retains the OS
     // lock on the project directory.
-    _project_lock: Option<std::sync::Arc<File>>,
+    _project_lock: Option<std::sync::Arc<ProjectWriterLock>>,
     pre_upgrade_backup: Option<PathBuf>,
     instance_id: Uuid,
     explicit_revision: std::cell::Cell<Option<(u64, u64, bool)>>,
@@ -557,9 +557,42 @@ fn create_pre_upgrade_backup(root: &Path, schema_version: i64) -> Result<PathBuf
     Ok(destination)
 }
 
-fn acquire_project_lock(root: &Path) -> Result<std::sync::Arc<File>> {
+struct ProjectWriterLock {
+    file: File,
+}
+
+impl Drop for ProjectWriterLock {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            loop {
+                // SAFETY: the guard still owns this live descriptor. Explicit
+                // unlock ends ownership even if a fork retained its description.
+                let result = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+                if result == 0 {
+                    break;
+                }
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                tracing::error!(target: "wide::diagnostics::storage",
+                    event = "project_lock_release_failed",
+                    outcome = "error",
+                    error_category = "io",
+                    io_error_kind = ?error.kind(),
+                    os_error_code = error.raw_os_error().unwrap_or_default(),
+                );
+                break;
+            }
+        }
+    }
+}
+
+fn acquire_project_lock(root: &Path) -> Result<std::sync::Arc<ProjectWriterLock>> {
     static PROJECT_LOCKS: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Weak<std::fs::File>>>,
+        std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Weak<ProjectWriterLock>>>,
     > = std::sync::OnceLock::new();
     let canonical_root = root.canonicalize()?;
     let locks = PROJECT_LOCKS.get_or_init(Default::default);
@@ -587,9 +620,13 @@ fn acquire_project_lock(root: &Path) -> Result<std::sync::Arc<File>> {
         // it for the lifetime of the returned project store.
         let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if result != 0 {
-            return Err(StorageError::Invalid(
-                "this project is already open for editing in another WIDE process".into(),
-            ));
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::WouldBlock {
+                return Err(StorageError::Invalid(
+                    "this project is already open for editing in another WIDE process".into(),
+                ));
+            }
+            return Err(StorageError::Io(error));
         }
     }
     #[cfg(not(unix))]
@@ -600,7 +637,7 @@ fn acquire_project_lock(root: &Path) -> Result<std::sync::Arc<File>> {
     }
     // The registry must retain only a Weak reference so the OS lock is
     // released when the final ProjectStore in this process is dropped.
-    let shared = std::sync::Arc::new(file);
+    let shared = std::sync::Arc::new(ProjectWriterLock { file });
     locks.insert(canonical_root, std::sync::Arc::downgrade(&shared));
     Ok(shared)
 }
@@ -14464,6 +14501,28 @@ mod tests {
         drop(first);
         let reopened = ProjectStore::open(&project).unwrap();
         reopened.validate().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_writer_lock_releases_final_owner_with_an_inherited_description() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let store = ProjectStore::create(&project, "Book").unwrap();
+        let inherited = store
+            ._project_lock
+            .as_ref()
+            .unwrap()
+            .file
+            .try_clone()
+            .unwrap();
+        drop(store);
+
+        let reopened = ProjectStore::open(&project)
+            .expect("a non-writing inherited descriptor must not retain project ownership");
+
+        reopened.validate().unwrap();
+        drop(inherited);
     }
 
     #[test]

@@ -187,6 +187,25 @@ Prefix actions still synchronously checkpoint session/recovery metadata;
 removing that focus-path I/O and remaining privileged presentation routes
 are the next architectural work, not claims of completed #79 acceptance.
 
+Broader verification of pushed `bb9a9f2` encountered another intermittent
+already-open error after an application test dropped its writer. A deterministic
+storage regression independently proved that a duplicated, non-writing file
+description retained the OS lock after the last `ProjectStore` disappeared.
+This matches an inherited-descriptor window during concurrent subprocess
+creation, but the particular failing process was not captured, so that run's
+exact cause is not claimed as established.
+
+The shared writer-lock guard now explicitly unlocks when its final legitimate
+owner is dropped, preserving same-process nested service ownership and
+cross-process exclusion while owners remain. Interrupted unlocks retry;
+other release errors produce metadata-only storage diagnostics. Acquisition
+distinguishes an actual busy lock from other filesystem errors. All 85
+application tests and 136 storage tests, including the new inherited-description
+regression and existing cross-process exclusion test, pass together; strict
+workspace all-target Clippy and formatting pass. Full workspace verification
+is being repeated. Native non-Unix project locking remains a pre-existing
+limitation, not a correction claimed by this change.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
