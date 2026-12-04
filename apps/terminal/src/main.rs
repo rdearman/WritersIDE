@@ -21582,6 +21582,14 @@ impl AppState {
         let result = diagnostics::observe("save-project", || {
             self.app.validate_project_save_preconditions()?;
             self.validate_dirty_manuscript_revisions()?;
+            for id in self.editor.dirty_buffer_ids() {
+                if let Some(identity) = id.strip_prefix("assembly-draft:") {
+                    let draft = self.app.load_assembly_draft(story_core::AssemblyDraftId(
+                        uuid::Uuid::parse_str(identity)?,
+                    ))?;
+                    self.ensure_assembly_scenes_clean(&draft)?;
+                }
+            }
             self.save_all_dirty_buffers()?;
             for id in self
                 .editor

@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Project Save now detects overlapping dirty assembly and scene buffers before
+flushing either; the production Save-key conflict path preserves both (#38/#88).
+Other assembly conflicts or later I/O failures may still cause partial saves.
+
 Explicit project Save preflights manuscript and managed-reference integrity
 and dirty scene/prose buffer revisions before flushing dirty documents. The
 production Save-key regression preserves both buffers and the baseline on

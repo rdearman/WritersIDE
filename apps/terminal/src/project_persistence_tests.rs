@@ -462,12 +462,20 @@ fn assembly_save_preserves_independently_dirty_scene_buffers() {
             .unwrap_err()
             .to_string(),
         state.save().unwrap_err().to_string(),
+        state.save_project().unwrap_err().to_string(),
     ] {
         assert!(
             error.contains("separately open manuscript buffers"),
             "{error}"
         );
     }
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert!(state.project_persistence_failed);
+    assert!(
+        state.message.contains("separately open manuscript buffers"),
+        "{}",
+        state.message
+    );
     assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Original.");
     assert_eq!(
         state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
