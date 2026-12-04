@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `ba506a1`.
+WIDE is **not Beta 1**. The previously pushed baseline is `4df2ba2`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -301,7 +301,9 @@ database guard. The tests now distinguish an internal working revision
 (Discard restores the baseline) from an external database commit (Discard
 stops and preserves both the recovery copy and in-memory edits). All 16
 conflict-filtered terminal units pass. Rerun the complete suite on the next
-exact committed revision. Human acceptance remains outstanding.
+exact committed revision. An isolated full run of `4df2ba2` is underway;
+inspect `files/workspace-full-4df2ba2.log` in this session's state directory
+for its outcome before packaging it. Human acceptance remains outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
 8 project-save tests (including one PTY workflow), 4 close-project tests,
