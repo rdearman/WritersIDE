@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+Starting the tutorial from the disposable startup project now preserves its
+working state and explicit baseline in recoverable staging, so tutorial exit
+still returns to that project after restarting (#41). Human acceptance remains
+outstanding.
+
 The exact `59d47b3` workspace regression passed: 616 terminal unit tests and
 119 PTY tests, with 4 and 1 ignored respectively. Immutable UAT package
 `test-builds/alpha-uat-90-59d47b3` passed packaging checks; newer persistence

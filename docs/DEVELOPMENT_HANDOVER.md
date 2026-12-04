@@ -77,6 +77,10 @@ detect in-place database corruption outside SQLite, or close the race between
 checking and writing. On Unix, replacing the open database file is also
 detected by device and inode; other platforms currently only validate that
 the database path remains a regular file.
+Starting a tutorial from the disposable startup project now first copies its
+working state and explicit baseline into a recoverable staged project. Tutorial
+exit can return to it after restarting instead of referencing a deleted
+temporary directory (#41). The staging copy is not an explicit Save.
 Pane retirement now clears obsolete cursor, selection and return state when
 the last temporary pane becomes an author Outline. Its regression reproduced
 an unexpected Outline return before the fix.
@@ -267,10 +271,8 @@ compatibility clearance.
    optional numbering/captions, imported fields and publication fidelity.
    Complete proofreading and publication workflows and repeat the end-to-end
    author journey.
-5. **#41:** investigate tutorial entry from the disposable startup project:
-   switching projects drops its temporary-directory guard while tutorial
-   preferences retain its path as the return project. Verify restart and
-   exit behaviour before implementing a durable recovery-safe correction.
+5. **#41:** verify tutorial recovery and escape routes in human UAT, including
+   starting from a temporary project and restarting during the tutorial.
 
 Collections (#90), individual document templates/autocomplete (#98),
 typewriter scrolling (#99), advanced expressions (#100), multiple subject
@@ -305,6 +307,9 @@ Clippy, formatting and diff checks.
 
 The external-file transition check passed 30 terminal project-persistence
 tests, 12 storage project-save tests, strict affected-crate all-target Clippy,
+formatting and diff checks.
+The tutorial recovery increment passed 18 tutorial-filtered unit tests, the
+production first-run tutorial PTY, strict terminal all-target Clippy,
 formatting and diff checks.
 
 The malformed-assembly increment passed 16 project-persistence tests,

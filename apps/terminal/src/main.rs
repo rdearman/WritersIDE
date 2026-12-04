@@ -22372,6 +22372,18 @@ impl AppState {
                 "finish or quit the active writing challenge before starting the tutorial".into(),
             );
         }
+        if self.temporary_project && self.scratch_guard.is_some() {
+            self.save_session()?;
+            let staged = allocate_staged_project_path(&self.app.get_project()?.title)?;
+            self.app.backup_project(&staged)?;
+            write_staged_project_marker(&staged)?;
+            let staged_app = WriterApp::open_project(&staged)?;
+            self.switch_to_open_project(
+                staged,
+                staged_app,
+                "Temporary project preserved for tutorial return".into(),
+            )?;
+        }
         let return_project = self.app.project_root().canonicalize()?;
         self.tutorial_preferences_path = preferences_path.clone();
         let demo_title = "Writer's IDE Tutorial Sample";
@@ -81100,6 +81112,50 @@ mod tests {
             PathBuf::from(progress.return_project),
             original_path.canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn tutorial_return_preserves_startup_temporary_project_across_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let original = scratch.path().join("Temporary Start Project");
+        let app = WriterApp::create_project(&original, "Temporary Start Project").unwrap();
+        let demo = directory.path().join("tutorial");
+        let preferences = directory.path().join("preferences/tutorial.json");
+        let mut state = AppState::new(app, default_bindings());
+        state.temporary_project = true;
+        state.scratch_guard = Some(scratch);
+        state.app.create_character("Working character").unwrap();
+        state
+            .begin_tutorial_at(
+                onboarding::TutorialTrack::QuickStart,
+                demo.clone(),
+                preferences.clone(),
+            )
+            .unwrap();
+        let progress = onboarding::load(&preferences)
+            .unwrap()
+            .active_tutorial
+            .unwrap();
+        let preserved = PathBuf::from(progress.return_project);
+        assert!(is_staged_project(&preserved));
+        assert!(!original.exists());
+        drop(state);
+
+        let mut resumed =
+            AppState::new(WriterApp::open_project(&demo).unwrap(), default_bindings());
+        resumed.tutorial_preferences_path = preferences;
+        resumed.exit_tutorial().unwrap();
+        assert_eq!(resumed.app.project_root(), preserved);
+        assert!(resumed.temporary_project);
+        assert!(resumed.app.project_has_unsaved_changes().unwrap());
+        assert_eq!(
+            resumed.app.list_characters().unwrap()[0].name,
+            "Working character"
+        );
+        drop(resumed);
+        fs::remove_dir_all(preserved).unwrap();
+        fs::remove_dir(staged_projects_root()).unwrap();
     }
 
     #[test]
