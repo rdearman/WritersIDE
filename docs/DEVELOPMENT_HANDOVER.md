@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `91acfcb`;
-this checkpoint avoids cloning cached manuscript buffers during reopening.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `6314dc2`;
+this checkpoint retains replacement recovery after failed writes.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -107,10 +107,13 @@ Scoped replacement undo refreshes every affected loaded scene buffer, not
 only the focused one. Replacement now separates raw disk rollback snapshots
 from editor text, writes loaded buffers using configured line endings and
 preserves unopened-source endings. Before replacing a dirty single-scene
-buffer it creates a labelled snapshot of the unsaved text. Tests cover CRLF
-apply/undo and simulated interrupted recovery; actual crash and injected
-multi-write failure testing remain outstanding. Snapshot recovery may require
-an author to select the labelled revision explicitly.
+buffer it creates a labelled snapshot of the unsaved text. When a write fails,
+replace and undo now inspect the failed scene as well as earlier writes and
+retain the recovery record even after apparent rollback, because a file
+journal may still be pending. Injected SQLite failures after a later file
+rename verify reopening and recovery for both directions. Actual process
+crash testing remains outstanding. Snapshot recovery may require an author
+to select the labelled revision explicitly.
 Legacy single-scene replacement also honours configured line endings, snapshots
 dirty source text, and refreshes hidden loaded buffers. It refuses replacement
 from an assembly draft instead of writing draft text directly to a scene.
@@ -196,7 +199,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 5 cached-buffer, 5 shared-document and 13
+This checkpoint passed 6 scoped-replace and 28 replacement-filtered tests,
+including two injected post-rename failures, strict terminal Clippy,
+formatting and diff checks. The preceding checkpoint passed 5 cached-buffer, 5 shared-document and 13
 project-persistence tests, strict terminal Clippy, formatting and diff checks.
 The preceding checkpoint passed the assembly-draft replacement refusal test, strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed
@@ -253,7 +258,7 @@ The first menu run exposed loss of visible roots at 80 columns; the layout
 was corrected and the affected test passed. The earlier full workspace
 regression completed successfully but had mixed inputs and cannot certify a
 revision. A clean full regression on isolated committed revision `fe4da6b` is running and has reported
-at least 21 PTY failures across startup, outline, clipboard and pane
+at least 25 PTY failures across startup, outline, clipboard and pane
 workflows. Their causes are not yet established. Inspect the completed log,
 investigate and rerun failing tests at that exact revision before packaging.
 Newer production changes have not had a full regression or PTY acceptance.

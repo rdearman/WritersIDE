@@ -15486,6 +15486,26 @@ impl AppState {
                 Ok(hash) => applied.push((entry, hash)),
                 Err(error) => {
                     let mut rollback_errors = Vec::new();
+                    match self.app.load_scene_text(entry.scene_id) {
+                        Ok((current, hash))
+                            if current == entry.after && hash == entry.after_hash => {}
+                        Ok((current, hash)) if current == entry.before => {
+                            if let Err(rollback) =
+                                self.app
+                                    .save_scene_text(entry.scene_id, Some(&hash), &entry.after)
+                            {
+                                rollback_errors.push(format!("{}: {rollback}", entry.title));
+                            }
+                        }
+                        Ok(_) => rollback_errors.push(format!(
+                            "{}: failed write changed unexpectedly",
+                            entry.title
+                        )),
+                        Err(inspect) => rollback_errors.push(format!(
+                            "{}: failed write state needs recovery: {inspect}",
+                            entry.title
+                        )),
+                    }
                     for (previous, hash) in applied.iter().rev() {
                         if let Err(rollback) =
                             self.app
@@ -15495,14 +15515,13 @@ impl AppState {
                         }
                     }
                     if rollback_errors.is_empty() {
-                        remove_replace_recovery(&recovery_path)?;
                         return Err(format!(
-                            "replacement undo failed; original text was restored: {error}"
+                            "replacement undo failed; earlier text was restored, and recovery was retained for reopening: {error}"
                         )
                         .into());
                     }
                     return Err(format!(
-                        "replacement undo needs recovery for {}: {error}",
+                        "replacement undo needs recovery for {}; recovery was retained for reopening: {error}",
                         rollback_errors.join(", ")
                     )
                     .into());
@@ -33160,6 +33179,32 @@ impl AppState {
                     Ok(new_hash) => applied.push((applied_target, new_hash)),
                     Err(error) => {
                         let mut rollback_errors = Vec::new();
+                        let original = disk_originals
+                            .get(&applied_target.scene)
+                            .expect("failed replacement must have a disk snapshot");
+                        match self.app.load_scene_text(applied_target.scene) {
+                            Ok((current, hash))
+                                if current == *original && hash == applied_target.expected_hash => {
+                            }
+                            Ok((current, hash)) if current == applied_target.proposed => {
+                                if let Err(rollback) = self.app.save_scene_text(
+                                    applied_target.scene,
+                                    Some(&hash),
+                                    original,
+                                ) {
+                                    rollback_errors
+                                        .push(format!("{}: {rollback}", applied_target.title));
+                                }
+                            }
+                            Ok(_) => rollback_errors.push(format!(
+                                "{}: failed write changed unexpectedly",
+                                applied_target.title
+                            )),
+                            Err(inspect) => rollback_errors.push(format!(
+                                "{}: failed write state needs recovery: {inspect}",
+                                applied_target.title
+                            )),
+                        }
                         for (previous, new_hash) in applied.iter().rev() {
                             if let Err(rollback) = self.app.save_scene_text(
                                 previous.scene,
@@ -33173,14 +33218,13 @@ impl AppState {
                         }
                         self.pending_replace = None;
                         if rollback_errors.is_empty() {
-                            remove_replace_recovery(&recovery_path)?;
                             return Err(format!(
-                                "replacement failed and earlier files were restored: {error}"
+                                "replacement failed; earlier files were restored, and recovery was retained for reopening: {error}"
                             )
                             .into());
                         }
                         return Err(format!(
-                            "replacement failed: {error}; rollback needs attention for {}",
+                            "replacement failed: {error}; rollback needs attention for {}; recovery was retained for reopening",
                             rollback_errors.join(", ")
                         )
                         .into());
@@ -73951,6 +73995,148 @@ mod tests {
         }
         state.open_scene(first).unwrap();
         assert_eq!(state.editor.join("\n"), "cat");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scoped_replace_retains_recovery_when_a_later_write_fails_after_rename() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "line\r\ncat")
+                .unwrap();
+        }
+        let db = app.project_root().join("story.db");
+        let trigger = "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"CREATE TRIGGER reject_second BEFORE UPDATE ON scene_content WHEN NEW.scene_id='\"+sys.argv[2]+\"' BEGIN SELECT RAISE(ABORT, 'injected'); END\"); c.commit()";
+        assert!(
+            std::process::Command::new("python3")
+                .args(["-c", trigger])
+                .arg(&db)
+                .arg(second.to_string())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.line_ending = "crlf".into();
+        state.open_scene(first).unwrap();
+        state
+            .stage_replace_preview(
+                "all",
+                "cat",
+                "fox",
+                story_core::FindOptions {
+                    mode: story_core::FindMode::Normal,
+                    case_sensitive: true,
+                    whole_word: false,
+                },
+                false,
+            )
+            .unwrap();
+        let error = state
+            .execute_legacy_palette_command("replace-apply")
+            .unwrap_err();
+        assert!(error.to_string().contains("recovery"), "{error}");
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "line\r\ncat");
+        assert!(state.app.load_scene_text(second).is_err());
+        assert!(
+            fs::read_dir(replace_recovery_directory(state.app.project_root()))
+                .unwrap()
+                .any(|entry| entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("replace-group-"))
+        );
+        drop(state);
+        assert!(std::process::Command::new("python3")
+            .args(["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DROP TRIGGER reject_second'); c.commit()"])
+            .arg(&db)
+            .status()
+            .unwrap()
+            .success());
+        let mut reopened = WriterApp::open_project(&path).unwrap();
+        let notices = recover_replace_groups(&mut reopened).unwrap();
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.contains("rolled back safely"))
+        );
+        for scene in [first, second] {
+            assert_eq!(reopened.load_scene_text(scene).unwrap().0, "line\r\ncat");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scoped_replace_undo_retains_recovery_when_a_later_write_fails_after_rename() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "line\r\ncat")
+                .unwrap();
+        }
+        let db = app.project_root().join("story.db");
+        let mut state = AppState::new(app, default_bindings());
+        state.editor_preferences.line_ending = "crlf".into();
+        state.open_scene(first).unwrap();
+        state
+            .stage_replace_preview(
+                "all",
+                "cat",
+                "fox",
+                story_core::FindOptions {
+                    mode: story_core::FindMode::Normal,
+                    case_sensitive: true,
+                    whole_word: false,
+                },
+                false,
+            )
+            .unwrap();
+        state
+            .execute_legacy_palette_command("replace-apply")
+            .unwrap();
+        let trigger = "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"CREATE TRIGGER reject_second BEFORE UPDATE ON scene_content WHEN NEW.scene_id='\"+sys.argv[2]+\"' BEGIN SELECT RAISE(ABORT, 'injected'); END\"); c.commit()";
+        assert!(
+            std::process::Command::new("python3")
+                .args(["-c", trigger])
+                .arg(&db)
+                .arg(second.to_string())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let error = state.undo_last_scoped_replace().unwrap_err();
+        assert!(error.to_string().contains("recovery"), "{error}");
+        assert_eq!(state.app.load_scene_text(first).unwrap().0, "line\r\nfox");
+        assert!(state.app.load_scene_text(second).is_err());
+        drop(state);
+        assert!(std::process::Command::new("python3")
+            .args(["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DROP TRIGGER reject_second'); c.commit()"])
+            .arg(&db)
+            .status()
+            .unwrap()
+            .success());
+        let mut reopened = WriterApp::open_project(&path).unwrap();
+        let notices = recover_replace_groups(&mut reopened).unwrap();
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.contains("rolled back safely"))
+        );
+        for scene in [first, second] {
+            assert_eq!(reopened.load_scene_text(scene).unwrap().0, "line\r\nfox");
+        }
     }
 
     #[test]
