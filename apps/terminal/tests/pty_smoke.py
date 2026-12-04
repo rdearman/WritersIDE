@@ -977,10 +977,17 @@ def main():
     def request_saved_quit():
         """Finish a successful author journey by explicitly committing its changes."""
         os.write(master, b"\x11")
-        read_for(0.35)
-        screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
-        if "Save and Quit (s)" in screen or "Save and quit (s)" in screen:
-            os.write(master, b"s")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            read_for(0.1)
+            screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if any(label in screen for label in (
+                "Save and Quit (s)", "Save and quit (s)", "Save Project and Quit (s)"
+            )):
+                os.write(master, b"s")
+                return
+            if os.waitid(os.P_PID, child_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                return
 
     try:
         if cached_pane_focus:
@@ -1413,8 +1420,12 @@ def main():
 
             def choose_filename(name, directory=isolated_home):
                 os.write(master, b"\x1bp\x15" + directory.encode() + b"\r")
-                read_for(0.2)
-                os.write(master, b"\x01" + name.encode() + b"\r")
+                if not wait_for_screen_fragments((f"Showing {directory}".encode(),), timeout=15.0):
+                    raise AssertionError("file browser did not open the requested directory")
+                os.write(master, b"\x01" + name.encode())
+                if not wait_for_screen_fragments((f"Name: {name}".encode(),), timeout=15.0):
+                    raise AssertionError("file browser did not finish receiving the filename")
+                os.write(master, b"\r")
                 read_for(0.5)
 
             if modes == ["project-save-recovery"]:
@@ -1475,7 +1486,10 @@ def main():
                     raise AssertionError("cancelled first Save assigned a destination")
                 choose_filename("unsafe-scratch.txt", project)
                 if not wait_for_screen_fragments((b"outside the project",), timeout=3.0):
-                    raise AssertionError("scratch Save did not reject a project-local destination")
+                    raise AssertionError(
+                        "scratch Save did not reject a project-local destination; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 if os.path.exists(os.path.join(project, "unsafe-scratch.txt")):
                     raise AssertionError("scratch Save created a project-local file")
                 choose_filename("occupied.txt")
@@ -1896,7 +1910,10 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("Pane 1 external-reference workflow did not exit cleanly")
+                raise AssertionError(
+                    "Pane 1 external-reference workflow did not exit cleanly; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             print("PTY Pane 1 reference workflow passed: external text stays read-only and copies through the shared clipboard.")
             return
 
@@ -5661,24 +5678,16 @@ def main():
             os.write(master, b"\x1b")  # dismiss the visible first-run welcome screen
             read_for(0.25)
 
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 4)  # Navigate
-            selected_outline = False
-            for _ in range(16):
-                if wait_for_screen_fragments(("▸ Outline".encode(),), menu_start, timeout=0.15):
-                    selected_outline = True
-                    break
-                os.write(master, b"\x1b[B")
-                read_for(0.1)
-            if not selected_outline:
-                raise AssertionError("Navigate did not expose the selected Outline command")
+            menu_start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Outline")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Part I", b"Chapter 1", b"Opening"), menu_start, timeout=5.0
             ):
-                raise AssertionError("the hierarchical outline did not render its seeded nodes")
+                raise AssertionError(
+                    "the hierarchical outline did not render its seeded nodes; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             # The tree is Section > Chapter > Scene. Move to the section and
             # verify Enter opens its first manuscript descendant.
@@ -5758,22 +5767,7 @@ def main():
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("cross-document paste was not saved")
 
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10 opens File from the editor
-            read_for(0.2)
-            for _ in range(10):
-                current = "".join("".join(terminal_snapshot(output, 24, 80)).split())
-                if "OpenTextFile" in current:
-                    break
-                os.write(master, b"\x1b[C")
-                read_for(0.1)
-            else:
-                raise AssertionError(
-                    "File menu did not expose Open Text File from the editor; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                    + "; tail: "
-                    + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
-                )
+            menu_start = open_global_menu_category("File")
             select_visible_menu_item("Open Text File…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Choose a text file", b"A-reference.txt"), menu_start, timeout=3.0):

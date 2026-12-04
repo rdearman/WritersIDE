@@ -2,9 +2,9 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `2412367`;
-the current work protects imported reference sources during project Save and
-Discard. Both now refuse missing or externally modified managed reading
+WIDE is **not Beta 1**. The previously verified pushed baseline is `c2a9666`;
+this checkpoint corrects PTY harness navigation and input timing. Project Save
+and Discard now refuse missing or externally modified managed reading
 sources, reporting the reference title; no file or explicit baseline is
 overwritten on those failures. Other unmanaged or untracked project assets do
 not yet have equivalent external-change detection, and the check does not
@@ -216,7 +216,10 @@ creation, the production menu authoring journey, and independent split-scene
 editing. The PTY menu helpers now check 16 roots instead of 12. Four distinct
 failures reproduced individually: hierarchical outline startup, the File menu
 in the clipboard journey, external-reference exit and scratch save rejection.
-They require diagnosis; the complete suite remains outstanding.
+Screen diagnostics showed a stale Navigate selection, an unhandled quit prompt,
+and partially entered scratch filename. All four passed after correcting the
+harness; two more author journeys are being rerun. A full regression on an exact
+committed revision remains outstanding.
 The preceding checkpoint passed 21 session tests and the refocused cached-document
 regression, strict terminal Clippy, formatting and diff checks. An initial
 session failure exposed the legacy migration dependency; that path retained
