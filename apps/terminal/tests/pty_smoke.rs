@@ -3604,6 +3604,60 @@ fn removed_scenes_empty_state_returns_to_cards_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn removed_scenes_remain_pane_local_across_restart_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Removed Pane PTY");
+    let mut app = WriterApp::create_project(&project, "Removed Pane PTY").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let arrival = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let later = app.create_scene(chapter, "Later", 1).unwrap();
+    let removed = app.create_scene(chapter, "Discarded letter", 2).unwrap();
+    let excluded_removed = app.create_scene(chapter, "Lost map", 3).unwrap();
+    app.set_scene_included(excluded_removed, false).unwrap();
+    app.archive_scene(removed).unwrap();
+    app.archive_scene(excluded_removed).unwrap();
+    drop(app);
+
+    let home = root.path().join("home");
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["removed-scenes-panes", "removed-scenes-panes-restored"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(&home)
+            .arg(mode)
+            .output()
+            .expect("run the removed-scene pane production journey");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .map(|record| record.scene.id)
+            .collect::<Vec<_>>(),
+        [arrival, later]
+    );
+    for scene in [removed, excluded_removed] {
+        assert!(reopened.get_scene(scene).unwrap().scene.archived);
+    }
+    assert!(!reopened.scene_is_included(excluded_removed).unwrap());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn opening_a_project_locked_by_another_wide_process_shows_recovery_guidance_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

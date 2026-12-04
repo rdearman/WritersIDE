@@ -214,6 +214,20 @@ pass. The Alpha 89 full gate does not cover this newer increment. Broader
 integration and human acceptance remain pending, together with removed-scene/
 filter projection ownership, other inactive workspaces and legacy controls.
 
+The next post-freeze increment corrects a reproduced Removed Scenes ownership
+defect: its global archive list emptied another pane's ordinary Outline.
+Filters/return contexts are now pane-owned, active/archived metadata catalogs
+remain disjoint, and the common Cards renderer resolves the actual pane.
+Removed cards show their own scene titles; navigation includes publication-
+excluded archives. Session restoration retains an inactive removed view and
+its selected scene, with normal defaults for historical sessions. All 94
+pane-filtered units, the existing removed-view unit, nine production PTYs and
+strict workspace Clippy/formatting pass, including a two-process production
+reopen journey and unchanged stored archival/inclusion/order checks. The
+Alpha 89 full gate and frozen package do not cover this newer work. Broader
+integration, other global Outline filters/narrowing and Search projections,
+inactive-view parity, legacy controls and human acceptance remain outstanding.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

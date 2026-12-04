@@ -687,6 +687,41 @@ acceptance remain required. Removed-scene/filter projection ownership, other
 inactive workspaces and legacy reference controls remain priority-1 work;
 #79 and the wider release gates stay open.
 
+### Pane-local Removed Scenes and independent manuscript catalogs
+
+A new regression reproduced another #79 ownership defect: opening Removed
+Scenes replaced the global scene list with archived records, leaving another
+pane's ordinary Outline showing zero scenes. The removed-list filter and
+return context now belong to each pane. Active and archived metadata rows are
+separate projections; refreshing an archive pane does not replace the active
+catalog or another pane's filter. Archived records are loaded only while a
+pane requests them, in the same catalog pass rather than a second manuscript
+scan. These projections do not own or duplicate document buffers.
+
+The common Cards renderer and selection resolver use the actual pane's filter,
+including inactive peers. Removed cards now show each scene's own title rather
+than repeating its chapter title. Navigation includes archived scenes excluded
+from publication instead of silently skipping them. Session snapshots preserve
+the filter and return context; restoration loads archived metadata even when
+that pane is inactive. Historical snapshots default to the ordinary view.
+
+Automated evidence: the baseline-red regression now checks active/removed
+isolation, publication-excluded navigation, both complete rendered views across
+focus changes, inactive restoration and the prior selection on return. All
+94 pane-filtered units, the existing removed-view unit, nine production PTYs,
+strict workspace all-target Clippy and formatting pass. The new production
+journey drives actual menu/prefix/arrow dispatch, quits, launches a second
+process, verifies both pane contents and the retained removed selection, and
+returns through the named Outline action. Stored archival/inclusion flags and
+active manuscript order remain unchanged. Existing empty-state/idle-Escape
+and seven Cards production journeys also pass.
+
+This is post-Alpha 89 work, not covered by its 1,119-test gate or included in
+any frozen package. Broader integration and human acceptance remain required.
+Other global Outline filters/narrowing and Search projections, inactive-view
+parity and legacy reference controls remain priority-1 debt; #79 and the
+wider release gates remain open. No author decision blocks this increment.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from

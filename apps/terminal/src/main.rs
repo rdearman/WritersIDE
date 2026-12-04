@@ -287,7 +287,7 @@ struct SceneRemovalDialog {
     restoring: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct RemovedScenesReturn {
     workspace: Workspace,
     scene: Option<SceneId>,
@@ -473,12 +473,15 @@ struct PendingSceneCharacterEdit {
     roles: Vec<Option<story_core::ParticipationRole>>,
 }
 
+type SceneListRow = (SceneId, String, SceneStatus, u32);
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
     project_persistence_failed: bool,
     scratch_guard: Option<tempfile::TempDir>,
-    scenes: Vec<(SceneId, String, SceneStatus, u32)>,
+    scenes: Vec<SceneListRow>,
+    removed_scene_rows: Vec<SceneListRow>,
     scene_move_target: Option<SceneId>,
     structural_move_target: Option<NodeId>,
     prose_move_target: Option<story_core::ContentUnitId>,
@@ -525,8 +528,6 @@ struct AppState {
     reading_selection_start: Option<u64>,
     reading_removed_list: bool,
     pending_reading_removal: Option<ReadingRemovalDialog>,
-    removed_scenes_list: bool,
-    removed_scenes_return: Option<RemovedScenesReturn>,
     pending_scene_removal: Option<SceneRemovalDialog>,
     removed_content_units_list: bool,
     removed_structural_nodes_list: bool,
@@ -1603,6 +1604,10 @@ struct PaneViewSnapshot {
     collapsed_outline_nodes: Option<Vec<String>>,
     #[serde(default)]
     selected_scenes: Vec<String>,
+    #[serde(default)]
+    removed_scenes_list: bool,
+    #[serde(default)]
+    removed_scenes_return: Option<RemovedScenesReturn>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -9425,6 +9430,7 @@ impl AppState {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -9480,8 +9486,6 @@ impl AppState {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -10591,6 +10595,8 @@ impl AppState {
                             .iter()
                             .map(ToString::to_string)
                             .collect(),
+                        removed_scenes_list: pane.removed_scenes_list,
+                        removed_scenes_return: pane.removed_scenes_return,
                     }
                 })
                 .collect(),
@@ -11076,6 +11082,8 @@ impl AppState {
             for pane in &mut panes {
                 pane.collapsed_outline_nodes = legacy_collapsed_outline_nodes.clone();
                 pane.selected_card_chapter = restore_card_chapter(pane.selection_key.as_deref());
+                pane.removed_scenes_list = false;
+                pane.removed_scenes_return = None;
             }
             panes
         } else {
@@ -11404,6 +11412,8 @@ impl AppState {
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
                     selected_scenes,
+                    removed_scenes_list: saved_view.is_some_and(|pane| pane.removed_scenes_list),
+                    removed_scenes_return: saved_view.and_then(|pane| pane.removed_scenes_return),
                     selected_card_chapter: restore_card_chapter(selection_key.as_deref()),
                     collapsed_outline_nodes: saved_view
                         .and_then(|pane| pane.collapsed_outline_nodes.as_ref())
@@ -11553,6 +11563,14 @@ impl AppState {
             stale_reference = true;
         }
         self.pane_states.panes = restored_panes;
+        if self
+            .pane_states
+            .panes
+            .iter()
+            .any(|pane| pane.removed_scenes_list)
+        {
+            self.refresh_scene_catalog()?;
+        }
         self.pane_states
             .restore_allocation_state(snapshot.next_pane_id);
         if self.pane_states.get(self.pane_states.focused_id).is_none() {
@@ -11860,23 +11878,17 @@ impl AppState {
         let selected_card = (self.workspace == Workspace::Cards)
             .then(|| selected_scene_for_workspace(self))
             .flatten();
-        let removed_scenes = self.workspace == Workspace::Cards && self.removed_scenes_list;
-        self.scenes = self
-            .app
-            .list_scenes(removed_scenes)?
-            .into_iter()
-            .filter(|record| record.scene.archived == removed_scenes)
-            .map(|r| (r.scene.id, r.scene.title, r.scene.status, r.actual_words))
-            .collect();
+        self.refresh_scene_catalog()?;
         if self.workspace == Workspace::Outline {
             let rows = outline_rows(self);
             self.selected = selected_outline_row
                 .and_then(|selected| rows.iter().position(|row| *row == selected))
                 .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
         } else if self.workspace == Workspace::Cards {
+            let cards = scene_card_ids(self);
             self.selected = selected_card
-                .and_then(|scene| scene_card_ids(self).iter().position(|id| *id == scene))
-                .unwrap_or_else(|| self.selected.min(self.scenes.len().saturating_sub(1)));
+                .and_then(|scene| cards.iter().position(|id| *id == scene))
+                .unwrap_or_else(|| self.selected.min(cards.len().saturating_sub(1)));
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
         }
@@ -11910,6 +11922,33 @@ impl AppState {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn refresh_scene_catalog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let include_removed = self
+            .pane_states
+            .panes
+            .iter()
+            .any(|pane| pane.removed_scenes_list);
+        let mut active = Vec::new();
+        let mut removed = Vec::new();
+        for record in self.app.list_scenes(include_removed)? {
+            let archived = record.scene.archived;
+            let row = (
+                record.scene.id,
+                record.scene.title,
+                record.scene.status,
+                record.actual_words,
+            );
+            if archived {
+                removed.push(row);
+            } else {
+                active.push(row);
+            }
+        }
+        self.scenes = active;
+        self.removed_scene_rows = removed;
         Ok(())
     }
 
@@ -16045,6 +16084,8 @@ impl AppState {
             collapsed_outline_nodes,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            removed_scenes_list: false,
+            removed_scenes_return: None,
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
@@ -16128,6 +16169,8 @@ impl AppState {
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            removed_scenes_list: false,
+            removed_scenes_return: None,
             layout_id: Some(new_id),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
@@ -18437,11 +18480,15 @@ impl AppState {
                 let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
                 let selected_card_chapter = pane.selected_card_chapter;
                 let selected_scenes = std::mem::take(&mut pane.selected_scenes);
+                let removed_scenes_list = pane.removed_scenes_list;
+                let removed_scenes_return = pane.removed_scenes_return;
                 *pane = PaneState {
                     pane_id: focused,
                     collapsed_outline_nodes,
                     selected_card_chapter,
                     selected_scenes,
+                    removed_scenes_list,
+                    removed_scenes_return,
                     layout_id: focused_layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18517,6 +18564,8 @@ impl AppState {
             let collapsed_outline_nodes = existing.collapsed_outline_nodes.clone();
             let selected_card_chapter = existing.selected_card_chapter;
             let selected_scenes = existing.selected_scenes.clone();
+            let removed_scenes_list = existing.removed_scenes_list;
+            let removed_scenes_return = existing.removed_scenes_return;
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18528,6 +18577,8 @@ impl AppState {
                     collapsed_outline_nodes,
                     selected_card_chapter,
                     selected_scenes,
+                    removed_scenes_list,
+                    removed_scenes_return,
                     layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18569,6 +18620,8 @@ impl AppState {
                 collapsed_outline_nodes: BTreeSet::new(),
                 selected_card_chapter: None,
                 selected_scenes: BTreeSet::new(),
+                removed_scenes_list: false,
+                removed_scenes_return: None,
                 layout_id,
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
@@ -37224,37 +37277,47 @@ fn scrivener_mapping_error(
     )
 }
 
+#[cfg(test)]
 fn scene_card_rows(s: &AppState, included: bool) -> Vec<SceneCardRow> {
-    scene_card_rows_result(s, included)
+    scene_card_rows_for_pane(s, s, included)
+}
+
+fn scene_card_rows_for_pane(s: &AppState, pane: &PaneState, included: bool) -> Vec<SceneCardRow> {
+    scene_card_rows_result(s, pane, included)
         .unwrap_or_else(|error| vec![(None, None, format!("Scene Cards unavailable: {error}"))])
 }
 
 fn scene_card_rows_result(
     s: &AppState,
+    pane: &PaneState,
     included: bool,
 ) -> Result<Vec<SceneCardRow>, Box<dyn std::error::Error>> {
     let placements = s
         .app
-        .list_scene_placements(s.removed_scenes_list)?
+        .list_scene_placements(pane.removed_scenes_list)?
         .into_iter()
         .collect::<BTreeMap<_, _>>();
     let nodes = s.app.list_structural_nodes()?;
-    if s.removed_scenes_list {
+    let status_definitions = s.app.list_manuscript_statuses()?;
+    if pane.removed_scenes_list {
         return Ok(s
-            .scenes
+            .removed_scene_rows
             .iter()
-            .map(|(id, _, _, _)| {
+            .map(|(id, title, status, words)| {
                 let chapter = placements
                     .get(id)
                     .copied()
                     .flatten()
-                    .and_then(|chapter| nodes.iter().find(|node| node.id == chapter))
-                    .map(|node| (node.id, node.title.clone()));
-                (*id, chapter)
-            })
-            .map(|(id, chapter)| match chapter {
-                Some((chapter, title)) => (Some(id), Some(chapter), title),
-                None => (Some(id), None, "Unplaced".into()),
+                    .and_then(|chapter| nodes.iter().find(|node| node.id == chapter));
+                (
+                    Some(*id),
+                    chapter.map(|node| node.id),
+                    format!(
+                        "{title}\n{} · {} · {words} words",
+                        chapter.map_or("Unplaced", |node| node.title.as_str()),
+                        manuscript_status_label(*status, &status_definitions),
+                    ),
+                )
             })
             .collect());
     }
@@ -37264,10 +37327,9 @@ fn scene_card_rows_result(
         .into_iter()
         .collect::<BTreeSet<_>>();
     let mut nodes = nodes;
-    let status_definitions = s.app.list_manuscript_statuses()?;
     let synopses = s
         .app
-        .list_scene_synopses(s.removed_scenes_list)?
+        .list_scene_synopses(false)?
         .into_iter()
         .collect::<BTreeMap<_, _>>();
     let node_positions = nodes
@@ -37478,8 +37540,8 @@ fn draw_scene_cards_workspace(
     pane: &PaneState,
     area: Rect,
 ) {
-    if state.removed_scenes_list {
-        let rows = scene_card_rows(state, true);
+    if pane.removed_scenes_list {
+        let rows = scene_card_rows_for_pane(state, pane, true);
         draw_scene_card_collection(
             frame,
             area,
@@ -37490,8 +37552,8 @@ fn draw_scene_cards_workspace(
         );
         return;
     }
-    let included = scene_card_rows(state, true);
-    let excluded = scene_card_rows(state, false);
+    let included = scene_card_rows_for_pane(state, pane, true);
+    let excluded = scene_card_rows_for_pane(state, pane, false);
     let selected = selected_scene_for_pane(state, pane);
     let selected_chapter = pane.selected_card_chapter;
     if area.width >= 100 {
@@ -45198,7 +45260,7 @@ fn selected_scene_for_pane(s: &AppState, pane: &PaneState) -> Option<SceneId> {
             _ => None,
         },
         Workspace::Cards if pane.selected_card_chapter.is_none() => {
-            scene_card_ids(s).get(pane.selected).copied()
+            scene_card_ids_for_pane(s, pane).get(pane.selected).copied()
         }
         Workspace::Cards => None,
         Workspace::Search if !s.search_hits.is_empty() => s
@@ -45478,8 +45540,16 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
 }
 
 fn scene_card_ids(s: &AppState) -> Vec<SceneId> {
-    if s.removed_scenes_list {
-        return s.scenes.iter().map(|(id, _, _, _)| *id).collect();
+    scene_card_ids_for_pane(s, s)
+}
+
+fn scene_card_ids_for_pane(s: &AppState, pane: &PaneState) -> Vec<SceneId> {
+    if pane.removed_scenes_list {
+        return s
+            .removed_scene_rows
+            .iter()
+            .map(|(id, _, _, _)| *id)
+            .collect();
     }
     let excluded = s
         .app
@@ -45510,6 +45580,9 @@ fn scene_selection_index(s: &AppState, scene: SceneId) -> Option<usize> {
 }
 
 fn scene_card_ids_for_inclusion(s: &AppState, included: bool) -> Vec<SceneId> {
+    if s.removed_scenes_list {
+        return scene_card_ids(s);
+    }
     let excluded = s
         .app
         .list_excluded_scene_ids()
@@ -62553,6 +62626,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -62596,8 +62670,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -63833,6 +63905,107 @@ mod tests {
         )
         .unwrap();
         assert_eq!(workspace_items(&reopened).len(), 4);
+    }
+
+    #[test]
+    fn removed_scene_view_does_not_replace_another_panes_manuscript() {
+        fn assert_both_views(state: &mut AppState) {
+            let normal = scene_card_ids_for_pane(state, state.pane_states.get(1).unwrap());
+            let removed = scene_card_ids_for_pane(state, state.pane_states.get(2).unwrap());
+            assert_eq!(normal.len(), 2);
+            assert_eq!(removed.len(), 2);
+            assert!(normal.iter().all(|id| !removed.contains(id)));
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 50)).unwrap();
+            terminal.draw(|frame| draw(frame, state)).unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            for text in [
+                "Included",
+                "Excluded",
+                "Removed Scenes",
+                "Discarded letter",
+                "Lost map",
+            ] {
+                assert!(screen.contains(text), "missing {text:?}: {screen}");
+            }
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        app.create_scene(chapter, "Arrival", 0).unwrap();
+        let later = app.create_scene(chapter, "Later", 1).unwrap();
+        let removed = app.create_scene(chapter, "Discarded letter", 2).unwrap();
+        let excluded_removed = app.create_scene(chapter, "Lost map", 3).unwrap();
+        app.set_scene_included(excluded_removed, false).unwrap();
+        app.archive_scene(removed).unwrap();
+        app.archive_scene(excluded_removed).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Outline);
+        state.select_scene_in_current_outliner(later);
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
+        state.select_scene_in_current_outliner(later);
+        state.toggle_removed_scenes().unwrap();
+        assert_eq!(selected_scene_for_workspace(&state), Some(removed));
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            selected_scene_for_workspace(&state),
+            Some(excluded_removed),
+            "Removed Scenes must navigate excluded publications too"
+        );
+        let peer_items =
+            outline_workspace_items_for_pane(&state, state.pane_states.get(1).unwrap());
+        assert!(
+            peer_items.iter().any(|row| row.contains("Arrival"))
+                && peer_items.iter().any(|row| row.contains("Later")),
+            "opening Removed Scenes replaced the other pane's active manuscript: {peer_items:?}"
+        );
+        assert!(state.focus_manual_pane(1));
+        assert!(!state.removed_scenes_list);
+        assert_eq!(selected_scene_for_workspace(&state), Some(later));
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
+        assert_both_views(&mut state);
+        assert!(state.focus_manual_pane(2));
+        assert_both_views(&mut state);
+        assert!(state.focus_manual_pane(1));
+        state.save_session().unwrap();
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_eq!(reopened.pane_states.focused_id, 1);
+        assert!(!reopened.removed_scenes_list);
+        assert_both_views(&mut reopened);
+        assert!(reopened.focus_manual_pane(2));
+        assert!(reopened.removed_scenes_list);
+        assert_eq!(
+            selected_scene_for_workspace(&reopened),
+            Some(excluded_removed)
+        );
+        reopened.toggle_removed_scenes().unwrap();
+        assert!(!reopened.removed_scenes_list);
+        assert_eq!(reopened.workspace, Workspace::Cards);
+        assert_eq!(selected_scene_for_workspace(&reopened), Some(later));
+        assert!(reopened.focus_manual_pane(1));
+        assert!(!reopened.removed_scenes_list);
+        assert_eq!(selected_scene_for_workspace(&reopened), Some(later));
     }
 
     #[test]
@@ -71157,6 +71330,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71200,8 +71374,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -71338,6 +71510,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71381,8 +71554,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -71639,6 +71810,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71682,8 +71854,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -71824,6 +71994,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes,
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -71867,8 +72038,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -72164,6 +72333,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -72207,8 +72377,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -72348,6 +72516,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes,
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -72391,8 +72560,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -74494,6 +74661,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes,
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -74537,8 +74705,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -74896,6 +75062,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -74939,8 +75106,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -76740,6 +76905,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: scenes.into_iter().take(1).collect(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -76783,8 +76949,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -76935,6 +77099,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -76978,8 +77143,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -77182,6 +77345,7 @@ mod tests {
             project_persistence_failed: false,
             scratch_guard: None,
             scenes: Vec::new(),
+            removed_scene_rows: Vec::new(),
             scene_move_target: None,
             structural_move_target: None,
             prose_move_target: None,
@@ -77225,8 +77389,6 @@ mod tests {
             reading_selection_start: None,
             reading_removed_list: false,
             pending_reading_removal: None,
-            removed_scenes_list: false,
-            removed_scenes_return: None,
             pending_scene_removal: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
@@ -82638,6 +82800,8 @@ mod tests {
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            removed_scenes_list: false,
+            removed_scenes_return: None,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82752,6 +82916,8 @@ mod tests {
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            removed_scenes_list: false,
+            removed_scenes_return: None,
             layout_id: Some(second_pane),
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
@@ -82824,6 +82990,8 @@ mod tests {
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            removed_scenes_list: false,
+            removed_scenes_return: None,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -82917,6 +83085,8 @@ mod tests {
             collapsed_outline_nodes: BTreeSet::new(),
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            removed_scenes_list: false,
+            removed_scenes_return: None,
             layout_id: Some(peer_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,

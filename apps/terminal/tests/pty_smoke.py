@@ -263,6 +263,10 @@ def main():
     )
     review_proofread = modes == ["review-proofread"]
     removed_scenes = modes == ["removed-scenes"]
+    removed_scenes_panes = modes in (
+        ["removed-scenes-panes"],
+        ["removed-scenes-panes-restored"],
+    )
     outline_view = modes == ["outline-view"]
     switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
@@ -795,6 +799,18 @@ def main():
         # Do not queue the next author action against the render that opened
         # the view; wait through its normal input/render interval first.
         read_for(0.22)
+
+    def choose_pane_view(number, title):
+        start = open_global_menu_category("View")
+        select_visible_menu_item("Switch View…")
+        os.write(master, b"\r")
+        if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
+            raise AssertionError("Switch View did not open its named view chooser")
+        os.write(master, title.encode("utf-8") + b"\r")
+        if not wait_for_screen_absence(b"Switch View >", timeout=3.0):
+            raise AssertionError("Switch View did not accept the requested view")
+        if not wait_for_focused_pane(number, (title,), timeout=3.0):
+            raise AssertionError(f"pane {number} did not open {title!r}")
 
     def show_outline_tree_presentation():
         """Open the unified Outline through the visible View menu."""
@@ -4867,18 +4883,6 @@ def main():
                     + repr(current_pane_text(number))
                 )
 
-            def choose_pane_view(number, title):
-                start = open_global_menu_category("View")
-                select_visible_menu_item("Switch View…")
-                os.write(master, b"\r")
-                if not wait_for_screen_fragments((b"Switch View >",), start, timeout=3.0):
-                    raise AssertionError("Switch View did not open its named view chooser")
-                os.write(master, title.encode("utf-8") + b"\r")
-                if not wait_for_screen_absence(b"Switch View >", timeout=3.0):
-                    raise AssertionError("Switch View did not accept the requested view")
-                if not wait_for_focused_pane(number, (title,), timeout=3.0):
-                    raise AssertionError(f"pane {number} did not open {title!r}")
-
             choose_pane_view(2, "Outline")
             if not move_outline_selection_until_in_pane(
                 2, lambda row: "Chapter Seven" in row, "down"
@@ -5787,6 +5791,71 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after insertion")
             print("PTY editing workflow passed: Insert Date/Time and Insert File work through the menus.")
+            return
+
+        if removed_scenes_panes:
+            os.write(master, b"\x1b")
+            set_size(master, 44, 160)
+            screen_rows, screen_columns = 44, 160
+            read_for(0.3)
+            restored = modes == ["removed-scenes-panes-restored"]
+            if not restored:
+                show_outline_tree_presentation()
+                os.write(master, b"\x1cV")
+                if not wait_for_screen_fragments((b"Split side-by-side",), timeout=3.0):
+                    raise AssertionError("could not split the manuscript Outline")
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, timeout=3.0):
+                    raise AssertionError("the new pane could not receive focus")
+                choose_pane_view(2, "Scene Cards")
+                start = open_outline_menu()
+                select_visible_menu_item("Show Removed Scenes")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(
+                    2, ("Removed Scenes", "Discarded letter", "Lost map"), timeout=3.0
+                ):
+                    raise AssertionError("the second pane did not show both removed scenes")
+                os.write(master, b"\x1b[B")
+            else:
+                if not wait_for_focused_pane(1, ("Arrival", "Later"), timeout=3.0):
+                    raise AssertionError("session restoration lost the focused manuscript Outline")
+                os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(
+                2, ("Removed Scenes", "▸ Lost map"), timeout=3.0
+            ):
+                raise AssertionError("removed-scene selection skipped or forgot an excluded scene")
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Arrival", "Later"), timeout=3.0):
+                raise AssertionError("the other pane lost its active manuscript rows")
+            for number in (1, 2):
+                region = current_pane_text(number) or ""
+                expected = ("Arrival", "Later") if number == 1 else ("Discarded letter", "Lost map")
+                forbidden = ("Discarded letter", "Lost map") if number == 1 else ("Arrival", "Later")
+                if not all(text in region for text in expected) or any(
+                    text in region for text in forbidden
+                ):
+                    raise AssertionError(f"pane {number} mixed active and removed scenes: {region!r}")
+            if restored:
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Removed Scenes",), timeout=3.0):
+                    raise AssertionError("the restored Removed Scenes pane could not receive focus")
+                start = open_outline_menu()
+                select_visible_menu_item("Return to Outline")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(
+                    2, ("Included", "Excluded", "Arrival", "Later"), timeout=3.0
+                ):
+                    raise AssertionError("Return to Outline did not restore this pane's normal Cards")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("application did not exit cleanly after the removed-pane journey")
+            print("PTY removed-pane workflow passed: isolated catalogs, excluded navigation and restored return context.")
             return
 
         if removed_scenes:
