@@ -20951,6 +20951,14 @@ impl AppState {
         let text = buffer.join("\n");
         let expected = buffer.saved_hash.clone();
         let parent = path.parent().ok_or("choose a destination directory")?;
+        if parent
+            .canonicalize()?
+            .starts_with(self.app.project_root().canonicalize()?)
+        {
+            return Err(
+                "Choose a destination outside the project folder so the buffer remains independent of project recovery and discard".into(),
+            );
+        }
         let mut output = tempfile::NamedTempFile::new_in(parent)?;
         output.write_all(text.as_bytes())?;
         output.as_file().sync_all()?;
@@ -21395,6 +21403,22 @@ impl AppState {
 
     fn discard_project_changes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::observe("discard-project", || {
+            let project_root = self.app.project_root().canonicalize()?;
+            for id in self.editor.loaded_buffer_ids() {
+                if id.starts_with("scratch-buffer:")
+                    && let Some(path) = self
+                        .editor
+                        .get_buffer(&id)
+                        .and_then(|buffer| buffer.named_path.as_deref())
+                {
+                    let parent = path
+                        .parent()
+                        .ok_or("scratch buffer has no parent directory")?;
+                    if parent.canonicalize()?.starts_with(&project_root) {
+                        return Err("A scratch buffer is saved inside this project; use Save Buffer As to save it outside the project before discarding".into());
+                    }
+                }
+            }
             self.app.discard_project_changes()?;
             let scenes = self
                 .app

@@ -19,6 +19,9 @@ Ctrl+Backslash then G/R now grows/reduces the focused pane through the
 existing resize commands; the approved S/L dialogues are still outstanding.
 Resize limits now produce feedback rather than a false success or a divider
 movement opposite to the requested direction for extreme saved ratios.
+Named scratch buffers must be saved outside the active project; Discard blocks
+loaded legacy project-local scratch destinations until they are saved elsewhere.
+Already-closed legacy scratch files still need manual protection.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.

@@ -392,6 +392,82 @@ fn scratch_save_browser_preserves_identity_undo_and_views_and_rejects_overwrite(
 }
 
 #[test]
+fn scratch_save_rejects_project_destinations_and_preserves_unsaved_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("project");
+    let app = WriterApp::create_project(&project, "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state
+        .dispatch_registered_command_id("buffer.new-scratch")
+        .unwrap();
+    key(&mut state, KeyCode::Char('A'), KeyModifiers::NONE);
+    let id = state
+        .focused_registered_buffer_identity()
+        .unwrap()
+        .to_owned();
+    state.dispatch_registered_command_id("buffer.save").unwrap();
+    let browser = state.file_browser.as_mut().unwrap();
+    browser.current_dir = project.join("attachments");
+    browser.name = "note.txt".into();
+    browser.name_cursor = browser.name.len();
+    key(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(state.file_browser.is_some());
+    assert!(state.message.contains("outside the project folder"));
+    assert!(!project.join("attachments/note.txt").exists());
+    assert!(state.editor.get_buffer(&id).unwrap().dirty);
+    assert_eq!(state.editor.get_buffer(&id).unwrap().join("\n"), "A");
+
+    #[cfg(unix)]
+    {
+        let alias = directory.path().join("alias");
+        std::os::unix::fs::symlink(project.join("attachments"), &alias).unwrap();
+        let error = state
+            .save_named_buffer(&id, &alias.join("note.txt"), true)
+            .unwrap_err();
+        assert!(error.to_string().contains("outside the project folder"));
+    }
+
+    let browser = state.file_browser.as_mut().unwrap();
+    browser.current_dir = directory.path().to_owned();
+    browser.name = "note.txt".into();
+    browser.name_cursor = browser.name.len();
+    key(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(state.file_browser.is_none(), "{}", state.message);
+    assert_eq!(
+        fs::read_to_string(directory.path().join("note.txt")).unwrap(),
+        "A"
+    );
+}
+
+#[test]
+fn discard_requires_legacy_project_local_scratch_to_be_saved_elsewhere() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("project");
+    let app = WriterApp::create_project(&project, "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state
+        .dispatch_registered_command_id("buffer.new-scratch")
+        .unwrap();
+    key(&mut state, KeyCode::Char('A'), KeyModifiers::NONE);
+    let id = state
+        .focused_registered_buffer_identity()
+        .unwrap()
+        .to_owned();
+    let legacy = project.join("attachments/legacy.txt");
+    fs::write(&legacy, "A").unwrap();
+    state.editor.get_buffer_mut(&id).unwrap().named_path = Some(legacy.clone());
+    state.app.create_character("Working character").unwrap();
+    let error = state.discard_project_changes().unwrap_err().to_string();
+    assert!(error.contains("save it outside the project"), "{error}");
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), "A");
+    assert!(state.project_has_unsaved_changes());
+    let destination = directory.path().join("safe.txt");
+    state.save_named_buffer(&id, &destination, true).unwrap();
+    state.discard_project_changes().unwrap();
+    assert_eq!(fs::read_to_string(destination).unwrap(), "A");
+}
+
+#[test]
 fn new_project_and_import_use_the_same_save_discard_cancel_gate() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
