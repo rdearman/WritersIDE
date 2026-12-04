@@ -28435,7 +28435,10 @@ impl AppState {
             let text = if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
                 buffer.lines().join("\n")
             } else {
-                self.app.load_scene_text(bookmark.scene_id)?.0
+                self.app
+                    .load_scene_text(bookmark.scene_id)?
+                    .0
+                    .replace("\r\n", "\n")
             };
             let offset = text
                 .get(bookmark.offset..bookmark.offset.saturating_add(bookmark.quote.len()))
@@ -28528,7 +28531,10 @@ impl AppState {
             let text = if let Some(buffer) = self.editor.get_buffer(&buffer_id) {
                 buffer.lines().join("\n")
             } else {
-                self.app.load_scene_text(mark.scene_id)?.0
+                self.app
+                    .load_scene_text(mark.scene_id)?
+                    .0
+                    .replace("\r\n", "\n")
             };
             let offset = if mark.quote.is_empty() {
                 mark.offset.min(text.len())
@@ -59444,6 +59450,49 @@ mod tests {
                 .execute_legacy_palette_command("mark-jump bridge")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn bookmarks_and_temporary_marks_resolve_unopened_crlf_documents() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Marks"), "Marks").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&hash), "Café\r\nsame\r\nsame")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.cursor = (2, 0);
+        state
+            .execute_legacy_palette_command("manuscript-bookmark-save place")
+            .unwrap();
+        state
+            .execute_legacy_palette_command("mark-set place")
+            .unwrap();
+        state.open_scene(second).unwrap();
+        assert!(
+            state
+                .editor
+                .remove_buffer(&format!("scene:{first}"))
+                .is_some()
+        );
+        state
+            .execute_legacy_palette_command("mark-jump place")
+            .unwrap();
+        assert_eq!(state.focused_scene_id(), Some(first));
+        assert_eq!(state.cursor, (2, 0));
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened
+            .execute_legacy_palette_command("manuscript-bookmark-jump place")
+            .unwrap();
+        assert_eq!(reopened.focused_scene_id(), Some(first));
+        assert_eq!(reopened.cursor, (2, 0));
     }
 
     #[test]

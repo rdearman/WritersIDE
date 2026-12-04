@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `154f26b`;
-this checkpoint fixes CRLF search, indexed-mention and history navigation.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `fe4da6b`;
+this checkpoint fixes CRLF navigation for bookmarks and temporary marks.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -76,6 +76,8 @@ versions remain separate and are not silently adopted. Find-panel and legacy
 search now use editor-normalised offsets for unopened CRLF documents; indexed
 mentions translate validated raw offsets, and location history resolves
 against canonical LF text. Replacement continues to use its original source.
+Saved bookmarks and temporary marks also resolve unopened CRLF documents
+against canonical LF, including passages occurring more than once.
 Proofreading and other saved-source offset consumers still require audit.
 
 Swap Sides previously only changed a persisted flag and did not modify the
@@ -159,7 +161,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 6 CRLF-filtered tests and the indexed-mention test,
+This checkpoint passed 2 temporary-mark/bookmark tests, strict terminal Clippy,
+formatting and diff checks. The preceding checkpoint passed 6 CRLF-filtered
+tests and the indexed-mention test,
 including Unicode offsets, invalid boundaries and bidirectional location
 history, plus strict terminal Clippy, formatting and diff checks. The preceding
 checkpoint passed 2 Unicode-inspection tests, including a hidden unsaved
@@ -182,9 +186,11 @@ The preceding checkpoint passed 58 menu-filtered tests, the Analysis dashboard a
 warnings denied, formatting and diff checks. It regenerated the unmapped
 annotations, reference and registry inventory using an isolated target.
 The first menu run exposed loss of visible roots at 80 columns; the layout
-was corrected and the affected test passed. The full workspace regression
-for earlier integration revision `6b71885` is still running; newer production
-changes have not had a full regression or PTY acceptance.
+was corrected and the affected test passed. The earlier full workspace
+regression completed successfully but had mixed inputs and cannot certify a
+revision. A clean full regression on isolated committed revision `fe4da6b`
+is running; newer production changes have not had a full regression or PTY
+acceptance.
 The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed
 the previously failing focus test and 5 shared-document tests, and terminal
@@ -217,8 +223,8 @@ fixture asserted that out-of-range view coordinates remained unchanged.
 The fixture now contains enough text for those independent coordinates and
 passes individually. Repeat the workspace run on the committed revision.
 The workspace library/binary run against `7e0fe22` passed; `6b71885` changes
-only PTY tests and documentation relative to that revision. The full workspace
-regression for `6b71885` is running; no result is yet available. No PTY
+only PTY tests and documentation relative to that revision. The subsequent
+mixed-input workspace regression passed, without certifying a revision. No PTY
 swap/bridge test or new UAT package was
 run. Individual keyboard routes and effects still need testing.
 

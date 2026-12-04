@@ -32,8 +32,8 @@ isolated challenge and corrected scratch-destination workflows pass. Pane
 prefix G/R is now exercised through the production PTY.
 A library/binary run on `8baa6a5` found a focus-state test using empty text
 with invalid coordinates; its corrected valid-text fixture now passes alone.
-The workspace library/binary suite passed on `7e0fe22`; the full regression
-for integration revision `6b71885` is running.
+The workspace library/binary suite passed on `7e0fe22`; the full regression for `6b71885` completed successfully but used mixed inputs;
+an exact-revision regression for `fe4da6b` is running in an isolated worktree.
 The permanent Analysis menu now exposes the existing Writing Progress dashboard
 via `writing.stats`; other #102 reports and #68 metadata work remain incomplete.
 Its overall word count uses live scene and prose buffers plus unopened saved
@@ -46,8 +46,9 @@ the configured line ending without adding carriage returns. Saved-source
 offset mapping into those buffers remains to be audited. Unicode inspection
 now uses all loaded buffers and navigates unopened CRLF documents correctly.
 Find navigation, indexed mentions and previous/next location history now map
-CRLF positions to editor text; proofreading and other saved-offset consumers
-still need review. Replacement source semantics are unchanged.
+CRLF positions to editor text; saved bookmarks and temporary marks also resolve
+unopened CRLF documents correctly. Proofreading and other saved-offset
+consumers still need review. Replacement source semantics are unchanged.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
