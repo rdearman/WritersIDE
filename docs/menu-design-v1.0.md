@@ -66,7 +66,7 @@ the following mnemonic immediately invokes its row, including when input
 arrives before rendering. `/` opens Search All Commands, also available via
 Ctrl+P. Ctrl+/ and F10 continue to access the main menu. Outline is contextual
 to Outline/Scene Cards; Research is contextual to Research/Reference.
-The contextual Table menu below is the fourteenth menu, added by the later
+Analysis is permanent; the contextual Table menu was added by the later
 [#83 decision](https://github.com/rdearman/WritersIDE/issues/83#issuecomment-7418631764).
 Contextual variants must remain keyboard accessible, and disabled actions
 explain why. Preserve underlying registered actions for search and custom
@@ -399,7 +399,6 @@ Source: [Review approval](https://github.com/rdearman/WritersIDE/issues/31#issue
 | A | Review Changes… | |
 | H | Revision History… | |
 | N | Snapshots… | |
-| W | Writing Analysis… | |
 | F | Resolve Save Conflict… | |
 | / | Search All Commands… | Ctrl+P |
 
@@ -412,10 +411,47 @@ project/document and visibly indicates status. Review Changes supports
 previous/next and accept/reject individual/all with bulk confirmation, and
 DOCX revision import/export. History browse/compare/inspect/restore; snapshots
 create named/compare/rename/restore/delete; restore preserves the current
-version. Conflict resolution compares local/external safely. Analysis remains
-advisory and covers repeated words/frequency, lengths, language-appropriate
-readability, passive voice, adverbs, dialogue distribution and custom lists.
+version. Conflict resolution compares local/external safely. Linguistic
+analysis moves to Analysis; corrective review workflows remain here.
 Proposed Ctrl+Alt+M comment and Ctrl+Shift+E tracking require terminal review.
+
+## Analysis — Alt+Y
+
+Source: [#102](https://github.com/rdearman/WritersIDE/issues/102) and its
+author-approved non-fiction amendment. These are target rows, not claims that
+the production menu or reports exist.
+
+| Key | Visible action | Direct shortcut |
+|---|---|---|
+| O | Manuscript Overview… | |
+| P | Plots and Subplots… / Topics and Themes… | |
+| C | Characters… / Content Composition… | |
+| V | Point of View… | |
+| S | Structure and Pacing… / Structural Analysis… | |
+| T | Chronology… | |
+| L | Locations… | |
+| F | Conflict Analysis… / Figures and Objects… | |
+| W | Word Budgets… | |
+| G | Writing Progress… | |
+| I | Continuity and Issues… / Consistency and Issues… | |
+| A | Linguistic Analysis… | |
+| B | Report Builder… | |
+| R | Saved Reports… | |
+| E | Export Report… | |
+| N | Terminology and Index… | |
+| U | Research Coverage… | |
+| / | Search All Commands… | Ctrl+P |
+
+Use selection dialogues for report families, metadata-driven applicability
+rather than rigid book-type restrictions, explicit denominators and unknowns,
+and revision-aware shared-buffer data. Reports are read-only pane-compatible
+buffers with keyboard navigation and drill-down. Provide configurable reusable
+reports and exports, parallel character timelines, fiction and non-fiction
+coverage and offline language-appropriate readability with explicit unsupported
+and insufficient-sample states. The existing Analytics workspace and command IDs
+remain; the dashboard is not the complete reporting engine. The proposed
+Alt+Y allocation remains inactive pending keymap approval and compatibility
+verification.
 
 ## Publish — Alt+P
 
@@ -497,7 +533,8 @@ Source: [Tools approval](https://github.com/rdearman/WritersIDE/issues/31#issuec
 | M | Manuscript Statuses… | |
 | Q | Quick Capture… | |
 | N | Name Generator… | |
-| W | Writing Statistics… | |
+| F | Metadata Fields… | |
+| H | Metadata Schemas… | |
 | G | Writing Goals and Targets… | |
 | C | Writing Challenges… | |
 | D | Write or Die… | |
@@ -513,12 +550,15 @@ normalisation and input policy. Text expansion consolidates personal/project
 entries; snippets create/edit/categorise/import/export; statuses create,
 rename, reorder and configure. Quick Capture handles ideas/notes/tasks/research
 without leaving the manuscript. Name generation includes language/cultural
-origin/gender/preferences. Statistics covers session/daily/weekly/monthly/
-project; goals budgets/daily targets/deadlines/progress; challenges NaNo/custom;
+origin/gender/preferences. Metadata fields and schemas use compact usable
+defaults with optional fields and progressively disclosed advanced settings;
+see [#68](https://github.com/rdearman/WritersIDE/issues/68). Writing Progress
+moves to Analysis; goals budgets/daily targets/deadlines/progress remain here;
+challenges NaNo/custom;
 Write or Die time/targets/difficulty/kamikaze. Version Control covers Git
 status/diff/commit/history/branches/remotes; Automation manages and executes
 workflows; optional local AI includes configuration/connection/privacy and is
-not a core dependency. Statistics is distinct from Review analysis. #82 is
+not a core dependency. #82 is
 post-v1.0 and adds no current Plugins menu or runtime.
 
 Challenges and Write or Die open the applicable active session controls when

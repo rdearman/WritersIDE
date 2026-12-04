@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `6b71885`;
-this documentation checkpoint records the regression gate.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `dd279ef`;
+this checkpoint reconciles the newly approved menu and metadata scope.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -75,12 +75,17 @@ fiction and non-fiction reports, deterministic readability, configurable
 reporting and character timelines. #68 expands metadata applicability, types,
 relationships, schemas and progressive-disclosure UX; Tools F/H are approved.
 These supersede the older Writing Statistics/Analysis menu locations. The
-menu specification, proposal, generated reference and coverage denominator
-have **not yet** been reconciled with these decisions; no Alt+Y default is
-activated. Implement and test the actual functionality, not placeholder rows.
+menu specification, proposal and generated reference now include the amended
+rows: 224 specified, 98 candidate mappings, and working coverage unknown.
+Analysis and metadata menu commands remain missing or partial; no Alt+Y
+default is activated. Implement and test functionality, not placeholder rows.
 Next incremental task: add the real existing Writing Progress dashboard to a
 permanent Analysis menu without enabling the review-only keymap; preserve
 the registry ID and make the menu bar usable at narrow terminal widths.
+Static Alt+Y inspection found no literal assignment in terminal source or
+proposal, but configured global/context bindings can claim it, and modal and
+terminal-protocol delivery still require testing. This is not a collision or
+compatibility clearance.
 
 1. **#79/#77, panes and buffers:** continue removing privileged-pane and active
    buffer compatibility paths incrementally; verify independent cursor,
@@ -113,7 +118,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed production PTY tests for pane prefix resizing/navigation,
+This checkpoint regenerated the unmapped annotations, reference and registry
+inventory and passed 2 keymap proposal tests using an isolated target directory.
+The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed
 the previously failing focus test and 5 shared-document tests, and terminal
 all-target Clippy with warnings denied, `cargo fmt --all -- --check` and

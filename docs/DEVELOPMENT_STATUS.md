@@ -34,8 +34,8 @@ A library/binary run on `8baa6a5` found a focus-state test using empty text
 with invalid coordinates; its corrected valid-text fixture now passes alone.
 The workspace library/binary suite passed on `7e0fe22`; the full regression
 for integration revision `6b71885` is running.
-Author-approved #102 Analysis and #68 metadata expansions have not yet been
-reconciled into menu/keymap artifacts or fully implemented.
+Author-approved #102 Analysis and #68 metadata expansions are reconciled in
+the review-only menu/keymap artifacts; production implementation is incomplete.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.

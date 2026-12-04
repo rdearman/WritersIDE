@@ -7,7 +7,7 @@ const INVENTORY: &str = "docs/non-menu-keybindings-v1.0.proposed.md";
 const INVENTORY_HEADING: &str = "## Complete registry disposition inventory\n";
 const UNMAPPED_START: &str = "# BEGIN UNMAPPED MENU TARGETS\n";
 const UNMAPPED_END: &str = "# END UNMAPPED MENU TARGETS";
-const MENUS: [(&str, &str, &str); 14] = [
+const MENUS: [(&str, &str, &str); 15] = [
     ("File", "Alt+F", "menu.file"),
     ("Edit", "Alt+E", "menu.edit"),
     ("Insert", "Alt+I", "menu.insert"),
@@ -16,6 +16,7 @@ const MENUS: [(&str, &str, &str); 14] = [
     ("View", "Alt+V", "menu.view"),
     ("Buffer", "Alt+B", "menu.buffer"),
     ("Review", "Alt+R", "menu.review"),
+    ("Analysis", "Alt+Y", ""),
     ("Publish", "Alt+P", "menu.publish"),
     ("Tools", "Alt+T", "menu.tools"),
     ("Help", "Alt+H", "menu.help"),
@@ -279,7 +280,7 @@ fn reference(config: &KeymapFile) -> String {
          **Review only. Not activated.** Edit \
          [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), \
          not this generated reference. No active defaults, user preferences or project keymaps \
-         are changed. Thirteen menus and the contextual Table menu are approved; this incomplete native proposal \
+         are changed. The permanent Analysis menu and contextual Table menu are approved; this incomplete native proposal \
          requires separate author review before default activation under #83.\n\n\
          ## Regenerate and validate\n\n\
          From the repository root:\n\n\

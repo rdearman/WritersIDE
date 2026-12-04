@@ -1,6 +1,6 @@
 # Proposed Standard keybindings — v1.0
 
-**Review only. Not activated.** Edit [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), not this generated reference. No active defaults, user preferences or project keymaps are changed. Thirteen menus and the contextual Table menu are approved; this incomplete native proposal requires separate author review before default activation under #83.
+**Review only. Not activated.** Edit [`default-keybindings-v1.0.proposed.toml`](default-keybindings-v1.0.proposed.toml), not this generated reference. No active defaults, user preferences or project keymaps are changed. The permanent Analysis menu and contextual Table menu are approved; this incomplete native proposal requires separate author review before default activation under #83.
 
 ## Regenerate and validate
 
@@ -19,15 +19,15 @@ Registry: **417 IDs**, **414 distinct dispatch actions**. Aliases sharing an act
 
 | Measure | Evidence |
 |---|---|
-| Visible menu rows with specified mnemonic | 206/206 (100%) of 206 rows in the current approved-row table have a target sequence. This is specification coverage, not working accessibility. |
-| Visible rows with candidate native mapping | 99/206 (48.1%); some candidates are partial and the limited menu bridge requires production verification. |
+| Visible menu rows with specified mnemonic | 224/224 (100%) of 224 rows in the current approved-row table have a target sequence. This is specification coverage, not working accessibility. |
+| Visible rows with candidate native mapping | 98/224 (43.8%); some candidates are partial and the limited menu bridge requires production verification. |
 | Visible rows with verified working keyboard routes | Unknown; every contextual route and effect still needs production verification. |
 | Distinct author-facing commands with usable default shortcuts | Unknown; the author-facing denominator, runtime precedence and effects are not fully verified. The minimum remains 80%; generic palette access does not count. |
 | Author-facing commands custom-bindable | Unknown; the 100% target remains open pending dispatcher, contexts, implicit operations and argument-dialogue audit. |
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 103/414 (24.9%)** distinct registry actions have a proposed route, of which **45/414 (10.9%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 102/414 (24.6%)** distinct registry actions have a proposed route, of which **45/414 (10.9%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -51,6 +51,7 @@ Unspecified bindings inherit Standard, then user overrides, then project overrid
 | View | `Alt+V` | `menu.view` |
 | Buffer | `Alt+B` | `menu.buffer` |
 | Review | `Alt+R` | `menu.review` |
+| Analysis | `Alt+Y` (target only) | **Requires registration** |
 | Publish | `Alt+P` | `menu.publish` |
 | Tools | `Alt+T` | `menu.tools` |
 | Help | `Alt+H` | `menu.help` |
@@ -172,9 +173,26 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Review | `A` | Review Changes… |  | **Unmapped** |
 | Review | `H` | Revision History… |  | **Unmapped** |
 | Review | `N` | Snapshots… |  | **Unmapped** |
-| Review | `W` | Writing Analysis… |  | **Unmapped** |
 | Review | `F` | Resolve Save Conflict… |  | `edit.resolve-save-conflict` |
 | Review | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
+| Analysis | `O` | Manuscript Overview… |  | **Unmapped** |
+| Analysis | `P` | Plots and Subplots… / Topics and Themes… |  | **Unmapped** |
+| Analysis | `C` | Characters… / Content Composition… |  | **Unmapped** |
+| Analysis | `V` | Point of View… |  | **Unmapped** |
+| Analysis | `S` | Structure and Pacing… / Structural Analysis… |  | **Unmapped** |
+| Analysis | `T` | Chronology… |  | **Unmapped** |
+| Analysis | `L` | Locations… |  | **Unmapped** |
+| Analysis | `F` | Conflict Analysis… / Figures and Objects… |  | **Unmapped** |
+| Analysis | `W` | Word Budgets… |  | **Unmapped** |
+| Analysis | `G` | Writing Progress… |  | **Unmapped** |
+| Analysis | `I` | Continuity and Issues… / Consistency and Issues… |  | **Unmapped** |
+| Analysis | `A` | Linguistic Analysis… |  | **Unmapped** |
+| Analysis | `B` | Report Builder… |  | **Unmapped** |
+| Analysis | `R` | Saved Reports… |  | **Unmapped** |
+| Analysis | `E` | Export Report… |  | **Unmapped** |
+| Analysis | `N` | Terminology and Index… |  | **Unmapped** |
+| Analysis | `U` | Research Coverage… |  | **Unmapped** |
+| Analysis | `/` | Search All Commands… | Ctrl+P | **Unmapped** |
 | Publish | `C` | Compile… |  | `compile.run` |
 | Publish | `E` | Export… |  | **Unmapped** |
 | Publish | `P` | Publication Profiles… |  | **Unmapped** |
@@ -197,7 +215,8 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Tools | `M` | Manuscript Statuses… |  | `project.manuscript-statuses` |
 | Tools | `Q` | Quick Capture… |  | `scratchpad.create` |
 | Tools | `N` | Name Generator… |  | **Unmapped** |
-| Tools | `W` | Writing Statistics… |  | `writing.stats` |
+| Tools | `F` | Metadata Fields… |  | **Unmapped** |
+| Tools | `H` | Metadata Schemas… |  | **Unmapped** |
 | Tools | `G` | Writing Goals and Targets… |  | **Unmapped** |
 | Tools | `C` | Writing Challenges… |  | **Unmapped** |
 | Tools | `D` | Write or Die… |  | **Unmapped** |
@@ -795,7 +814,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Manage Snippets… | `Alt+T, s` (menu) |  | `edit.snippet-list` — Find commands to add, preview, insert, or remove project and personal snippets |
 | Manuscript Statuses… | `Alt+T, m` (menu) |  | `project.manuscript-statuses` — Rename, reorder or disable project drafting-status choices |
 | Quick Capture | `Alt+T, q` (menu) |  | Arguments/author form required; `scratchpad.create` — Capture a note without leaving the current scene |
-| Writing Statistics | `Alt+T, w` (menu) | `F9` | `writing.stats` — View manuscript, chapter, scene, session, and target progress |
 
 #### unbound
 
@@ -874,6 +892,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Show Story Bible Profile | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `story-profile-show` — Inspect typed values for a story entity |
 | Start Writing Challenge | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `challenge.start` — Start a timed word target; opt-in Kamikaze mode reacts to inactivity |
 | Unicode Input Policy… | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.unicode-policy` — Choose how this project handles unusual characters pasted into manuscript text |
+| Writing Statistics | **UNBOUND — no explicit proposal; author allocation needed** | `F9` | `writing.stats` — View manuscript, chapter, scene, session, and target progress |
 
 ### Help
 

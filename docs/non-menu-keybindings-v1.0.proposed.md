@@ -321,6 +321,16 @@ precedence. A comma denotes sequential chords.
 | Register; WordStar handler | Copy/delete marked block | WordStar editor | Ctrl+K, Ctrl+C / Ctrl+Y | None | Ctrl+C/Y global operations and interception | Optional existing handler; reachability uncertain |
 | Register; WordStar handler | Cancel pending sequence | WordStar editor | Esc | None | Modal precedence varies | Optional existing handler |
 
+## Analysis and metadata amendments
+
+The approved permanent Analysis menu uses Alt+Y and includes fiction and
+non-fiction report variants plus terminology and research coverage (#102).
+Reports need pane-local arrow navigation, Enter drill-down, Tab/Shift+Tab,
+Ctrl+F, Esc, Home/End and PgUp/PgDn. Tools F/H opens Metadata Fields/Schemas
+(#68). These routes and report actions are not yet registered or verified;
+do not count them as working default coverage. The proposed map remains
+inactive pending author approval.
+
 ## Complete registry disposition inventory
 
 Generated from `command_registry()` and the review-only TOML. Each row represents one distinct dispatch identity; IDs sharing an identity are shown together. The category is a registry label, not a proven runtime context. A declared or proposed binding does not prove accessibility or functional equivalence. “Custom-bindable” below means the native validator accepts the registered ID; actual dispatch, scope, argument forms and side effects still need verification. Missing required operations are listed in the contextual tables above and the generated reference; they cannot be bound until registered. Multi-cursor development is deferred, not ordinary selection or find/replace. Generic command search is infrastructure, not a shortcut for other commands.
@@ -485,6 +495,7 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 
 | Command ID / aliases | Operation | Context | Current binding | Proposed binding | Disposition | Conflict / implementation status |
 |---|---|---|---|---|---|---|
+| `view.analytics`, `writing.stats` | Analytics | Navigate | F9 (declared/inherited; reachability unverified) | None explicit | Declared/inherited default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `search.replace-apply` | Apply Replacement Preview | Navigate | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `search.replace-cancel` | Cancel Replacement Preview | Navigate | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `view.characters` | Characters | Navigate | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
@@ -691,7 +702,6 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 |---|---|---|---|---|---|---|
 | `git.remote-add` | Add Git Backup Remote | Tools | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `board.add` | Add Planning Card | Tools | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
-| `view.analytics`, `writing.stats` | Analytics | Tools | F9 (declared/inherited; reachability unverified) | Alt+T, w (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `extract.approve` | Approve Candidate | Tools | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `git.snapshot-on-exit` | Automatic Snapshot on Exit | Tools | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `git.back-up` | Back Up Branch to Remote | Tools | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
