@@ -36,3 +36,31 @@ author workflows, 93 production PTYs and all other workspace tests passed; one
 private ArrowMaking PTY was skipped because its local fixture variable was not
 set. The Screen/tmux PTY passed. Workspace warnings-denied Clippy, formatting
 and diff checks passed. Human UAT remains pending.
+
+## Future extension compatibility — 4 December 2026
+
+[#82](https://github.com/rdearman/WritersIDE/issues/82) is an approved
+post-v1.0 requirement, targeting v1.1 (or v2 if warranted), not a Beta 1 or
+v1.0 gate. Its proposed initial language-neutral JSON-RPC external-process
+protocol and Python SDK remain subject to future engineering and security
+review. This note does not introduce a plugin host, protocol commitment,
+dependency or refactoring into the current release.
+
+For current work, retain stable command identities and explicit dispatch
+outcomes; avoid making terminal input or presentation the only possible route
+to application operations where an existing service is appropriate. Keep
+document and project operations, import/export, and automation interfaces
+separable from terminal widgets. Preserve document identities, revision
+checks, validated transactions, undo and recovery across editing paths rather
+than allowing external actors to bypass them through direct database or file
+mutation. External process execution must retain bounded lifetime, cancellation,
+error isolation and privacy-aware diagnostics where applicable.
+
+These are decision constraints, not claims that today's code already exposes
+a complete external API: command registration/dispatch and editor undo still
+have terminal-owned implementation, and #79's migration remains incomplete.
+Future plugin work must define versioned scoped APIs, permissions and explicit
+consent, revision conflict behaviour and isolation; a child process alone is
+not a security sandbox. Core authoring must remain usable without plugins or
+Python. Record any later significant deviations or decisions that affect
+these boundaries when they arise, rather than adding speculative abstractions.
