@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `c59c9ed`;
-this checkpoint fixes Unicode inspection of CRLF and hidden buffers.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `154f26b`;
+this checkpoint fixes CRLF search, indexed-mention and history navigation.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -72,7 +72,11 @@ full PTY and human acceptance are still outstanding. Unicode inspection now
 uses canonical LF for non-external manuscript snapshots and includes all
 loaded shared buffers, so findings in unopened CRLF documents navigate to
 the correct editor position without ignoring unsaved hidden views. External
-versions remain separate and are not silently adopted.
+versions remain separate and are not silently adopted. Find-panel and legacy
+search now use editor-normalised offsets for unopened CRLF documents; indexed
+mentions translate validated raw offsets, and location history resolves
+against canonical LF text. Replacement continues to use its original source.
+Proofreading and other saved-source offset consumers still require audit.
 
 Swap Sides previously only changed a persisted flag and did not modify the
 rendered layout. It now swaps the actual two-pane geometry while retaining
@@ -155,7 +159,10 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 2 Unicode-inspection tests, including a hidden unsaved
+This checkpoint passed 6 CRLF-filtered tests and the indexed-mention test,
+including Unicode offsets, invalid boundaries and bidirectional location
+history, plus strict terminal Clippy, formatting and diff checks. The preceding
+checkpoint passed 2 Unicode-inspection tests, including a hidden unsaved
 buffer and navigation to a finding in an unopened CRLF document, plus strict
 terminal Clippy, formatting and diff checks. The preceding checkpoint passed
 13 project-persistence tests, the line-ending

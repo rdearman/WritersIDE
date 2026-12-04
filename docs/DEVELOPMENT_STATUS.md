@@ -45,6 +45,9 @@ CRLF scene and prose documents now load into LF editor buffers and save with
 the configured line ending without adding carriage returns. Saved-source
 offset mapping into those buffers remains to be audited. Unicode inspection
 now uses all loaded buffers and navigates unopened CRLF documents correctly.
+Find navigation, indexed mentions and previous/next location history now map
+CRLF positions to editor text; proofreading and other saved-offset consumers
+still need review. Replacement source semantics are unchanged.
 The proposed Alt+Y default is not activated.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See

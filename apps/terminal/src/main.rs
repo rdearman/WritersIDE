@@ -6480,6 +6480,21 @@ fn manuscript_storage_text(text: &str, line_ending: &str) -> String {
     }
 }
 
+fn manuscript_editor_offset(text: &str, offset: usize) -> Option<usize> {
+    let prefix = text.get(..offset)?;
+    if prefix.ends_with('\r') && text.as_bytes().get(offset) == Some(&b'\n') {
+        return None;
+    }
+    Some(
+        offset
+            - prefix
+                .as_bytes()
+                .windows(2)
+                .filter(|pair| *pair == b"\r\n")
+                .count(),
+    )
+}
+
 fn editor_position_byte(lines: &[String], row: usize, column: usize) -> usize {
     let prefix_bytes = lines
         .iter()
@@ -14809,7 +14824,7 @@ impl AppState {
         self.search_locations.clear();
         self.search_result_rows.clear();
         for record in scenes {
-            let text = self.find_scope_text(record.scene.id, &panel.scope)?.0;
+            let text = self.find_navigation_text(record.scene.id, &panel.scope)?;
             let matches = story_core::find_matches_with_locale(
                 &text,
                 &panel.pattern,
@@ -14976,6 +14991,7 @@ impl AppState {
         direction: &str,
     ) -> Result<Option<ResolvedEditorBookmark>, Box<dyn std::error::Error>> {
         let (text, _) = self.app.load_scene_text(location.scene_id)?;
+        let text = text.replace("\r\n", "\n");
         let offset = if location.quote.is_empty() {
             if location.offset > text.len() || !text.is_char_boundary(location.offset) {
                 self.message = format!(
@@ -15537,6 +15553,20 @@ impl AppState {
             return Ok(self.app.load_scene_text(scene)?);
         }
         Ok(self.app.load_scene_text(scene)?)
+    }
+    fn find_navigation_text(
+        &self,
+        scene: SceneId,
+        scope: &str,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let text = self.find_scope_text(scene, scope)?.0;
+        if self.editor.get_buffer(&format!("scene:{scene}")).is_some()
+            || (scope == "open" && self.focused_assembly_draft_id().is_some())
+        {
+            Ok(text)
+        } else {
+            Ok(text.replace("\r\n", "\n"))
+        }
     }
     /// Retire only application-owned panes whose activity has ended. Author
     /// panes are never candidates, and dirty manuscript buffers remain
@@ -29575,7 +29605,14 @@ impl AppState {
                     continue;
                 };
                 let end = start + row.mention.quote.len();
-                self.search_locations.push((row.scene_id, start, end));
+                let Some((editor_start, editor_end)) = manuscript_editor_offset(&text, start)
+                    .zip(manuscript_editor_offset(&text, end))
+                else {
+                    stale += 1;
+                    continue;
+                };
+                self.search_locations
+                    .push((row.scene_id, editor_start, editor_end));
                 self.search_result_rows.push(format_search_result_row(
                     &row.scene_title,
                     &text,
@@ -32798,7 +32835,7 @@ impl AppState {
             self.search_locations.clear();
             self.search_result_rows.clear();
             for record in scenes {
-                let (text, _) = self.find_scope_text(record.scene.id, scope)?;
+                let text = self.find_navigation_text(record.scene.id, scope)?;
                 let matches = story_core::find_matches(&text, pattern, mode)?;
                 if !matches.is_empty() {
                     for matched in &matches {
@@ -65225,7 +65262,7 @@ mod tests {
             .create_story_object("Silver Key", "A small key.")
             .unwrap();
         for (scene, text) in [
-            (first, "Mara found the Silver Key."),
+            (first, "Café\r\nMara found the Silver Key."),
             (second, "The Silver Key was missing."),
         ] {
             let (_, hash) = app.load_scene_text(scene).unwrap();
@@ -71322,6 +71359,50 @@ mod tests {
     }
 
     #[test]
+    fn find_navigates_to_unopened_crlf_scene_at_the_correct_position() {
+        for use_panel in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+            let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+            let first = app.create_scene(chapter, "First", 0).unwrap();
+            let second = app.create_scene(chapter, "Second", 1).unwrap();
+            let (_, hash) = app.load_scene_text(second).unwrap();
+            app.save_scene_text(second, Some(&hash), "first\r\ncafé needle")
+                .unwrap();
+            let mut state = AppState::new(app, default_bindings());
+            state.refresh().unwrap();
+            state.open_scene(first).unwrap();
+            if use_panel {
+                open_find_panel(&mut state, false);
+                let panel = state.find_panel.as_mut().unwrap();
+                panel.pattern = "needle".into();
+                panel.scope = "all".into();
+                state.run_find_panel_search().unwrap();
+            } else {
+                state
+                    .execute_legacy_palette_command("find normal all needle")
+                    .unwrap();
+            }
+            assert_eq!(state.focused_scene_id(), Some(second));
+            assert_eq!(state.selected_text().as_deref(), Some("needle"));
+            assert_eq!(state.cursor, (1, 11));
+            assert_eq!(
+                state.app.load_scene_text(second).unwrap().0,
+                "first\r\ncafé needle"
+            );
+        }
+    }
+
+    #[test]
+    fn manuscript_editor_offset_rejects_split_crlf_and_utf8_boundaries() {
+        let text = "é\r\nneedle";
+        assert_eq!(manuscript_editor_offset(text, 4), Some(3));
+        assert_eq!(manuscript_editor_offset(text, 3), None);
+        assert_eq!(manuscript_editor_offset(text, 1), None);
+        assert_eq!(manuscript_editor_offset(text, text.len() + 1), None);
+    }
+
+    #[test]
     fn find_navigation_keeps_dirty_source_buffer_cached() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -71485,6 +71566,30 @@ mod tests {
         assert_eq!(state.focused_scene_id(), Some(first));
         assert!(state.forward_location_history.len() == 1);
         assert_eq!(state.location_history.len(), 0);
+    }
+
+    #[test]
+    fn previous_and_next_positions_preserve_crlf_editor_coordinates() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for (scene, text) in [(first, "Café\r\nline"), (second, "Other\r\ntarget")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.cursor = (1, 4);
+        state.run_named_text_search("target", "all").unwrap();
+        state.find_panel = None;
+        state.return_to_previous_location().unwrap();
+        assert_eq!(state.focused_scene_id(), Some(first));
+        assert_eq!(state.cursor, (1, 4));
+        state.return_to_next_location().unwrap();
+        assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(state.cursor, (1, 6));
     }
 
     #[test]
