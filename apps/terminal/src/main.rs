@@ -39,6 +39,8 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 mod diagnostic_log;
 mod diagnostics;
 mod event_queue;
+#[cfg(test)]
+mod keymap_proposal;
 pub mod onboarding;
 mod outline_cache;
 pub mod pane_layout;
