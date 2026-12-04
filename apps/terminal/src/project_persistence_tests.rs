@@ -477,6 +477,43 @@ fn unattached_buffer_blocks_project_save_before_other_documents_are_flushed() {
 }
 
 #[test]
+fn save_key_checkpoints_active_challenge_without_saving_project() {
+    for temporary in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut app = WriterApp::create_project(&root, "Project").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.save_project().unwrap();
+        let baseline = fs::read(root.join(".writers-ide/explicit-save.json")).unwrap();
+        state.temporary_project = temporary;
+        state.open_scene(scene).unwrap();
+        state.prompt = format!("challenge-start 10 60 steady scene={scene}");
+        state.command().unwrap();
+        state.insert_text_at_cursor("Challenge work").unwrap();
+        let challenge = state.active_challenge.as_ref().unwrap();
+        let id = challenge.id.clone();
+        let buffer_id = challenge.buffer_id.clone();
+
+        assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert!(state.file_browser.is_none());
+        assert!(!state.editor.get_buffer(&buffer_id).unwrap().dirty);
+        assert!(state.message.contains("checkpointed separately"));
+        let path = challenge_draft_path(&root.join(".writers-ide/recovery"), &id);
+        let draft: ChallengeDraftFile = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(draft.text, "Challenge work");
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Original");
+        assert_eq!(
+            fs::read(root.join(".writers-ide/explicit-save.json")).unwrap(),
+            baseline
+        );
+    }
+}
+
+#[test]
 fn failed_quit_save_reports_possible_partial_writes() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

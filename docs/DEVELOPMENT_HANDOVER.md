@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `f55b4b7`.
+WIDE is **not Beta 1**. The previously pushed baseline is `508adef`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -54,6 +54,8 @@ Low-level project switch and close paths now reject dirty assembly buffers as
 well as dirty scene/prose.
 Project Save and Save As also reject unattached dirty buffers before flushing
 other documents; independent Save All retains its partial-success behaviour.
+During an active isolated writing challenge, Ctrl+S now checkpoints the
+challenge draft rather than trying to save the project or opening Save As.
 This does not make the legacy assembly draft a shared continuous editor.
 The cached project dirty indicator tracks database and selected configuration
 changes, not arbitrary managed-file changes. External asset edits can therefore
@@ -320,6 +322,10 @@ A staged-project regression now covers first Ctrl+S, cancellation without
 baseline advancement, later promotion, retained assembly focus and saved
 scene text. All 24 project-persistence tests and strict terminal all-target
 Clippy passed; formatting and diff checks passed.
+
+The challenge Save increment passed 10 challenge-filtered and 25
+project-persistence tests, strict terminal all-target Clippy, formatting and
+diff checks. It covers both permanent and temporary projects.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

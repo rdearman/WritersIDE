@@ -2,6 +2,9 @@
 
 ## Current checkpoint
 
+Ctrl+S during an active isolated writing challenge now checkpoints the
+challenge draft without saving manuscript or opening Save As (#3).
+
 The assembly Save As regression now also covers a staged temporary project's
 first Ctrl+S, cancellation and later promotion (#38/#88).
 

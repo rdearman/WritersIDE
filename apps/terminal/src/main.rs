@@ -26549,7 +26549,9 @@ impl AppState {
                 self.begin_structural_node_removal(true)?
             }
             CommandAction::Save => {
-                if self.temporary_project {
+                if self.active_challenge.is_some() {
+                    self.save()?;
+                } else if self.temporary_project {
                     if let Err(error) = self.start_save_project_as()
                         && !self.message.starts_with("Save conflict/error:")
                     {
