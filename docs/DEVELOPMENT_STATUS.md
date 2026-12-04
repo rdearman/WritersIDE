@@ -56,6 +56,7 @@ canonical editor text; the change is automatically verified, not human accepted.
 Indexed mention preview and legacy mention-jump now translate CRLF offsets and
 refuse stale content. Highlighting also maps saved offsets into the editor,
 with a bounded, memory-accounted source cache rather than per-redraw reads.
+Cached source is shared across buffer clones to avoid repeated large copies.
 Entity-mention navigation skips externally changed open buffers; existing
 find and mention results reject navigation after their source text changes.
 The proposed Alt+Y default is not activated.

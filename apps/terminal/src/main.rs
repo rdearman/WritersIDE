@@ -15605,14 +15605,14 @@ impl AppState {
             if hash != buffer.saved_hash {
                 return Err("scene changed on disk; reload before displaying mentions".into());
             }
-            let crlf_starts = text.match_indices("\r\n").map(|(index, _)| index).collect();
+            let crlf_starts: Vec<_> = text.match_indices("\r\n").map(|(index, _)| index).collect();
             self.editor
                 .get_buffer_mut(&buffer_id)
                 .ok_or("mention source buffer is not loaded")?
                 .mention_source_cache = Some(pane_registry::MentionSourceCache {
                 hash,
-                text,
-                crlf_starts,
+                text: text.into(),
+                crlf_starts: crlf_starts.into(),
             });
         }
         let cache = self

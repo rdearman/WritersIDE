@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `aec9cf6`;
-this checkpoint records the ongoing integration regression failures.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `0e0a03f`;
+this checkpoint avoids cloning cached mention source on buffer switches.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -86,7 +86,8 @@ files. Mention highlighting now maps validated raw offsets to canonical
 editor text, caching saved source and CRLF positions per buffer to avoid
 reading the manuscript file on every redraw. The cache is invalidated on
 edits or a changed saved hash, evicted with the existing four-buffer render
-LRU and included in cached-memory diagnostics. Legacy mention-jump validates its quote and
+LRU and included in cached-memory diagnostics. Cached source and line-ending
+offsets are shared when a buffer is cloned. Legacy mention-jump validates its quote and
 disk hash, rejects dirty buffers, and uses grapheme-aware canonical
 coordinates. Grammar and other saved-offset consumers require separate review;
 external changes after a highlight cache is populated are detected by the
@@ -178,7 +179,9 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 16 find-filtered, 10 assembly-filtered, 2 entity-mention,
+This checkpoint passed the bounded-cache test, 4 mention-filtered tests and
+strict terminal Clippy, formatting and diff checks. The preceding code
+checkpoint passed 16 find-filtered, 10 assembly-filtered, 2 entity-mention,
 and 2 stale-search tests, strict terminal Clippy, formatting and diff checks.
 An initial test compilation failure from tuple arity was corrected. The preceding
 checkpoint passed 2 entity-mention tests, strict terminal Clippy,

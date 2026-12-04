@@ -39,8 +39,8 @@ pub(super) struct DocumentBuffer {
 #[derive(Clone, Debug)]
 pub(super) struct MentionSourceCache {
     pub(super) hash: String,
-    pub(super) text: String,
-    pub(super) crlf_starts: Vec<usize>,
+    pub(super) text: Arc<str>,
+    pub(super) crlf_starts: Arc<[usize]>,
 }
 
 #[derive(Clone, Debug)]
@@ -305,8 +305,8 @@ impl DocumentBuffers {
                 .values()
                 .filter_map(|buffer| buffer.mention_source_cache.as_ref())
                 .map(|cache| {
-                    cache.text.capacity()
-                        + cache.crlf_starts.capacity() * std::mem::size_of::<usize>()
+                    cache.text.len()
+                        + std::mem::size_of_val(cache.crlf_starts.as_ref())
                         + cache.hash.capacity()
                 })
                 .sum::<usize>();
@@ -913,8 +913,14 @@ mod tests {
                     Some(super::MentionSourceCache {
                         hash: "hash".into(),
                         text: "saved\r\ntext".into(),
-                        crlf_starts: vec![5],
+                        crlf_starts: vec![5].into(),
                     });
+                let original = buffers.get_buffer(&id).unwrap();
+                let cloned = original.clone();
+                assert!(Arc::ptr_eq(
+                    &original.mention_source_cache.as_ref().unwrap().text,
+                    &cloned.mention_source_cache.as_ref().unwrap().text
+                ));
                 assert!(buffers.resource_statistics().2 >= "saved\r\ntext".len());
                 first_source = Some(source);
             }
