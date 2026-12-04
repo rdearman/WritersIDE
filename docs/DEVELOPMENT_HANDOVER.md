@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `6c2acfc`.
+WIDE is **not Beta 1**. The previously pushed baseline is `724b983`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -69,6 +69,12 @@ unchanged. Session snapshots already include loaded assembly buffers as
 transient recovery; that is not equivalent to committing their scene edits.
 Low-level project switch and close paths now reject dirty assembly buffers as
 well as dirty scene/prose.
+Discard now checkpoints the session before restoring the explicit baseline
+and updates it afterwards, instead of deleting the session file. A session
+conflict blocks Discard before project state changes; if its final checkpoint
+fails, feedback explicitly says the project was already discarded. A temporary
+project cannot be discarded while scratch buffers remain unsaved: save them
+outside the project or explicitly discard those buffers first.
 Project Save and Save As also reject unattached dirty buffers before flushing
 other documents; independent Save All retains its partial-success behaviour.
 During an active isolated writing challenge, Ctrl+S now checkpoints the
@@ -294,9 +300,9 @@ compatibility clearance.
    starting from a temporary project and restarting during the tutorial.
 6. **#70/#79:** fix quit handling: the event loop currently exits before its
    final session checkpoint, so a checkpoint error can terminate the process
-   with scratch text only in memory. Temporary-project Discard also deletes
-   the project-local session that contains scratch recovery. Preserve scratch
-   independently and do not leave a staged discard marker if quitting fails.
+   with scratch text only in memory. Do not leave a staged discard marker if
+   quitting fails. Temporary-project Discard now blocks dirty scratch, but
+   scratch recovery remains project-local rather than truly independent.
 
 Collections (#90), individual document templates/autocomplete (#98),
 typewriter scrolling (#99), advanced expressions (#100), multiple subject
@@ -326,9 +332,11 @@ conflict-filtered terminal units pass. The isolated full run of `4df2ba2`
 stopped at 633 terminal unit passes, one failure and four ignored, before
 PTY tests: the discard warning no longer contained the tested "last explicit
 Save" wording. That wording has been restored; 15 quit-filtered units and the
-48-column asset-warning regression pass. Rerun the complete suite on the next
-exact committed revision. An isolated full run of `c287fed` is underway;
-inspect this session's `files/workspace-full-c287fed.log` before packaging.
+48-column asset-warning regression pass. The isolated full run of `c287fed`
+stopped at 637 terminal unit passes, one failure and four ignored,
+before PTY tests. Discard deleted the session file, so the session revision
+guard rejected subsequent project switching. The discard/session correction
+passes the previously failing recent-project test; a full rerun is required.
 Human acceptance remains outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
@@ -364,6 +372,9 @@ terminal all-target Clippy.
 The legacy scratch recovery increment passed focused and peer-pane
 regressions, the 25 session-filtered units and strict terminal all-target
 Clippy.
+The discard/session increment passed 32 project-persistence units, 16
+quit-filtered units, the recent-project switch regression and strict terminal
+all-target Clippy.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.

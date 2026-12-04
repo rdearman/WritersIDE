@@ -1325,6 +1325,91 @@ fn discard_requires_legacy_project_local_scratch_to_be_saved_elsewhere() {
 }
 
 #[test]
+fn temporary_project_discard_preserves_unsaved_scratch_on_close_and_quit() {
+    for action in ["close", "quit"] {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("project");
+        let app = WriterApp::create_project(&project, "Project").unwrap();
+        write_staged_project_marker(&project).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.temporary_project = true;
+        state.app.create_character("Working character").unwrap();
+        state
+            .dispatch_registered_command_id("buffer.new-scratch")
+            .unwrap();
+        state.insert_text_at_cursor("Independent scratch").unwrap();
+        let id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+
+        if action == "close" {
+            state.request_close_project().unwrap();
+            assert_eq!(state.mode, Some('X'));
+        } else {
+            state.request_quit();
+            assert_eq!(state.mode, Some('q'));
+        }
+        assert!(!key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+        assert!(
+            state.message.contains("unsaved scratch buffer"),
+            "{action}: {}",
+            state.message
+        );
+        assert_eq!(
+            state.editor.get_buffer(&id).unwrap().join("\n"),
+            "Independent scratch"
+        );
+        assert!(state.editor.get_buffer(&id).unwrap().dirty);
+        assert_eq!(
+            state.app.list_characters().unwrap()[0].name,
+            "Working character"
+        );
+        assert!(project.exists());
+        assert!(!project.join(".writers-ide/discard-on-exit").exists());
+        key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+        let safe_scratch = directory.path().join("scratch.txt");
+        state.save_named_buffer(&id, &safe_scratch, true).unwrap();
+        if action == "close" {
+            state.request_close_project().unwrap();
+            assert!(!key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+            assert!(!project.exists(), "{}", state.message);
+        } else {
+            state.request_quit();
+            assert!(key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+        }
+        assert_eq!(
+            fs::read_to_string(safe_scratch).unwrap(),
+            "Independent scratch"
+        );
+    }
+}
+
+#[test]
+fn session_conflict_blocks_project_discard_before_working_state_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("project");
+    let app = WriterApp::create_project(&project, "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.save_session().unwrap();
+    state.app.create_character("Working character").unwrap();
+    let mut session: serde_json::Value =
+        serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+    session["selected"] = serde_json::json!(42);
+    let external = serde_json::to_vec(&session).unwrap();
+    fs::write(state.session_path(), &external).unwrap();
+
+    let error = state.discard_project_changes().unwrap_err().to_string();
+    assert!(error.contains("changed outside WIDE"), "{error}");
+    assert_eq!(fs::read(state.session_path()).unwrap(), external);
+    assert_eq!(
+        state.app.list_characters().unwrap()[0].name,
+        "Working character"
+    );
+    assert!(state.project_has_unsaved_changes());
+}
+
+#[test]
 fn discard_does_not_depend_on_an_absent_scratch_directory() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

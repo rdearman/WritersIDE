@@ -21817,6 +21817,15 @@ impl AppState {
 
     fn discard_project_changes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::observe("discard-project", || {
+            if self.temporary_project
+                && self
+                    .editor
+                    .dirty_buffer_ids()
+                    .iter()
+                    .any(|id| id.starts_with("scratch-buffer:"))
+            {
+                return Err("Save or explicitly discard each unsaved scratch buffer before discarding the temporary project".into());
+            }
             let project_root = self.app.project_root().canonicalize()?;
             for id in self.editor.loaded_buffer_ids() {
                 if id.starts_with("scratch-buffer:")
@@ -21838,6 +21847,7 @@ impl AppState {
                     }
                 }
             }
+            self.save_session()?;
             self.app.discard_project_changes()?;
             let scenes = self
                 .app
@@ -21910,13 +21920,15 @@ impl AppState {
                     self.editor.remove_buffer(&id);
                 }
             }
-            let session = self.session_path();
-            if session.exists() {
-                fs::remove_file(session)?;
-            }
             self.refresh()?;
             if let Some(id) = self.focused_registered_buffer_identity().map(str::to_owned) {
                 self.clamp_focused_editor_view_after_text_change(&id);
+            }
+            if let Err(error) = self.save_session() {
+                return Err(format!(
+                    "Project changes were discarded, but the updated session could not be saved: {error}"
+                )
+                .into());
             }
             self.project_persistence_failed = false;
             self.message = "Changes since the last explicit Save discarded".into();

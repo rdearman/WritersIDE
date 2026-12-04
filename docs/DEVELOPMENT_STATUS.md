@@ -2,6 +2,17 @@
 
 ## Current checkpoint
 
+Discard now checkpoints session state before and after restoring the project,
+rather than deleting it. A session conflict stops Discard before project
+changes; temporary-project Discard blocks unsaved scratch until it is saved
+outside the project or explicitly discarded (#70/#79).
+
+The full `c287fed` regression stopped with 637 terminal unit passes, one
+failure and four ignored before PTY tests: Discard deleted a session that the
+new revision guard expected to exist, blocking recent-project switching. The
+corrected workflow passes its targeted regression; a full rerun is required
+(#76).
+
 The full regression of `4df2ba2` stopped with 633 terminal unit passes, one
 failure and four ignored, before PTY tests. A shortened discard warning had
 lost the tested "last explicit Save" wording; it is restored and 15 quit
