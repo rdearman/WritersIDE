@@ -70299,6 +70299,15 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let first = app.create_scene(chapter, "First", 0).unwrap();
         let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for scene in [first, second] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(
+                scene,
+                Some(&hash),
+                "First long line\nSecond long line\nThird long line",
+            )
+            .unwrap();
+        }
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(first).unwrap();
         state

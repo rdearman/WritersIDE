@@ -27,6 +27,8 @@ Refocusing a shared editor view clamps cursor, selection and narrowed-range
 coordinates left outside the document after another pane shortens it.
 Two PTY workflows that failed in an earlier in-progress workspace run passed
 individually on `8baa6a5`; the original failure details are still pending.
+A library/binary run on `8baa6a5` found a focus-state test using empty text
+with invalid coordinates; its corrected valid-text fixture now passes alone.
 The latest author-approved scope amendments are reconciled
 in the menu specification and requirements traceability. See
 `DEVELOPMENT_HANDOVER.md` for current tests, limitations and next work.
