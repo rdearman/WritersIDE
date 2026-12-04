@@ -244,7 +244,32 @@ named contextual restore/cancel without changing canonical prose or archival
 state. These focused journeys now wait for actual startup/welcome readiness
 rather than sending menu commands before the first frame. Broader integration,
 global narrowing/Search projections, legacy layout controls and human
-acceptance remain open. No frozen Alpha 87/88/89 package contains this increment.
+acceptance remain open. The subsequent complete serial `d206180` workspace
+gate passed **1,124 tests**, including 560 terminal units and all 115 active
+production PTYs, with one protected gate ignored and doctests completed.
+Production image SHA-256:
+`2ab89ce14eaf6811259f18871f36bdb74c5390953c6a02c19911a73abc40c7de`.
+This source-specific evidence does not cover later working-tree changes.
+No frozen Alpha 87/88/89 package contains this increment.
+
+The next increment separates pane-local Outline roots
+and ordered scene-search identities from the complete active scene catalogue,
+with named Outline narrow/widen commands, metadata-only Outline construction,
+session migration, common focused/inactive scene-search rendering and
+peer/restart/empty-scope regressions. All 561 terminal units, strict workspace
+Clippy/formatting, the new normal/diagnostic two-process production journey and
+eight preserved split/search/archive/Cards journeys pass. The completed
+`d206180` full-workspace gate is preceding-source evidence, not a full rerun
+of this increment.
+Project-wide search hits, saved queries and Find navigation still share global
+state; their pane ownership, legacy layout controls and human acceptance remain
+open. Development has not written the frozen packages. Alpha 87/88 each still
+match all 28 original files. Alpha 89's binaries/release assets remain
+unchanged; its current author-UAT runtime preference/data changes are
+preserved without resetting the original inventory.
+The author's subsequent Alpha 89 UAT comments and approved #81 editor
+refinement are queued for the next corrective register reconciliation; they
+do not supersede outstanding defects or existing release gates.
 
 ## Priority blockers and acceptance dependencies
 

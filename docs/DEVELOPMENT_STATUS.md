@@ -763,13 +763,64 @@ The separate startup-input compatibility tests are unchanged. Optional
 `WIDE_PTY_DEBUG=1` and `WIDE_PTY_TRACE_DIR` retain production diagnostics;
 failure reporting understands compressed logs and bounds the displayed tail.
 
-This increment and the repaired harness still need a clean broader integration
-gate. No frozen Alpha 87/88/89 files were changed. Human multi-pane restoration
-and removed-item acceptance remain outstanding; #79 is not complete.
+Committed source `d2061806166ea4079e8c4c8fdd88f3a80a49ae7d` subsequently
+passed the complete serial offline workspace gate: **1,124 tests**, including
+all **560 terminal units** and **115 active production PTYs**. One protected
+corpus gate remains ignored; doctests completed. The tested production image
+SHA-256 is
+`2ab89ce14eaf6811259f18871f36bdb74c5390953c6a02c19911a73abc40c7de`.
+The retained log is `wide-d206180-full-workspace.log` in session evidence.
+This evidence is specifically for that committed source, not subsequent work.
+Development did not write the frozen Alpha 87/88/89 packages. Human multi-pane
+restoration and removed-item acceptance remain outstanding; #79 is not complete.
 Global Outline narrowing/Search projections and legacy reference/layout
 controls remain actionable debt. In particular, legacy layout/swap settings
 currently change compatibility values rather than the common split geometry;
 their old unit checks do not prove visible behavior. No release issue is closed.
+
+### Pane-local Outline scope and scene-search projections
+
+The next source increment retains the complete active scene catalogue instead
+of replacing it during hoisting or scene search. Each pane owns an explicit
+Outline root and optional ordered scene-search identities, persisted separately.
+Outline > Narrow Outline to Selection and Widen Outline act on the focused
+pane without UUID entry. Outline and Cards projections follow the live
+structural subtree, including empty branches, and historical global narrowing
+migrates on restoration. Outline construction uses placement metadata in
+canonical catalogue order rather than loading and counting manuscript files.
+Focused and inactive scene searches use a common result/detail renderer rather
+than displaying a placeholder in peer panes.
+
+Regression additions cover independent ordinary/narrowed/search panes,
+rendered inactive peers, focus, restart, newly added descendants, Cards,
+empty results, empty-branch legacy migration and the actual opened result.
+Initial verification caught an unordered placement projection and a legacy
+active selection index overwriting the focused Search pane's result index on
+restart; both paths were corrected without weakening existing assertions.
+Refreshing a scene search also preserves the selected surviving identity when
+an earlier result is removed. Saved-query refresh and its existing empty-state
+wording remain intact; registry palette prefixes stay unique.
+
+Automated evidence: **all 561 terminal units**, strict workspace all-target
+Clippy and formatting pass. The new two-process production journey passes
+normally and with permanent diagnostics, verifying all three rendered peers,
+restart, named widening, correct result opening and unchanged canonical prose.
+Eight preserved split/search/archive/Cards production journeys also pass.
+The completed `d206180` full-workspace run is preceding-source evidence, not a
+full-workspace rerun of this increment. Its Python harness was held unchanged
+until that pinned run finished.
+
+Project-wide search hits, saved-query ownership and Find result navigation
+remain global and require a further migration; this increment does not
+complete #79. No frozen UAT package contains this work. The next corrective
+register update will reconcile the author's Alpha 89 comments and approved
+editor refinement #81 without dropping existing scope.
+
+Frozen-package verification still matches all 28 files in each Alpha 87/88
+inventory. Alpha 89's binaries and other release assets match the original
+inventory; its runtime preferences/data have changed during the author's
+current UAT. Those author-owned changes are preserved, not reset or treated
+as development writes. The original inventory remains retained unchanged.
 
 ## Alpha 82 keyboard navigation investigation
 

@@ -272,6 +272,10 @@ def main():
         ["removed-outline-panes"],
         ["removed-outline-panes-restored"],
     )
+    outline_scope_panes = modes in (
+        ["outline-scope-panes"],
+        ["outline-scope-panes-restored"],
+    )
     outline_view = modes == ["outline-view"]
     switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
@@ -357,6 +361,7 @@ def main():
         or scratch_view_identity
         or cached_pane_focus
         or removed_outline_panes
+        or outline_scope_panes
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -5829,6 +5834,91 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after insertion")
             print("PTY editing workflow passed: Insert Date/Time and Insert File work through the menus.")
+            return
+
+        if outline_scope_panes:
+            wait_for_authoring_pane(1, ("Arrival",))
+            set_size(master, 60, 180)
+            screen_rows, screen_columns = 60, 180
+            read_for(0.3)
+            restored = modes == ["outline-scope-panes-restored"]
+            if not restored:
+                show_outline_tree_presentation()
+                os.write(master, b"\x1cV")
+                if not wait_for_screen_fragments((b"Split side-by-side",), timeout=3.0):
+                    raise AssertionError("could not split the ordinary Outline")
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, timeout=3.0):
+                    raise AssertionError("pane two did not receive focus")
+                choose_pane_view(2, "Outline")
+                if not move_outline_selection_until_in_pane(
+                    2, lambda row: "Part One" in row, "up", attempts=8
+                ):
+                    raise AssertionError("the section could not be selected in pane two")
+                open_outline_menu()
+                select_visible_menu_item("Narrow Outline to Selection")
+                os.write(master, b"\r")
+                if not wait_for_screen_absence(b"Narrow Outline to Selection", timeout=3.0):
+                    raise AssertionError("the named narrowing command did not finish")
+                region = current_pane_text(2) or ""
+                if "Needle scene" not in region or "Outside" in region:
+                    raise AssertionError(f"pane two did not isolate its branch: {region!r}")
+                os.write(master, b"\x1cH")
+                if not wait_for_screen_fragments((b"Split top-to-bottom",), timeout=3.0):
+                    raise AssertionError("could not split the narrowed pane")
+                os.write(master, b"\x1c3")
+                if not wait_for_focused_pane(3, timeout=3.0):
+                    raise AssertionError("pane three did not receive focus")
+                choose_pane_view(3, "Outline")
+                os.write(master, b"/Needle\r")
+                if not wait_for_focused_pane(3, ("Search", "Needle scene"), timeout=3.0):
+                    raise AssertionError("pane three did not show its scene-search result")
+            for number, expected in (
+                (1, "Outside scene"),
+                (2, "Needle scene"),
+                (3, "Needle scene"),
+                (1, "Outside scene"),
+            ):
+                os.write(master, b"\x1c" + str(number).encode("ascii"))
+                if not wait_for_focused_pane(number, (expected,), timeout=3.0):
+                    raise AssertionError(f"pane {number} lost its independent projection")
+                for peer, marker, excluded in (
+                    (1, "Outside scene", None),
+                    (2, "Needle scene", "Outside"),
+                    (3, "Needle scene", "Outside scene"),
+                ):
+                    region = current_pane_text(peer) or ""
+                    if marker not in region or (excluded and excluded in region) or "<missing" in region:
+                        raise AssertionError(f"pane {peer} changed during focus: {region!r}")
+            if restored:
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Needle scene",), timeout=3.0):
+                    raise AssertionError("the restored narrowed pane could not receive focus")
+                open_outline_menu()
+                select_visible_menu_item("Widen Outline")
+                os.write(master, b"\r")
+                if not wait_for_screen_absence(b"Widen Outline", timeout=3.0):
+                    raise AssertionError("the named widen command did not finish")
+                if "Outside scene" not in (current_pane_text(2) or ""):
+                    raise AssertionError("Widen Outline did not restore this pane's manuscript")
+                os.write(master, b"\x1c3")
+                if not wait_for_focused_pane(3, ("Needle scene",), timeout=3.0):
+                    raise AssertionError("the restored Search pane could not receive focus")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(
+                    3, ("Needle scene", "Needle drafting text."), timeout=3.0
+                ):
+                    raise AssertionError("Search opened a positional catalogue item instead of its result")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("the independent Outline/Search journey did not exit cleanly")
+            print("PTY Outline scope workflow passed: independent peers, restart, named widening and result identity.")
             return
 
         if removed_outline_panes:

@@ -473,15 +473,13 @@ struct PendingSceneCharacterEdit {
     roles: Vec<Option<story_core::ParticipationRole>>,
 }
 
-type SceneListRow = (SceneId, String, SceneStatus, u32);
-
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
     project_persistence_failed: bool,
     scratch_guard: Option<tempfile::TempDir>,
-    scenes: Vec<SceneListRow>,
-    removed_scene_rows: Vec<SceneListRow>,
+    scenes: Vec<SceneRow>,
+    removed_scene_rows: Vec<SceneRow>,
     scene_move_target: Option<SceneId>,
     structural_move_target: Option<NodeId>,
     prose_move_target: Option<story_core::ContentUnitId>,
@@ -1498,6 +1496,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 13] = [
         "outline.move-down",
         "outline.promote",
         "outline.demote",
+        "outline.hoist",
+        "outline.widen",
         "document.removed-content-units",
         "document.restore-content-unit",
         "document.insert-multiple",
@@ -1610,6 +1610,10 @@ struct PaneViewSnapshot {
     removed_content_units_list: bool,
     #[serde(default)]
     removed_structural_nodes_list: bool,
+    #[serde(default)]
+    outline_root: Option<NodeId>,
+    #[serde(default)]
+    scene_search_ids: Option<Vec<SceneId>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -4870,6 +4874,22 @@ fn command_registry() -> Vec<CommandSpec> {
             false,
         ),
         legacy_command(
+            "outline.hoist",
+            "Narrow Outline to Selection",
+            "Show only the selected branch in this pane",
+            "Outline",
+            "narrow-selected",
+            false,
+        ),
+        legacy_command(
+            "outline.widen",
+            "Widen Outline",
+            "Show the complete manuscript outline in this pane",
+            "Outline",
+            "outline-widen",
+            false,
+        ),
+        legacy_command(
             "editor.widen",
             "Widen Editing View",
             "Restore the full scene and outline after narrowing",
@@ -6359,7 +6379,10 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         || id.starts_with("document.restore-")
         || id == "document.rename-heading"
         || id == "document.delete-selected"
-        || matches!(id, "outline.move-up" | "outline.move-down")
+        || matches!(
+            id,
+            "outline.move-up" | "outline.move-down" | "outline.hoist" | "outline.widen"
+        )
     {
         "Outline"
     } else if spec.category == "Insert" || id.starts_with("link.") {
@@ -7832,110 +7855,26 @@ fn default_bindings() -> Vec<(u8, Workspace)> {
         .collect()
 }
 
-fn scenes_in_structural_subtree(
-    app: &WriterApp,
+fn structural_subtree_ids(
+    nodes: &[story_storage::StructuralNodeSummary],
     root: story_core::NodeId,
-) -> Result<Vec<SceneRow>, Box<dyn std::error::Error>> {
-    let nodes = app.list_structural_nodes()?;
-    if !nodes.iter().any(|node| node.id == root) {
-        return Err("structural node does not exist".into());
-    }
-    let scenes = app.list_scenes(false)?;
-    let mut chapter_ids = BTreeSet::new();
-    for node in nodes.iter().filter(|node| node.kind == "chapter") {
-        let mut current = Some(node.id);
-        while let Some(id) = current {
-            if id == root {
-                chapter_ids.insert(node.id);
-                break;
-            }
-            current = nodes
-                .iter()
-                .find(|candidate| candidate.id == id)
-                .and_then(|candidate| candidate.parent_id);
+) -> BTreeSet<story_core::NodeId> {
+    let mut children = BTreeMap::<_, Vec<_>>::new();
+    for node in nodes {
+        if let Some(parent) = node.parent_id {
+            children.entry(parent).or_default().push(node.id);
         }
     }
-    Ok(scenes
-        .into_iter()
-        .filter(|scene| scene.chapter_id.is_some_and(|id| chapter_ids.contains(&id)))
-        .map(|record| {
-            (
-                record.scene.id,
-                record.scene.title,
-                record.scene.status,
-                record.actual_words,
-            )
-        })
-        .collect())
-}
-
-fn infer_narrowed_node(
-    visible: &[(SceneId, String, SceneStatus, u32)],
-    all: &[(SceneId, Option<story_core::NodeId>)],
-    app: &WriterApp,
-) -> Result<Option<story_core::NodeId>, Box<dyn std::error::Error>> {
-    if visible.is_empty() || visible.len() >= all.len() {
-        return Ok(None);
+    let mut descendants = BTreeSet::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if descendants.insert(node)
+            && let Some(nested) = children.get(&node)
+        {
+            pending.extend(nested);
+        }
     }
-    let visible_ids = visible.iter().map(|scene| scene.0).collect::<BTreeSet<_>>();
-    let visible_chapters = all
-        .iter()
-        .filter(|(scene_id, _)| visible_ids.contains(scene_id))
-        .filter_map(|(_, chapter_id)| *chapter_id)
-        .collect::<BTreeSet<_>>();
-    if visible_chapters.is_empty() {
-        return Ok(None);
-    }
-    let nodes = app.list_structural_nodes()?;
-    let mut ancestors = Vec::new();
-    let mut current = Some(*visible_chapters.iter().next().unwrap());
-    while let Some(id) = current {
-        ancestors.push(id);
-        current = nodes
-            .iter()
-            .find(|node| node.id == id)
-            .and_then(|node| node.parent_id);
-    }
-    Ok(ancestors.into_iter().find(|ancestor| {
-        visible_chapters.iter().all(|chapter| {
-            let mut current = Some(*chapter);
-            while let Some(id) = current {
-                if id == *ancestor {
-                    return true;
-                }
-                current = nodes
-                    .iter()
-                    .find(|node| node.id == id)
-                    .and_then(|node| node.parent_id);
-            }
-            false
-        })
-    }))
-}
-
-fn infer_narrowed_chapter(
-    visible: &[(SceneId, String, SceneStatus, u32)],
-    all: &[(SceneId, Option<story_core::NodeId>)],
-) -> Option<story_core::NodeId> {
-    if visible.is_empty() || visible.len() >= all.len() {
-        return None;
-    }
-    let visible_ids = visible.iter().map(|scene| scene.0).collect::<BTreeSet<_>>();
-    let chapter = all
-        .iter()
-        .filter(|(scene_id, _)| visible_ids.contains(scene_id))
-        .map(|(_, chapter_id)| *chapter_id)
-        .collect::<Option<BTreeSet<_>>>()?;
-    if chapter.len() != 1 {
-        return None;
-    }
-    let chapter = *chapter.first()?;
-    let chapter_ids = all
-        .iter()
-        .filter(|(_, chapter_id)| *chapter_id == Some(chapter))
-        .map(|(scene_id, _)| *scene_id)
-        .collect::<BTreeSet<_>>();
-    (chapter_ids == visible_ids).then_some(chapter)
+    descendants
 }
 
 fn load_bindings(project: &Path) -> Result<Vec<(u8, Workspace)>, Box<dyn std::error::Error>> {
@@ -10446,22 +10385,6 @@ impl AppState {
         let path = self.session_path();
         let parent = path.parent().ok_or("session file has no parent")?;
         fs::create_dir_all(parent)?;
-        // Session checkpoints need identities and placements only. Calling
-        // list_scenes here opened every manuscript text file and recounted
-        // every scene after each input event.
-        let all_scenes = self.app.list_scene_placements(false)?;
-        // Search results share the cached scene list used by the manuscript
-        // outline. A search subset is transient navigation state, not an
-        // instruction to reopen the project with its outline narrowed.
-        let narrowed_chapter = (self.workspace != Workspace::Search)
-            .then(|| infer_narrowed_chapter(&self.scenes, &all_scenes))
-            .flatten()
-            .map(|chapter| chapter.to_string());
-        let narrowed_node = if self.workspace == Workspace::Search {
-            None
-        } else {
-            infer_narrowed_node(&self.scenes, &all_scenes, &self.app)?.map(|node| node.to_string())
-        };
         let snapshot = SessionSnapshot {
             buffer_recovery: self.editor.transient_recovery(),
             workspace: session_workspace.title().to_owned(),
@@ -10480,8 +10403,8 @@ impl AppState {
             primary_extra_cursors: Vec::new(),
             cursor: (0, 0),
             selected: 0,
-            narrowed_chapter,
-            narrowed_node,
+            narrowed_chapter: None,
+            narrowed_node: None,
             reading_document: self.reading_document.map(|id| id.to_string()),
             reading_offset: self.reading_offset,
             editor_focus_mode: self.editor_focus_mode,
@@ -10599,6 +10522,8 @@ impl AppState {
                         removed_scenes_return: pane.removed_scenes_return,
                         removed_content_units_list: pane.removed_content_units_list,
                         removed_structural_nodes_list: pane.removed_structural_nodes_list,
+                        outline_root: pane.outline_root,
+                        scene_search_ids: pane.scene_search_ids.clone(),
                     }
                 })
                 .collect(),
@@ -10682,36 +10607,22 @@ impl AppState {
             .map(|document| (document.document_type, document.document_id))
             .collect::<BTreeSet<_>>();
         let mut active_document_needs_external_review = false;
-        if let Some(node) = snapshot
+        let legacy_outline_root = snapshot
             .narrowed_node
             .as_deref()
             .or(snapshot.narrowed_chapter.as_deref())
             .and_then(|value| value.parse::<uuid::Uuid>().ok())
-            .map(story_core::NodeId)
-        {
-            let all = self.app.list_scenes(false)?;
-            match scenes_in_structural_subtree(&self.app, node) {
-                Ok(visible) if !visible.is_empty() => {
-                    let ids = visible
-                        .into_iter()
-                        .map(|scene| scene.0)
-                        .collect::<BTreeSet<_>>();
-                    self.scenes = all
-                        .into_iter()
-                        .filter(|scene| ids.contains(&scene.scene.id))
-                        .map(|record| {
-                            (
-                                record.scene.id,
-                                record.scene.title,
-                                record.scene.status,
-                                record.actual_words,
-                            )
-                        })
-                        .collect();
-                }
-                _ => stale_reference = true,
-            }
-        }
+            .map(story_core::NodeId);
+        let structural_ids = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .map(|node| node.id)
+            .collect::<BTreeSet<_>>();
+        let restore_outline_root =
+            |root: Option<NodeId>| root.filter(|id| structural_ids.contains(id));
+        self.outline_root = restore_outline_root(legacy_outline_root);
+        stale_reference |= self.outline_root != legacy_outline_root;
         self.selected = snapshot.selected;
         if let Some(scene_id) = snapshot
             .selected_scene
@@ -11413,8 +11324,26 @@ impl AppState {
                         scenes
                     })
                     .unwrap_or_default();
+                let requested_root = saved_view
+                    .and_then(|pane| pane.outline_root)
+                    .or(legacy_outline_root);
+                let outline_root = restore_outline_root(requested_root);
+                stale_reference |= outline_root != requested_root;
+                let scene_search_ids = saved_view
+                    .and_then(|pane| pane.scene_search_ids.as_ref())
+                    .map(|ids| {
+                        let restored = ids
+                            .iter()
+                            .copied()
+                            .filter(|id| valid_scene_ids.contains(id))
+                            .collect::<Vec<_>>();
+                        stale_reference |= restored.len() != ids.len();
+                        restored
+                    });
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
+                    outline_root,
+                    scene_search_ids,
                     selected_scenes,
                     removed_scenes_list: saved_view.is_some_and(|pane| pane.removed_scenes_list),
                     removed_scenes_return: saved_view.and_then(|pane| pane.removed_scenes_return),
@@ -11779,13 +11708,11 @@ impl AppState {
                         .position(|row| *row == OutlineRow::Scene(scene))
                         .unwrap_or_else(|| snapshot.selected.min(rows.len().saturating_sub(1)));
                 } else {
-                    self.selected = self
-                        .scenes
+                    let scenes = search_scene_rows_for_pane(self, self)?;
+                    self.selected = scenes
                         .iter()
                         .position(|row| row.0 == scene)
-                        .unwrap_or_else(|| {
-                            snapshot.selected.min(self.scenes.len().saturating_sub(1))
-                        });
+                        .unwrap_or_else(|| snapshot.selected.min(scenes.len().saturating_sub(1)));
                 }
             } else {
                 self.selected = snapshot.selected.min(rows.len().saturating_sub(1));
@@ -11886,6 +11813,9 @@ impl AppState {
         let selected_card = (self.workspace == Workspace::Cards)
             .then(|| selected_scene_for_workspace(self))
             .flatten();
+        let selected_search_scene = (self.workspace == Workspace::Search)
+            .then(|| selected_scene_for_workspace(self))
+            .flatten();
         self.refresh_scene_catalog()?;
         if self.workspace == Workspace::Outline {
             let rows = outline_rows(self);
@@ -11897,6 +11827,15 @@ impl AppState {
             self.selected = selected_card
                 .and_then(|scene| cards.iter().position(|id| *id == scene))
                 .unwrap_or_else(|| self.selected.min(cards.len().saturating_sub(1)));
+        } else if self.workspace == Workspace::Search {
+            if self.search_hits.is_empty() {
+                let rows = search_scene_rows_for_pane(self, self)?;
+                self.selected = selected_search_scene
+                    .and_then(|scene| rows.iter().position(|row| row.0 == scene))
+                    .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
+            } else {
+                self.selected = self.selected.min(self.search_hits.len().saturating_sub(1));
+            }
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
         }
@@ -14640,6 +14579,9 @@ impl AppState {
         if self.workspace == Workspace::Cards {
             return scene_card_ids(self).get(self.selected).copied();
         }
+        if self.workspace == Workspace::Search {
+            return selected_scene_for_workspace(self);
+        }
         self.scenes.get(self.selected).map(|x| x.0)
     }
     fn current_writing_words(
@@ -14922,6 +14864,7 @@ impl AppState {
                 .then_with(|| left.entity_id.cmp(&right.entity_id))
         });
         self.search_hits = hits;
+        self.scene_search_ids = Some(Vec::new());
         self.search_locations.clear();
         self.search_result_rows.clear();
         self.query_view = None;
@@ -16096,6 +16039,8 @@ impl AppState {
             removed_scenes_return: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
+            outline_root: None,
+            scene_search_ids: None,
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
@@ -16183,6 +16128,8 @@ impl AppState {
             removed_scenes_return: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
+            outline_root: None,
+            scene_search_ids: None,
             layout_id: Some(new_id),
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
@@ -16971,6 +16918,17 @@ impl AppState {
         }
         Ok(())
     }
+    fn selected_outline_branch(&self) -> Option<NodeId> {
+        match self.workspace {
+            Workspace::Outline => match outline_rows(self).get(self.selected)? {
+                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => Some(*id),
+                _ => None,
+            },
+            Workspace::Cards => self.selected_card_chapter.map(|(id, _)| id),
+            _ => None,
+        }
+    }
+
     fn selected_unicode_branch(
         &self,
     ) -> Option<(
@@ -18496,6 +18454,8 @@ impl AppState {
                 let removed_scenes_return = pane.removed_scenes_return;
                 let removed_content_units_list = pane.removed_content_units_list;
                 let removed_structural_nodes_list = pane.removed_structural_nodes_list;
+                let outline_root = pane.outline_root;
+                let scene_search_ids = pane.scene_search_ids.take();
                 *pane = PaneState {
                     pane_id: focused,
                     collapsed_outline_nodes,
@@ -18505,6 +18465,8 @@ impl AppState {
                     removed_scenes_return,
                     removed_content_units_list,
                     removed_structural_nodes_list,
+                    outline_root,
+                    scene_search_ids,
                     layout_id: focused_layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18584,6 +18546,8 @@ impl AppState {
             let removed_scenes_return = existing.removed_scenes_return;
             let removed_content_units_list = existing.removed_content_units_list;
             let removed_structural_nodes_list = existing.removed_structural_nodes_list;
+            let outline_root = existing.outline_root;
+            let scene_search_ids = existing.scene_search_ids.clone();
             let cursor = if shared_scene {
                 self.cursor
             } else {
@@ -18599,6 +18563,8 @@ impl AppState {
                     removed_scenes_return,
                     removed_content_units_list,
                     removed_structural_nodes_list,
+                    outline_root,
+                    scene_search_ids,
                     layout_id,
                     display,
                     workspace: Workspace::Editor,
@@ -18644,6 +18610,8 @@ impl AppState {
                 removed_scenes_return: None,
                 removed_content_units_list: false,
                 removed_structural_nodes_list: false,
+                outline_root: None,
+                scene_search_ids: None,
                 layout_id,
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
@@ -20186,17 +20154,19 @@ impl AppState {
                 kind => return Err(format!("unsupported search entity kind: {kind}").into()),
             }
         }
-        if self.workspace == Workspace::Search
-            && let Some(query_id) = self.query_view
-        {
-            let matches = self.app.run_scene_query(query_id)?;
+        if self.workspace == Workspace::Search {
+            let matches = search_scene_rows_for_pane(self, self)?;
             if matches.is_empty() {
                 self.selected = 0;
-                self.message = "Saved query has no matching scenes".into();
+                self.message = if self.query_view.is_some() {
+                    "Saved query has no matching scenes"
+                } else {
+                    "Search has no matching scenes"
+                }
+                .into();
                 return Ok(());
             }
-            self.selected = self.selected.min(matches.len() - 1);
-            let id = matches[self.selected];
+            let id = matches[self.selected.min(matches.len() - 1)].0;
             self.selected = self
                 .scenes
                 .iter()
@@ -21470,36 +21440,6 @@ impl AppState {
             {
                 self.message = error.to_string();
             }
-            // Search temporarily replaces the scene cache with its results.
-            // Restore the complete manuscript list before building outline
-            // rows, while retaining the selected result as the return target.
-            let search_selection = (previous == Workspace::Search && is_manuscript_outliner(w))
-                .then(|| selected_scene_for_workspace(self))
-                .flatten();
-            if previous == Workspace::Search && is_manuscript_outliner(w) {
-                match self.app.list_scenes(false) {
-                    Ok(scenes) => {
-                        self.scenes = scenes
-                            .into_iter()
-                            .map(|record| {
-                                (
-                                    record.scene.id,
-                                    record.scene.title,
-                                    record.scene.status,
-                                    record.actual_words,
-                                )
-                            })
-                            .collect();
-                        self.selected = search_selection
-                            .and_then(|id| self.scenes.iter().position(|scene| scene.0 == id))
-                            .unwrap_or(0);
-                    }
-                    Err(error) => {
-                        self.message =
-                            format!("Could not restore the full manuscript outline: {error}");
-                    }
-                }
-            }
             let outline_selection = (previous == Workspace::Outline)
                 .then(|| outline_rows(self).get(self.selected).cloned())
                 .flatten();
@@ -22614,6 +22554,23 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if matches!(spec.id, "outline.hoist" | "outline.widen") {
+            if !is_manuscript_outliner(self.workspace) {
+                return Some("Open Outline or Scene Cards first");
+            }
+            if self.removed_scenes_list
+                || self.removed_content_units_list
+                || self.removed_structural_nodes_list
+            {
+                return Some("Return to the active manuscript first");
+            }
+            if spec.id == "outline.widen" && self.outline_root.is_none() {
+                return Some("This pane already shows the complete outline");
+            }
+            if spec.id == "outline.hoist" && self.selected_outline_branch().is_none() {
+                return Some("Select a chapter or section heading first");
+            }
+        }
         if matches!(
             spec.id,
             "edit.cut-selection"
@@ -26713,18 +26670,22 @@ impl AppState {
                     .join(" · ");
                 return Ok(());
             }
-            self.scenes = self
+            let active_ids = self.scenes.iter().map(|row| row.0).collect::<BTreeSet<_>>();
+            let results = self
                 .app
                 .search_scenes(&cmd)?
                 .into_iter()
-                .filter_map(|id| self.app.get_scene(id).ok())
-                .map(|r| (r.scene.id, r.scene.title, r.scene.status, r.actual_words))
-                .collect();
+                .filter(|id| active_ids.contains(id))
+                .collect::<Vec<_>>();
+            let result_count = results.len();
+            self.scene_search_ids = Some(results);
             self.query_view = None;
             self.search_hits.clear();
+            self.search_locations.clear();
+            self.search_result_rows.clear();
             self.selected = 0;
             self.workspace = Workspace::Search;
-            self.message = format!("{} search results", self.scenes.len());
+            self.message = format!("{result_count} search results");
             return Ok(());
         }
         if let Some((spec, arguments)) = command_palette_invocation(&cmd) {
@@ -31254,18 +31215,30 @@ impl AppState {
             if self.collapsed_outline_nodes.contains(&node) {
                 self.toggle_outline_node(node)?;
             }
+        } else if cmd == "narrow-selected" {
+            let node = self
+                .selected_outline_branch()
+                .ok_or("select a chapter or section heading first")?;
+            self.execute_legacy_palette_command(&format!("narrow {node}"))?;
         } else if let Some(node) = cmd
             .strip_prefix("narrow ")
             .or_else(|| cmd.strip_prefix("hoist "))
         {
             let node = story_core::NodeId(node.parse()?);
-            self.scenes = scenes_in_structural_subtree(&self.app, node)?;
-            self.selected = self
-                .focused_scene_id()
-                .and_then(|id| self.scenes.iter().position(|scene| scene.0 == id))
-                .unwrap_or(0);
+            let title = self
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .find(|candidate| candidate.id == node)
+                .ok_or("the selected outline branch no longer exists")?
+                .title;
+            self.refresh_scene_catalog()?;
+            self.outline_root = Some(node);
+            self.collapsed_outline_nodes.remove(&node);
+            self.selected = 0;
+            self.selected_card_chapter = None;
             self.message =
-                format!("Outline hoisted to structural node {node} · :widen restores all scenes");
+                format!("Outline narrowed to “{title}” · Widen Outline restores the manuscript");
         } else if cmd == "narrow-passage" {
             let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() else {
                 return Err("select a passage first, then use narrow-passage".into());
@@ -31286,27 +31259,26 @@ impl AppState {
             self.scroll = 0;
             self.message =
                 "Editing view narrowed to selected passage · :widen restores the scene".into();
-        } else if cmd == "widen" {
+        } else if cmd == "widen" || cmd == "outline-widen" {
             if self.narrowed_passage.take().is_some() {
                 self.message = "Full scene view restored".into();
             }
-            self.scenes = self
-                .app
-                .list_scenes(false)?
-                .into_iter()
-                .map(|record| {
-                    (
-                        record.scene.id,
-                        record.scene.title,
-                        record.scene.status,
-                        record.actual_words,
-                    )
-                })
-                .collect();
-            self.selected = self
-                .focused_scene_id()
-                .and_then(|id| self.scenes.iter().position(|scene| scene.0 == id))
-                .unwrap_or(0);
+            let selected_key = outliner_selection_key(self);
+            let selected_scene = selected_scene_for_workspace(self);
+            self.outline_root = None;
+            if self.workspace == Workspace::Outline {
+                self.selected = selected_key
+                    .and_then(|key| {
+                        outline_rows(self)
+                            .iter()
+                            .position(|row| outline_row_selection_key(row) == key)
+                    })
+                    .unwrap_or(0);
+            } else if self.workspace == Workspace::Cards {
+                self.selected = selected_scene
+                    .and_then(|id| scene_card_ids(self).iter().position(|scene| *scene == id))
+                    .unwrap_or(0);
+            }
             self.message = if self.message == "Full scene view restored" {
                 "Full scene and outline restored".into()
             } else {
@@ -31830,6 +31802,7 @@ impl AppState {
         } else if cmd == "query-clear" {
             self.query_view = None;
             self.search_hits.clear();
+            self.scene_search_ids = None;
             self.selected = 0;
             self.message = "Saved query view cleared".into();
         } else if let Some(rest) = cmd.strip_prefix("query-assert-save ") {
@@ -32459,19 +32432,8 @@ impl AppState {
                 .find(|query| query.id == id)
                 .ok_or("saved query does not exist")?;
             let query_name = query.name.clone();
-            self.scenes = self
-                .app
-                .list_scenes(false)?
-                .into_iter()
-                .map(|row| {
-                    (
-                        row.scene.id,
-                        row.scene.title,
-                        row.scene.status,
-                        row.actual_words,
-                    )
-                })
-                .collect();
+            self.refresh_scene_catalog()?;
+            self.scene_search_ids = None;
             self.query_view = Some(id);
             self.search_hits.clear();
             self.selected = 0;
@@ -32499,6 +32461,7 @@ impl AppState {
             self.message = format!("Updated query expression {id}");
         } else if let Some(terms) = cmd.strip_prefix("search-all ") {
             self.search_hits = self.app.search_project(terms, 200)?;
+            self.scene_search_ids = Some(Vec::new());
             self.query_view = None;
             self.selected = 0;
             self.switch(Workspace::Search);
@@ -37348,7 +37311,11 @@ fn scene_card_rows_result(
         .list_excluded_scene_ids()?
         .into_iter()
         .collect::<BTreeSet<_>>();
+    let scope = pane
+        .outline_root
+        .map(|root| structural_subtree_ids(&nodes, root));
     let mut nodes = nodes;
+    nodes.retain(|node| scope.as_ref().is_none_or(|ids| ids.contains(&node.id)));
     let synopses = s
         .app
         .list_scene_synopses(false)?
@@ -37362,6 +37329,15 @@ fn scene_card_rows_result(
     let scenes = s
         .scenes
         .iter()
+        .filter(|(id, ..)| {
+            scope.as_ref().is_none_or(|ids| {
+                placements
+                    .get(id)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|chapter| ids.contains(&chapter))
+            })
+        })
         .filter(|(id, _, _, _)| excluded.contains(id) != included)
         .map(|(id, title, status, words)| {
             let synopsis = synopses
@@ -37934,6 +37910,82 @@ fn pane_frame(number: u8, title: &str, focused: bool) -> Block<'static> {
         })
 }
 
+fn draw_search_workspace(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+) {
+    let vertical = pane_direction(area.width as usize) == Direction::Vertical;
+    let ratio = if vertical {
+        state.vertical_split_ratio
+    } else {
+        state.horizontal_split_ratio
+    };
+    let body = Layout::default()
+        .direction(if vertical {
+            Direction::Vertical
+        } else {
+            Direction::Horizontal
+        })
+        .constraints([
+            Constraint::Percentage(ratio),
+            Constraint::Percentage(100 - ratio),
+        ])
+        .split(area);
+    let rows = search_workspace_items_for_pane(state, pane);
+    let mut selection = ListState::default().with_offset(pane.scroll).with_selected(
+        (!rows.is_empty()).then_some(pane.selected.min(rows.len().saturating_sub(1))),
+    );
+    frame.render_stateful_widget(
+        List::new(rows.into_iter().map(ListItem::new))
+            .highlight_symbol("▸ ")
+            .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+            .block(Block::default().title("Search").borders(Borders::ALL)),
+        body[0],
+        &mut selection,
+    );
+    let detail = if let Some(hit) = state.search_hits.get(pane.selected) {
+        format!(
+            "{}\n\n{}\n\nEnter opens this result.",
+            hit.title, hit.excerpt
+        )
+    } else if let Some(scene) = selected_scene_for_pane(state, pane)
+        .and_then(|id| state.scenes.iter().find(|row| row.0 == id))
+    {
+        let statuses = state.app.list_manuscript_statuses().unwrap_or_default();
+        format!(
+            "Scene: {}\nStatus: {}\nWords: {}\n\nEnter opens the manuscript editor.",
+            scene.1,
+            manuscript_status_label(scene.2, &statuses),
+            scene.3
+        )
+    } else {
+        "No matching scenes.".into()
+    };
+    frame.render_widget(
+        Paragraph::new(detail).wrap(Wrap { trim: false }).block(
+            Block::default()
+                .title("Selected Result")
+                .borders(Borders::ALL),
+        ),
+        body[1],
+    );
+}
+
+fn draw_search_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+) {
+    let block = pane_frame(number, Workspace::Search.pane_title(), false);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    draw_search_workspace(frame, state, pane, inner);
+}
+
 fn draw_scene_cards_pane(
     frame: &mut ratatui::Frame<'_>,
     state: &AppState,
@@ -38352,6 +38404,10 @@ fn draw_manual_pane_layout(
             draw_scene_cards_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
             continue;
         }
+        if pane.workspace == Workspace::Search {
+            draw_search_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
+            continue;
+        }
         let pane_workspace = pane.workspace;
         let pane_content = if pane_workspace != Workspace::Editor {
             workspace_reference_text(state, pane_workspace)
@@ -38489,6 +38545,16 @@ fn draw_inactive_workspace_panes(
         }
         if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Cards) {
             draw_scene_cards_pane(
+                f,
+                state,
+                pane,
+                pane_area,
+                layout.number(pane_id).unwrap_or(0),
+            );
+            continue;
+        }
+        if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Search) {
+            draw_search_pane(
                 f,
                 state,
                 pane,
@@ -38740,6 +38806,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     }
     if s.workspace == Workspace::Cards {
         draw_scene_cards_workspace(f, s, s, active_workspace_area);
+    } else if s.workspace == Workspace::Search {
+        draw_search_workspace(f, s, s, active_workspace_area);
     } else if s.workspace == Workspace::Editor {
         let main_cursor = s.cursor;
         let mention_ranges = (!s.focused_pane_buffer_is_dirty())
@@ -39343,7 +39411,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     selected.as_deref().unwrap_or("No record selected"),
                     "Enter inspects this record and its related story information."
                 )
-            } else if let Some((_, title, status, words)) = s.scenes.get(s.selected) {
+            } else if let Some((_, title, status, words)) = s
+                .active_scene()
+                .and_then(|id| s.scenes.iter().find(|scene| scene.0 == id))
+            {
                 format!(
                     "Scene: {title}\nStatus: {}\nWords: {words}\n\nEnter opens the manuscript editor.",
                     manuscript_status_label(*status, &status_definitions)
@@ -45291,9 +45362,82 @@ fn selected_scene_for_pane(s: &AppState, pane: &PaneState) -> Option<SceneId> {
             .filter(|hit| hit.entity_kind == "scene")
             .and_then(|hit| hit.entity_id.parse::<uuid::Uuid>().ok())
             .map(SceneId),
-        Workspace::Search => s.scenes.get(pane.selected).map(|scene| scene.0),
+        Workspace::Search => search_scene_rows_for_pane(s, pane)
+            .ok()?
+            .get(pane.selected)
+            .map(|scene| scene.0),
         _ => None,
     }
+}
+
+fn search_scene_rows_for_pane<'a>(
+    state: &'a AppState,
+    pane: &PaneState,
+) -> Result<Vec<&'a SceneRow>, Box<dyn std::error::Error>> {
+    if let Some(query) = state.query_view {
+        let matches = state
+            .app
+            .run_scene_query(query)?
+            .into_iter()
+            .collect::<BTreeSet<_>>();
+        return Ok(state
+            .scenes
+            .iter()
+            .filter(|scene| matches.contains(&scene.0))
+            .collect());
+    }
+    let Some(ids) = pane.scene_search_ids.as_ref() else {
+        return Ok(state.scenes.iter().collect());
+    };
+    let rows = state
+        .scenes
+        .iter()
+        .map(|row| (row.0, row))
+        .collect::<BTreeMap<_, _>>();
+    Ok(ids.iter().filter_map(|id| rows.get(id).copied()).collect())
+}
+
+fn search_workspace_items_for_pane(state: &AppState, pane: &PaneState) -> Vec<String> {
+    if !state.search_hits.is_empty() {
+        return state
+            .search_hits
+            .iter()
+            .map(|hit| {
+                let selected = hit.entity_kind == "scene"
+                    && hit
+                        .entity_id
+                        .parse::<uuid::Uuid>()
+                        .ok()
+                        .map(SceneId)
+                        .is_some_and(|id| pane.selected_scenes.contains(&id));
+                format!(
+                    "{} {} · {} · {}",
+                    if selected { "[x]" } else { "[ ]" },
+                    hit.entity_kind,
+                    hit.title,
+                    hit.excerpt
+                )
+            })
+            .collect();
+    }
+    let statuses = state.app.list_manuscript_statuses().unwrap_or_default();
+    search_scene_rows_for_pane(state, pane)
+        .map(|rows| {
+            rows.into_iter()
+                .map(|(id, title, status, words)| {
+                    format!(
+                        "{} {title}   {}   {words} words",
+                        if pane.selected_scenes.contains(id) {
+                            "[x]"
+                        } else {
+                            "[ ]"
+                        },
+                        manuscript_status_label(*status, &statuses)
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_else(|error| vec![format!("Search unavailable: {error}")])
 }
 
 fn outliner_selection_key(s: &AppState) -> Option<String> {
@@ -45464,21 +45608,22 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             .collect();
     }
     let nodes = s.app.list_structural_nodes().unwrap_or_default();
-    let scenes = s.app.list_scenes(false).unwrap_or_default();
-    let visible_ids = s
+    let placements = s
+        .app
+        .list_scene_placements(false)
+        .unwrap_or_default()
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let scenes = s
         .scenes
         .iter()
-        .map(|scene| scene.0)
-        .collect::<BTreeSet<_>>();
-    let scenes = scenes
-        .into_iter()
-        .filter(|scene| visible_ids.contains(&scene.scene.id))
+        .filter_map(|row| placements.get(&row.0).map(|chapter| (row.0, *chapter)))
         .collect::<Vec<_>>();
     let mut rows = Vec::new();
     fn append_node(
         node: &story_storage::StructuralNodeSummary,
         nodes: &[story_storage::StructuralNodeSummary],
-        scenes: &[story_storage::SceneRecord],
+        scenes: &[(SceneId, Option<NodeId>)],
         content_units: &[story_storage::ContentUnitRecord],
         collapsed_nodes: &BTreeSet<story_core::NodeId>,
         rows: &mut Vec<OutlineRow>,
@@ -45495,7 +45640,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
                 title: node.title.clone(),
                 scene_count: scenes
                     .iter()
-                    .filter(|scene| scene.chapter_id == Some(node.id))
+                    .filter(|(_, chapter)| *chapter == Some(node.id))
                     .count(),
                 collapsed,
             }),
@@ -45508,8 +45653,8 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             rows.extend(
                 scenes
                     .iter()
-                    .filter(|scene| scene.chapter_id == Some(node.id))
-                    .map(|scene| OutlineRow::Scene(scene.scene.id)),
+                    .filter(|(_, chapter)| *chapter == Some(node.id))
+                    .map(|(id, _)| OutlineRow::Scene(*id)),
             );
         } else {
             rows.extend(
@@ -45533,7 +45678,10 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     }
     let mut roots = nodes
         .iter()
-        .filter(|node| node.parent_id.is_none())
+        .filter(|node| {
+            pane.outline_root
+                .map_or_else(|| node.parent_id.is_none(), |root| node.id == root)
+        })
         .collect::<Vec<_>>();
     roots.sort_by_key(|node| node.position);
     for node in roots {
@@ -45546,18 +45694,20 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             &mut rows,
         );
     }
-    rows.extend(
-        content_units
-            .iter()
-            .filter(|unit| unit.parent_id.is_none())
-            .map(|unit| OutlineRow::ContentUnit(unit.id)),
-    );
-    rows.extend(
-        scenes
-            .iter()
-            .filter(|scene| scene.chapter_id.is_none())
-            .map(|scene| OutlineRow::Scene(scene.scene.id)),
-    );
+    if pane.outline_root.is_none() {
+        rows.extend(
+            content_units
+                .iter()
+                .filter(|unit| unit.parent_id.is_none())
+                .map(|unit| OutlineRow::ContentUnit(unit.id)),
+        );
+        rows.extend(
+            scenes
+                .iter()
+                .filter(|(_, chapter)| chapter.is_none())
+                .map(|(id, _)| OutlineRow::Scene(*id)),
+        );
+    }
     rows
 }
 
@@ -45579,14 +45729,38 @@ fn scene_card_ids_for_pane(s: &AppState, pane: &PaneState) -> Vec<SceneId> {
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeSet<_>>();
-    s.scenes
+    let scope = pane
+        .outline_root
+        .map(|root| {
+            let nodes = s.app.list_structural_nodes()?;
+            let descendants = structural_subtree_ids(&nodes, root);
+            Ok::<_, Box<dyn std::error::Error>>(
+                s.app
+                    .list_scene_placements(false)?
+                    .into_iter()
+                    .filter(|(_, chapter)| chapter.is_some_and(|id| descendants.contains(&id)))
+                    .map(|(id, _)| id)
+                    .collect::<BTreeSet<_>>(),
+            )
+        })
+        .transpose();
+    let scope = match scope {
+        Ok(scope) => scope,
+        Err(_) => {
+            // The common Cards renderer reports the underlying storage error.
+            diagnostics::rejected("scene-card-scope-unavailable");
+            return Vec::new();
+        }
+    };
+    let scenes = s
+        .scenes
+        .iter()
+        .filter(|scene| scope.as_ref().is_none_or(|ids| ids.contains(&scene.0)))
+        .collect::<Vec<_>>();
+    scenes
         .iter()
         .filter(|(id, _, _, _)| !excluded.contains(id))
-        .chain(
-            s.scenes
-                .iter()
-                .filter(|(id, _, _, _)| excluded.contains(id)),
-        )
+        .chain(scenes.iter().filter(|(id, _, _, _)| excluded.contains(id)))
         .map(|(id, _, _, _)| *id)
         .collect()
 }
@@ -45919,61 +46093,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 ))
             })
             .collect(),
-        Workspace::Search if !s.search_hits.is_empty() => s
-            .search_hits
-            .iter()
-            .map(|hit| {
-                let selected = (hit.entity_kind == "scene")
-                    .then(|| hit.entity_id.parse::<uuid::Uuid>().ok().map(SceneId))
-                    .flatten()
-                    .is_some_and(|id| s.selected_scenes.contains(&id));
-                format!(
-                    "{} {} · {} · {}",
-                    if selected { "[x]" } else { "[ ]" },
-                    hit.entity_kind,
-                    hit.title,
-                    hit.excerpt
-                )
-            })
-            .collect(),
-        Workspace::Search if let Some(query) = s.query_view => {
-            let matches = s
-                .app
-                .run_scene_query(query)
-                .unwrap_or_default()
-                .into_iter()
-                .collect::<BTreeSet<_>>();
-            s.scenes
-                .iter()
-                .filter(|scene| matches.contains(&scene.0))
-                .map(|(id, title, status, words)| {
-                    format!(
-                        "{} {title}   {}   {words} words",
-                        if s.selected_scenes.contains(id) {
-                            "[x]"
-                        } else {
-                            "[ ]"
-                        },
-                        manuscript_status_label(*status, &status_definitions)
-                    )
-                })
-                .collect()
-        }
-        Workspace::Search => s
-            .scenes
-            .iter()
-            .map(|(id, title, status, words)| {
-                format!(
-                    "{} {title}   {}   {words} words",
-                    if s.selected_scenes.contains(id) {
-                        "[x]"
-                    } else {
-                        "[ ]"
-                    },
-                    manuscript_status_label(*status, &status_definitions)
-                )
-            })
-            .collect(),
+        Workspace::Search => search_workspace_items_for_pane(s, s),
         Workspace::Editor => Vec::new(),
         Workspace::Characters => character_matrix_rows(s),
         Workspace::PlotGrid => plot_grid_rows(s),
@@ -63038,6 +63158,7 @@ mod tests {
         let first_scene = app.create_scene(first, "First scene", 0).unwrap();
         let second_scene = app.create_scene(second, "Second scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
         state
             .execute_legacy_palette_command(&format!("narrow {second}"))
             .unwrap();
@@ -63052,14 +63173,23 @@ mod tests {
         );
         reopened.restore_session().unwrap();
         assert_eq!(
+            outline_rows(&reopened)
+                .into_iter()
+                .filter_map(|row| match row {
+                    OutlineRow::Scene(id) => Some(id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            [second_scene]
+        );
+        assert_eq!(
             reopened
                 .scenes
                 .iter()
                 .map(|scene| scene.0)
                 .collect::<Vec<_>>(),
-            [second_scene]
+            [first_scene, second_scene]
         );
-        assert!(!reopened.scenes.iter().any(|scene| scene.0 == first_scene));
         assert_eq!(reopened.horizontal_split_ratio, 60);
         assert_eq!(reopened.vertical_split_ratio, 40);
     }
@@ -63078,9 +63208,11 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
 
-        state.scenes = vec![state.scenes[4].clone()];
-        state.selected = 0;
-        state.workspace = Workspace::Search;
+        state.mode = Some('/');
+        state.prompt = "Scene 05".into();
+        state.command().unwrap();
+        assert_eq!(workspace_items(&state).len(), 1);
+        assert_eq!(state.active_scene(), Some(expected[4]));
         state.save_session().unwrap();
 
         let mut reopened = AppState::new(
@@ -63099,6 +63231,23 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(outline_scenes, expected);
         assert_eq!(reopened.active_scene(), Some(expected[4]));
+        reopened.mode = Some('/');
+        reopened.prompt = "nonexistentneedle".into();
+        reopened.command().unwrap();
+        assert!(workspace_items(&reopened).is_empty());
+        reopened.open_selected().unwrap();
+        assert_eq!(reopened.workspace, Workspace::Search);
+        assert!(reopened.message.contains("no matching scenes"));
+        reopened.mode = Some('/');
+        reopened.prompt = "Scene".into();
+        reopened.command().unwrap();
+        let removed = reopened.active_scene().unwrap();
+        reopened.selected = 1;
+        let selected = reopened.active_scene().unwrap();
+        reopened.app.archive_scene(removed).unwrap();
+        reopened.refresh().unwrap();
+        assert_eq!(reopened.active_scene(), Some(selected));
+        assert_eq!(workspace_items(&reopened).len(), 11);
     }
 
     #[test]
@@ -63461,11 +63610,18 @@ mod tests {
         let second = app.create_scene(second_chapter, "Second", 0).unwrap();
         let outside = app.create_scene(other_chapter, "Outside scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
         state
             .execute_legacy_palette_command(&format!("hoist {section}"))
             .unwrap();
         assert_eq!(
-            state.scenes.iter().map(|scene| scene.0).collect::<Vec<_>>(),
+            outline_rows(&state)
+                .into_iter()
+                .filter_map(|row| match row {
+                    OutlineRow::Scene(id) => Some(id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
             [first, second]
         );
         state.save_session().unwrap();
@@ -63475,14 +63631,57 @@ mod tests {
         );
         reopened.restore_session().unwrap();
         assert_eq!(
+            outline_rows(&reopened)
+                .into_iter()
+                .filter_map(|row| match row {
+                    OutlineRow::Scene(id) => Some(id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            [first, second]
+        );
+        assert_eq!(
             reopened
                 .scenes
                 .iter()
                 .map(|scene| scene.0)
                 .collect::<Vec<_>>(),
-            [first, second]
+            [first, second, outside]
         );
-        assert!(!reopened.scenes.iter().any(|scene| scene.0 == outside));
+        assert!(
+            workspace_items(&reopened)
+                .iter()
+                .all(|row| !row.contains("Outside"))
+        );
+        let empty = reopened
+            .app
+            .create_chapter(None, "Empty chapter", 2)
+            .unwrap();
+        reopened.refresh().unwrap();
+        reopened
+            .execute_legacy_palette_command(&format!("hoist {empty}"))
+            .unwrap();
+        assert_eq!(workspace_items(&reopened).len(), 1);
+        assert!(workspace_items(&reopened)[0].contains("Empty chapter"));
+        reopened.save_session().unwrap();
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(reopened.session_path()).unwrap()).unwrap();
+        legacy["narrowed_node"] = serde_json::json!(empty.to_string());
+        for pane in legacy["pane_view_states"].as_array_mut().unwrap() {
+            pane.as_object_mut().unwrap().remove("outline_root");
+        }
+        fs::write(
+            reopened.session_path(),
+            serde_json::to_vec_pretty(&legacy).unwrap(),
+        )
+        .unwrap();
+        let mut migrated = AppState::new(
+            WriterApp::open_project(reopened.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        migrated.restore_session().unwrap();
+        assert_eq!(workspace_items(&migrated).len(), 1);
+        assert!(workspace_items(&migrated)[0].contains("Empty chapter"));
     }
 
     #[test]
@@ -64029,6 +64228,141 @@ mod tests {
         assert!(reopened.focus_manual_pane(1));
         assert!(!reopened.removed_scenes_list);
         assert_eq!(selected_scene_for_workspace(&reopened), Some(later));
+    }
+
+    #[test]
+    fn outline_scopes_and_scene_search_keep_peer_views_across_restore() {
+        fn assert_views(state: &mut AppState) {
+            let normal = outline_workspace_items_for_pane(state, state.pane_states.get(1).unwrap());
+            let scoped = outline_workspace_items_for_pane(state, state.pane_states.get(2).unwrap());
+            assert!(
+                normal.iter().any(|item| item.contains("Outside scene")),
+                "{normal:?}"
+            );
+            assert!(
+                scoped.iter().any(|item| item.contains("Needle scene")),
+                "{scoped:?}"
+            );
+            assert!(
+                scoped.iter().all(|item| !item.contains("Outside")),
+                "{scoped:?}"
+            );
+            let search = state.pane_states.get(3).unwrap();
+            assert_eq!(search.workspace, Workspace::Search);
+            assert_eq!(
+                search_scene_rows_for_pane(state, search)
+                    .unwrap()
+                    .iter()
+                    .map(|row| row.1.as_str())
+                    .collect::<Vec<_>>(),
+                ["Needle scene"]
+            );
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 60)).unwrap();
+            terminal.draw(|frame| draw(frame, state)).unwrap();
+            for (id, expected, forbidden) in [
+                (1, "Outside scene", None),
+                (2, "Needle scene", Some("Outside scene")),
+                (3, "Needle scene", Some("Outside scene")),
+            ] {
+                let area = state
+                    .pane_layout
+                    .as_ref()
+                    .unwrap()
+                    .rectangles(state.pane_bounds, 18, 6)
+                    .into_iter()
+                    .find(|(pane, _)| *pane == id)
+                    .unwrap()
+                    .1;
+                let text = (area.y..area.y + area.height)
+                    .map(|y| {
+                        (area.x..area.x + area.width)
+                            .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(text.contains(expected), "pane {id}: {text}");
+                assert!(
+                    forbidden.is_none_or(|word| !text.contains(word)),
+                    "pane {id}: {text}"
+                );
+                assert!(!text.contains("<missing"), "pane {id}: {text}");
+            }
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app
+            .create_chapter(Some(section), "First chapter", 0)
+            .unwrap();
+        let opening = app.create_scene(chapter, "Opening", 0).unwrap();
+        let needle = app.create_scene(chapter, "Needle scene", 1).unwrap();
+        let outside = app.create_chapter(None, "Outside", 1).unwrap();
+        app.create_scene(outside, "Outside scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        assert!(state.focus_manual_pane(2));
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section {id,..} if *id == section))
+            .unwrap();
+        state
+            .dispatch_registered_command_id("outline.hoist")
+            .unwrap();
+        assert!(!state.message.contains(&section.to_string()));
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        assert!(state.focus_manual_pane(3));
+        state.mode = Some('/');
+        state.prompt = "Needle".into();
+        state.command().unwrap();
+        assert_eq!(state.active_scene(), Some(needle));
+        assert_views(&mut state);
+        for id in [2, 1, 3, 1] {
+            assert!(state.focus_manual_pane(id));
+            assert_views(&mut state);
+        }
+        state.save_session().unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert_views(&mut reopened);
+        let later = reopened
+            .app
+            .create_scene(chapter, "Added after hoisting", 2)
+            .unwrap();
+        reopened.refresh().unwrap();
+        let scoped = outline_rows_for_pane(&reopened, reopened.pane_states.get(2).unwrap());
+        assert!(scoped.contains(&OutlineRow::Scene(later)));
+        assert!(reopened.focus_manual_pane(2));
+        reopened.switch(Workspace::Cards);
+        assert_eq!(scene_card_ids(&reopened), [opening, needle, later]);
+        let cards = scene_card_rows(&reopened, true);
+        assert!(
+            cards.iter().all(|(_, _, title)| !title.contains("Outside")),
+            "{cards:?}"
+        );
+        reopened
+            .dispatch_registered_command_id("outline.widen")
+            .unwrap();
+        assert_eq!(scene_card_ids(&reopened).len(), 4);
+        assert!(reopened.focus_manual_pane(3));
+        reopened.open_selected().unwrap();
+        assert_eq!(reopened.focused_scene_id(), Some(needle));
     }
 
     #[test]
@@ -82901,6 +83235,8 @@ mod tests {
             removed_scenes_return: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
+            outline_root: None,
+            scene_search_ids: None,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -83019,6 +83355,8 @@ mod tests {
             removed_scenes_return: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
+            outline_root: None,
+            scene_search_ids: None,
             layout_id: Some(second_pane),
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
@@ -83095,6 +83433,8 @@ mod tests {
             removed_scenes_return: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
+            outline_root: None,
+            scene_search_ids: None,
             layout_id: Some(reference_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
@@ -83192,6 +83532,8 @@ mod tests {
             removed_scenes_return: None,
             removed_content_units_list: false,
             removed_structural_nodes_list: false,
+            outline_root: None,
+            scene_search_ids: None,
             layout_id: Some(peer_id),
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
