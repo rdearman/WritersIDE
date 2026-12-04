@@ -76216,9 +76216,9 @@ mod tests {
         state.open_scene(scene).unwrap();
         state.editor.replace_active(vec!["In-memory edits".into()]);
         state.editor.dirty = true;
-        let mut concurrent = WriterApp::open_project(&project).unwrap();
-        let (_, current_hash) = concurrent.load_scene_text(scene).unwrap();
-        concurrent
+        let (_, current_hash) = state.app.load_scene_text(scene).unwrap();
+        state
+            .app
             .save_scene_text(scene, Some(&current_hash), "Newer disk copy")
             .unwrap();
 
@@ -76326,7 +76326,7 @@ mod tests {
     }
 
     #[test]
-    fn quit_conflict_can_save_memory_recovery_without_replacing_disk_then_discard() {
+    fn quit_conflict_recovery_copy_preserves_external_database_commit() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -76398,15 +76398,24 @@ mod tests {
         );
 
         assert!(
-            handle(
+            !handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
             )
             .unwrap()
         );
+        assert_eq!(state.mode, Some('q'));
+        assert!(state.message.contains("changed through another connection"));
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty
+        );
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
-            "Original saved version"
+            "Newer on-disk version"
         );
     }
 

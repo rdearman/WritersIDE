@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `0ea107b`.
+WIDE is **not Beta 1**. The previously pushed baseline is `ba506a1`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -293,10 +293,15 @@ The isolated full workspace regression of `59d47b3` passed: terminal units
 616 passed and 4 ignored; PTY 119 passed and 1 ignored. The protected corpus
 test was ignored. The log is `files/workspace-full-59d47b3.log` in this
 session's state directory. This does not verify subsequent commits; rerun
-the full suite on a newer exact committed revision. An isolated full workspace
-run of `6dcb0d1` is running in this session's `files/integration-6dcb0d1`;
-inspect `files/workspace-full-6dcb0d1.log` for its result. Human acceptance
-remains outstanding.
+the full suite on a newer exact committed revision. The isolated full run of
+`6dcb0d1` stopped in terminal units: 631 passed, 2 failed and 4 ignored;
+PTY tests were not reached. Both failures expected Discard to overwrite a
+SQLite commit from a second connection, contradicting the newer external
+database guard. The tests now distinguish an internal working revision
+(Discard restores the baseline) from an external database commit (Discard
+stops and preserves both the recovery copy and in-memory edits). All 16
+conflict-filtered terminal units pass. Rerun the complete suite on the next
+exact committed revision. Human acceptance remains outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
 8 project-save tests (including one PTY workflow), 4 close-project tests,

@@ -2,6 +2,12 @@
 
 ## Current checkpoint
 
+The full regression of `6dcb0d1` stopped after 631 terminal unit passes, two
+failures and four ignored; PTY tests did not run. Both tests assumed Discard
+could overwrite a second connection's SQLite commit, contrary to the new
+external-change guard. Their corrected internal/external conflict scenarios
+pass; a new exact-revision full regression is still required (#38/#76).
+
 Close, quit and open-project confirmation warn that Discard may replace files
 changed outside WIDE; the warning is rendered before long destination names.
 This does not yet prevent such loss (#38).
