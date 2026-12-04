@@ -71,6 +71,26 @@ stable/layout identity assumptions still require work. Alpha 87 remains
 unchanged, with all 28 retained file checksums matching; these corrections
 require a later separately packaged source, not mutation of that baseline.
 
+Independent identity regressions subsequently reproduced two further #79
+defects: geometry allocation could collide with a restored stable pane ID,
+and temporary-view replacement resolved the geometry ID as a stable ID.
+Source `e2d73965ec55c442d135ce9d96895685774eb920` introduces an independent monotonic registry
+allocator, persists its high-water mark, repairs duplicate saved view IDs
+without changing buffer identities, and preserves remapped identity during
+view reuse. Focused red/green tests and a remapped production split/close
+journey pass, including hidden dirty scratch recovery. All 548 terminal units,
+three author workflows, diagnostic integration and 112 active production PTYs
+pass; one protected corpus gate remains ignored. Strict workspace all-target
+Clippy and formatting pass.
+The Save/Discard journey failed intermittently. Permanent diagnostics then
+captured its scratch input arriving behind a still-dispatching palette command:
+the harness assumed 200 ms was enough for command completion. It now waits
+for the palette to close and the complete scratch input before Save, with the
+same save/discard/file-rejection assertions. The diagnostic isolated journey
+and complete final production integration run pass. Independent pane-local
+display modes and remaining primary/secondary presentation routes are still
+outstanding; neither this correction nor its tests close #79.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

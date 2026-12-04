@@ -241,6 +241,42 @@ Stable/layout identity allocation and pane-local display preferences are the
 next implementation work; the other eight ordered workstreams have not been
 claimed complete. No later package or Beta 1 acceptance is claimed here.
 
+### Stable pane allocation independent of geometry
+
+Verified source commit: `e2d73965ec55c442d135ce9d96895685774eb920`.
+Red/green regressions reproduced geometry-generated IDs colliding with
+restored stable pane IDs, and remapped temporary-pane reuse incorrectly
+resolving a layout ID as a registry ID. The registry now allocates identities
+monotonically and persists its high-water mark independently of geometry.
+Session migration repairs duplicate saved pane IDs, preserving distinct
+document associations, focused layout and dirty recovered text. Exhaustion
+is explicit rather than wrapping. Existing remapped view reuse preserves its
+stable and geometry identities; view-opening persistence failures are reported.
+
+Verification: all **548 terminal units**, three author workflows, diagnostic
+integration and **112 active production PTYs** pass; one protected corpus gate
+remains ignored. Strict workspace all-target Clippy and formatting pass.
+The remapped production journey repeatedly creates, edits and closes a fourth
+pane, checks unique non-reused identities and unchanged retained views, and
+verifies both hidden dirty scratch drafts in recovery after termination.
+The close/reopen unit also checks the allocation high-water mark survives.
+The old bootstrap test now resolves its Outline by geometry rather than
+assuming a stable ID equals its layout leaf; all prior geometry assertions
+remain.
+
+Two broader runs exposed an intermittent Save/Discard harness failure.
+Permanent diagnostics captured scratch input queued behind the previous
+palette command: its helper assumed a fixed 200 ms completion delay. The
+helper now waits for the palette to close and all scratch input to render
+before Save. The original save/discard/reopen/existing-file-rejection
+assertions and timeouts are retained; diagnostic and full final production
+runs pass. Diagnostic failure evidence includes the synthetic screen and
+metadata-only events. No private source material is introduced.
+
+Remaining pane-local display preferences and privileged presentation routes
+still require migration. Alpha 87 is unchanged; #79 and human release gates
+remain open. Other workstreams are not represented as complete.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
