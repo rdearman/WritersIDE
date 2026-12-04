@@ -184,8 +184,11 @@ restore. Card construction uses bulk placement/synopsis metadata rather than
 reading/counting manuscripts. Missing-manuscript storage/rendering tests, 103
 Cards/pane units, four production PTYs and strict workspace Clippy/formatting
 pass. The production journey verifies different selected chapters in two
-Cards panes and the retained manuscript buffer. Full workspace/performance
-verification and human acceptance remain pending. Global bulk selection,
+Cards panes and the retained manuscript buffer. Optimized `2e3d22e` retained-
+import runs verify exact bytes: navigation p95 9.8/10.0 ms and editing p95
+24.4/21.6 ms normally/debug; with an inactive Cards peer, 11.5/15.4 ms and
+28.2/23.3 ms respectively. These are local samples, not human SSH acceptance.
+Full workspace verification and human acceptance remain pending. Global bulk selection,
 removed-scene/filter projections and other inactive-view parity are not fixed
 by this increment. Neither frozen package is changed.
 

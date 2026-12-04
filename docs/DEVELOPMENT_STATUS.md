@@ -599,8 +599,28 @@ both complete Cards views across focus changes, returns to the retained
 manuscript buffer, and continues the existing last-pane recovery workflow.
 Exact original manuscript content and synopsis remain unchanged.
 
-A fresh full workspace gate and optimized retained-import measurements remain
-required for this increment. Bulk selection, removed-scene/filter projections,
+A fresh full workspace gate remains required for this increment. Optimized
+source `2e3d22e535b62265c7049f7993b6b3099ccb70a9` was measured sequentially
+on disposable copies of the retained 66-scene import (7,585-byte edited scene).
+The executable SHA-256 was
+`98478bb047bb5eb0f78aace0979ca85f36b889877ce48a4c70b538cefe77d7d8`.
+
+| Local PTY measurement | Normal median / p95 / max (ms) | Debug median / p95 / max (ms) |
+|---|---|---|
+| Outline, 25 samples | 8.4 / 9.8 / 11.5 | 9.0 / 10.0 / 10.2 |
+| Editing, 40 samples | 11.6 / 24.4 / 36.6 | 12.2 / 21.6 / 37.7 |
+| Outline beside inactive Cards, 25 samples | 9.6 / 11.5 / 11.8 | 9.9 / 15.4 / 15.5 |
+| Editing beside inactive Cards, 40 samples | 13.5 / 28.2 / 44.5 | 14.0 / 23.3 / 41.3 |
+
+All four runs verified the exact inserted bytes and otherwise unchanged
+manuscript, then reaped the production process. Peer runs also checked actual
+inactive Cards framing/collections and focused Outline framing. Durable Save
+after editing measured 206/211 ms normally/debug without a peer and 241/218 ms
+with Cards; subsequent unchanged Save 72/74 ms and 74/72 ms respectively.
+Exit measured 24/31 ms in both configurations. These are local samples, not
+SSH latency or sustained author acceptance; the retained source was not edited.
+
+Bulk selection, removed-scene/filter projections,
 other inactive workspaces and legacy reference controls remain outstanding;
 this is not completion of #79 or human acceptance. Frozen Alpha 87/88 packages
 are unchanged.
