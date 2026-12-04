@@ -35,8 +35,9 @@ with invalid coordinates; its corrected valid-text fixture now passes alone.
 The workspace library/binary suite passed on `7e0fe22`; the full regression for `6b71885` completed successfully but used mixed inputs;
 the exact-revision regression for `fe4da6b` finished with 91 PTY passes,
 28 failures and 1 ignored. Most failures appear tied to the harness's
-12-step Outline menu traversal limit after Analysis was added; investigate
-and rerun before packaging.
+12-step Outline menu traversal limit after Analysis was added. The harness
+now checks 16 positions and three previously failing PTY workflows pass;
+other failures and a clean full regression remain outstanding.
 The permanent Analysis menu now exposes the existing Writing Progress dashboard
 via `writing.stats`; other #102 reports and #68 metadata work remain incomplete.
 Its overall word count uses live scene and prose buffers plus unopened saved

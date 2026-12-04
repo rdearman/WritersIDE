@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `c214150`;
-this checkpoint resolves focused shared scenes by pane and buffer identity.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `669d05d`;
+this checkpoint fixes the PTY harness menu traversal limit.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -202,7 +202,11 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 21 session tests and the refocused cached-document
+This checkpoint passed three previously failing PTY workflows: empty chapter
+creation, the production menu authoring journey, and independent split-scene
+editing. The PTY menu helpers now check 16 roots instead of 12. Four distinct
+remaining failures are being rerun; the complete suite remains outstanding.
+The preceding checkpoint passed 21 session tests and the refocused cached-document
 regression, strict terminal Clippy, formatting and diff checks. An initial
 session failure exposed the legacy migration dependency; that path retained
 its compatibility check and the suite passed. The preceding checkpoint passed
@@ -268,8 +272,9 @@ revision. A clean full regression on isolated committed revision `fe4da6b` finis
 tests passed, 28 failed and 1 ignored. Most failures report the Outline menu
 unreachable even when the final screen shows it open; the harness checks only
 12 positions before its final Right key, while Analysis increased menu roots.
-Fix and verify that harness limit, then investigate remaining failures and
-rerun the full suite on an exact committed revision before packaging.
+The helpers now traverse 16 positions; three previously failing workflows
+passed on the current code. Investigate remaining failures and rerun the full
+suite on an exact committed revision before packaging.
 Newer production changes have not had a full regression or PTY acceptance.
 The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed

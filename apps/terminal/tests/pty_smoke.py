@@ -909,7 +909,7 @@ def main():
         start = len(output)
         os.write(master, b"\x1b[21~")  # F10 remains covered as a compatibility path.
         read_for(0.2)
-        for _ in range(12):
+        for _ in range(16):
             if wait_for_screen_fragments(("Outline · actions".encode("utf-8"),), start, timeout=0.2):
                 return start
             os.write(master, b"\x1b[C")
@@ -930,7 +930,7 @@ def main():
         if name == "Outline":
             return start
         marker = f"{name} · actions".encode("utf-8")
-        for _ in range(12):
+        for _ in range(16):
             if wait_for_screen_fragments((marker,), start, timeout=0.2):
                 return start
             os.write(master, b"\x1b[C")
@@ -946,7 +946,7 @@ def main():
         os.write(master, b"\x1f")  # Ctrl+/; keep the author workflow function-key free.
         read_for(0.2)
         marker = f"{name} · actions".encode("utf-8")
-        for _ in range(12):
+        for _ in range(16):
             if wait_for_screen_fragments((marker,), start, timeout=0.2):
                 return start
             os.write(master, b"\x1b[C")
@@ -963,7 +963,7 @@ def main():
         if not already_open:
             os.write(master, b"\x1f")  # Ctrl+/ standard menu route.
             read_for(0.2)
-        for _ in range(12):
+        for _ in range(16):
             rows = terminal_snapshot(output, 24, 80)
             if any("▸ Context Help" in row or "▸ Resume Tutorial" in row for row in rows):
                 return
