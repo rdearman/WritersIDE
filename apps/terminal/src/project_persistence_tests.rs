@@ -177,6 +177,94 @@ fn project_save_keeps_assembly_identity_and_discard_restores_all_loaded_project_
 }
 
 #[test]
+fn assembly_save_preserves_independently_dirty_scene_buffers() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original.")
+        .unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, scene, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let draft_id = format!("assembly-draft:{}", draft.id);
+    let scene_id = format!("scene:{scene}");
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    key(&mut state, KeyCode::Char('X'), KeyModifiers::NONE);
+    let scene_text = state.editor.get_buffer(&scene_id).unwrap().join("\n");
+    state.open_assembly_draft(draft.id).unwrap();
+    let text = state.editor.get_buffer(&draft_id).unwrap().join("\n");
+    state.editor.replace_active(
+        text.replace("Original.", "Assembly edit.")
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+
+    for error in [
+        state
+            .dispatch_registered_command_id("buffer.save")
+            .unwrap_err()
+            .to_string(),
+        state.save().unwrap_err().to_string(),
+    ] {
+        assert!(
+            error.contains("separately open manuscript buffers"),
+            "{error}"
+        );
+    }
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Original.");
+    assert_eq!(
+        state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+        "Original."
+    );
+    assert_eq!(
+        state.editor.get_buffer(&scene_id).unwrap().join("\n"),
+        scene_text
+    );
+    assert!(state.editor.get_buffer(&scene_id).unwrap().dirty);
+    assert!(state.editor.get_buffer(&draft_id).unwrap().dirty);
+
+    state.persist_manuscript_buffer(&scene_id).unwrap();
+    assert!(state.save_assembly_buffer(&draft_id).is_err());
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, scene_text);
+    assert_eq!(
+        state.app.load_assembly_draft(draft.id).unwrap().items[0].text,
+        "Assembly edit."
+    );
+    assert!(state.editor.get_buffer(&draft_id).unwrap().dirty);
+}
+
+#[test]
+fn legacy_assembly_save_refreshes_loaded_clean_scene_buffer() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let assembly = app.create_assembly("Assembly").unwrap();
+    app.add_assembly_scene(assembly, scene, 0).unwrap();
+    let draft = app.create_assembly_draft(assembly).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.open_assembly_draft(draft.id).unwrap();
+    state.editor.replace_active(
+        format!("{}X", format_assembly_draft(&draft))
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    );
+    state.editor.dirty = true;
+    state.save().unwrap();
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "X");
+    let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+    assert_eq!(buffer.join("\n"), "X");
+    assert!(!buffer.dirty);
+}
+
+#[test]
 fn scratch_save_browser_preserves_identity_undo_and_views_and_rejects_overwrite() {
     let directory = tempfile::tempdir().unwrap();
     let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

@@ -9,6 +9,9 @@
 # index/cross-reference/generated-content and publication settings actions.
 # Their ordering/mnemonics and missing command IDs are unresolved; no invented
 # IDs or bindings are included here. Existing approved mnemonics are retained.
+# #88-#93 require continuous editing, structural operations, collections,
+# templates, semantic editing and publication controls. Their command mapping
+# and any new mnemonic/shortcut assignments remain unapproved and incomplete.
 
 profile = "standard"
 

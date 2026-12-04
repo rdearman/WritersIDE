@@ -257,6 +257,35 @@ approved Outline menu and are not counted twice.
 | Register; `handle` | Mark reading selection start | Reference text | V | None | Context-only; selection and annotations must preserve source | Handler exists |
 | Register; `handle` | Mark line selection in read-only pane | Non-editable reference pane | V then navigation; Ctrl+C copies | None | Ctrl+C interception and pane-local focus | Handler exists; broad clipboard UAT remains open |
 
+## Scrivener comparison follow-up: additional operations (#88–#93)
+
+These are requirement-level gaps, not additional counted registry identities.
+Where a related ID exists it is named explicitly, but its existence does not
+establish equivalence. **None** is an unassigned review proposal, not a
+statement that a shortcut has been approved. Menu placement and any new
+mnemonics remain subject to author review; current and projected coverage
+remain unknown.
+
+| Command ID | Operation | Context | Current binding | Proposed binding | Conflict or terminal limitation | Implementation status |
+|---|---|---|---|---|---|---|
+| `assembly.edit` (different workflow); register continuous view | Open/edit chapter, section or collection continuously | Outline, collection, editor | No verified continuous-view binding | None | Shared-buffer identity, boundary-aware selections and contextual dispatch needed | Assembly draft is a separate scene snapshot, not #88; continuous view missing |
+| Register | Search, proofread, select and undo across document boundaries | Continuous editor | None verified | None | Preserve pane state and per-document identity/revisions; avoid partial or destructive edits | Requires composite editor and transaction/recovery design |
+| Register | Split document at caret or selected title; merge selected documents | Editor/Outline | None verified | None | Metadata/reference remapping, semantic formatting, undo and recovery | Full author workflow not established |
+| Register | Group/ungroup selected documents | Outline | None verified | None | Do not reorder or lose children, links or metadata | Full workflow not established |
+| `outline.move-up`, `outline.move-down` (related); register repeat | Repeat last structural move | Outline | Move: Shift+Up/Down; repeat: none verified | None for repeat | Respect selected type, scope and hierarchy | Individual move exists; repeat unverified |
+| Register | Generate synopsis from selection/opening; set title from selection | Editor/Outline | None verified | None | Preserve Unicode, target identity and explicit replacement consent | Full workflow not established |
+| `move_outline_horizontal` (partial handler); register branch actions | Expand/collapse branch, all or to level; reveal current document | Outline/editor | Left/Right for local collapse/expand; other actions none verified | Preserve existing approved local navigation; none for additions | Do not confuse navigation with Shift+Left/Right structural moves | Local collapse exists; full actions and keyboard access not established |
+| `search.saved-query`, `search.save-query` (partial); register collection actions | Create/manage manual and dynamic collections, reorder members and edit originals | Outline/Search | No verified default | None | Collection order must not alter manuscript order; deleted references and composite editing need safe handling | Saved scene queries exist; manual collections and full document scope not established |
+| `project.template-save`, `story-template-list`, `story-template-import` (related); register individual templates | Create/manage/apply manuscript and character-sheet templates | New document/Story Bible | No verified default | None | Do not overwrite prose silently; distinguish project templates and entity profile templates | Related template services exist; required workflow not established |
+| `link.create`, `link.delete`, `link.outgoing` (related) | Manage document-specific manuscript, research and external-reference associations | Editor/Research | No verified default | None | Removing associations must not delete sources | Typed story links exist; full association workflow not established |
+| Register | Complete document titles and character names | Editor/dialogues | None verified | None | Tab conflicts with indentation and dialogue focus; acceptance must be explicit | No complete workflow established |
+| `search.find-panel`, `search.replace-panel` (related); register formatting actions | Find/preview/replace semantic formatting; copy/paste formatting only | Editor | Ctrl+F/Ctrl+H for related text search, subject to terminal aliases | None for formatting actions | Ctrl+H may arrive as Backspace; preserve undo and scope | Text search exists; semantic property search and formatting clipboard not established |
+| Register | Typewriter scrolling and active-line position | Editor pane/display settings | None verified | None | Pane-local settings, wrapping and resize | Full workflow not established |
+| Register / Special Character dialogue | Insert non-breaking space or soft line break | Editor | No verified dedicated binding | None | Terminal key combinations may alias ordinary whitespace; distinguish paragraph semantics | Required explicit insertion workflows not established |
+| Register | Insert publication fields and profile-conditional content | Editor/Insert | None verified | None | Semantic identity and target diagnostics; no source mutation during compile | Limited compile-time Scrivener placeholder resolution exists |
+| Register | Manage named profile-specific compile replacement rules | Publish | None verified | None | Deterministic ordering and profile isolation; no source mutation | Full workflow not established |
+| Register | Print or generate printable current document/selection | Editor/Publish | None verified | None | External print availability and selection scope require explicit handling | Full workflow not established |
+
 ## WordStar compatibility
 
 Source: `handle_wordstar_editor_key`. The global application bindings take

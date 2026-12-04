@@ -30,6 +30,38 @@ specified below; their exact positions and replacement mnemonic assignments
 have not yet been approved. Do not silently drop an existing row or assign a
 conflicting mnemonic. #86 (v1.1) and #87 (v2.0) are deferred.
 
+The subsequent [#83 amendment](https://github.com/rdearman/WritersIDE/issues/83)
+also incorporates mandatory [#88](https://github.com/rdearman/WritersIDE/issues/88)
+through [#93](https://github.com/rdearman/WritersIDE/issues/93). The following
+are required integrations, not approved new row names, positions or mnemonics:
+
+- Outline/Scene Cards and manuscript views must open a continuous chapter,
+  section or selected collection, backed by the original shared document
+  buffers, not a replacement concatenated source. Its editing, selection,
+  search, proofing, undo, save and recovery must respect document boundaries.
+- Outline must support split, merge, group/ungroup, repeat move, synopsis/title
+  from prose, branch expansion and revealing the current document. Preserve
+  or explicitly remap identity and relationships and resolve metadata conflicts.
+- Integrate persistent manual and saved-search dynamic collections with
+  Outline/Search and original-document editing; their ordering must not change
+  manuscript order. Add individual document and character-sheet template
+  management, document-specific reference associations and entity completion
+  to appropriate existing dialogues.
+- Extend Find and Replace and Paste Special for semantic formatting; provide
+  pane-local typewriter settings, non-breaking space in Special Character,
+  and soft line breaks distinct from paragraphs.
+- Integrate publication fields, profile-conditional content and named
+  replacement rules with Insert and Publish. Provide current-document or
+  selection printing/printable output without full-book compilation.
+
+Existing mnemonic assignments remain unchanged pending author review of
+placement and any new assignments. [#94](https://github.com/rdearman/WritersIDE/issues/94),
+[#95](https://github.com/rdearman/WritersIDE/issues/95) and
+[#96](https://github.com/rdearman/WritersIDE/issues/96) are deferred to v1.1;
+[#97](https://github.com/rdearman/WritersIDE/issues/97) to a future graphical
+frontend. [#82](https://github.com/rdearman/WritersIDE/issues/82) plugins
+remain post-v1.0; do not build speculative infrastructure for them.
+
 ## Common behaviour
 
 Menus are flat, not cascading. Alt plus the indicated letter opens each menu;

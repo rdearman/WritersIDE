@@ -21014,6 +21014,7 @@ impl AppState {
         }
         if let Some(draft_id) = self.focused_assembly_draft_id() {
             let draft = self.app.load_assembly_draft(draft_id)?;
+            self.ensure_assembly_scenes_clean(&draft)?;
             let buffer_key = format!("assembly-draft:{draft_id}");
             let draft_text = self
                 .editor
@@ -21024,6 +21025,7 @@ impl AppState {
                 Ok(items) => match self.app.replace_assembly_draft_items(draft_id, &items) {
                     Ok(()) => match self.app.commit_assembly_draft(draft_id) {
                         Ok(()) => {
+                            self.refresh_assembly_scene_buffers(&items)?;
                             self.set_focused_assembly_draft_identity(None);
                             self.editor
                                 .get_buffer_mut(&buffer_key)
@@ -21317,6 +21319,7 @@ impl AppState {
                 id.trim_start_matches("assembly-draft:"),
             )?);
             let draft = self.app.load_assembly_draft(draft_id)?;
+            self.ensure_assembly_scenes_clean(&draft)?;
             let text = self
                 .editor
                 .get_buffer(id)
@@ -21325,23 +21328,48 @@ impl AppState {
             let items = parse_assembly_draft(&draft, &text)?;
             self.app.replace_assembly_draft_items(draft_id, &items)?;
             self.app.save_assembly_draft(draft_id)?;
-            for (scene, text) in &items {
-                let buffer_id = format!("scene:{scene}");
-                if self
-                    .editor
-                    .get_buffer(&buffer_id)
-                    .is_some_and(|buffer| buffer.join("\n") != *text)
-                {
-                    self.push_undo_for_buffer(&buffer_id);
-                    self.refresh_saved_scene_buffer(*scene)?;
-                }
-            }
+            self.refresh_assembly_scene_buffers(&items)?;
             self.editor
                 .get_buffer_mut(id)
                 .ok_or("assembly buffer is unavailable")?
                 .dirty = false;
             Ok(())
         })
+    }
+
+    fn ensure_assembly_scenes_clean(
+        &self,
+        draft: &story_core::AssemblyDraft,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if draft.items.iter().any(|item| {
+            self.editor
+                .get_buffer(&format!("scene:{}", item.scene_id))
+                .is_some_and(|buffer| buffer.dirty)
+        }) {
+            return Err(io::Error::other(
+                "Save or resolve the separately open manuscript buffers before saving this assembly; both sets of edits remain open",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    fn refresh_assembly_scene_buffers(
+        &mut self,
+        items: &[(SceneId, String)],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        for (scene, text) in items {
+            let buffer_id = format!("scene:{scene}");
+            if self
+                .editor
+                .get_buffer(&buffer_id)
+                .is_some_and(|buffer| buffer.join("\n") != *text)
+            {
+                self.push_undo_for_buffer(&buffer_id);
+                self.refresh_saved_scene_buffer(*scene)?;
+            }
+        }
+        Ok(())
     }
 
     fn discard_project_changes(&mut self) -> Result<(), Box<dyn std::error::Error>> {

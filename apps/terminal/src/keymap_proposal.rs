@@ -363,7 +363,11 @@ fn reference(config: &KeymapFile) -> String {
          above reflects the original #31 rows: #84/#85 additionally replace Picture with \
          Figure and add object, index, cross-reference and generated-content actions; \
          their placement, mnemonics and registry mappings remain to be reviewed. See \
-         the consolidated design. They are not represented in this TOML or its counts.\n\n\
+         the consolidated design. They are not represented in this TOML or its counts. \
+         The #88–#93 amendments add continuous editing, structural operations, \
+         collections, individual templates, semantic editing and publication controls. \
+         Their missing commands and any new bindings are likewise not represented or \
+         approved; related existing IDs are not proof of equivalent workflows.\n\n\
          ## Required implementation and conflict audit\n\n\
          **Do not install this proposal yet.** Native parsing and same-context validation \
          pass, but do not prove runtime menu traversal. Current global menu openers consume \

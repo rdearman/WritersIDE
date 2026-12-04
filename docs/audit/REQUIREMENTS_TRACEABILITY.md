@@ -278,3 +278,39 @@ document views' identities/cursor/selection and rejects a four-author-pane
 allocation; a production correction/undo/save/reopen PTY verifies Escape
 closes the review. Word-style controls, automatic source-following,
 shared-author-pane production interaction and human acceptance remain open.
+
+### Scrivener comparison follow-up (#88–#93)
+
+The [#83 amendment](https://github.com/rdearman/WritersIDE/issues/83) and
+the individual issues are authoritative v1.0 additions. This source-backed
+initial audit does not certify every existing route or human acceptance.
+The [menu target](../menu-design-v1.0.md) and
+[non-menu inventory](../non-menu-keybindings-v1.0.proposed.md) record
+unassigned operations; no proposed keymap is activated. Each row remains open.
+
+| Requirement / source | Status and production access | Existing evidence and automated tests | Human acceptance / remaining work |
+|---|---|---|---|
+| Continuous multi-document editing [#88](https://github.com/rdearman/WritersIDE/issues/88) | Partially implemented; existing `assembly.edit` opens a separate scene-only draft, not the required shared-buffer continuous view. Individual scenes and content units use document buffers in `apps/terminal/src/pane_registry.rs`. | `open_assembly_draft`, `format_assembly_draft`, `parse_assembly_draft` and `save_assembly_buffer` in `apps/terminal/src/main.rs`; `create_assembly_draft` and `commit_assembly_draft_impl` in `crates/story-storage/src/lib.rs` persist a marker-delimited snapshot with hashes and resumable journaled scene writes. Project-persistence tests cover the existing draft and independently dirty buffer guard. | No human acceptance. Implement chapter/section/collection projection over originals; preserve IDs, revisions, metadata, independent pane state, cross-boundary selection/search/proofing, transactional undo, explicit saves, conflict detection and restart recovery. Do not equate the separate assembly snapshot with #88. |
+| Structural operations [#89](https://github.com/rdearman/WritersIDE/issues/89) | Partially implemented; Outline commands and `move_outline_horizontal` exist, but generic split/merge/group/ungroup and the complete productivity set are not established. | `apps/terminal/src/main.rs` outline handlers and `outline_chapters_collapse_expand_and_restore_without_changing_scene_order` test; existing structural services in `story-app`/`story-storage`. | No human acceptance. Audit and implement each operation with reference remapping, metadata conflict handling, ordering, inclusion, undo/recovery and actual keyboard routes. |
+| Manual/dynamic collections [#90](https://github.com/rdearman/WritersIDE/issues/90) | Partially implemented; `search.save-query`/`search.saved-query` expose saved scene-query paths, but manual document collections and continuous editing are not established. | `save_scene_query` and query expression persistence in `story-storage`; `query` dispatch in terminal; `nested_saved_query_expressions_are_validated_persistent_and_dynamic` and `saved_query_is_a_dynamic_virtual_collection_and_opens_by_id`. | No human acceptance. Complete named manual and dynamic document collections, CRUD, membership ordering, deleted-target handling, original editing and outline/search integration without manuscript reorder. |
+| Individual templates and references [#91](https://github.com/rdearman/WritersIDE/issues/91) | Partially implemented; project templates, Story Bible profile templates and typed entity links exist; they do not prove document-template or document-reference workflows. | `project_template_from_current`, `save_story_bible_template`, `create_story_link`, `outgoing_links` and `backlinks` in `story-app`; terminal exposes related legacy commands. | No human acceptance. Implement safe individual document/character-sheet template management, associations to manuscript/research/external references, non-destructive removal and title/name completion; verify persistence and keyboard use. |
+| Semantic formatting and editor productivity [#92](https://github.com/rdearman/WritersIDE/issues/92) | Partially implemented; text find/replace and semantic-format editing are available; semantic-property search/replacement, format-only clipboard and pane-local typewriter settings are not established. | Terminal `execute_ex_substitution`, semantic format commands and `semantic_format_commands_edit_selected_prose_and_remain_undoable_in_rendered_view`; `story-document` projections preserve authored line breaks. | No human acceptance. Implement preview/scope/undo for semantic formatting, format clipboard, typewriter position and explicit non-breaking space/soft line-break workflows; verify Unicode and pane isolation. |
+| Publication fields and printing [#93](https://github.com/rdearman/WritersIDE/issues/93) | Partially implemented; compile resolves a small set of Scrivener placeholders, not the full semantic fields, conditional content and replacement-rule requirements. | `resolve_variables_in_source` in `crates/story-document/src/lib.rs` resolves project title, author and sequence and emits VAR001/VAR002 for unsupported or missing values; tests cover source preservation and diagnostics. | No human acceptance. Implement supported field types and import fidelity, profile-specific conditions/rules, deterministic resolution and current-document/selection printable output. Validate private source fidelity and actual rendered output without publishing source data. |
+
+Assembly draft safety increment: direct assembly-buffer save now rejects a
+separately dirty constituent scene before replacing the draft or refreshing
+loaded scenes; the legacy save path shares the guard and refreshes clean
+loaded scene buffers. On a subsequently saved conflicting scene, optimistic
+hash checks retain the draft instead of overwriting the scene. The
+`project_persistence_tests` exercise both save routes, preservation and the
+conflict; this is not a shared-buffer implementation or an atomic multi-file
+transaction. Existing project save can save individual buffers before an
+assembly conflict is reported.
+
+[#94](https://github.com/rdearman/WritersIDE/issues/94),
+[#95](https://github.com/rdearman/WritersIDE/issues/95) and
+[#96](https://github.com/rdearman/WritersIDE/issues/96) are deferred to v1.1;
+[#97](https://github.com/rdearman/WritersIDE/issues/97) to a future graphical
+frontend. [#82](https://github.com/rdearman/WritersIDE/issues/82) plugins
+remain post-v1.0. Preserve service/document boundaries without implementing
+those deferred features or introducing speculative dependencies.
