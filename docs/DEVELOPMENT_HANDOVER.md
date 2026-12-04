@@ -2,8 +2,8 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `6314dc2`;
-this checkpoint retains replacement recovery after failed writes.
+WIDE is **not Beta 1**. The previously verified pushed baseline is `c214150`;
+this checkpoint resolves focused shared scenes by pane and buffer identity.
 Use `git log -1` for the
 checkpoint's actual commit. The
 Standard proposal is **not activated or approved**.
@@ -16,6 +16,9 @@ Opening an already-loaded scene or prose document no longer clones its entire
 buffer and undo history or joins its text unnecessarily. Cached buffer identity,
 text and undo history remain authoritative; performance on large projects
 still requires production measurement.
+Focused shared-scene detection now uses the pane's scene and loaded buffer,
+not the legacy flag that opening another scene clears. Legacy session
+migration retains its old flag semantics until that path can be retired.
 
 Save Buffer As now requires a destination outside the active project, including
 through directory symlinks. Project Discard refuses while a loaded legacy
@@ -199,7 +202,11 @@ close them on automated evidence.
 
 ## Verification and worktree
 
-This checkpoint passed 6 scoped-replace and 28 replacement-filtered tests,
+This checkpoint passed 21 session tests and the refocused cached-document
+regression, strict terminal Clippy, formatting and diff checks. An initial
+session failure exposed the legacy migration dependency; that path retained
+its compatibility check and the suite passed. The preceding checkpoint passed
+6 scoped-replace and 28 replacement-filtered tests,
 including two injected post-rename failures, strict terminal Clippy,
 formatting and diff checks. The preceding checkpoint passed 5 cached-buffer, 5 shared-document and 13
 project-persistence tests, strict terminal Clippy, formatting and diff checks.
@@ -257,10 +264,12 @@ annotations, reference and registry inventory using an isolated target.
 The first menu run exposed loss of visible roots at 80 columns; the layout
 was corrected and the affected test passed. The earlier full workspace
 regression completed successfully but had mixed inputs and cannot certify a
-revision. A clean full regression on isolated committed revision `fe4da6b` is running and has reported
-at least 25 PTY failures across startup, outline, clipboard and pane
-workflows. Their causes are not yet established. Inspect the completed log,
-investigate and rerun failing tests at that exact revision before packaging.
+revision. A clean full regression on isolated committed revision `fe4da6b` finished with 91 PTY
+tests passed, 28 failed and 1 ignored. Most failures report the Outline menu
+unreachable even when the final screen shows it open; the harness checks only
+12 positions before its final Right key, while Analysis increased menu roots.
+Fix and verify that harness limit, then investigate remaining failures and
+rerun the full suite on an exact committed revision before packaging.
 Newer production changes have not had a full regression or PTY acceptance.
 The preceding integration checkpoint passed production PTY tests for pane prefix resizing/navigation,
 scratch view identity and writing challenges. The preceding checkpoint passed

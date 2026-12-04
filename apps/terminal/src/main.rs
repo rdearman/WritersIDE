@@ -11637,7 +11637,11 @@ impl AppState {
                 .ok_or("session restoration requires a registered root pane")?;
             if snapshot.pane_view_states.is_empty()
                 && self.pane_states.focused_id != root_id
-                && self.focused_pane_shares_open_scene()
+                && self.focused_registered_pane().is_some_and(|pane| {
+                    pane.shared_scene
+                        && pane.scene_id.is_some()
+                        && pane.scene_id == self.focused_scene_id()
+                })
             {
                 let focused_id = self.pane_states.focused_id;
                 let side_cursor = self
@@ -18237,7 +18241,9 @@ impl AppState {
     }
     fn focused_pane_shares_open_scene(&self) -> bool {
         self.focused_registered_pane().is_some_and(|pane| {
-            pane.shared_scene && pane.scene_id.is_some() && pane.scene_id == self.focused_scene_id()
+            pane.scene_id.is_some()
+                && pane.scene_id == self.focused_scene_id()
+                && self.editor.get_buffer(&pane.source_key).is_some()
         })
     }
     fn focused_pane_is_manuscript_editor(&self) -> bool {
@@ -71018,8 +71024,10 @@ mod tests {
         assert_eq!(state.pane_states.preferred_other_pane_id, None);
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.focused_scene_id(), Some(first));
+        assert!(state.focused_pane_shares_open_scene());
         assert!(state.focus_manual_pane(second_pane));
         assert_eq!(state.focused_scene_id(), Some(second));
+        assert!(state.focused_pane_shares_open_scene());
         assert_eq!(
             state.pane_buffer_identity(second_pane),
             Some(format!("scene:{second}").as_str())
