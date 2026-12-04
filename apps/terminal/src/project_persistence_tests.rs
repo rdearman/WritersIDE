@@ -537,6 +537,16 @@ fn unattached_buffer_blocks_project_save_before_other_documents_are_flushed() {
     unattached.replace_lines(vec!["Unattached work".into()]);
     unattached.dirty = true;
 
+    let error = state.save_all_before_transition("Compile").unwrap_err();
+    assert!(error.to_string().contains("Compile was not started"));
+    assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+    assert!(
+        state
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .unwrap()
+            .dirty
+    );
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
     assert!(state.project_persistence_failed);
     assert!(state.message.contains("unattached editor buffer"));
@@ -901,6 +911,10 @@ fn malformed_assembly_does_not_flush_other_dirty_documents_on_project_save() {
     state.editor.replace_active(vec!["Invalid assembly".into()]);
     state.editor.dirty = true;
 
+    let error = state.save_all_before_transition("Compile").unwrap_err();
+    assert!(error.to_string().contains("Compile was not started"));
+    assert_eq!(state.app.load_scene_text(second).unwrap().0, "");
+    assert!(state.editor.get_buffer(&scene_id).unwrap().dirty);
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
     assert!(state.project_persistence_failed);
     assert!(state.message.contains("expected stable scene marker"));

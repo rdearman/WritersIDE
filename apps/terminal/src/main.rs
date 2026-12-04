@@ -21515,6 +21515,22 @@ impl AppState {
         operation: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let prior_message = self.message.clone();
+        let unresolved_before_save = self
+            .editor
+            .dirty_buffer_ids()
+            .into_iter()
+            .filter(|id| {
+                !id.starts_with("scene:")
+                    && !id.starts_with("content-unit:")
+                    && !id.starts_with("scratch-buffer:")
+            })
+            .count();
+        if unresolved_before_save > 0 {
+            return Err(io::Error::other(format!(
+                "{operation} was not started; {unresolved_before_save} dirty editor buffer(s) remain unresolved"
+            ))
+            .into());
+        }
         self.save_all_dirty_buffers()?;
         let unresolved = self
             .editor

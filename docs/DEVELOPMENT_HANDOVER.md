@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `399ec70`.
+WIDE is **not Beta 1**. The previously pushed baseline is `aa9462c`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -223,7 +223,9 @@ Latest existing UAT bundle: `test-builds/alpha-uat-89-d627096`, source
 have been exercised by an author. Retain all prior bundles. Alpha 89 diagnostic
 review found no recorded persistence failures, but did not establish
 manuscript integrity or acceptance. No newer package has been produced for
-this checkpoint.
+this checkpoint. A new package from verified `59d47b3` is being built; it
+will not include subsequent persistence changes. Inspect the package log in
+this session's `files/package-59d47b3.log` before claiming it exists.
 
 ## Active work and next actions
 
@@ -279,12 +281,12 @@ close them on automated evidence.
 The corrected scene-cards PTY journey, the independent split-Outline journey,
 and live counts/paste/save/restart PTY journey passed individually. The
 pane-local outline helper now allows more time for each navigation redraw.
-The full regression has not yet been rerun on this committed harness and the
-subsequent session changes to completion. An isolated full regression of
-`59d47b3` is running; inspect
-`files/workspace-full-59d47b3.log` in this session's state directory for the
-result. Do not treat it as verification of later uncommitted work.
-No new UAT package or human acceptance is claimed.
+The isolated full workspace regression of `59d47b3` passed: terminal units
+616 passed and 4 ignored; PTY 119 passed and 1 ignored. The protected corpus
+test was ignored. The log is `files/workspace-full-59d47b3.log` in this
+session's state directory. This does not verify subsequent commits; rerun
+the full suite on a newer exact committed revision. Human acceptance remains
+outstanding.
 
 This checkpoint passed 15 project-persistence tests, 6 storage baseline tests,
 8 project-save tests (including one PTY workflow), 4 close-project tests,
@@ -354,6 +356,12 @@ The database-file identity increment passed 143 storage library tests before
 the final missing-file diagnostic, then 12 targeted baseline tests; 28
 project-persistence tests and 10 story-app Git tests also passed. Strict
 affected-crate all-target Clippy, formatting and diff checks passed.
+
+The transition-preflight increment rejects dirty assembly or unattached
+buffers before flushing scenes for operations such as Compile. It retains the
+existing save-or-resolve policy. The 28 project-persistence tests and 16
+compile-filtered tests passed, as did strict terminal all-target Clippy,
+formatting and diff checks.
 
 This checkpoint passed 26 session and 4 project-open tests, strict terminal
 all-target Clippy, formatting and diff checks. The regression verifies a broken

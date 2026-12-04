@@ -2,6 +2,13 @@
 
 ## Current checkpoint
 
+The exact `59d47b3` workspace regression passed: 616 terminal unit tests and
+119 PTY tests, with 4 and 1 ignored respectively. A UAT package for that
+revision is being built; newer persistence changes are not in it and still
+need a full regression and human acceptance (#76).
+Compile and similar transitions now preflight dirty assembly and unattached
+buffers before flushing scenes (#38/#88).
+
 SQLite commits by another connection while a project is open now invalidate
 the saved indicator and block Save, Discard and Git restore. Unix also detects
 replacement of the open database file by device/inode. Pre-open changes,
