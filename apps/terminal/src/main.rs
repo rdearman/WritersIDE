@@ -5051,16 +5051,16 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "window.move-reference-earlier",
-            "Move Reference Earlier",
-            "Move the selected reference pane earlier in the split order",
+            "Move Pane Earlier",
+            "Move the focused pane earlier in the split order",
             "View",
             "reference-move-earlier",
             false,
         ),
         legacy_command(
             "window.move-reference-later",
-            "Move Reference Later",
-            "Move the selected reference pane later in the split order",
+            "Move Pane Later",
+            "Move the focused pane later in the split order",
             "View",
             "reference-move-later",
             false,
@@ -18168,56 +18168,27 @@ impl AppState {
         };
         self.focus_manual_pane(ids[next]);
     }
-    fn move_focused_peer_order(&mut self, later: bool) -> bool {
-        let focused_id = self.pane_states.focused_id;
-        let Some(root_id) = self.pane_states.panes.first().map(|pane| pane.pane_id) else {
-            return false;
-        };
-        let peer_ids = self
-            .pane_states
-            .panes
+    fn move_focused_pane_order(&mut self, later: bool) -> Result<bool, Box<dyn std::error::Error>> {
+        self.ensure_manual_pane_layout()?;
+        let focused_id = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.layout_id)
+            .ok_or("the focused pane has no registered geometry")?;
+        let layout = self
+            .pane_layout
+            .as_mut()
+            .ok_or("the workspace has no pane layout")?;
+        let pane_ids = layout.panes();
+        let index = pane_ids
             .iter()
-            .filter(|pane| pane.pane_id != root_id)
-            .map(|pane| pane.pane_id)
-            .collect::<Vec<_>>();
-        let Some(current_peer_index) = peer_ids.iter().position(|pane_id| *pane_id == focused_id)
-        else {
-            return false;
-        };
-        if (later && current_peer_index + 1 >= peer_ids.len())
-            || (!later && current_peer_index == 0)
-        {
-            return false;
+            .position(|id| *id == focused_id)
+            .ok_or("the focused pane is not in the visible layout")?;
+        if (later && index + 1 >= pane_ids.len()) || (!later && index == 0) {
+            return Ok(false);
         }
-        let target = if later {
-            current_peer_index.saturating_add(1)
-        } else {
-            current_peer_index.saturating_sub(1)
-        };
-        let Some(target_id) = peer_ids.get(target).copied() else {
-            return false;
-        };
-        let Some(current_position) = self
-            .pane_states
-            .panes
-            .iter()
-            .position(|pane| pane.pane_id == focused_id)
-        else {
-            return false;
-        };
-        let Some(target_position) = self
-            .pane_states
-            .panes
-            .iter()
-            .position(|pane| pane.pane_id == target_id)
-        else {
-            return false;
-        };
-        self.pane_states
-            .panes
-            .swap(current_position, target_position);
-        self.pane_states.preferred_other_pane_id = Some(target_id);
-        true
+        let target = if later { index + 1 } else { index - 1 };
+        layout.swap_positions(focused_id, pane_ids[target])?;
+        Ok(true)
     }
     fn follow_active_scene_card(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scene = self
@@ -22441,7 +22412,6 @@ impl AppState {
         if menu_index == VIEW_MENU_INDEX {
             let editor = self.workspace == Workspace::Editor;
             let has_references = self.pane_states.panes.len() > 1;
-            let multiple_references = self.pane_states.panes.len() > 2;
             let multiple_windows = self
                 .pane_layout
                 .as_ref()
@@ -22472,9 +22442,7 @@ impl AppState {
                 | "window.close-buffer"
                 | "window.close-buffer-and-pane"
                 | "window.only" => true,
-                "window.move-reference-earlier" | "window.move-reference-later" => {
-                    editor && multiple_references
-                }
+                "window.move-reference-earlier" | "window.move-reference-later" => multiple_windows,
                 "window.return-to-writing" => editor && !self.pane_states.focused_is_root(),
                 // The visible maximize action becomes the matching restore
                 // action while maximized. Keep the stable restore command in
@@ -31073,17 +31041,17 @@ impl AppState {
             self.cycle_reference(false);
             self.message = "Previous reference buffer".into();
         } else if cmd == "reference-move-earlier" {
-            self.message = if self.move_focused_peer_order(false) {
-                "Reference pane moved earlier in the split order".into()
+            self.message = if self.move_focused_pane_order(false)? {
+                "Pane moved earlier in the split order".into()
             } else {
-                "Reference pane is already first".into()
+                "Pane is already first".into()
             };
             self.save_session()?;
         } else if cmd == "reference-move-later" {
-            self.message = if self.move_focused_peer_order(true) {
-                "Reference pane moved later in the split order".into()
+            self.message = if self.move_focused_pane_order(true)? {
+                "Pane moved later in the split order".into()
             } else {
-                "Reference pane is already last".into()
+                "Pane is already last".into()
             };
             self.save_session()?;
         } else if cmd == "window-swap" {
@@ -64893,6 +64861,110 @@ mod tests {
     }
 
     #[test]
+    fn pane_reordering_moves_geometry_without_privileging_the_first_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let app = WriterApp::create_project(&project, "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered(CommandAction::NewScratchBuffer)
+            .unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 180,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        state.focus_window_number(2).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        for number in [1, 2, 3] {
+            state.focus_window_number(number).unwrap();
+            state.paste_text(&format!("Draft {number}"));
+            assert_eq!(
+                state.focused_registered_buffer().unwrap().join("\n"),
+                format!("Draft {number}")
+            );
+        }
+        state.focus_window_number(1).unwrap();
+        let before = state.pane_layout.clone().unwrap();
+        let original_order = before.panes();
+        let identities = state
+            .pane_states
+            .panes
+            .iter()
+            .map(|pane| {
+                (
+                    pane.pane_id,
+                    pane.layout_id,
+                    pane.source_key.clone(),
+                    pane.cursor,
+                )
+            })
+            .collect::<Vec<_>>();
+        let focused = state.pane_states.focused_id;
+        state
+            .execute_legacy_palette_command("reference-move-later")
+            .unwrap();
+        let layout = state.pane_layout.as_ref().unwrap();
+        assert_eq!(
+            layout.panes(),
+            [original_order[1], original_order[0], original_order[2]]
+        );
+        assert_eq!(layout.focused(), before.focused());
+        for id in &original_order {
+            assert_eq!(layout.number(*id), before.number(*id));
+        }
+        assert_eq!(state.pane_states.focused_id, focused);
+        assert_eq!(
+            state
+                .pane_states
+                .panes
+                .iter()
+                .map(|pane| (
+                    pane.pane_id,
+                    pane.layout_id,
+                    pane.source_key.clone(),
+                    pane.cursor
+                ))
+                .collect::<Vec<_>>(),
+            identities
+        );
+        state
+            .execute_legacy_palette_command("reference-move-earlier")
+            .unwrap();
+        assert_eq!(state.pane_layout.as_ref().unwrap(), &before);
+        state.focus_window_number(3).unwrap();
+        state
+            .execute_legacy_palette_command("reference-move-earlier")
+            .unwrap();
+        let reordered = state.pane_layout.clone().unwrap();
+        assert_eq!(
+            reordered.panes(),
+            [original_order[0], original_order[2], original_order[1]]
+        );
+        let mut restored = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        restored.restore_session().unwrap();
+        assert_eq!(restored.pane_layout.as_ref().unwrap(), &reordered);
+        for number in [1, 2, 3] {
+            restored.focus_window_number(number).unwrap();
+            assert_eq!(
+                restored.focused_registered_buffer().unwrap().join("\n"),
+                format!("Draft {number}")
+            );
+            assert_eq!(restored.cursor, (0, 7));
+            assert!(restored.focused_registered_buffer().unwrap().dirty);
+        }
+    }
+
+    #[test]
     fn shared_document_display_modes_are_independent_and_survive_session_restore() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -81377,6 +81449,17 @@ mod tests {
 
         activate(&mut state, "window.close");
         assert_eq!(state.pane_states.additional().len(), 1);
+        state.switch(Workspace::Cards);
+        open_view_menu(&mut state);
+        for id in [
+            "window.move-reference-earlier",
+            "window.move-reference-later",
+        ] {
+            assert!(
+                has_action(&state, id),
+                "pane ordering is not editor-specific"
+            );
+        }
     }
 
     #[test]

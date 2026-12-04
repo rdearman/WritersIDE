@@ -116,6 +116,13 @@ Both Alpha 87 and Alpha 88 inventories remain unchanged after disposable-copy
 performance runs. Alpha 87 remains the author's next UAT baseline. Neither
 package constitutes complete equal-pane migration or Beta 1 acceptance.
 
+Subsequent source fixes geometric pane reordering: the first pane is no
+longer excluded and Move Pane Earlier/Later changes the recursive geometry,
+not registry order. Unit and actual-menu production evidence preserve stable
+numbers/focus, buffer state and restored geometry. The legacy Swap Editor
+and Reference Sides action still only controls the compatibility layout and
+requires migration; no claim is made that all pane commands are equivalent.
+
 ## Priority blockers and acceptance dependencies
 
 | Priority | Issue | Outstanding requirement / known gap | Current evidence and next acceptance step |

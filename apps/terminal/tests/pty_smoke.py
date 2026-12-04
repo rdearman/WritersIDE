@@ -979,12 +979,43 @@ def main():
                     if before["revision"] != after["revision"] or before["buffer_id"] != after["buffer_id"]:
                         raise AssertionError(f"changing display mode rewrote the shared manuscript; before={before}; after={after}")
 
+                    focus(1)
+                    for label, first_is_left in (
+                        ("Move Pane Later", False),
+                        ("Move Pane Earlier", True),
+                        ("Move Pane Later", False),
+                    ):
+                        before = state()
+                        open_global_menu_category("View")
+                        select_visible_menu_item(label)
+                        os.write(master, b"\r")
+                        deadline = time.monotonic() + 3
+                        while time.monotonic() < deadline:
+                            read_for(0.1)
+                            rows = terminal_snapshot(output, screen_rows, screen_columns)
+                            row1, heading1 = find_pane_heading(1, rows)
+                            row2, heading2 = find_pane_heading(2, rows)
+                            if row1 == row2 and heading1 and heading2:
+                                if (heading1.index("Pane 1 ·") < heading2.index("Pane 2 ·")) == first_is_left:
+                                    break
+                        else:
+                            raise AssertionError(f"{label} did not move the actual pane geometry")
+                        focus(1)
+                        after = state()
+                        if any(before[key] != after[key] for key in ("focus", "buffer_id", "revision", "cursor")):
+                            raise AssertionError(f"{label} changed pane identity or document state; before={before}; after={after}")
+
                 def verify_display_modes():
                     if not wait_for_pane_fragments(1, ("CACHED-DOC-ONE",), timeout=3) or not wait_for_pane_fragments(2, ("**CACHED-DOC-ONE**",), timeout=3):
                         raise AssertionError("shared source and formatted panes were not simultaneously visible")
                     first, second = current_pane_text(1), current_pane_text(2)
                     if "**CACHED-DOC-ONE**" in first or "¶" in first or second.count("¶") != 2:
                         raise AssertionError(f"source/formatting-mark mode leaked across panes; first={first!r}; second={second!r}")
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    row1, heading1 = find_pane_heading(1, rows)
+                    row2, heading2 = find_pane_heading(2, rows)
+                    if row1 != row2 or heading1.index("Pane 1 ·") < heading2.index("Pane 2 ·"):
+                        raise AssertionError("the explicitly reordered geometry was not retained")
 
                 identities = set()
                 for number in (1, 2, 1, 2):

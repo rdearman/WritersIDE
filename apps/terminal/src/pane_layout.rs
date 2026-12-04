@@ -157,6 +157,27 @@ impl PaneLayout {
         self.focused = panes[next];
     }
 
+    /// Move two panes between geometry slots without changing their numbers
+    /// or the focused pane identity.
+    pub fn swap_positions(&mut self, first_id: u64, second_id: u64) -> Result<(), LayoutError> {
+        if !contains(&self.root, first_id) || !contains(&self.root, second_id) {
+            return Err(LayoutError::UnknownPane);
+        }
+        fn swap(node: &mut PaneNode, first_id: u64, second_id: u64) {
+            match node {
+                PaneNode::Leaf(id) if *id == first_id => *id = second_id,
+                PaneNode::Leaf(id) if *id == second_id => *id = first_id,
+                PaneNode::Leaf(_) => {}
+                PaneNode::Split { first, second, .. } => {
+                    swap(first, first_id, second_id);
+                    swap(second, first_id, second_id);
+                }
+            }
+        }
+        swap(&mut self.root, first_id, second_id);
+        Ok(())
+    }
+
     /// Split the focused leaf, retaining its identity as the first child.
     /// Focus remains on the original pane; callers must explicitly focus the
     /// new pane if that is the requested operation. Existing sibling geometry
@@ -612,6 +633,35 @@ mod tests {
         width: 160,
         height: 50,
     };
+
+    #[test]
+    fn swapping_positions_preserves_numbers_focus_and_rejects_missing_panes_atomically() {
+        let mut layout = PaneLayout::default();
+        let first = layout.focused();
+        let second = layout
+            .split(Orientation::Vertical, 4_000, WIDE, 20, 8)
+            .unwrap();
+        layout.focus(second).unwrap();
+        let before = layout.clone();
+        let regions = layout.rectangles(WIDE, 20, 8);
+        layout.swap_positions(first, second).unwrap();
+        assert_eq!(layout.panes(), [second, first]);
+        assert_eq!(layout.focused(), second);
+        assert_eq!(layout.number(first), before.number(first));
+        assert_eq!(layout.number(second), before.number(second));
+        assert_eq!(
+            layout.rectangles(WIDE, 20, 8),
+            [(second, regions[0].1), (first, regions[1].1)]
+        );
+        let swapped = layout.clone();
+        assert_eq!(
+            layout.swap_positions(first, 99),
+            Err(LayoutError::UnknownPane)
+        );
+        assert_eq!(layout, swapped);
+        layout.swap_positions(first, second).unwrap();
+        assert_eq!(layout, before);
+    }
 
     #[test]
     fn recursive_split_changes_only_focused_region() {

@@ -375,6 +375,32 @@ Sustained authoring, Save/Discard/recovery, target-terminal interaction,
 import/publication fidelity and wider human release acceptance remain open.
 #44, #76, #77 and #79 are not closed; this is not Beta 1.
 
+### Post-Alpha 88: equal-pane geometric reordering
+
+Independent red/green regression reproduced another privileged path: Move
+Reference Earlier/Later excluded the registry's first pane and only swapped
+registry positions, not the recursive layout. These commands now move the
+focused pane between adjacent geometry slots through one validated layout
+operation. The labels are **Move Pane Earlier/Later** because the same actions
+apply to any pane, including the first and non-editor panes; stable command IDs
+and legacy command prefixes are retained. Split names and accepted navigation
+bindings are unchanged.
+
+The layout keeps pane numbers, focus, split ratios and allocation state;
+registry order, pane/buffer associations, cursors and dirty draft contents do
+not change. Missing geometry IDs fail before mutation. Boundary movements
+report that the pane is already first/last. Reordered layouts and dirty drafts
+survive process restoration.
+
+Sixty pane-related units and five menu units pass, including the new geometry,
+first/peer ordering and recovery cases. The production shared-display journey
+now uses the actual View menu to move Pane 1 both directions, checks rendered
+spatial order and unchanged focus/buffer/revision/cursor, and verifies the
+reordered geometry and exact shared manuscript after reopen. Strict workspace
+all-target Clippy and formatting pass. These changes are subsequent source,
+not part of either frozen package. Remaining equal-pane and human gates stay
+open; the legacy Swap Editor and Reference Sides action still needs migration.
+
 ## Alpha 82 keyboard navigation investigation
 
 An isolated package at `test-builds/alpha-uat-83-92843e9` was built from
