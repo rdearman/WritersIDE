@@ -3,7 +3,8 @@
 ## Current checkpoint
 
 Close, quit and open-project confirmation warn that Discard may replace files
-changed outside WIDE; this does not yet prevent such loss (#38).
+changed outside WIDE; the warning is rendered before long destination names.
+This does not yet prevent such loss (#38).
 
 Starting the tutorial from the disposable startup project now preserves its
 working state and explicit baseline in recoverable staging, so tutorial exit

@@ -14210,11 +14210,9 @@ impl AppState {
                 .and_then(|name| name.to_str())
                 .unwrap_or("the selected project");
             self.message = if self.temporary_project {
-                format!("Open {target}? Discard removes the temporary project.")
+                format!("Discard removes this temporary project. Open {target}?")
             } else {
-                format!(
-                    "Open {target}? Discard restores the last Save and may replace files changed outside WIDE."
-                )
+                format!("Discard may erase outside changes. Open {target}?")
             };
             return Ok(());
         }
@@ -26720,8 +26718,7 @@ impl AppState {
                 "This temporary project has no permanent location. Save Project opens the destination browser."
                     .into()
             } else {
-                "Discard restores the last Save and may replace files changed outside WIDE. Esc keeps the current project."
-                    .into()
+                "Discard may erase outside changes; it restores the last Save.".into()
             };
         } else {
             self.quit_requested = true;
@@ -26770,8 +26767,7 @@ impl AppState {
             "This temporary project will be removed when closed unless you save a permanent copy."
                 .into()
         } else {
-            "Discard restores the last Save and may replace files changed outside WIDE. Esc keeps the current project."
-                .into()
+            "Discard may erase outside changes; it restores the last Save.".into()
         };
     }
 

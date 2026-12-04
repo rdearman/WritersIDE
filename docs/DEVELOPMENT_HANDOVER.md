@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously pushed baseline is `076b2f3`.
+WIDE is **not Beta 1**. The previously pushed baseline is `0ea107b`.
 An isolated full regression of `10a8125` finished with 118 PTY passes,
 one failure and one ignored test. The failing run ended with Morning selected
 below Chapter Seven while the harness only moved down. The corrected test
@@ -66,7 +66,8 @@ selected configuration and manifest metadata; external asset edits can leave
 `[SAVED]` displayed until a transition (#38/#42/#70). This check does not
 identify which asset changed or prevent explicitly discarding an external
 asset edit; external writers can still race it. Close, quit and selected
-project replacement warn that Discard may replace externally changed files.
+project replacement warn that Discard may erase externally changed files;
+the warning precedes the destination name so it remains visible at 48 columns.
 The manifest metadata check detects missing files and ordinary size/mtime
 changes; it is not a content-integrity check against same-size modifications
 with a preserved timestamp.
@@ -313,7 +314,8 @@ The tutorial recovery increment passed 18 tutorial-filtered unit tests, the
 production first-run tutorial PTY, strict terminal all-target Clippy,
 formatting and diff checks.
 The discard warning increment passed 30 terminal project-persistence tests,
-strict terminal all-target Clippy, formatting and diff checks.
+strict terminal all-target Clippy, formatting and diff checks. The follow-up
+48-column rendered confirmation regression also passed with strict Clippy.
 
 The malformed-assembly increment passed 16 project-persistence tests,
 strict terminal all-target Clippy, formatting and diff checks.
