@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The previously verified pushed baseline is `fbd79da`;
+WIDE is **not Beta 1**. The previously verified pushed baseline is `e3afa03`;
 an isolated full regression of `10a8125` is running.
 Newly saved sessions carry their project identity; foreign sessions and
 unreadable session files return explicit errors before restoration. For a
@@ -224,7 +224,8 @@ close them on automated evidence.
 
 This checkpoint passed 24 session-filtered tests, strict terminal all-target
 Clippy, formatting and diff checks. The foreign-session test verifies the
-recovery file remains intact and its scratch buffer is not loaded.
+recovery file remains intact and its scratch buffer is not loaded. Six Save As
+tests and the first-Save promotion test also passed after this checkpoint.
 The preceding pane checkpoint passed 6 temporary-pane tests, the relative compile-path test,
 workspace all-target Clippy with warnings denied, formatting and diff checks.
 The preceding storage checkpoint passed all 6 project-save tests, including modified and
