@@ -12276,7 +12276,7 @@ impl AppState {
                     return Ok(());
                 }
                 match self.request_open_project(path.clone()) {
-                    Ok(()) => {}
+                    Ok(()) => self.recent_project_picker = None,
                     Err(error) => self.message = format!("Project was not opened: {error}"),
                 }
             }
@@ -26303,21 +26303,29 @@ impl AppState {
         next.message = "Project closed · choose New Project, Open Project, Recent Projects, Import, or a tutorial".into();
         *self = next;
         if let Some(path) = discarded_stage.as_deref() {
-            if let Err(error) = fs::remove_dir_all(path) {
-                self.message = format!(
-                    "Project closed, but temporary data could not be removed and remains recoverable at {}: {error}",
-                    path.display()
-                );
-            } else if let Some(recent_path) = self.recent_projects_path.as_deref()
-                && let Err(error) = forget_recent_project(recent_path, path)
-            {
-                self.message = format!(
-                    "Temporary project was discarded, but its Recent Projects entry could not be removed: {error}"
-                );
-            }
+            self.cleanup_closed_temporary_project(path);
         }
         Ok(())
     }
+
+    fn cleanup_closed_temporary_project(&mut self, path: &Path) {
+        if path == self.app.project_root() || !is_staged_project(path) {
+            self.message
+                .push_str(" · Temporary data cleanup stopped because its project identity changed");
+        } else if let Err(error) = fs::remove_dir_all(path) {
+            self.message.push_str(&format!(
+                " · Temporary data could not be removed and remains recoverable at {}: {error}",
+                path.display()
+            ));
+        } else if let Some(recent_path) = self.recent_projects_path.as_deref()
+            && let Err(error) = forget_recent_project(recent_path, path)
+        {
+            self.message.push_str(&format!(
+                " · Temporary project was discarded, but its Recent Projects entry could not be removed: {error}"
+            ));
+        }
+    }
+
     fn prompt_for_registered_command(
         &mut self,
         command: CommandSpec,
@@ -49619,17 +49627,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     if let Some(purpose) = s.pending_project_browser.take() {
                         s.start_file_browser(purpose)?;
                     } else if let Some(target) = s.pending_project_open.take() {
-                        if let Err(error) = s.close_project_to_start_screen() {
-                            s.message = format!(
-                                "Current project was not closed; selected project remains unopened: {error}"
-                            );
-                        } else if let Err(error) = s.switch_to_project(
+                        let discarded_stage = is_staged_project(s.app.project_root())
+                            .then(|| s.app.project_root().to_owned());
+                        if let Err(error) = s.switch_to_project(
                             target.clone(),
-                            format!("Discarded temporary changes · opened {}", target.display()),
+                            format!("Discarded unsaved changes · opened {}", target.display()),
                         ) {
                             s.message = format!(
-                                "The current project was closed, but the selected project failed to open: {error}"
+                                "Unsaved changes were discarded; the current project remains open because the selected project failed to open: {error}"
                             );
+                        } else if let Some(path) = discarded_stage.as_deref() {
+                            s.cleanup_closed_temporary_project(path);
                         }
                     } else if let Err(error) = s.close_project_to_start_screen() {
                         s.message = format!("Project remains open: {error}");
@@ -53316,6 +53324,124 @@ mod tests {
             load_recent_projects(&store_path).unwrap()[0],
             older_path.canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escape() {
+        for temporary in [false, true] {
+            for response in [KeyCode::Esc, KeyCode::Char('s'), KeyCode::Char('d')] {
+                let root = tempfile::tempdir().unwrap();
+                let current_path = root.path().join("Current");
+                let target_path = root.path().join("Target");
+                let mut current = WriterApp::create_project(&current_path, "Current").unwrap();
+                let chapter = current.create_chapter(None, "Chapter", 0).unwrap();
+                let scene = current.create_scene(chapter, "Draft", 0).unwrap();
+                let (_, hash) = current.load_scene_text(scene).unwrap();
+                current
+                    .save_scene_text(scene, Some(&hash), "Original")
+                    .unwrap();
+                drop(WriterApp::create_project(&target_path, "Target").unwrap());
+                let history = root.path().join("recent-projects.json");
+                remember_recent_project(&history, &target_path).unwrap();
+                let mut state = AppState::new(current, default_bindings());
+                state.recent_projects_path = Some(history);
+                state.temporary_project = temporary;
+                state.open_scene(scene).unwrap();
+                state.save_project().unwrap();
+                state.insert('X');
+                state.open_recent_project_picker();
+                handle(
+                    &mut state,
+                    KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                )
+                .unwrap();
+                assert!(state.recent_project_picker.is_none());
+                assert_eq!(state.mode, Some('X'));
+                assert_eq!(
+                    state.pending_project_open.as_deref(),
+                    Some(target_path.as_path())
+                );
+                handle(&mut state, KeyEvent::new(response, KeyModifiers::NONE)).unwrap();
+                assert!(state.recent_project_picker.is_none());
+                if response == KeyCode::Esc {
+                    assert_eq!(state.app.get_project().unwrap().title, "Current");
+                    assert_eq!(state.mode, None);
+                    assert!(state.pending_project_open.is_none());
+                    assert_eq!(state.focused_registered_buffer_text().unwrap(), "XOriginal");
+                } else if temporary && response == KeyCode::Char('s') {
+                    assert_eq!(state.app.get_project().unwrap().title, "Current");
+                    assert_eq!(
+                        state.file_browser.as_ref().unwrap().purpose,
+                        FileBrowserPurpose::SaveProjectAs
+                    );
+                    assert_eq!(
+                        state.pending_project_open.as_deref(),
+                        Some(target_path.as_path())
+                    );
+                } else {
+                    assert_eq!(state.app.get_project().unwrap().title, "Target");
+                    assert_eq!(state.mode, None);
+                    let reopened = WriterApp::open_project(&current_path).unwrap();
+                    assert_eq!(
+                        reopened.load_scene_text(scene).unwrap().0,
+                        if response == KeyCode::Char('s') {
+                            "XOriginal"
+                        } else {
+                            "Original"
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failed_pending_project_open_keeps_the_current_project_after_save_or_discard() {
+        for (temporary, response) in [(false, 's'), (false, 'd'), (true, 'd')] {
+            let root = tempfile::tempdir().unwrap();
+            let current_path = root.path().join("Current");
+            let target_path = root.path().join("Target");
+            let mut current = WriterApp::create_project(&current_path, "Current").unwrap();
+            let chapter = current.create_chapter(None, "Chapter", 0).unwrap();
+            let scene = current.create_scene(chapter, "Draft", 0).unwrap();
+            let (_, hash) = current.load_scene_text(scene).unwrap();
+            current
+                .save_scene_text(scene, Some(&hash), "Original")
+                .unwrap();
+            drop(WriterApp::create_project(&target_path, "Target").unwrap());
+            let mut state = AppState::new(current, default_bindings());
+            state.open_scene(scene).unwrap();
+            state.save_project().unwrap();
+            if temporary {
+                write_staged_project_marker(&current_path).unwrap();
+                state.temporary_project = true;
+            }
+            state.insert('X');
+            state.request_open_project(target_path.clone()).unwrap();
+            fs::rename(&target_path, root.path().join("Unavailable")).unwrap();
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(response), KeyModifiers::NONE),
+            )
+            .unwrap();
+            assert_eq!(state.app.get_project().unwrap().title, "Current");
+            assert_eq!(state.app.project_root(), current_path.as_path());
+            assert_eq!(state.temporary_project, temporary);
+            assert_eq!(is_staged_project(&current_path), temporary);
+            assert_eq!(
+                state.app.load_scene_text(scene).unwrap().0,
+                if response == 's' {
+                    "XOriginal"
+                } else {
+                    "Original"
+                }
+            );
+            assert!(
+                state.message.contains("failed to open"),
+                "{}",
+                state.message
+            );
+        }
     }
 
     #[test]

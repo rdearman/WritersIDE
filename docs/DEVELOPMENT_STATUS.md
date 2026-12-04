@@ -848,6 +848,15 @@ bounded human pass, not complete import fidelity or performance acceptance.
 The authoring corrections continue within the existing implementation;
 no architectural restart, scope reduction or issue closure follows.
 
+The subsequent 12:10/13:00 Recent Projects comments distinguish a recoverable
+picker/confirmation overlap from a hard lock; entering a recent target must
+retire the picker before Save/Discard/Cancel receives input. The 13:09
+spell-check report adds bounded human passes for shared manuscript editing,
+detection and initial highlighting, but fails discoverable Word-style review,
+exit and truthful source status. These refinements are in the blocker register.
+Project transition/save-identity corrections continue first; full spell-review
+integration remains approved scope, not a new independent implementation.
+
 ### Alpha 89 stale-count correction
 
 An independent failing regression reproduced stale scene/chapter counts after
@@ -908,6 +917,77 @@ shared-host PTY samples, not sustained SSH or human acceptance. No frozen
 UAT package was changed; human UAT remains outstanding.
 Separate effective-publication counts/profile-policy completeness remains
 existing scope; correcting displayed written counts does not certify it.
+
+### Alpha 89 Recent Projects confirmation correction
+
+Independent failing regressions reproduce the picker retaining input above
+Save/Discard/Cancel, and a second transition defect: if the selected destination
+becomes unavailable after confirmation starts, Discard closes the current
+project into a startup scratch workspace before discovering the failure.
+This second finding demonstrates lost current-project context, not proven
+permanent data loss.
+
+Successful recent-project activation now retires the picker even when opening
+is deferred for confirmation. Missing/invalid destinations retain the picker
+and actionable error. Discard restores the explicitly saved baseline as chosen,
+then prepares the destination before replacing the current application state.
+A failed destination therefore leaves the restored current project open,
+including staged projects. Temporary-project cleanup runs only after a
+successful transition, sharing the existing close cleanup and retaining its
+error reporting and Recent Projects removal.
+
+Focused units cover immediate Escape/Save/Discard for temporary and permanent
+projects, temporary Save As hand-off, and destinations becoming unavailable
+before Save/Discard completes. The production menu journey cancels with the
+first Escape, reselects the retained target, then exercises permanent Save,
+permanent Discard and temporary Save As/cancel/Discard. Exact source and target
+bytes and retirement of the discarded temporary copy are asserted.
+Human target-terminal/mouse acceptance remains outstanding; no new keyboard
+convention, package replacement or issue closure follows. Truthful global
+project/save identity and untouched startup switching remain separate active
+corrections.
+
+The serial verification gate passes all **566 terminal units**, three
+author-workflow integrations and the diagnostic/privacy integration. Five
+production PTYs pass (Recent confirmation, existing Recent workflow,
+temporary Open, live counts/restart and pane-scope/search restart); the new
+three-scenario Recent journey also passes with diagnostics enabled.
+Warnings-denied workspace all-target Clippy and formatting pass. This is
+focused milestone evidence, not a full-workspace/all-PTY rerun or human UAT.
+
+### Alpha 89 author diagnostic review
+
+The author's [#79 review](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7412888524)
+reports three normally completed sessions, 24,083 total events, zero dropped
+events and no recorded persistence failures. The main 2h09m session includes
+46 autosaves, five explicit saves, 46 manuscript saves, two discards, 710
+checkpoints and 461 completed database commits. These are author-reviewed
+operational observations, not a fresh independent private-log audit or proof
+of manuscript integrity.
+
+Human performance acceptance stands. Reported render/dispatch/persistence
+p95 values are 29.2/69.9/20.4 ms; the Alpha 86 comparison is indicative because
+its timing instrumentation differed. Six 589–3926 ms event-loop outliers,
+including an 870 ms checkpoint, remain lower-priority investigation evidence,
+not grounds for another general optimisation cycle.
+
+Three paste-command dispatches without a decoded Ctrl+V event corroborate
+menu functionality, not a specific interception/decoding cause. Insert,
+Ctrl+Insert and Ctrl+Shift+Insert were received; contextual routing and the
+separately unreceived chapter shortcut still need verification. Six rejected
+outline operations corroborate type restrictions, not a complete diagnosis
+of generic movement/conversion. Functional keyboard, outline, publication and
+spell-review blockers remain ahead of diagnostic polishing.
+
+Source inspection clarifies that `diagnostics::refresh` obtains
+`peak_rss_bytes` from Linux `/proc/self/status` **VmHWM**, intended as a
+process-lifetime high-water mark, not a project-local peak. Its project-change
+branch does not reset that resource field. The reported decrease remains
+unexplained pending process/sample correlation; no speculative peak reset or
+memory-growth claim follows. Targeted diagnostic work remains registered:
+safe raw/non-printable input correlation without manuscript content, actual
+action outcome versus handler completion, transition/dialogue stages, count
+cache revisions and final compressed shutdown filename.
 
 ## Alpha 82 keyboard navigation investigation
 

@@ -1051,6 +1051,86 @@ fn first_run_startup_chooser_can_be_persistently_disabled_and_auto_resume_last_p
 
 #[cfg(target_os = "linux")]
 #[test]
+fn recent_projects_confirmation_routes_the_first_response_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in [
+        "recent-confirmation-save",
+        "recent-confirmation-discard",
+        "recent-confirmation-save-as",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Current");
+        let target_path = root.path().join("Target");
+        let mut current = WriterApp::create_project(&project, "Current").unwrap();
+        let chapter = current.create_chapter(None, "Current chapter", 0).unwrap();
+        let scene = current.create_scene(chapter, "Current scene", 0).unwrap();
+        let (_, hash) = current.load_scene_text(scene).unwrap();
+        current
+            .save_scene_text(scene, Some(&hash), "Original")
+            .unwrap();
+        current.save_project_state().unwrap();
+        drop(current);
+        if mode == "recent-confirmation-save-as" {
+            std::fs::write(
+                project.join(".writers-ide/staging.json"),
+                r#"{"version":1,"created_at":0}"#,
+            )
+            .unwrap();
+        }
+        let mut target = WriterApp::create_project(&target_path, "Target").unwrap();
+        let chapter = target.create_chapter(None, "Target chapter", 0).unwrap();
+        let target_scene = target.create_scene(chapter, "Target scene", 0).unwrap();
+        let (_, hash) = target.load_scene_text(target_scene).unwrap();
+        target
+            .save_scene_text(target_scene, Some(&hash), "Untouched target")
+            .unwrap();
+        target.save_project_state().unwrap();
+        drop(target);
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join("home"))
+            .arg(mode)
+            .env("WIDE_PTY_RECENT_PROJECT", &target_path)
+            .output()
+            .expect("exercise Recent Projects confirmation in the production event loop");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        if mode == "recent-confirmation-save-as" {
+            assert!(
+                !project.exists(),
+                "discarded temporary project was not retired"
+            );
+        } else {
+            let current = WriterApp::open_project(&project).unwrap();
+            assert_eq!(
+                current.load_scene_text(scene).unwrap().0,
+                if mode == "recent-confirmation-save" {
+                    "XOriginal"
+                } else {
+                    "Original"
+                }
+            );
+        }
+        let target = WriterApp::open_project(&target_path).unwrap();
+        assert_eq!(
+            target.load_scene_text(target_scene).unwrap().0,
+            "Untouched target"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn temporary_project_open_confirmation_activates_the_selected_manuscript_outline() {
     let _guard = lock_pty_test();
     use std::process::Command;

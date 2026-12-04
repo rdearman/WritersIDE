@@ -285,8 +285,21 @@ These findings concern frozen Alpha 89, not an acceptance of `96ce4f6`.
 | P1 authoring blocker, Partially implemented | [#77 scene type conversion](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410584315) | Change Outline Type is disabled for scenes and absent from the shown Outline menu. Inspect availability and backend together; implement valid scene/chapter/section transitions preserving identity, prose, metadata, inclusion, relationships and order with constraints and undo. Do not merely enable an unsupported backend or fabricate a prose child. Verify menu, save/reopen and undo. |
 | P1, Implemented internally but inaccessible through the author interface for the approved composite form | [#79 editable Selected Outline Item](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410465307) | Edit Metadata dialogue is a workaround, not the approved editable master/detail form. Provide typed controls, tree/form Tab/Shift+Tab, mouse focus, read-only calculated counts, validation/persistence across selection, while retaining the pane prefix. Existing metadata services must be reused. |
 | P1, partial keyboard acceptance | [#77 insertion UAT](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410104137), [proposed alternatives](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410226802) | Insert scene, Ctrl+Shift+Insert section and all three menu actions human-pass. Shift+Insert chapter fails with no captured event; actual interception is unproven. Outline-only Insert/Alt+Insert/Alt+Shift+Insert is a proposal pending actual event/conflict verification, not an adopted global Ctrl-to-Alt replacement. |
+| P0, Defective or regressed | [#79 Recent Projects modal overlap](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7411081655), [author clarification](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7412231178) | Selecting a recent project leaves its picker active above Save/Discard/Cancel. Extra Esc dismisses the picker and permits confirmation: recoverable sequencing defect, not a hard lock. Close the picker on selection before confirmation, retain target/current project appropriately, and exercise Save/Discard/Cancel, Esc, mouse/keyboard and temporary/saved projects. |
+| P1 authoring blocker, Partially implemented | [#79 spell-check interaction/status](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7412460403), #33/#15 | Detection and initial highlighting human-pass; cryptic scope/document/suggestion footer and undiscoverable exit fail the approved Word-style workflow. Provide explicit current-document default scope, selected error/suggestions, editable replacement, labelled Ignore Once/All, Change/Change All, Add to Dictionary and Close. Advance after actions, retain checker focus while the source follows, and let contextual Esc close the activity/restore origin without disturbing author panes. Correct false "No manuscript open" status. Exact exit/action failure causes remain unverified. |
+| Bounded human pass only | [#79 shared editing](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7412460403) | Shared manuscript editing in two panes human-pass in Alpha 89. Preserve this alongside spell detection/highlighting passes; it does not accept the failed checker workflow or complete equal-pane/undo/caret acceptance. |
 | P1, Partially implemented requirement group | [#81 approved editor refinement](https://github.com/rdearman/WritersIDE/issues/81) | KEY-10, ED-06–12 and PUB-04 in the normative interaction specification retain conventional contextual formatting, insertion state, ruler/width/indents/tabs/status, native table editing, semantic styles/assets and profile-based external publication preview. Reuse shared canonical buffers/Compile IR. Core editing reliability first; proposed default width and illustrative point sizes are not mandates. Detailed traceability below remains partial, not acceptance. |
 | Bounded human pass only | [#53 import observation](https://github.com/rdearman/WritersIDE/issues/53#issuecomment-7411032634) | Author observed successful Scrivener import/open and qualitative responsiveness. Record that pass without extending it to full fidelity, publication correctness, quantitative performance or all source projects. Preserve private sources and full import/publication gates. |
+
+The Recent Projects overlap is corrected in subsequent development, not frozen
+Alpha 89: activation retires the picker before confirmation, whose first
+Escape/Save/Discard now receives input. Independent regressions also found and
+corrected premature current-project closure when a destination becomes
+unavailable during confirmation. Explicit Discard still restores the baseline
+as requested, but failed opening leaves that project active; staged cleanup
+occurs only after successful replacement. Unit and production-menu journeys
+cover permanent Save/Discard, immediate Cancel and temporary Save As/cancel/
+Discard with exact-byte checks. Human/mouse acceptance remains outstanding.
 
 Implementation order within continuing work: reproduce/correct stale content
 counts and truthful project/save identity first; follow with lifecycle and
@@ -295,6 +308,19 @@ working menu routes. Continue #81 core editing and the existing nine workstreams
 incrementally; optional presentation enhancements do not displace reliability.
 Human target-terminal questions remain recorded rather than blocking independent
 work. #44/#76/#77/#79 remain open; #75 remains explicitly vNext.
+
+The [author's subsequent diagnostic review](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7412888524)
+retains human performance acceptance: zero recorded persistence failures/
+dropped events is bounded operational evidence, not manuscript-integrity
+acceptance. Prioritise functional input routing, generic hierarchy,
+publication and spell review; do not reopen broad performance remediation.
+Missing decoded Ctrl+V and sparse raw relay records do not establish where
+input is lost. Remaining diagnostic accuracy work covers safe input/action
+correlation, handler-versus-functional outcomes, count-cache revisions and the
+compressed shutdown filename. Source uses Linux VmHWM for process peak RSS,
+not a per-project reset; the reported decreasing samples remain unexplained.
+Six rare latency spikes, including an 870 ms checkpoint, are lower-priority
+investigation items.
 
 The stale-count correction is implemented and independently automated-tested,
 with human acceptance outstanding. A failing regression established the live-count defect; source

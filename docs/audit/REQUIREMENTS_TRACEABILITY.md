@@ -186,9 +186,30 @@ measurements, including normal/debug and inactive Cards peers, with exact-byte
 assertions. Editing p95 is 21.9–26.7 ms and navigation p95 10.3–15.8 ms in these
 local shared-host samples; sustained SSH/human acceptance remains open.
 
+Later Alpha 89 comments add SHELL-06 (Recent Projects picker/confirmation
+sequencing, **Defective or regressed**) and reaffirm ED-13 (#33 spell-review
+interaction, **Partially implemented**). The former is recoverable with an
+extra Esc, not a proven hard lock. The latter has human passes for detection/
+initial highlighting but failed discoverable controls/exit and false source
+status. Shared two-pane manuscript editing is separately human-pass; preserve
+it without inferring acceptance of the checker or complete pane architecture.
+Relevant implementation remains the terminal recent-picker/modal dispatcher
+and pane-local spelling activity; regression and human acceptance are open.
+
 Classification remains **Partially implemented** for OUT-02/OUT-07 as a whole:
 the reported stale written-count path is automated-verified, but separate
 effective-publication/profile counts and human UAT
 remain outstanding. Contextual help must be updated alongside each shipped
 #81 editor workflow; unimplemented ruler/table/preview controls must not be
 presented as available.
+
+SHELL-06 subsequent correction: `handle_recent_project_picker_key` retires the
+picker on successful activation, including deferred confirmation.
+The mode-X Discard path uses `switch_to_project`'s prepare-before-replace
+behavior rather than closing into scratch first. Temporary cleanup is shared
+with Close and occurs after successful replacement. Two failing-before-fix
+units cover picker ownership and unavailable destinations; the production
+File > Recent Projects journey checks immediate Cancel, Save, Discard,
+temporary Save As cancellation and exact persisted source/target bytes.
+This narrow path is independently automated-verified; human/mouse acceptance
+and SHELL-05 global identity/clean-startup behavior remain outstanding.

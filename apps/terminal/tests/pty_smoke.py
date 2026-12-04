@@ -277,6 +277,11 @@ def main():
         ["outline-scope-panes-restored"],
     )
     live_counts = modes in (["live-counts"], ["live-counts-restored"])
+    recent_confirmation = modes in (
+        ["recent-confirmation-save"],
+        ["recent-confirmation-discard"],
+        ["recent-confirmation-save-as"],
+    )
     outline_view = modes == ["outline-view"]
     switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
@@ -364,6 +369,7 @@ def main():
         or removed_outline_panes
         or outline_scope_panes
         or live_counts
+        or recent_confirmation
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -382,7 +388,7 @@ def main():
                 '{"version":1,"welcome_seen":true,"show_startup_chooser":true,'
                 '"tutorial_dismissed":false,"tutorial_completed":false,"active_tutorial":null}'
             )
-    if recent_projects or startup_chooser or startup_auto_resume:
+    if recent_projects or startup_chooser or startup_auto_resume or recent_confirmation:
         recent_path = os.environ.get("WIDE_PTY_RECENT_PROJECT")
         if not recent_path:
             raise AssertionError("recent-projects PTY requires a target project path")
@@ -3768,6 +3774,85 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the revision workflow did not exit cleanly")
             print("PTY revision workflow passed: named snapshot, saved edit, readable diff and selective restore.")
+            return
+
+        if recent_confirmation:
+            wait_for_authoring_pane(1, ("Current scene",))
+            set_size(master, 40, 160)
+            screen_rows, screen_columns = 40, 160
+            read_for(0.3)
+            os.write(master, b"\x1b[1;5HX")
+            if not wait_for_focused_pane(1, ("XOriginal",), timeout=3.0):
+                raise AssertionError("current manuscript edit did not become visible")
+
+            def activate_recent_target():
+                open_global_menu_category("File")
+                select_visible_menu_item("Recent Projects")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Enter open",), timeout=3.0):
+                    raise AssertionError("Recent Projects picker did not open")
+                target = os.environ["WIDE_PTY_RECENT_PROJECT"]
+                for _ in range(5):
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if any("▸" in row and target in row for row in rows):
+                        break
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                else:
+                    raise AssertionError("the recent destination was not selectable")
+                os.write(master, b"\r")
+                confirmation = (
+                    b"Save Project and Open Selected"
+                    if modes == ["recent-confirmation-save-as"]
+                    else b"Save and Open Selected"
+                )
+                if not wait_for_screen_fragments(
+                    (confirmation,), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "selected recent project did not request confirmation: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not wait_for_screen_absence(b"Enter open", timeout=2.0):
+                    raise AssertionError("Recent Projects remained above its confirmation")
+
+            activate_recent_target()
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Open Project cancelled",), timeout=3.0):
+                raise AssertionError("the first Escape did not cancel the project change")
+            if not wait_for_focused_pane(1, ("XOriginal",), timeout=3.0):
+                raise AssertionError("cancelling the project change lost the current manuscript")
+            activate_recent_target()
+            os.write(
+                master,
+                b"d" if modes == ["recent-confirmation-discard"] else b"s",
+            )
+            if modes == ["recent-confirmation-save-as"]:
+                if not wait_for_screen_fragments((b"Save Project As",), timeout=3.0):
+                    raise AssertionError("temporary Save did not open Save Project As")
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments(
+                    (b"Save Project and Open Selected",), timeout=3.0
+                ):
+                    raise AssertionError("cancelling Save As lost the pending destination")
+                os.write(master, b"d")
+            if not wait_for_screen_fragments(
+                (b"Target chapter", b"Target scene"), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the first confirmation response did not activate the selected manuscript: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after recent-project confirmation")
+            print("PTY Recent Projects confirmation passed: immediate Cancel, Save/Discard and temporary Save As.")
             return
 
         if recent_projects:

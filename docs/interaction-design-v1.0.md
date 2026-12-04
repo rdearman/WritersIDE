@@ -178,6 +178,15 @@ verify source remainder, destination, repeated paste, independent undo and
 save/reopen. Failure must not lose the cut content. Retain menu paste and
 usable configurable keyboard alternatives when a host intercepts Ctrl+V.
 
+ED-13 (existing #33 workflow reaffirmed by Alpha 89, #79): spell review provides
+explicit scope (current document by default), selected error and suggestions,
+editable replacement and labelled Ignore Once/All, Change/Change All, Add to
+Dictionary and Close. Advance after actions and retain checker focus while
+the originating manuscript follows/highlights the finding. Contextual Esc
+closes the activity and restores originating focus/layout without disturbing
+other author panes. Source status must identify the actual manuscript even
+when the checker has focus; preserve shared-buffer editing and detection.
+
 SHELL-04 import acceptance clarification (#53, Alpha 65): Import Scrivener as New Project must work from temporary and saved WIDE projects with safe handling of unsaved work. Automatic mapping preserves ordinary nested hierarchy through valid generic structural containers without requiring manual mapping. If a source structure is genuinely ambiguous, show a dedicated actionable report with full binder paths, the mapping rule, proposed resolution and Cancel/Retry; do not leave the author with only a truncated file-browser footer. Preserve source immutability. This remains an import acceptance item and does not change the current pane-migration priority.
 
 ## 8. Publication (PUB)
@@ -214,6 +223,13 @@ modified/recovered unsaved projects require appropriate confirmation naming
 the current project, temporary/permanent/recovered state and applicable
 location, separately from the destination. Preserve the current project if
 destination opening fails. Never bypass genuine dirty/recovery/conflict checks.
+
+SHELL-06 (Alpha 89 Recent Projects, #79): activating a recent target retires the
+picker before any Save/Discard/Cancel confirmation. Exactly the active
+confirmation receives keyboard/mouse input, without an extra Escape. Retain
+the chosen target while confirming and preserve the current project on
+cancellation or failed opening. An unavailable target remains actionable in
+the picker rather than silently dropping the selection.
 
 ## 10. Mandatory cross-feature acceptance (ACC)
 
