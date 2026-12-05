@@ -18555,6 +18555,12 @@ impl AppState {
             }
         }
         self.sync_focused_window(target_layout_id);
+        // `workspace` remains a temporary dispatch/render façade while the
+        // per-pane routing migration proceeds. Keep it aligned with the pane
+        // whose input now owns focus; otherwise the pane frame can show an
+        // Outline (or review view) while global rendering and key dispatch
+        // continue to use the previous pane's workspace.
+        self.workspace = target_workspace;
         if target_workspace == Workspace::Editor
             && is_editable_buffer_key(&target_source)
             && let Some(buffer) = self.editor.get_buffer(&target_source)
@@ -71821,6 +71827,45 @@ mod tests {
 
         assert_eq!(state.focused_pane_id(), first_pane);
         assert_eq!(state.focused_scene_id(), Some(first));
+    }
+
+    #[test]
+    fn focusing_a_registered_outline_restores_its_workspace_for_global_dispatch() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let outline_id = state.pane_layout.as_ref().unwrap().panes()[1];
+        let pane_id = state.pane_states.for_layout(outline_id).unwrap().pane_id;
+        {
+            let outline = state.pane_states.get_mut(pane_id).unwrap();
+            outline.workspace = Workspace::Outline;
+            outline.source_key = format!("author-manuscript-outline:{pane_id}");
+            outline.title = "Manuscript Outline".into();
+        }
+        assert_eq!(state.workspace, Workspace::Editor);
+
+        assert!(state.focus_manual_pane(outline_id));
+
+        assert_eq!(state.pane_states.focused_id, pane_id);
+        assert_eq!(state.workspace, Workspace::Outline);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Outline"), "rendered view: {rendered:?}");
     }
 
     #[test]
