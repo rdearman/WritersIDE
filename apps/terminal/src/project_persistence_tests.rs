@@ -5,6 +5,100 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
 }
 
 #[test]
+fn temporary_project_quit_keeping_work_does_not_mark_it_for_discard() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = directory.path().join("project");
+    let mut app = WriterApp::create_project(&project, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    write_staged_project_marker(&project).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.temporary_project = true;
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Temporary work").unwrap();
+    state.request_quit();
+    assert!(key(&mut state, KeyCode::Char('k'), KeyModifiers::NONE));
+    prepare_to_quit(&mut state, false).unwrap();
+    assert!(!project.join(".writers-ide/discard-on-exit").exists());
+    drop(state);
+    let mut reopened = AppState::new(
+        WriterApp::open_project(&project).unwrap(),
+        default_bindings(),
+    );
+    reopened.restore_session().unwrap();
+    let choice = reopened
+        .loaded_buffer_choices()
+        .into_iter()
+        .find(|choice| choice.title == "Recovered manuscript: Scene")
+        .unwrap();
+    reopened.switch_to_buffer(&choice).unwrap();
+    assert_eq!(
+        reopened.focused_registered_buffer_text().unwrap(),
+        "Temporary work"
+    );
+}
+
+#[test]
+fn quit_keeping_work_rejects_unattached_dirty_buffers() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    let buffer = state.editor.get_buffer_mut("manuscript-editor").unwrap();
+    buffer.replace_lines(vec!["Unattached work".into()]);
+    buffer.dirty = true;
+    state.request_quit();
+    assert!(!key(&mut state, KeyCode::Char('k'), KeyModifiers::NONE));
+    assert_eq!(state.mode, Some('q'));
+    assert!(state.message.contains("unattached editor buffer"));
+    assert!(state.editor.get_buffer("manuscript-editor").unwrap().dirty);
+}
+
+#[test]
+fn quit_keeping_work_preserves_external_file_and_dirty_buffer_recovery() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved work").unwrap();
+    let path = root.join("manuscript").join(format!("{scene}.md"));
+    fs::write(&path, "External version").unwrap();
+    state.request_quit();
+    assert!(state.prompt.contains("Keep Work (k)"));
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(48, 24)).unwrap();
+    terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+    let screen = terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>();
+    for choice in ["Save(s)", "Keep(k)", "Discard(d)", "Cancel(Esc)"] {
+        assert!(screen.contains(choice), "{choice} missing from {screen}");
+    }
+    assert!(key(&mut state, KeyCode::Char('k'), KeyModifiers::NONE));
+    prepare_to_quit(&mut state, false).unwrap();
+    drop(state);
+
+    let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    reopened.restore_session().unwrap();
+    let choice = reopened
+        .loaded_buffer_choices()
+        .into_iter()
+        .find(|choice| choice.title == "Recovered manuscript: Scene")
+        .unwrap();
+    reopened.switch_to_buffer(&choice).unwrap();
+    assert_eq!(
+        reopened.focused_registered_buffer_text().unwrap(),
+        "Unsaved work"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "External version");
+}
+
+#[test]
 fn session_recovery_copy_survives_scene_removal() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

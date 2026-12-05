@@ -167,6 +167,7 @@ def main():
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
+    manuscript_crash_recovery = modes in (["manuscript-crash"], ["manuscript-crash-reopen"])
     scratch_view_identity = modes == ["scratch-view-identity"]
     cached_pane_focus = modes in (
         ["cached-pane-focus-create"], ["cached-pane-focus-restore"],
@@ -365,6 +366,7 @@ def main():
         or startup_project_open
         or latency_probe
         or project_save_recovery
+        or manuscript_crash_recovery
         or scratch_view_identity
         or cached_pane_focus
         or removed_outline_panes
@@ -1375,6 +1377,53 @@ def main():
                 if finished:
                     return os.waitstatus_to_exitcode(status)
             raise AssertionError("scratch view regression did not exit normally")
+
+        if manuscript_crash_recovery:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            read_for(0.2)
+            if modes == ["manuscript-crash"]:
+                for command in ("view.editor", "scene.open"):
+                    start = len(output)
+                    os.write(master, b"\x10")
+                    if not wait_for_screen_fragments((b"Command Palette",), start, timeout=5.0):
+                        raise AssertionError("command palette did not open")
+                    os.write(master, command.encode() + b"\r")
+                    read_for(0.3)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Original passage.",), timeout=5.0):
+                    raise AssertionError("scene did not open before the recovery drill")
+                pathlib.Path(os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]).write_text(
+                    "External passage.", encoding="utf-8"
+                )
+                os.write(master, b"\x1b[1;5HUNSAVED-RECOVERY ")
+                if not wait_for_screen_fragments((b"Autosave failed",), timeout=10.0):
+                    raise AssertionError("external manuscript conflict did not fail autosave")
+                session = pathlib.Path(project) / ".writers-ide" / "session.json"
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    read_for(0.1)
+                    if session.exists() and b"UNSAVED-RECOVERY" in session.read_bytes():
+                        break
+                else:
+                    raise AssertionError("dirty manuscript did not reach a session checkpoint")
+                os.kill(child_pid, signal.SIGKILL)
+                os.waitpid(child_pid, 0)
+                return
+
+            if not wait_for_screen_fragments((b"Recovered copies:",), timeout=5.0):
+                raise AssertionError("reopening did not show recovery guidance")
+            open_global_menu_category("Buffer")
+            select_visible_menu_item("Switch Buffer…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Buffers >",), timeout=3.0):
+                raise AssertionError("Buffer > Switch Buffer did not open")
+            os.write(master, b"Recovered manuscript: Arrival\r")
+            if not wait_for_screen_fragments((b"UNSAVED-RECOVERY Original passage.",), timeout=5.0):
+                raise AssertionError("recovered manuscript copy was not available through Buffer")
+            os.kill(child_pid, signal.SIGTERM)
+            os.waitpid(child_pid, 0)
+            return
 
         if project_save_recovery:
             set_size(master, 40, 140)
@@ -7259,7 +7308,10 @@ def main():
                     "read-only Unicode inspection did not show the externally modified version: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            request_saved_quit()
+            os.write(master, b"\x11")
+            if not wait_for_screen_fragments((b"Keep Work (k)",), timeout=5.0):
+                raise AssertionError("quit did not offer to keep the external working version")
+            os.write(master, b"k")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -7267,7 +7319,10 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after external Unicode review")
+                raise AssertionError(
+                    "application did not exit cleanly after external Unicode review; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             print("PTY external Unicode review passed: the external version was inspected read-only and the editor exited cleanly.")
             return
 

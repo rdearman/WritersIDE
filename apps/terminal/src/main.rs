@@ -13110,7 +13110,7 @@ impl AppState {
                     self.quit_after_project_save = false;
                     self.mode = Some('q');
                     self.prompt =
-                        "Save Project and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into();
+                        "Save Project and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)".into();
                     self.message = "Project copy cancelled; no permanent copy was created. Your temporary project remains open.".into();
                 } else if browser.purpose == FileBrowserPurpose::SaveProjectAs
                     && self.close_after_project_save
@@ -26888,15 +26888,16 @@ impl AppState {
             self.quit_requested = false;
             self.mode = Some('q');
             self.prompt = if self.temporary_project {
-                "Save Project and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into()
-            } else {
-                "Save and Quit (s) · Quit Without Saving (d) · Cancel (Esc)".into()
-            };
-            self.message = if self.temporary_project {
-                "This temporary project has no permanent location. Save Project opens the destination browser."
+                "Save Project and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)"
                     .into()
             } else {
-                "Discard may erase outside changes; restores last explicit Save.".into()
+                "Save and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)".into()
+            };
+            self.message = if self.temporary_project {
+                "This temporary project has no permanent location. Keep Work retains it and recovery copies without an explicit Save."
+                    .into()
+            } else {
+                "Discard may erase outside changes; restores last explicit Save. Keep Work retains recovery copies without an explicit Save.".into()
             };
         } else {
             self.quit_requested = true;
@@ -40553,6 +40554,15 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .hidden_command_prefix_len
                 .and_then(|prefix_len| s.prompt.get(prefix_len..))
                 .unwrap_or(&s.prompt);
+            let prompt_text = if mode == 'q' && sections[0].width <= 70 {
+                if s.prompt.starts_with("Keep Work (k)") {
+                    "Keep(k) Try(s) View(v) Copy(r) Discard(d) Esc"
+                } else {
+                    "Save(s) Keep(k) Discard(d) Cancel(Esc)"
+                }
+            } else {
+                prompt_text
+            };
             f.render_widget(
                 Paragraph::new(if matches!(s.mode, Some('T' | 'J' | 'U')) {
                     single_line_field_line(
@@ -41673,13 +41683,13 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
                 .to_owned(),
         );
         lines.push(
-            "Quit safely: retry Save and Quit, Quit Without Saving, or Esc back to editing"
+            "Quit safely: Save and Quit, Keep Work, Quit Without Saving, or Esc back to editing"
                 .to_owned(),
         );
     }
     if state.mode == Some('q') {
         lines.push(
-            "Quit choices: Save and Quit, Quit Without Saving, or Esc to continue editing"
+            "Quit choices: Save and Quit, Keep Work, Quit Without Saving, or Esc to continue editing"
                 .to_owned(),
         );
     } else if matches!(state.mode, Some('B' | 'C')) {
@@ -51267,7 +51277,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     if let Err(error) = s.save_project() {
-                        s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
+                        s.prompt = "Keep Work (k) · Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
                             "Project Save failed: some changes may already be written while others remain unsaved. The last explicit Save may not reflect your working changes. Review your documents and the error, make a recovery copy if needed, or return to editing before retrying or discarding: {error}. {}",
                             s.save_conflict_context()
@@ -51276,7 +51286,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     if s.editor.has_dirty_manuscript_buffers() {
                         let reason = s.message.clone();
-                        s.prompt = "Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
+                        s.prompt = "Keep Work (k) · Retry (s) · Review (v) · Recovery Copy (r) · Quit Without Saving (d) · Edit (Esc)".into();
                         s.message = format!(
                             "Some document buffers remain unsaved; other changes may already be written. Review your documents, make a recovery copy if needed, or return to editing before retrying or discarding. {reason} {}",
                             s.save_conflict_context()
@@ -51284,6 +51294,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     s.mode = None;
+                    return Ok(true);
+                }
+                KeyCode::Char('k' | 'K') => {
+                    if s.editor.dirty_unattached_buffer_count() > 0 {
+                        s.message = "Cannot keep work while an unattached editor buffer is unsaved; save or resolve it before quitting".into();
+                        return Ok(false);
+                    }
+                    s.mode = None;
+                    s.message = "Keeping working state and recovery copies; project changes are not explicitly saved".into();
                     return Ok(true);
                 }
                 KeyCode::Char('d' | 'D') => {
@@ -51306,7 +51325,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     };
                     match s.write_recovery_text(&text) {
                         Ok(path) => {
-                            s.prompt = "Saved copy · Retry (s) · Review (v) · Quit Without Saving (d) · Edit (Esc)".into();
+                            s.prompt = "Keep Work (k) · Retry (s) · Review (v) · Quit Without Saving (d) · Edit (Esc)".into();
                             s.message = format!(
                                 "A separate recovery copy of your in-memory text was saved to {}. The on-disk manuscript was not changed; the editor remains unsaved.",
                                 path.display()

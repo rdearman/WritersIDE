@@ -2,6 +2,16 @@
 
 ## Current checkpoint
 
+Quit now offers **Keep Work (k)** without advancing the explicit Save or
+discarding the working project. Dirty scene/prose buffers are checkpointed as
+separate recovery copies; unattached dirty buffers block this route. Temporary
+projects remain staged. The full `f1cc8e4` regression passed 643 terminal
+units but failed one external-Unicode-review PTY (118 passed, one ignored):
+Save correctly rejected the external edit and there was no safe quit choice.
+The new Keep Work route passes that PTY and a crash/reopen recovery drill.
+A full regression of the new revision and human acceptance remain required
+(#38/#70/#76).
+
 Session checkpoints now include separate recovery copies of dirty manuscript
 buffers. On reopening, use Buffer > Switch Buffer and compare recovered copies
 with current documents; they are not automatically merged. Edits since the

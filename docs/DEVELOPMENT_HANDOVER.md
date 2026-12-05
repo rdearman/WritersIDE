@@ -3,8 +3,25 @@
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`a74aa13`; use `git log -1` for the current committed revision. The active
+`e805647`; use `git log -1` for the current committed revision. The active
 priorities are pane state and project recovery (#38/#63/#69/#70/#79).
+
+Quit offers **Keep Work (k)**: it checkpoints recoverable buffers and leaves
+working files and temporary projects in place without advancing the explicit
+Save. Dirty scene/prose buffers reopen as separate copies; unattached dirty
+buffers block this route. A failed session checkpoint keeps WIDE open.
+Inspection errors before the quit dialogue can still block this route.
+
+The isolated full `f1cc8e4` regression passed formatting, strict workspace
+Clippy, 643 terminal units (4 ignored), and 118 PTYs (1 ignored), but one
+external-Unicode-review PTY failed: Save rejected an external edit and there
+was no safe quit choice. The new Keep Work route passes that production PTY.
+A new production PTY also triggers an autosave conflict, waits for checkpoint,
+kills its own child, reopens and reads the recovered copy without changing the
+external file. Forty persistence units, 20 quit-filtered units, the existing
+Save/Discard PTY, formatting and strict terminal all-target Clippy passed.
+Full exact-revision regression and human acceptance are still required; do not
+package `f1cc8e4` as a passing integration milestone.
 
 Session checkpoints now retain each dirty scene and direct-prose buffer as an
 independent unsaved recovery copy. On reopening, **Buffer > Switch Buffer**
@@ -17,14 +34,14 @@ size, memory use and checkpoint latency increase with dirty manuscript size.
 Recovery guidance now precedes other status text and is retained when the
 startup chooser replaces the initial message. The recovery conflict/startup
 message regression, formatting and strict terminal all-target Clippy passed;
-visibility in a production PTY remains to be verified.
+visibility is now covered by the crash/reopen PTY.
 Thirty-six persistence units, two session-checkpoint units, formatting and
 strict terminal all-target Clippy passed. A separate removed-scene regression
 also confirms that the recovery copy remains available. A missing manuscript
 file can still prevent session restoration before copies are exposed; preserve
-the session file and project for recovery. Actual crash/PTY drills, missing-file
+the session file and project for recovery. Broader crash/PTY drills, missing-file
 recovery, full exact-revision regression and human acceptance remain
-outstanding (#70/#79). Next exercise those workflows and implement direct
+outstanding (#70/#79). Next exercise missing-file recovery and implement direct
 conflict resolution without replacing either version.
 
 Project Save now verifies the complete previous explicit generation before
@@ -44,9 +61,8 @@ Invalid layouts are skipped with author-visible feedback; document buffers are
 not discarded. This does not diagnose the Alpha 82 pane-focus report. Fifteen
 pane-layout units, active/maximized invalid-session and existing valid-session
 restoration regressions, formatting and strict terminal all-target Clippy
-passed. The workspace regression for `f1cc8e4` was started in its isolated
-worktree and has not yet been assessed; this newer revision needs its own
-full regression before packaging.
+passed. The `f1cc8e4` full regression failure and subsequent targeted fix are recorded
+above; this newer revision needs its own full regression before packaging.
 
 Quit now checkpoints the session before leaving the event loop. If that
 checkpoint fails, the application stays open and warns that Save or Discard
@@ -63,8 +79,8 @@ and no-function-key authoring journeys. A full exact-revision regression is
 still required; the last full successful revision remains `59d47b3`. The
 working tree also contains an unrelated historical status edit and untracked
 UAT and Python cache directories, which must not be committed or removed.
-Next: commit and push this milestone, assess the running full regression, run
-the complete regression on this newer exact revision, and package only a
+Next: commit and push this milestone, run the complete regression on the
+newer exact revision, and package only a
 passing exact revision. Continue with
 atomic/recoverable multi-document saves and independent pane state; human UAT
 and the unresolved Alpha 82 pane-focus report remain open (#76/#77/#79).

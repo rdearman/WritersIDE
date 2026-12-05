@@ -4828,6 +4828,44 @@ fn ordinary_authoring_workflow_needs_no_function_keys() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn failed_autosave_survives_crash_as_a_recoverable_copy_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Crash recovery");
+    let mut app = story_app::WriterApp::create_project(&project, "Crash recovery").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original passage.")
+        .unwrap();
+    drop(app);
+    let manuscript = project.join("manuscript").join(format!("{scene}.md"));
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["manuscript-crash", "manuscript-crash-reopen"] {
+        let result = std::process::Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript)
+            .output()
+            .expect("run failed-autosave crash recovery in the production PTY");
+        assert!(
+            result.status.success(),
+            "{mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&manuscript).unwrap(),
+            "External passage."
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_through_reopen() {
     let _guard = lock_pty_test();
     let root = tempfile::tempdir().unwrap();
