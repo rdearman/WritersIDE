@@ -15,14 +15,20 @@
   production PTY for the numbered, focusable Outline sidebar. Terminal
   all-target Clippy with warnings denied, formatting, and `git diff --check`
   passed. Full-suite verification and human acceptance remain open.
+- A follow-up working increment normalizes legacy restored `layout_id` values
+  to registered pane IDs in both active and maximised restore trees, only when
+  all mappings validate; otherwise the saved trees remain untouched for the
+  existing recovery path. Two migration unit tests and the three-pane
+  production outline/editor/clipboard author journey passed. This follow-up is
+  not yet committed.
 - #103 was reviewed against this work: no v1.1 presentation implementation is
   included. Continue to retain semantic asset fallbacks and avoid adding new
   scattered style decisions while touching rendering; theme abstractions and
   terminal graphics remain deferred.
-- Next: remove `layout_id` as a second identity source for the remaining
-  legacy-restored views, then simplify `ensure_manual_pane_layout` so layout
-  construction consumes registered pane identities directly. Preserve session
-  migrations and rerun the production multi-pane save/reopen workflows.
+- Next: commit and push the verified restoration normalization, then simplify
+  `ensure_manual_pane_layout` and remove runtime reads of optional `layout_id`
+  while retaining one-way session migration. Preserve fallback/recovery
+  behaviour and rerun production multi-pane save/reopen workflows.
 
 ## 5 December 2026 — create the pane tree with the project
 

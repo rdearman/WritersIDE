@@ -14,6 +14,14 @@ distinct optional `layout_id`; removing that compatibility mapping is the next
 #79 architecture step. No #103 implementation was made; its v1.1 theme and
 terminal-capability considerations remain recorded in #103 and the handover.
 
+Follow-up working change: restoring older sessions now rebinds active and
+maximised layout leaves from legacy layout IDs to the registered pane IDs when
+all mappings validate. Invalid mappings are left unchanged for the existing
+safe recovery path. Two migration unit tests passed; the production three-pane
+Outline/editor/clipboard workflow passed after save/reopen. Strict terminal
+Clippy, formatting and diff checks passed. This follow-up has not yet been
+committed; full workspace verification and human acceptance remain open.
+
 ## 5 December 2026 — initial pane layout and session migration
 
 New projects now start with the registered Pane 1 in the recursive layout.

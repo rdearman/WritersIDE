@@ -7,11 +7,13 @@ issue is the source for full acceptance text and later amendments.
 
 Current #79 implementation increment: new split panes and the restored
 Outline pane now use matching registered-pane and layout-leaf IDs; allocation
-also avoids collisions with retained legacy layout IDs. Focused identity,
-Outline bootstrap and production Outline PTY checks pass. The optional legacy
-`layout_id` mapping is not yet removed, full verification and human acceptance
-remain open. See the newest entries in `DEVELOPMENT_HANDOVER.md` and
-`DEVELOPMENT_STATUS.md`.
+also avoids collisions with retained legacy layout IDs. Working follow-up
+normalizes saved active/maximised layout leaves to registered IDs only when
+all mappings validate; invalid snapshots retain the established recovery
+path. Focused identity/session tests and the production three-pane
+Outline/editor/clipboard PTY pass. The runtime optional `layout_id` mapping
+is not yet removed, full verification and human acceptance remain open. See
+the newest entries in `DEVELOPMENT_HANDOVER.md` and `DEVELOPMENT_STATUS.md`.
 
 ## Alpha 86 corrective status
 

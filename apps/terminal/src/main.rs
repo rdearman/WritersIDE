@@ -11878,6 +11878,12 @@ impl AppState {
         }
         self.pane_states
             .restore_allocation_state(snapshot.next_pane_id);
+        if !self.pane_states.normalize_restored_layout_ids(
+            &mut snapshot.pane_layout,
+            &mut snapshot.restore_pane_layout,
+        ) {
+            stale_reference = true;
+        }
         if self.pane_states.get(self.pane_states.focused_id).is_none() {
             self.pane_states.focused_id = self.pane_states.panes[0].pane_id;
             stale_reference = true;

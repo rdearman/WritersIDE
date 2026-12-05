@@ -857,6 +857,51 @@ impl PaneStates {
             .find(|pane| pane.layout_id == Some(layout_id))
     }
 
+    /// Rebind restored legacy layout leaves to registered pane identities.
+    /// Both active and maximised restore trees must be mappable before the
+    /// registry drops its compatibility IDs; otherwise leave the snapshot
+    /// untouched for the caller's invalid-layout recovery path.
+    pub(super) fn normalize_restored_layout_ids(
+        &mut self,
+        active: &mut Option<pane_layout::PaneLayout>,
+        restore: &mut Option<pane_layout::PaneLayout>,
+    ) -> bool {
+        fn remap(layout: &mut pane_layout::PaneLayout, panes: &PaneStates) -> bool {
+            let mut mapping = Vec::new();
+            let mut destinations = BTreeSet::new();
+            for layout_id in layout.panes() {
+                let Some(pane) = panes.for_layout(layout_id).or_else(|| panes.get(layout_id))
+                else {
+                    return false;
+                };
+                if !destinations.insert(pane.pane_id) {
+                    return false;
+                }
+                mapping.push((layout_id, pane.pane_id));
+            }
+            layout.remap_panes(&mapping).is_ok()
+        }
+
+        let mut normalized_active = active.clone();
+        let mut normalized_restore = restore.clone();
+        if normalized_active
+            .as_mut()
+            .is_some_and(|layout| !remap(layout, self))
+            || normalized_restore
+                .as_mut()
+                .is_some_and(|layout| !remap(layout, self))
+        {
+            return false;
+        }
+
+        for pane in &mut self.panes {
+            pane.layout_id = Some(pane.pane_id);
+        }
+        *active = normalized_active;
+        *restore = normalized_restore;
+        true
+    }
+
     #[cfg(test)]
     pub(super) fn additional(&self) -> &[PaneState] {
         self.panes.get(1..).unwrap_or_default()
@@ -902,6 +947,7 @@ impl PaneStates {
 #[cfg(test)]
 mod tests {
     use super::{DocumentBuffers, PaneState, PaneStates};
+    use crate::pane_layout;
     use std::sync::Arc;
 
     #[test]
@@ -1069,6 +1115,61 @@ mod tests {
         restored.layout_id = Some(52);
         panes.push(restored);
         assert_eq!(panes.allocate_id().unwrap(), 53);
+    }
+
+    #[test]
+    fn restored_layouts_migrate_legacy_ids_to_registered_pane_ids_atomically() {
+        let mut panes = PaneStates::default();
+        let mut root = PaneState::primary();
+        root.pane_id = 17;
+        root.layout_id = Some(7);
+        let mut peer = PaneState::primary();
+        peer.pane_id = 23;
+        peer.layout_id = Some(9);
+        panes.panes = vec![root, peer];
+        panes.focused_id = 23;
+
+        let mut active = pane_layout::PaneLayout::default();
+        active.remap_panes(&[(1, 7)]).unwrap();
+        active
+            .split_with_existing_id(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                pane_layout::PaneRect {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 30,
+                },
+                0,
+                0,
+                9,
+            )
+            .unwrap();
+        active.focus(9).unwrap();
+        let mut restore = active.clone();
+        restore.only_focused();
+
+        let mut active = Some(active);
+        let mut restore = Some(restore);
+        assert!(panes.normalize_restored_layout_ids(&mut active, &mut restore));
+        assert_eq!(panes.get(17).unwrap().layout_id, Some(17));
+        assert_eq!(panes.get(23).unwrap().layout_id, Some(23));
+        assert_eq!(active.unwrap().panes(), vec![17, 23]);
+        assert_eq!(restore.unwrap().panes(), vec![23]);
+    }
+
+    #[test]
+    fn layout_identity_migration_leaves_unmappable_snapshots_untouched() {
+        let mut panes = PaneStates::default();
+        let mut layout = Some(pane_layout::PaneLayout::default());
+        layout.as_mut().unwrap().remap_panes(&[(1, 99)]).unwrap();
+        let before = layout.clone();
+        let mut restore = None;
+
+        assert!(!panes.normalize_restored_layout_ids(&mut layout, &mut restore));
+        assert_eq!(layout, before);
+        assert_eq!(panes.get(1).unwrap().layout_id, Some(1));
     }
 
     #[test]
