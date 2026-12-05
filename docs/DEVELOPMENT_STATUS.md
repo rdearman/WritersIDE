@@ -10,8 +10,8 @@ editing author workflow is **not implemented or accepted**. The full
 `story-document` suite passes (41/41), strict crate Clippy, formatting and diff
 checks pass. Next: integrate with registered panes and shared document buffers,
 then verify the full author workflow through production PTY tests.
-The latest pushed source revision is `2e03927` (feature introduced at
-`f106766`).
+The latest pushed source revision is `4d932fc` (projection feature introduced
+at `f106766`).
 
 Issue #103 is a v1.1 deferral. Its existing forward-compatibility assessment
 notes semantic theme inputs, reusable render components, centralized terminal

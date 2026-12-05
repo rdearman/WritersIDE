@@ -22,7 +22,8 @@
   regression and human acceptance were not run for this renderer-neutral
   utility.
 - Latest pushed source revision for this increment: `2e03927` (projection
-  feature introduced at `f106766`).
+  feature introduced at `f106766`); boundary-only copy regression fix:
+  `4d932fc`.
 - #103 remains post-v1.0. Its recorded forward-compatibility notes remain the
   guidance: keep presentation semantic and outside pane/buffer state, preserve
   text fallbacks for future capability-gated images, and avoid visual/theme
