@@ -2,6 +2,11 @@
 
 ## Current checkpoint
 
+Session restoration now rejects window layouts with invalid split ratios,
+duplicate pane identities or more than four panes, including the saved layout
+behind a maximized window. The author is warned when a layout is skipped
+(#79). This does not resolve the reported Alpha 82 pane-focus regression.
+
 Quit now checkpoints the session before exiting; failure keeps the application
 open. For a temporary-project Discard, the deletion marker is staged and
 synced only after that checkpoint succeeds (#70). The project may already have

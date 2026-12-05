@@ -339,9 +339,7 @@ impl PaneLayout {
         actual.sort_unstable();
         let mut expected = available.to_vec();
         expected.sort_unstable();
-        actual == expected
-            && actual.contains(&self.focused)
-            && self.next_id > actual.iter().copied().max().unwrap_or(0)
+        actual == expected && self.is_valid_subset_of_panes(available)
     }
 
     /// Validates a temporarily maximized layout that contains a subset of the
@@ -352,7 +350,8 @@ impl PaneLayout {
             .iter()
             .copied()
             .collect::<std::collections::BTreeSet<_>>();
-        unique.len() == actual.len()
+        actual.len() <= 4
+            && unique.len() == actual.len()
             && valid_node(&self.root)
             && actual.iter().all(|id| available.contains(id))
             && actual.contains(&self.focused)
@@ -636,6 +635,55 @@ mod tests {
         width: 160,
         height: 50,
     };
+
+    #[test]
+    fn restored_layout_requires_valid_geometry_unique_panes_and_four_pane_limit() {
+        let mut layout = PaneLayout::default();
+        layout
+            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        assert!(layout.is_valid_with_panes(&[1, 2]));
+        assert!(layout.is_valid_subset_of_panes(&[1, 2, 3]));
+        if let PaneNode::Split { ratio, .. } = &mut layout.root {
+            *ratio = 0;
+        }
+        assert!(!layout.is_valid_with_panes(&[1, 2]));
+        assert!(!layout.is_valid_subset_of_panes(&[1, 2]));
+        if let PaneNode::Split { ratio, second, .. } = &mut layout.root {
+            *ratio = 5_000;
+            **second = PaneNode::Leaf(1);
+        }
+        assert!(!layout.is_valid_with_panes(&[1, 1]));
+        assert!(!layout.is_valid_subset_of_panes(&[1, 1]));
+
+        let excessive = PaneLayout {
+            root: PaneNode::Split {
+                orientation: Orientation::Vertical,
+                ratio: 5_000,
+                first: Box::new(PaneNode::Leaf(1)),
+                second: Box::new(PaneNode::Split {
+                    orientation: Orientation::Vertical,
+                    ratio: 5_000,
+                    first: Box::new(PaneNode::Leaf(2)),
+                    second: Box::new(PaneNode::Split {
+                        orientation: Orientation::Vertical,
+                        ratio: 5_000,
+                        first: Box::new(PaneNode::Leaf(3)),
+                        second: Box::new(PaneNode::Split {
+                            orientation: Orientation::Vertical,
+                            ratio: 5_000,
+                            first: Box::new(PaneNode::Leaf(4)),
+                            second: Box::new(PaneNode::Leaf(5)),
+                        }),
+                    }),
+                }),
+            },
+            next_id: 6,
+            ..PaneLayout::default()
+        };
+        assert!(!excessive.is_valid_with_panes(&[1, 2, 3, 4, 5]));
+        assert!(!excessive.is_valid_subset_of_panes(&[1, 2, 3, 4, 5]));
+    }
 
     #[test]
     fn undersized_workspace_shows_each_focused_pane_without_rewriting_the_split_tree() {

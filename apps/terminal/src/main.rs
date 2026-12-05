@@ -11810,6 +11810,7 @@ impl AppState {
                 self.cursor = (row, column);
             }
         }
+        let mut invalid_layout = false;
         if let Some(layout) = snapshot.pane_layout.clone() {
             let available = self
                 .pane_states
@@ -11828,7 +11829,7 @@ impl AppState {
                     self.sync_focused_window(layout.focused());
                 }
             } else {
-                stale_reference = true;
+                invalid_layout = true;
             }
         }
         self.restore_pane_layout = snapshot.restore_pane_layout.clone().filter(|layout| {
@@ -11840,6 +11841,8 @@ impl AppState {
                 .collect::<Vec<_>>();
             layout.is_valid_with_panes(&available)
         });
+        invalid_layout |=
+            snapshot.restore_pane_layout.is_some() && self.restore_pane_layout.is_none();
         if let Some(id) = snapshot
             .assembly_draft
             .as_deref()
@@ -12020,6 +12023,10 @@ impl AppState {
             } else {
                 self.message = "Previous session restored; conflicting pane records were repaired without changing document buffers".into();
             }
+        }
+        if invalid_layout {
+            self.message
+                .push_str("; invalid previous window layout was not restored");
         }
         Ok(())
     }
@@ -65518,6 +65525,50 @@ mod tests {
         .unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
         assert_eq!(state.focused_scene_id(), Some(scene));
+    }
+
+    #[test]
+    fn invalid_session_layout_is_not_restored() {
+        for field in ["pane_layout", "restore_pane_layout"] {
+            let root = tempfile::tempdir().unwrap();
+            let project = root.path().join("Session");
+            let app = WriterApp::create_project(&project, "Session").unwrap();
+            let mut state = AppState::new(app, default_bindings());
+            state.pane_bounds = pane_layout::PaneRect {
+                x: 0,
+                y: 1,
+                width: 120,
+                height: 40,
+            };
+            state
+                .split_focused_window(pane_layout::Orientation::Vertical)
+                .unwrap();
+            if field == "restore_pane_layout" {
+                state
+                    .execute_legacy_palette_command("window-maximize")
+                    .unwrap();
+            } else {
+                state.save_session().unwrap();
+            }
+            let path = state.session_path();
+            let mut session: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            session[field]["root"]["Split"]["ratio"] = serde_json::json!(0);
+            fs::write(&path, serde_json::to_vec(&session).unwrap()).unwrap();
+            drop(state);
+
+            let mut reopened = AppState::new(
+                WriterApp::open_project(&project).unwrap(),
+                default_bindings(),
+            );
+            reopened.restore_session().unwrap();
+            if field == "restore_pane_layout" {
+                assert!(reopened.restore_pane_layout.is_none());
+            } else {
+                assert!(reopened.pane_layout.is_none());
+            }
+            assert!(reopened.message.contains("invalid previous window layout"));
+        }
     }
 
     #[test]

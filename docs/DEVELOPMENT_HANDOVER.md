@@ -2,9 +2,19 @@
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The latest verified commit before this milestone is
-`f8cc177`; use `git log -1` for the current committed revision. The active
-priority is project persistence and recovery (#38/#63/#69/#70/#79).
+WIDE is **not Beta 1**. The latest committed revision before this milestone is
+`f1cc8e4`; use `git log -1` for the current committed revision. The active
+priorities are pane state and project recovery (#38/#63/#69/#70/#79).
+
+Session restoration now validates both active and maximized-window restore
+layouts for valid split ratios, unique pane identities and the four-pane limit.
+Invalid layouts are skipped with author-visible feedback; document buffers are
+not discarded. This does not diagnose the Alpha 82 pane-focus report. Fifteen
+pane-layout units, active/maximized invalid-session and existing valid-session
+restoration regressions, formatting and strict terminal all-target Clippy
+passed. The workspace regression for `f1cc8e4` was started in its isolated
+worktree and has not yet been assessed; this newer revision needs its own
+full regression before packaging.
 
 Quit now checkpoints the session before leaving the event loop. If that
 checkpoint fails, the application stays open and warns that Save or Discard
@@ -15,14 +25,15 @@ on disk but may no longer be listed. A directory-sync and marker-cleanup
 failure requires preserving the project before restart. The marker does not
 make multi-document persistence atomic.
 
-This milestone passed 33 project-persistence units, 17 quit-filtered units,
+The preceding quit milestone passed 33 project-persistence units, 17 quit-filtered units,
 strict terminal all-target Clippy and the production PTY project Save/Discard
 and no-function-key authoring journeys. A full exact-revision regression is
 still required; the last full successful revision remains `59d47b3`. The
 working tree also contains an unrelated historical status edit and untracked
 UAT and Python cache directories, which must not be committed or removed.
-Next: commit and push this milestone, run the complete regression in an
-isolated worktree, and package only a passing exact revision. Continue with
+Next: commit and push this milestone, assess the running full regression, run
+the complete regression on this newer exact revision, and package only a
+passing exact revision. Continue with
 atomic/recoverable multi-document saves and independent pane state; human UAT
 and the unresolved Alpha 82 pane-focus report remain open (#76/#77/#79).
 
