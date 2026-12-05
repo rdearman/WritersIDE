@@ -1,5 +1,22 @@
 # Development handover
 
+## 5 December 2026 — contextual command gates use focused pane workspace
+
+- The command enabled/disabled reason layer now reads workspace from the
+  focused registered pane, as do contextual menu availability/opening and
+  central editor-sensitive shortcut checks. Stable selection identity remains
+  supplied by the focused pane helpers. This reduces dependence on the
+  transitional global workspace mirror without removing it from unrelated
+  handlers.
+- Regression coverage sets a stale Research facade with the focused pane in
+  Reference and confirms Reference-context command availability. The focused
+  regression passed (1/1), and menu-filtered terminal tests passed (58/58).
+  Terminal all-target strict Clippy, formatting and diff checks passed. Full
+  terminal suite last passed on `6238529` (662 passed, 4 ignored).
+- Next: continue pane-local context migration in bounded dispatch/render
+  slices, with workflows verifying selection targets and persisted results.
+  Human acceptance and full-workspace verification remain open.
+
 ## 5 December 2026 — contextual menus follow focused pane workspace
 
 - Menu-category availability and opening plus the central workspace-sensitive

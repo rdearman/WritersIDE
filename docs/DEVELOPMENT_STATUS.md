@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — command applicability follows focused pane context
+
+Extended the focused-pane workspace correction to command enabled/disabled
+reason checks. Contextual outline, research, reference, editing and manuscript
+operation checks now resolve the workspace from the registered focused pane;
+pane-specific selection helpers continue to supply selected document identity.
+The stale-facade regression now also verifies that a Reference-only command is
+not incorrectly disabled when the focused pane is Reference and the legacy
+facade says Research.
+
+Verification: focused stale-context test passed (1/1); menu-filtered terminal
+tests passed (**58 passed, 0 failed**); terminal all-target Clippy with
+warnings denied, formatting and diff checks passed. Full terminal suite last
+passed at `6238529` (**662 passed, 0 failed, 4 ignored**); human acceptance and
+full-workspace verification remain open. #79 is in progress.
+
 ## 5 December 2026 — menu context resolves from the focused pane
 
 Contextual menu visibility, category opening, and central shortcut rules now

@@ -23520,8 +23520,9 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        let workspace = self.focused_pane_workspace();
         if matches!(spec.id, "outline.hoist" | "outline.widen") {
-            if !is_manuscript_outliner(self.workspace) {
+            if !is_manuscript_outliner(workspace) {
                 return Some("Open Outline or Scene Cards first");
             }
             if self.removed_scenes_list
@@ -23564,7 +23565,7 @@ impl AppState {
                 | "edit.title-case"
                 | "search.find-next"
                 | "search.find-previous"
-        ) && self.workspace != Workspace::Editor
+        ) && workspace != Workspace::Editor
         {
             return Some("Open a manuscript document first");
         }
@@ -23602,7 +23603,7 @@ impl AppState {
         if matches!(
             spec.id,
             "edit.insert-date" | "edit.insert-time" | "edit.insert-date-time"
-        ) && self.workspace == Workspace::Editor
+        ) && workspace == Workspace::Editor
             && self.focused_scene_id().is_none()
             && self.focused_content_unit_id().is_none()
         {
@@ -23692,7 +23693,7 @@ impl AppState {
             _ => {}
         }
         if spec.id == "research.remove-reference" {
-            return if self.workspace != Workspace::Reading {
+            return if workspace != Workspace::Reading {
                 Some("Open the Reference Library first")
             } else if self.reading_removed_list {
                 Some("Select an active reference from the Reference Library")
@@ -23735,7 +23736,7 @@ impl AppState {
             _ => {}
         }
         if spec.id == "research.restore-reference" {
-            return if self.workspace != Workspace::Reading || !self.reading_removed_list {
+            return if workspace != Workspace::Reading || !self.reading_removed_list {
                 Some("Show Removed References first")
             } else if self
                 .app
@@ -23747,11 +23748,11 @@ impl AppState {
                 None
             };
         }
-        if spec.id == "research.removed-references" && self.workspace != Workspace::Reading {
+        if spec.id == "research.removed-references" && workspace != Workspace::Reading {
             return Some("Open the Reference Library first");
         }
         if spec.id == "scene.remove" {
-            return if !is_manuscript_outliner(self.workspace) {
+            return if !is_manuscript_outliner(workspace) {
                 Some("Open the manuscript Outline first")
             } else if self.removed_scenes_list {
                 Some("Select a scene in Included or Excluded first")
@@ -23762,16 +23763,16 @@ impl AppState {
             };
         }
         if spec.id == "document.rename-heading" {
-            return if !is_manuscript_outliner(self.workspace) {
+            return if !is_manuscript_outliner(workspace) {
                 Some("Open Outline and select a document first")
             } else if self.removed_content_units_list || self.removed_scenes_list {
                 Some("Restore the selected item before renaming it")
-            } else if self.workspace == Workspace::Cards
+            } else if workspace == Workspace::Cards
                 && selected_scene_for_workspace(self).is_none()
                 && self.selected_card_chapter.is_none()
             {
                 Some("Select a scene or chapter heading to rename")
-            } else if self.workspace == Workspace::Outline
+            } else if workspace == Workspace::Outline
                 && outline_rows(self).get(self.selected).is_none()
             {
                 Some("Select an outline item to rename")
@@ -23780,19 +23781,19 @@ impl AppState {
             };
         }
         if spec.id == "document.delete-selected" {
-            return if !is_manuscript_outliner(self.workspace) {
+            return if !is_manuscript_outliner(workspace) {
                 Some("Open Outline and select a manuscript item first")
             } else if self.removed_structural_nodes_list
                 || self.removed_content_units_list
                 || self.removed_scenes_list
             {
                 Some("Return to the active Outline before deleting an item")
-            } else if self.workspace == Workspace::Cards
+            } else if workspace == Workspace::Cards
                 && selected_scene_for_workspace(self).is_none()
                 && self.selected_card_chapter.is_none()
             {
                 Some("Select a scene or chapter heading to delete")
-            } else if self.workspace == Workspace::Outline
+            } else if workspace == Workspace::Outline
                 && outline_rows(self).get(self.selected).is_none()
             {
                 Some("Select a manuscript item to delete")
@@ -23801,7 +23802,7 @@ impl AppState {
             };
         }
         if spec.id == "document.duplicate-selected" {
-            return if !is_manuscript_outliner(self.workspace) {
+            return if !is_manuscript_outliner(workspace) {
                 Some("Open the manuscript Outline first")
             } else if self.removed_structural_nodes_list
                 || self.removed_content_units_list
@@ -23809,8 +23810,8 @@ impl AppState {
             {
                 Some("Return to the active Outline before duplicating an item")
             } else if selected_scene_for_workspace(self).is_none()
-                && !(self.workspace == Workspace::Cards && self.selected_card_chapter.is_some())
-                && !(self.workspace == Workspace::Outline
+                && !(workspace == Workspace::Cards && self.selected_card_chapter.is_some())
+                && !(workspace == Workspace::Outline
                     && matches!(
                         outline_rows(self).get(self.selected),
                         Some(
@@ -23826,9 +23827,9 @@ impl AppState {
             };
         }
         if matches!(spec.id, "outline.promote" | "outline.demote") {
-            let selected_structural = if self.workspace == Workspace::Cards {
+            let selected_structural = if workspace == Workspace::Cards {
                 self.selected_card_chapter.is_some()
-            } else if self.workspace == Workspace::Outline {
+            } else if workspace == Workspace::Outline {
                 matches!(
                     outline_rows(self).get(self.selected),
                     Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
@@ -23836,7 +23837,7 @@ impl AppState {
             } else {
                 false
             };
-            return if !is_manuscript_outliner(self.workspace) {
+            return if !is_manuscript_outliner(workspace) {
                 Some("Open the manuscript Outline first")
             } else if self.removed_structural_nodes_list
                 || self.removed_content_units_list
@@ -23848,7 +23849,7 @@ impl AppState {
             };
         }
         if spec.id == "document.convert-heading" {
-            return if !is_manuscript_outliner(self.workspace) {
+            return if !is_manuscript_outliner(workspace) {
                 Some("Open Outline first")
             } else if self.removed_structural_nodes_list || self.removed_content_units_list {
                 Some("Return to the active Outline first")
@@ -23859,7 +23860,7 @@ impl AppState {
             };
         }
         if spec.id == "document.insert-multiple" {
-            return if self.workspace != Workspace::Outline {
+            return if workspace != Workspace::Outline {
                 Some("Open Outline first")
             } else if self.removed_structural_nodes_list || self.removed_content_units_list {
                 Some("Return to the active Outline first")
@@ -23872,7 +23873,7 @@ impl AppState {
         }
         if spec.id == "scene.move"
             && selected_scene_for_workspace(self).is_none()
-            && !(self.workspace == Workspace::Outline
+            && !(workspace == Workspace::Outline
                 && matches!(
                     outline_rows(self).get(self.selected),
                     Some(
@@ -23881,12 +23882,12 @@ impl AppState {
                             | OutlineRow::ContentUnit(_)
                     )
                 )
-                || self.workspace == Workspace::Cards && self.selected_card_chapter.is_none())
+                || workspace == Workspace::Cards && self.selected_card_chapter.is_none())
         {
             return Some("Select a manuscript item that can be moved first");
         }
         if spec.id == "scene.restore" {
-            return if self.workspace != Workspace::Cards || !self.removed_scenes_list {
+            return if workspace != Workspace::Cards || !self.removed_scenes_list {
                 Some("Show Removed Scenes first")
             } else if selected_scene_for_workspace(self).is_none() {
                 Some("Select a removed scene first")
@@ -23895,7 +23896,7 @@ impl AppState {
             };
         }
         if spec.id == "document.remove-content-unit" {
-            return if self.workspace != Workspace::Outline {
+            return if workspace != Workspace::Outline {
                 Some("Open Outline first")
             } else if self.removed_content_units_list {
                 Some("Return to the active Outline first")
@@ -23909,7 +23910,7 @@ impl AppState {
             };
         }
         if spec.id == "document.restore-content-unit" {
-            return if self.workspace != Workspace::Outline || !self.removed_content_units_list {
+            return if workspace != Workspace::Outline || !self.removed_content_units_list {
                 Some("Show Removed Prose Documents first")
             } else if !matches!(
                 outline_rows(self).get(self.selected),
@@ -23921,7 +23922,7 @@ impl AppState {
             };
         }
         if spec.id == "document.remove-empty-node" {
-            return if self.workspace != Workspace::Outline {
+            return if workspace != Workspace::Outline {
                 Some("Open Outline first")
             } else if self.removed_structural_nodes_list || self.removed_content_units_list {
                 Some("Return to the active Outline first")
@@ -23935,7 +23936,7 @@ impl AppState {
             };
         }
         if spec.id == "document.rename-heading" {
-            return if self.workspace != Workspace::Outline {
+            return if workspace != Workspace::Outline {
                 Some("Open Outline first")
             } else if self.removed_structural_nodes_list || self.removed_content_units_list {
                 Some("Return to the active Outline first")
@@ -23949,7 +23950,7 @@ impl AppState {
             };
         }
         if spec.id == "document.restore-node" {
-            return if self.workspace != Workspace::Outline || !self.removed_structural_nodes_list {
+            return if workspace != Workspace::Outline || !self.removed_structural_nodes_list {
                 Some("Show Removed Sections and Chapters first")
             } else if !matches!(
                 outline_rows(self).get(self.selected),
@@ -23960,7 +23961,7 @@ impl AppState {
                 None
             };
         }
-        if self.workspace == Workspace::Outline
+        if workspace == Workspace::Outline
             && self.removed_content_units_list
             && spec.id.starts_with("document.")
             && !matches!(
@@ -23970,7 +23971,7 @@ impl AppState {
         {
             return Some("Restore the prose document before changing it");
         }
-        if self.workspace == Workspace::Cards
+        if workspace == Workspace::Cards
             && self.removed_scenes_list
             && menu_category(&spec) == "Scene"
             && !matches!(
@@ -23988,7 +23989,7 @@ impl AppState {
                 Some("Finish or quit the writing challenge before creating a project")
             }
             CommandAction::WriteSelectedChapter
-                if self.workspace != Workspace::Outline
+                if workspace != Workspace::Outline
                     || !matches!(
                         outline_rows(self).get(self.selected),
                         Some(OutlineRow::Chapter { .. })
@@ -23997,22 +23998,22 @@ impl AppState {
                 Some("Select a chapter in Outline first")
             }
             CommandAction::OpenMenuCategory(index)
-                if index == OUTLINE_MENU_INDEX && !is_manuscript_outliner(self.workspace) =>
+                if index == OUTLINE_MENU_INDEX && !is_manuscript_outliner(workspace) =>
             {
                 Some("Open the manuscript outline to use structural actions")
             }
             CommandAction::MoveOutlineUp
-                if self.workspace == Workspace::Outline && !self.outline_entry_can_move(false) =>
+                if workspace == Workspace::Outline && !self.outline_entry_can_move(false) =>
             {
                 Some("There is no earlier item of this type")
             }
             CommandAction::MoveOutlineDown
-                if self.workspace == Workspace::Outline && !self.outline_entry_can_move(true) =>
+                if workspace == Workspace::Outline && !self.outline_entry_can_move(true) =>
             {
                 Some("There is no later item of this type")
             }
             CommandAction::MoveSceneEarlier | CommandAction::MoveSceneLater
-                if !is_manuscript_outliner(self.workspace)
+                if !is_manuscript_outliner(workspace)
                     || selected_scene_for_workspace(self).is_none() =>
             {
                 Some("Select a scene first")
@@ -78440,6 +78441,11 @@ mod tests {
 
         for workspace in [Workspace::Research, Workspace::Reading] {
             state.workspace = workspace;
+            state
+                .pane_states
+                .get_mut(state.focused_pane_id())
+                .unwrap()
+                .workspace = workspace;
             assert!(visible_menu_category_indices(&state).contains(&research_index));
             state.open_menu_category(research_index);
             let entries = state.menu_commands();
@@ -78465,7 +78471,24 @@ mod tests {
         }
 
         state.workspace = Workspace::Outline;
+        state
+            .pane_states
+            .get_mut(state.focused_pane_id())
+            .unwrap()
+            .workspace = Workspace::Outline;
         assert!(!visible_menu_category_indices(&state).contains(&research_index));
+
+        state.workspace = Workspace::Research;
+        state
+            .pane_states
+            .get_mut(state.focused_pane_id())
+            .unwrap()
+            .workspace = Workspace::Reading;
+        assert_eq!(
+            state.command_disabled_reason(command_by_id("research.removed-references").unwrap()),
+            None,
+            "command availability follows the focused Reference pane, not the stale facade"
+        );
     }
 
     #[test]
