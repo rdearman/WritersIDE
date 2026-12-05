@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — shared Reading Library buffers
+
+Reading Library extracted text now resides in the shared `DocumentBuffers`
+store under stable `ReadingId` keys. Panes keep independent reading cursor,
+selection and list state; panes showing the same reference share one content
+buffer. The four-test Reading unit filter passed (4/4); `cargo check`, format
+and terminal strict all-target Clippy also passed. Full workspace/PTy
+verification and human acceptance remain open. This checkpoint is not yet
+committed.
+
 ## 5 December 2026 — pane-local Reading Library state
 
 Continued the #79 pane-state migration by moving Reading Library document

@@ -1,5 +1,23 @@
 # Development handover
 
+## 5 December 2026 — shared Reading Library buffers
+
+- Removed extracted reference text from `PaneState`. Read-only Reading Library
+  content now lives in the existing `DocumentBuffers` store, keyed by stable
+  `ReadingId`; each pane retains its own reading offset, selection anchor,
+  focus and active/removed-list state. Multiple panes referencing one item
+  therefore resolve the same buffer while keeping independent navigation.
+  Thesaurus fallback text uses a pane-scoped transient reading buffer.
+- Session restore reloads these shared buffers from the authoritative local
+  Reading Library records and clamps invalid UTF-8 cursor/selection offsets.
+  The existing Reading regression filter passed (4/4), including three panes,
+  two different references, two views of the same reference, and legacy
+  session migration. `cargo check`, formatting, terminal all-target Clippy
+  with warnings denied and `git diff --check` passed.
+- Full workspace/PTy regression and human acceptance remain open; no UAT
+  package was created. Next: commit/push this buffer ownership increment and
+  continue the remaining #79 editor/view ownership migration.
+
 ## 5 December 2026 — pane-local Reading Library state
 
 - Continued #79 by moving Reading Library document identity, extracted text,

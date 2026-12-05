@@ -6963,6 +6963,13 @@ fn is_editable_buffer_key(key: &str) -> bool {
         || key.starts_with("challenge:")
 }
 
+fn reading_buffer_key(document: Option<story_core::ReadingId>, pane_id: u64) -> String {
+    document.map_or_else(
+        || format!("reading-transient:{pane_id}"),
+        |id| format!("reading:{id}"),
+    )
+}
+
 fn pane_is_authoring_view(pane: &PaneState) -> bool {
     is_editable_buffer_key(&pane.source_key)
         && pane.proofreading.is_none()
@@ -11839,7 +11846,6 @@ impl AppState {
                         .and_then(|pane| pane.reading_document.as_deref())
                         .and_then(|value| value.parse::<uuid::Uuid>().ok())
                         .map(story_core::ReadingId),
-                    reading_text: String::new(),
                     reading_offset: saved_view.map_or(0, |pane| pane.reading_offset),
                     reading_focus: saved_view.is_some_and(|pane| pane.reading_focus),
                     reading_selection_start: saved_view
@@ -12050,6 +12056,7 @@ impl AppState {
         }
         let mut reading_documents = self.app.list_reading_documents()?;
         reading_documents.extend(self.app.list_removed_reading_documents()?);
+        let mut restored_reading_buffers = Vec::new();
         for pane in &mut self.pane_states.panes {
             let Some(reading_id) = pane.reading_document else {
                 continue;
@@ -12058,26 +12065,36 @@ impl AppState {
                 .iter()
                 .find(|document| document.id == reading_id)
             {
-                pane.reading_text = document.extracted_text.clone();
                 let requested = usize::try_from(pane.reading_offset)?;
-                let safe_offset = pane
-                    .reading_text
-                    .floor_char_boundary(requested.min(pane.reading_text.len()));
+                let text = &document.extracted_text;
+                let safe_offset = text.floor_char_boundary(requested.min(text.len()));
                 pane.reading_offset = safe_offset as u64;
-                if pane
-                    .reading_selection_start
-                    .is_some_and(|start| start as usize > pane.reading_text.len())
-                {
-                    pane.reading_selection_start = None;
-                    stale_reference = true;
+                if let Some(start) = pane.reading_selection_start {
+                    let requested_start = usize::try_from(start)?;
+                    if requested_start > text.len() {
+                        pane.reading_selection_start = None;
+                        stale_reference = true;
+                    } else {
+                        let safe_start = text.floor_char_boundary(requested_start);
+                        if safe_start != requested_start {
+                            pane.reading_selection_start = Some(safe_start as u64);
+                            stale_reference = true;
+                        }
+                    }
                 }
+                restored_reading_buffers.push((reading_id, text.clone()));
             } else {
                 pane.reading_document = None;
-                pane.reading_text.clear();
                 pane.reading_offset = 0;
                 pane.reading_selection_start = None;
                 stale_reference = true;
             }
+        }
+        for (reading_id, text) in restored_reading_buffers {
+            self.editor.seed_loaded_buffer(
+                reading_buffer_key(Some(reading_id), 0),
+                text.lines().map(str::to_owned).collect(),
+            );
         }
         self.workspace = if active_document_needs_external_review {
             Workspace::Outline
@@ -16638,7 +16655,6 @@ impl AppState {
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
             reading_document: None,
-            reading_text: String::new(),
             reading_offset: 0,
             reading_focus: false,
             reading_selection_start: None,
@@ -16734,7 +16750,6 @@ impl AppState {
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
             reading_document: None,
-            reading_text: String::new(),
             reading_offset: 0,
             reading_focus: false,
             reading_selection_start: None,
@@ -19154,7 +19169,6 @@ impl AppState {
                     ownership: ownership.clone(),
                     return_contexts: Vec::new(),
                     reading_document: None,
-                    reading_text: String::new(),
                     reading_offset: 0,
                     reading_focus: false,
                     reading_selection_start: None,
@@ -19258,7 +19272,6 @@ impl AppState {
                     ownership: ownership.clone(),
                     return_contexts: Vec::new(),
                     reading_document: None,
-                    reading_text: String::new(),
                     reading_offset: 0,
                     reading_focus: false,
                     reading_selection_start: None,
@@ -19311,7 +19324,6 @@ impl AppState {
                 ownership: ownership.clone(),
                 return_contexts: Vec::new(),
                 reading_document: None,
-                reading_text: String::new(),
                 reading_offset: 0,
                 reading_focus: false,
                 reading_selection_start: None,
@@ -19579,6 +19591,20 @@ impl AppState {
         );
         Ok(())
     }
+    fn reading_text(&self) -> String {
+        let pane_id = self.focused_pane_id();
+        let key = reading_buffer_key(self.reading_document, pane_id);
+        self.editor
+            .get_buffer(&key)
+            .map(|buffer| buffer.join("\n"))
+            .unwrap_or_default()
+    }
+    fn set_reading_text(&mut self, text: String) {
+        let pane_id = self.focused_pane_id();
+        let key = reading_buffer_key(self.reading_document, pane_id);
+        self.editor
+            .seed_loaded_buffer(key, text.split('\n').map(str::to_owned).collect());
+    }
     fn open_reading_selected(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let docs = self.listed_reading_documents()?;
         if let Some(doc) = docs.get(self.selected) {
@@ -19587,11 +19613,11 @@ impl AppState {
                 return Ok(());
             }
             self.reading_document = Some(doc.id);
-            self.reading_text = doc.extracted_text.clone();
+            self.set_reading_text(doc.extracted_text.clone());
             self.reading_offset = self.app.reading_checkpoint(doc.id)?.unwrap_or(0);
             let offset = usize::try_from(self.reading_offset)?;
-            self.scroll = self
-                .reading_text
+            let text = self.reading_text();
+            self.scroll = text
                 .get(..offset)
                 .ok_or("stored reading checkpoint no longer matches document")?
                 .matches('\n')
@@ -19616,7 +19642,7 @@ impl AppState {
         self.reading_removed_list = !self.reading_removed_list;
         self.selected = 0;
         self.reading_document = None;
-        self.reading_text.clear();
+        self.set_reading_text(String::new());
         self.reading_offset = 0;
         self.scroll = 0;
         self.reading_focus = false;
@@ -19665,7 +19691,7 @@ impl AppState {
             self.app.remove_reading_document(dialog.id)?;
             if self.reading_document == Some(dialog.id) {
                 self.reading_document = None;
-                self.reading_text.clear();
+                self.set_reading_text(String::new());
                 self.reading_offset = 0;
                 self.scroll = 0;
             }
@@ -31181,7 +31207,7 @@ impl AppState {
             let id = story_core::ReadingId(rest.parse()?);
             let doc = self.app.get_reading_document(id)?;
             self.reading_document = Some(id);
-            self.reading_text = doc.extracted_text;
+            self.set_reading_text(doc.extracted_text);
             self.reading_offset = 0;
             self.workspace = Workspace::Reading;
         } else if let Some(rest) = cmd.strip_prefix("highlight ") {
@@ -32837,7 +32863,7 @@ impl AppState {
             } else {
                 self.workspace = Workspace::Reading;
                 self.reading_document = None;
-                self.reading_text = body;
+                self.set_reading_text(body);
                 self.scroll = 0;
             }
             self.message = if fallback_note.is_some() {
@@ -34099,8 +34125,8 @@ impl AppState {
     }
     fn jump_reading(&mut self, offset: u64) -> Result<(), Box<dyn std::error::Error>> {
         let byte = usize::try_from(offset)?;
-        let scroll = self
-            .reading_text
+        let text = self.reading_text();
+        let scroll = text
             .get(..byte)
             .ok_or("reading position is outside the text or splits a UTF-8 character")?
             .matches('\n')
@@ -36793,8 +36819,8 @@ impl AppState {
         if a == b {
             return Err("move the reading cursor to select a non-empty passage".into());
         }
-        let quote = self
-            .reading_text
+        let text = self.reading_text();
+        let quote = text
             .get(a..b)
             .ok_or("selection does not align with UTF-8 text boundaries")?
             .to_owned();
@@ -40444,7 +40470,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             body[0],
             &mut list_state,
         );
-        let text = if s.reading_text.is_empty() {
+        let reading_text = s.reading_text();
+        let text = if reading_text.is_empty() {
             if s.reading_removed_list {
                 "Choose a removed reference and press Enter to inspect it. Restore Selected Reference returns it to the library."
             } else {
@@ -40452,7 +40479,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             }
                 .to_owned()
         } else {
-            s.reading_text.clone()
+            reading_text
         };
         let notes = s
             .reading_document
@@ -51896,8 +51923,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if !matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
             if s.reading_focus {
-                s.reading_offset = s
-                    .reading_text
+                let reading_text = s.reading_text();
+                s.reading_offset = reading_text
                     .split_inclusive('\n')
                     .take(s.scroll)
                     .map(str::len)
@@ -70986,33 +71013,41 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
         let pane_ids = state
             .pane_states
             .panes
             .iter()
             .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
-        assert_eq!(pane_ids.len(), 2);
+        assert_eq!(pane_ids.len(), 3);
         let first_offset = first_text.extracted_text.find("second paragraph").unwrap() as u64;
         let second_offset = second_text.extracted_text.find("Another").unwrap() as u64;
         for (pane_id, document, offset, focus, selection, removed) in [
             (pane_ids[0], first_id, first_offset, true, Some(3), false),
             (pane_ids[1], second_id, second_offset, false, Some(8), true),
+            (pane_ids[2], first_id, 0, true, None, false),
         ] {
             let pane = state.pane_states.get_mut(pane_id).unwrap();
             pane.workspace = Workspace::Reading;
             pane.source_key = "workspace:Reading".into();
             pane.title = "Reference Library".into();
             pane.reading_document = Some(document);
-            pane.reading_text = if document == first_id {
-                first_text.extracted_text.clone()
-            } else {
-                second_text.extracted_text.clone()
-            };
             pane.reading_offset = offset;
             pane.reading_focus = focus;
             pane.reading_selection_start = selection;
             pane.reading_removed_list = removed;
+            let text = if document == first_id {
+                first_text.extracted_text.clone()
+            } else {
+                second_text.extracted_text.clone()
+            };
+            state.editor.seed_loaded_buffer(
+                reading_buffer_key(Some(document), pane_id),
+                text.split('\n').map(str::to_owned).collect(),
+            );
         }
         state.focus_manual_pane(pane_ids[1]);
         state.save_session().unwrap();
@@ -71028,7 +71063,14 @@ mod tests {
         assert!(first.reading_focus);
         assert_eq!(first.reading_selection_start, Some(3));
         assert!(!first.reading_removed_list);
-        assert_eq!(first.reading_text, first_text.extracted_text);
+        assert_eq!(
+            reopened
+                .editor
+                .get_buffer(&reading_buffer_key(Some(first_id), pane_ids[0]))
+                .unwrap()
+                .join("\n"),
+            first_text.extracted_text
+        );
 
         let second = reopened.pane_states.get(pane_ids[1]).unwrap();
         assert_eq!(second.reading_document, Some(second_id));
@@ -71036,8 +71078,32 @@ mod tests {
         assert!(!second.reading_focus);
         assert_eq!(second.reading_selection_start, Some(8));
         assert!(second.reading_removed_list);
-        assert_eq!(second.reading_text, second_text.extracted_text);
+        assert_eq!(
+            reopened
+                .editor
+                .get_buffer(&reading_buffer_key(Some(second_id), pane_ids[1]))
+                .unwrap()
+                .join("\n"),
+            second_text.extracted_text
+        );
         assert_eq!(reopened.pane_states.focused_id, pane_ids[1]);
+        let first_shared = reopened
+            .editor
+            .get_buffer(&reading_buffer_key(Some(first_id), pane_ids[0]))
+            .unwrap();
+        let third_shared = reopened
+            .editor
+            .get_buffer(&reading_buffer_key(Some(first_id), pane_ids[2]))
+            .unwrap();
+        assert!(std::ptr::eq(first_shared, third_shared));
+        assert_eq!(
+            reopened
+                .pane_states
+                .get(pane_ids[2])
+                .unwrap()
+                .reading_offset,
+            0
+        );
 
         // Older session snapshots kept a single Reading Library context at
         // the top level, even when they already had per-pane workspace state.
@@ -71062,7 +71128,14 @@ mod tests {
             .unwrap();
         assert_eq!(focused.reading_document, Some(first_id));
         assert_eq!(focused.reading_offset, first_offset);
-        assert_eq!(focused.reading_text, first_text.extracted_text);
+        assert_eq!(
+            migrated
+                .editor
+                .get_buffer(&reading_buffer_key(Some(first_id), focused.pane_id))
+                .unwrap()
+                .join("\n"),
+            first_text.extracted_text
+        );
     }
 
     #[test]
@@ -78862,7 +78935,7 @@ mod tests {
 
             state.focus_editor_pane();
             state.workspace = Workspace::Reading;
-            state.reading_text = "Library-only text appears in its own reading pane.".into();
+            state.set_reading_text("Library-only text appears in its own reading pane.".into());
             state.message.clear();
             assert_ne!(render_context_key(&state), editor_surface);
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -78885,7 +78958,7 @@ mod tests {
             );
 
             state.workspace = Workspace::Editor;
-            state.reading_text.clear();
+            state.set_reading_text(String::new());
             state.help_panel = Some(HelpPanel {
                 title: "Tutorial · Find your way around · 1/6".into(),
                 lines: vec![
@@ -79695,7 +79768,7 @@ mod tests {
         state.scroll = 0;
         state.editor_selection = None;
         state.reading_document = Some(reading);
-        state.reading_text = imported.extracted_text.clone();
+        state.set_reading_text(imported.extracted_text.clone());
         state.mode = Some(':');
         state.prompt = "reading-links".into();
         state.command().unwrap();
@@ -79715,7 +79788,7 @@ mod tests {
         assert_eq!(state.reading_offset, passage_offset);
         assert_eq!(state.scroll, 1);
         let rendered = reading_text_display(
-            &state.reading_text,
+            &state.reading_text(),
             &state.app.list_reading_annotations(reading).unwrap(),
         );
         assert!(
@@ -81001,7 +81074,7 @@ mod tests {
         state.workspace = Workspace::Reading;
         state.selected = 0;
         state.reading_document = Some(reading);
-        state.reading_text = parsed.extracted_text;
+        state.set_reading_text(parsed.extracted_text);
 
         let research_menu = MENU_CATEGORIES
             .iter()
@@ -87640,7 +87713,6 @@ mod tests {
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
             reading_document: None,
-            reading_text: String::new(),
             reading_offset: 0,
             reading_focus: false,
             reading_selection_start: None,
@@ -87766,7 +87838,6 @@ mod tests {
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
             reading_document: None,
-            reading_text: String::new(),
             reading_offset: 0,
             reading_focus: false,
             reading_selection_start: None,
@@ -87850,7 +87921,6 @@ mod tests {
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
             reading_document: None,
-            reading_text: String::new(),
             reading_offset: 0,
             reading_focus: false,
             reading_selection_start: None,
@@ -87955,7 +88025,6 @@ mod tests {
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
             reading_document: None,
-            reading_text: String::new(),
             reading_offset: 0,
             reading_focus: false,
             reading_selection_start: None,
