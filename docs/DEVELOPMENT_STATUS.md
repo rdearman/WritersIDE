@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — hidden-pane state migration
+
+Removed the live secondary-pane visibility flag and converted the old
+Reference Toggle path to the common pane maximise/restore layout. Legacy
+session values migrate into `restore_pane_layout`; rendering hints and input
+dispatch use registered visible layout geometry. The focused persistence and
+legacy-migration test passed, along with format and strict terminal Clippy.
+Full workspace/PTy verification and human acceptance remain open.
+
 ## 5 December 2026 — shared Reading Library buffers
 
 Reading Library extracted text now resides in the shared `DocumentBuffers`

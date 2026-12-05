@@ -844,6 +844,7 @@ impl PaneStates {
         self.panes.iter_mut().find(|pane| pane.pane_id == pane_id)
     }
 
+    #[cfg(test)]
     pub(super) fn focused_is_root(&self) -> bool {
         self.panes
             .first()

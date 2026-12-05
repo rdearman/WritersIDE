@@ -1,5 +1,26 @@
 # Development handover
 
+## 5 December 2026 — replace hidden-reference state with pane maximisation
+
+- Removed the live `secondary_panes_hidden` state and its root/secondary
+  input/focus gating. The old Reference Toggle now focuses the authoring pane
+  and uses the common maximise/restore operation, which retains the complete
+  layout in `restore_pane_layout` instead of hiding panes through a separate
+  rendering path. Ctrl+Tab, where received, now cycles visible panes through
+  the common focus path. Status hints and input checks use visible layout
+  geometry.
+- Old session files with `secondary_panes_hidden=true` are migrated into the
+  maximised recursive layout representation. New sessions write the legacy
+  field as false and persist pane visibility through the actual layout.
+  `maximize_and_legacy_reference_visibility_restore_from_session` passed,
+  including the legacy snapshot migration. Formatting, terminal all-target
+  warnings-denied Clippy and diff checks passed.
+- This removes one live primary/secondary compatibility mechanism; the
+  session field remains solely for one-way migration. Full workspace/PTy
+  regression and human acceptance remain open. Next: commit/push this bounded
+  migration, then continue removing remaining duplicated layout/reference
+  state and complete #79 author workflows.
+
 ## 5 December 2026 — shared Reading Library buffers
 
 - Removed extracted reference text from `PaneState`. Read-only Reading Library

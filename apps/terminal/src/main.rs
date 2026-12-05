@@ -615,7 +615,6 @@ struct AppState {
     window_prefix_active: bool,
     window_layout_picker: Option<WindowLayoutPickerState>,
     reference_layout: ReferenceLayout,
-    secondary_panes_hidden: bool,
     reference_swapped: bool,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
@@ -731,7 +730,6 @@ struct RenderContextKey {
     unicode_policy_dialog: bool,
     focused_pane_id: u64,
     editor_focus_mode: bool,
-    references_hidden: bool,
     reference_layout: ReferenceLayout,
     pane_count: usize,
 }
@@ -756,7 +754,6 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
         focused_pane_id: state.focused_pane_id(),
         editor_focus_mode: state.editor_focus_mode,
-        references_hidden: state.secondary_panes_hidden,
         reference_layout: state.reference_layout,
         pane_count: state.pane_states.panes.len(),
     }
@@ -9848,7 +9845,6 @@ impl AppState {
             window_layout_picker: None,
             pane_states,
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -10072,7 +10068,6 @@ impl AppState {
         self.pane_layout = Some(saved.layout);
         self.restore_pane_layout = None;
         self.editor_focus_mode = false;
-        self.secondary_panes_hidden = false;
         let focused = self
             .pane_layout
             .as_ref()
@@ -10770,7 +10765,7 @@ impl AppState {
             selected_additional_pane_id: None,
             focused_pane_is_secondary: false,
             reference_layout: self.reference_layout,
-            secondary_panes_hidden: self.secondary_panes_hidden,
+            secondary_panes_hidden: false,
             reference_swapped: self.reference_swapped,
             pane_layout: self.pane_layout.clone(),
             restore_pane_layout: self.restore_pane_layout.clone(),
@@ -11286,7 +11281,6 @@ impl AppState {
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
         self.reference_layout = snapshot.reference_layout;
-        self.secondary_panes_hidden = snapshot.secondary_panes_hidden;
         self.reference_swapped = snapshot.reference_swapped;
         self.writing_stats_enabled =
             snapshot.writing_stats_enabled && self.writing_session.is_some();
@@ -12002,6 +11996,22 @@ impl AppState {
         });
         invalid_layout |=
             snapshot.restore_pane_layout.is_some() && self.restore_pane_layout.is_none();
+        // Migrate the old "hide references" flag to the unified pane
+        // maximisation model. The complete recursive layout remains available
+        // for explicit restore; no pane is removed or given special lifecycle.
+        if snapshot.secondary_panes_hidden && self.restore_pane_layout.is_none() {
+            if self.pane_layout.is_none() {
+                self.ensure_manual_pane_layout()?;
+            }
+            if let Some(layout) = self.pane_layout.as_mut()
+                && layout.pane_count() > 1
+            {
+                let restore = layout.clone();
+                layout.only_focused();
+                self.restore_pane_layout = Some(restore);
+                self.editor_focus_mode = true;
+            }
+        }
         if let Some(id) = snapshot
             .assembly_draft
             .as_deref()
@@ -17059,6 +17069,29 @@ impl AppState {
         self.save_session()?;
         Ok(())
     }
+    fn toggle_focused_window_maximize(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.restore_pane_layout.is_some() || self.editor_focus_mode {
+            if let Some(layout) = self.restore_pane_layout.take() {
+                let focused = layout.focused();
+                self.pane_layout = Some(layout);
+                self.focus_manual_pane(focused);
+            }
+            self.editor_focus_mode = false;
+            self.message = "Window layout restored".into();
+        } else if let Some(layout) = self.pane_layout.as_mut() {
+            self.restore_pane_layout = Some(layout.clone());
+            layout.only_focused();
+            self.editor_focus_mode = true;
+            self.message =
+                "Focused window maximized · Restore Windows returns to the exact split tree".into();
+        } else {
+            self.editor_focus_mode = true;
+            self.message =
+                "Focused window maximized · Restore Windows returns to the previous view".into();
+        }
+        self.save_session()?;
+        Ok(())
+    }
     fn select_proofreading_finding(&mut self, forward: bool) -> bool {
         let Some(pane) = self.focused_registered_pane_mut() else {
             return false;
@@ -18679,6 +18712,7 @@ impl AppState {
     fn focused_pane_is_manuscript_editor(&self) -> bool {
         self.focused_pane_is_editable_manuscript_buffer()
     }
+    #[cfg(test)]
     fn toggle_reference_focus(&mut self) {
         if let Some(layout) = self.pane_layout.as_ref() {
             let panes = layout.panes();
@@ -32166,17 +32200,10 @@ impl AppState {
                 self.message = "No reference pane is open".into();
             }
         } else if cmd == "reference-toggle" {
-            self.secondary_panes_hidden = !self.secondary_panes_hidden;
-            if self.secondary_panes_hidden {
+            if self.restore_pane_layout.is_none() && !self.editor_focus_mode {
                 self.focus_editor_pane();
             }
-            self.message = if self.secondary_panes_hidden {
-                "Reference panes hidden; buffers remain open"
-            } else {
-                "Reference panes shown"
-            }
-            .into();
-            self.save_session()?;
+            self.toggle_focused_window_maximize()?;
         } else if let Some(value) = cmd.strip_prefix("reference-layout ") {
             self.reference_layout = match value.trim() {
                 "auto" => ReferenceLayout::Auto,
@@ -32250,33 +32277,7 @@ impl AppState {
             self.message = "Pane sides swapped".into();
             self.save_session()?;
         } else if cmd == "window-maximize" {
-            if self.restore_pane_layout.is_some() || self.editor_focus_mode {
-                if let Some(layout) = self.restore_pane_layout.take() {
-                    let focused = layout.focused();
-                    self.pane_layout = Some(layout);
-                    self.focus_manual_pane(focused);
-                }
-                self.editor_focus_mode = false;
-                self.message = "Window layout restored".into();
-            } else if let Some(layout) = self.pane_layout.as_mut() {
-                if self.restore_pane_layout.is_none() {
-                    self.restore_pane_layout = Some(layout.clone());
-                    layout.only_focused();
-                }
-                self.editor_focus_mode = true;
-                self.message =
-                    "Focused window maximized · Restore Windows returns to the exact split tree"
-                        .into();
-            } else {
-                self.editor_focus_mode = true;
-                if !self.pane_states.focused_is_root() && self.secondary_panes_hidden {
-                    self.secondary_panes_hidden = false;
-                }
-                self.message =
-                    "Focused window maximized · Restore Windows returns to the previous view"
-                        .into();
-            }
-            self.save_session()?;
+            self.toggle_focused_window_maximize()?;
         } else if cmd == "window-restore" {
             if let Some(layout) = self.restore_pane_layout.take() {
                 let focused = layout.focused();
@@ -40963,7 +40964,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 workspace_action_hint(s)
             };
-            let pane_hint = if s.pane_states.panes.len() > 1 && !s.secondary_panes_hidden {
+            let pane_hint = if s
+                .pane_layout
+                .as_ref()
+                .is_some_and(|layout| layout.pane_count() > 1)
+            {
                 format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
             } else {
                 pane_hint
@@ -41127,8 +41132,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 workspace_action_hint(s)
             };
-            let pane_hint = if s.pane_states.panes.len() > 1
-                && !s.secondary_panes_hidden
+            let pane_hint = if s
+                .pane_layout
+                .as_ref()
+                .is_some_and(|layout| layout.pane_count() > 1)
                 && !s.window_prefix_active
             {
                 format!("{pane_hint} · Ctrl+\\ Tab / 1–4 · click pane")
@@ -51946,21 +51953,18 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.workspace == Workspace::Editor
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && k.code == KeyCode::Tab
-        && s.pane_states.panes.len() > 1
-        && !s.secondary_panes_hidden
+        && s.pane_layout
+            .as_ref()
+            .is_some_and(|layout| layout.pane_count() > 1)
     {
-        s.toggle_reference_focus();
-        s.message = if !s.pane_states.focused_is_root() {
-            "Reference pane focused · arrows scroll"
-        } else {
-            "Manuscript editor focused"
-        }
-        .into();
+        s.focus_window_next(false)?;
+        s.message = "Next pane focused".into();
         return Ok(false);
     }
     if s.workspace == Workspace::Editor
-        && !s.secondary_panes_hidden
-        && s.pane_states.panes.len() > 1
+        && s.pane_layout
+            .as_ref()
+            .is_some_and(|layout| layout.pane_count() > 1)
         && k.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)
     {
@@ -65780,7 +65784,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -69808,7 +69811,7 @@ mod tests {
     }
 
     #[test]
-    fn reference_visibility_and_split_orientation_restore_from_session() {
+    fn maximize_and_legacy_reference_visibility_restore_from_session() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -69822,13 +69825,15 @@ mod tests {
         state
             .execute_legacy_palette_command("reference-layout vertical")
             .unwrap();
+        state.execute_legacy_palette_command("window-swap").unwrap();
+        assert_eq!(state.reference_layout, ReferenceLayout::Stacked);
+        assert!(state.reference_swapped);
         state
             .execute_legacy_palette_command("reference-toggle")
             .unwrap();
-        state.execute_legacy_palette_command("window-swap").unwrap();
-        assert_eq!(state.reference_layout, ReferenceLayout::Stacked);
-        assert!(state.secondary_panes_hidden);
-        assert!(state.reference_swapped);
+        assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
+        assert_eq!(state.restore_pane_layout.as_ref().unwrap().pane_count(), 2);
+        let complete_layout = state.restore_pane_layout.clone().unwrap();
 
         let mut reopened = AppState::new(
             WriterApp::open_project(&project).unwrap(),
@@ -69836,13 +69841,17 @@ mod tests {
         );
         reopened.restore_session().unwrap();
         assert_eq!(reopened.reference_layout, ReferenceLayout::Stacked);
-        assert!(reopened.secondary_panes_hidden);
         assert!(reopened.reference_swapped);
         assert_eq!(reopened.pane_states.additional().len(), 1);
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().pane_count(), 1);
+        assert_eq!(
+            reopened.restore_pane_layout.as_ref().unwrap().pane_count(),
+            2
+        );
         reopened
             .execute_legacy_palette_command("reference-toggle")
             .unwrap();
-        assert!(!reopened.secondary_panes_hidden);
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().pane_count(), 2);
         reopened
             .execute_legacy_palette_command("window-maximize")
             .unwrap();
@@ -69861,6 +69870,28 @@ mod tests {
         assert_eq!(reopened.pane_states.focused_id, 2);
         assert!(reopened.focus_manual_pane(1));
         assert_eq!(reopened.pane_states.focused_id, 1);
+
+        // Older sessions represented hidden reference panes with a separate
+        // boolean. Convert that representation into the shared maximised-pane
+        // layout when reopening.
+        let session_path = reopened.session_path();
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&session_path).unwrap()).unwrap();
+        legacy["secondary_panes_hidden"] = serde_json::json!(true);
+        legacy["pane_layout"] = serde_json::to_value(&complete_layout).unwrap();
+        legacy["restore_pane_layout"] = serde_json::Value::Null;
+        fs::write(&session_path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+        let mut migrated = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        migrated.restore_session().unwrap();
+        assert_eq!(migrated.pane_layout.as_ref().unwrap().pane_count(), 1);
+        assert_eq!(
+            migrated.restore_pane_layout.as_ref().unwrap().pane_count(),
+            2
+        );
+        assert!(migrated.editor_focus_mode);
     }
 
     #[test]
@@ -76044,7 +76075,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -76217,7 +76247,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -76510,7 +76539,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -76687,7 +76715,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -77019,7 +77046,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Dashboard),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -77196,7 +77222,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -79356,7 +79381,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Revisions),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -79750,7 +79774,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Reading),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -81677,7 +81700,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Search),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -81864,7 +81886,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Search),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
@@ -82103,7 +82124,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
             reference_layout: ReferenceLayout::Auto,
-            secondary_panes_hidden: false,
             reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
