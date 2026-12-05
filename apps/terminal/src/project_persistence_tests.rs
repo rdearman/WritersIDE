@@ -414,6 +414,44 @@ fn missing_or_corrupt_save_baseline_does_not_flush_dirty_documents() {
 }
 
 #[test]
+fn corrupt_explicit_generation_blocks_save_before_dirty_documents_are_flushed() {
+    for saved_file in ["project.toml", "story.db"] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut app = WriterApp::create_project(&root, "Project").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.save_project().unwrap();
+        let manifest_path = root.join(".writers-ide/explicit-save.json");
+        let baseline = fs::read(&manifest_path).unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&baseline).unwrap();
+        let generation = manifest["generation"].as_str().unwrap();
+        let saved = root
+            .join(".writers-ide/explicit")
+            .join(generation)
+            .join(saved_file);
+        fs::write(&saved, b"damaged baseline").unwrap();
+        state.open_scene(scene).unwrap();
+        state.insert_text_at_cursor("Unsaved work").unwrap();
+
+        assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert!(state.project_persistence_failed);
+        assert!(
+            state.message.contains("checksum mismatch"),
+            "{}",
+            state.message
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, "");
+        assert_eq!(fs::read(manifest_path).unwrap(), baseline);
+        assert_eq!(fs::read(saved).unwrap(), b"damaged baseline");
+        let buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+        assert!(buffer.dirty);
+        assert_eq!(buffer.join("\n"), "Unsaved work");
+    }
+}
+
+#[test]
 fn project_save_preflights_stale_prose_buffer_before_writing_other_documents() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();

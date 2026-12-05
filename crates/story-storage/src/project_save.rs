@@ -54,9 +54,40 @@ impl ProjectStore {
     pub fn validate_project_save_preconditions(&self) -> Result<()> {
         self.validate_external_database_revision()?;
         self.validate_project_save_inputs()?;
-        self.explicit_manifest()?.ok_or_else(|| {
+        let manifest = self.explicit_manifest()?.ok_or_else(|| {
             StorageError::Invalid("explicit project baseline is unavailable".into())
         })?;
+        self.validate_explicit_generation(&manifest)?;
+        Ok(())
+    }
+
+    fn validate_explicit_generation(&self, manifest: &ExplicitSave) -> Result<()> {
+        let base = self.safe_path(Path::new(&format!(
+            ".writers-ide/explicit/{}",
+            manifest.generation
+        )))?;
+        for (path, expected) in &manifest.files {
+            let actual = hash_file(&base.join(path)).map_err(|error| {
+                StorageError::RecoveryConflict(format!(
+                    "saved baseline file {path:?} is missing or unreadable; preserve the project and recover the baseline: {error}"
+                ))
+            })?;
+            if actual != *expected {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "explicit save file checksum mismatch for {path:?}; preserve the project and recover the baseline"
+                )));
+            }
+        }
+        let database_hash = hash_file(&base.join("story.db")).map_err(|error| {
+            StorageError::RecoveryConflict(format!(
+                "saved baseline database is missing or unreadable; preserve the project and recover the baseline: {error}"
+            ))
+        })?;
+        if database_hash != manifest.database_file_hash {
+            return Err(StorageError::RecoveryConflict(
+                "explicit database checksum mismatch; preserve the project and recover the baseline".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -93,27 +124,14 @@ impl ProjectStore {
                 Err(error) => return Err(error.into()),
             }
         }
+        if let Some(prior) = &prior {
+            self.validate_explicit_generation(prior)?;
+        }
         let previous = prior.as_ref().map(|manifest| manifest.generation);
         if let Some(prior) = &prior
             && !self.project_has_unsaved_changes()?
             && self.owned_files_match_explicit_save(prior)?
         {
-            let base = self.safe_path(Path::new(&format!(
-                ".writers-ide/explicit/{}",
-                prior.generation
-            )))?;
-            for (path, expected) in &prior.files {
-                if sha256_bytes(&fs::read(base.join(path))?) != *expected {
-                    return Err(StorageError::RecoveryConflict(
-                        "explicit save file checksum mismatch".into(),
-                    ));
-                }
-            }
-            if sha256_bytes(&fs::read(base.join("story.db"))?) != prior.database_file_hash {
-                return Err(StorageError::RecoveryConflict(
-                    "explicit database checksum mismatch".into(),
-                ));
-            }
             return Ok(());
         }
         let generations = self.safe_path(Path::new(".writers-ide/explicit"))?;
@@ -622,6 +640,34 @@ mod tests {
         fs::write(&manifest, b"broken baseline").unwrap();
         assert!(store.project_has_unsaved_changes().unwrap());
         fs::remove_file(manifest).unwrap();
+        assert!(store.project_has_unsaved_changes().unwrap());
+    }
+
+    #[test]
+    fn save_preserves_a_corrupt_previous_generation_and_manifest() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        let manifest_path = root.join(".writers-ide/explicit-save.json");
+        let baseline = fs::read(&manifest_path).unwrap();
+        let manifest = store.explicit_manifest().unwrap().unwrap();
+        let file = root
+            .join(".writers-ide/explicit")
+            .join(manifest.generation.to_string())
+            .join("story.db");
+        fs::write(&file, b"damaged database").unwrap();
+        store.create_unplaced_scene("Working scene").unwrap();
+
+        assert!(
+            store
+                .save_project_state()
+                .unwrap_err()
+                .to_string()
+                .contains("checksum mismatch")
+        );
+        assert_eq!(fs::read(manifest_path).unwrap(), baseline);
+        assert_eq!(fs::read(file).unwrap(), b"damaged database");
         assert!(store.project_has_unsaved_changes().unwrap());
     }
 

@@ -3,8 +3,19 @@
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`f1cc8e4`; use `git log -1` for the current committed revision. The active
+`cc32e9b`; use `git log -1` for the current committed revision. The active
 priorities are pane state and project recovery (#38/#63/#69/#70/#79).
+
+Project Save now verifies the complete previous explicit generation before
+flushing dirty buffers and again before publishing a new baseline. Missing,
+unreadable or corrupt baseline files block Save with recovery guidance.
+Preserve the project and recover from a known good backup; automatic baseline
+repair is not implemented. This streams file hashes but scans the baseline
+twice and may delay Save for large projects. External changes can race the
+checks; failures after preflight can still partially flush working documents.
+The storage baseline suite (13), terminal persistence suite (34), formatting
+and strict storage/terminal all-target Clippy passed. Full regression of this
+revision and human acceptance remain outstanding.
 
 Session restoration now validates both active and maximized-window restore
 layouts for valid split ratios, unique pane identities and the four-pane limit.

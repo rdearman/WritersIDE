@@ -2,6 +2,12 @@
 
 ## Current checkpoint
 
+Project Save now checks every file and the database in the previous explicit
+generation before flushing dirty buffers or advancing the baseline. A missing
+or corrupt generation blocks Save with recovery guidance (#38/#70). This adds
+full baseline hashing to Save and can add latency on large projects; concurrent
+changes and later partial writes remain possible.
+
 Session restoration now rejects window layouts with invalid split ratios,
 duplicate pane identities or more than four panes, including the saved layout
 behind a maximized window. The author is warned when a layout is skipped
