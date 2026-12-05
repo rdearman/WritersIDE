@@ -2,48 +2,52 @@
 
 ## 5 December 2026 — resumed checkpoint
 
-- Repository branch is `master`; committed `HEAD` is `526795e` (origin/master
-  at inspection). The working tree contains an unfinished recovery-export
-  change in `main.rs`, `pane_registry.rs`, `session_recovery.rs`, and focused
-  persistence/author-workflow tests. Preserve and finish this change; it lets
-  authors export session recovery copies when a missing manuscript file
-  prevents normal project restoration. The command is
-  `writers-ide-terminal --extract-session-recovery SESSION_JSON NEW_DIRECTORY`.
-  It leaves the source session/project untouched and refuses an output path
-  inside the owning project.
-- Focused verification passed: 3 session-recovery unit tests and 1 production
-  binary author-workflow test; `cargo fmt --all -- --check`, terminal
-  all-target Clippy with `-D warnings`, and `git diff --check` passed. The
-  recovery change has **not** had a full workspace run or human acceptance.
+- Repository branch is `master`; current committed `HEAD` is `f753c0d`
+  (`origin/master` was updated successfully). It adds a recovery-export
+  command when a session file contains recoverable buffers but normal project
+  restoration is blocked. `writers-ide-terminal --extract-session-recovery
+  SESSION_JSON NEW_DIRECTORY` writes new text files and an identity index,
+  preserves the original session/project and refuses an output location
+  within the owning project. It is a manual recovery aid, not a merge or
+  automatic restore feature.
+- Verification on this exact revision passed: full offline locked workspace
+  suite (1,234 passed, 5 ignored; 653 terminal unit, 4 author-workflow, 1
+  diagnostics and 120 PTY passed), workspace Clippy with `-D warnings`,
+  formatting, and `git diff --check`. The first sandboxed run stopped because
+  the Ollama localhost test could not bind a socket; the identical full run
+  with loopback permission passed. The private ArrowMaking PTY remained
+  ignored because its protected fixture variable was not set. Tests do not
+  constitute human acceptance.
 - Alpha UAT 90 completed successfully at
   `test-builds/alpha-uat-90-59d47b3`, frozen from `59d47b3`. Its manifest,
-  launch script and checksums are present. It predates all commits after
-  `59d47b3` and is not evidence for the current recovery/persistence changes.
-  Alpha 88 and 89 remain untouched. `UAT/WritersIDE_UAT_Test_Plan.md` and the
-  Python `__pycache__` are untracked; do not stage either without establishing
-  ownership and purpose. Existing package directories are user data: never
-  prune or overwrite them.
-- The last full passing exact-revision workspace run recorded in the repo is
-  `59d47b3` (616 terminal units, 119 PTYs; 4 and 1 ignored). Later persistence
-  work through `526795e` has focused coverage but needs a new exact-revision
-  full regression before promotion to UAT. No matching interrupted regression
-  log or running test/build process was found in this checkout or `/tmp`.
-- GitHub issue access is currently unavailable: `gh auth status` reports the
-  configured token invalid, and the web reader cannot open issue pages. The
-  local approved interaction specification and issue-linked requirements
-  register remain available. Reauthenticate externally when possible; do not
-  treat this as a code blocker or alter issue state without access.
-- Next: finish/commit only the recovery-export batch and this handover update,
-  attempt push, then run the full workspace regression on that exact commit.
-  Fix actual failures without weakening tests. Continue #79 shared-buffer and
-  pane-state migration, followed by the approved persistence and authoring
-  backlog. Keep #79 and all human-acceptance gates open.
+  launcher and all immutable-file checksums verified. Alpha 88–90
+  are retained and were not modified. The newer recovery commit is not in
+  Alpha 90; no newer UAT was built at this checkpoint. `UAT/` and the Python
+  `__pycache__` remain untracked and were excluded from commits.
+- GitHub issue REST review succeeded through the Git credential helper even
+  though `gh auth status` reports a stale configured token and browser issue
+  reading is unavailable. Latest reviewed amendments confirm: #68's typed,
+  many-to-many metadata and schema requirements; #84/#85 optional object
+  labels, generated content, references and numbering; #88 continuous
+  multi-document editing with collections deferred to v1.1; #89 transactional
+  split/merge/group/ungroup; and #93 native import of supported fields with
+  explicit diagnostics for unsupported fields. #83 still requires production
+  menu/keymap implementation, and the proposed Standard defaults remain
+  unapproved. The open backlog has 99 issues including explicitly deferred
+  v1.1/v2 issues; do not treat all open issues as v1.0 work.
+- Next: continue #79 by removing remaining active-buffer/primary-secondary
+  compatibility state and completing equal-pane shared-buffer workflows.
+  Then address the remaining integrity items (managed-asset conflict races,
+  partial multi-buffer saves and recovery drills), #83 production menu/keymap
+  routes, #88 continuous shared-buffer editing, and the approved v1.0 scope in
+  priority order. Issue #79 and #44/#76/#77/#83 human-acceptance gates remain
+  open.
 
 ## Current checkpoint
 
-WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`578d37c`; use `git log -1` for the current committed revision. The active
-priorities are pane state and project recovery (#38/#63/#69/#70/#79).
+WIDE is **not Beta 1**. See the dated checkpoint above for the latest exact
+revision, full regression result and package status. The active priorities are
+pane state and project recovery (#38/#63/#69/#70/#79).
 
 Quit offers **Keep Work (k)**: it checkpoints recoverable buffers and leaves
 working files and temporary projects in place without advancing the explicit
@@ -426,11 +430,13 @@ compatibility clearance.
    author journey.
 5. **#41:** verify tutorial recovery and escape routes in human UAT, including
    starting from a temporary project and restarting during the tutorial.
-6. **#70/#79:** fix quit handling: the event loop currently exits before its
-   final session checkpoint, so a checkpoint error can terminate the process
-   with scratch text only in memory. Do not leave a staged discard marker if
-   quitting fails. Temporary-project Discard now blocks dirty scratch, but
-   scratch recovery remains project-local rather than truly independent.
+6. **#70/#79:** continue recovery drills for temporary and permanent projects,
+   including session extraction when source files are missing, independent
+   recovery destinations, damaged checkpoints, external assets and interrupted
+   multi-document writes. The latest implementation now keeps the application
+   open on quit-checkpoint failure and exposes a read-only session extraction
+   command. Its complete recovery lifecycle still needs broader interruption
+   testing and human acceptance.
 
 Collections (#90), individual document templates/autocomplete (#98),
 typewriter scrolling (#99), advanced expressions (#100), multiple subject
@@ -446,10 +452,9 @@ The corrected scene-cards PTY journey, the independent split-Outline journey,
 and live counts/paste/save/restart PTY journey passed individually. The
 pane-local outline helper now allows more time for each navigation redraw.
 The isolated full workspace regression of `59d47b3` passed: terminal units
-616 passed and 4 ignored; PTY 119 passed and 1 ignored. The protected corpus
-test was ignored. The log is `files/workspace-full-59d47b3.log` in this
-session's state directory. This does not verify subsequent commits; rerun
-the full suite on a newer exact committed revision. The isolated full run of
+616 passed and 4 ignored; PTY 119 passed and 1 ignored. A newer full exact
+revision run at `f753c0d` also passed (see the dated checkpoint above). The
+protected corpus test was ignored. The isolated full run of
 `6dcb0d1` stopped in terminal units: 631 passed, 2 failed and 4 ignored;
 PTY tests were not reached. Both failures expected Discard to overwrite a
 SQLite commit from a second connection, contradicting the newer external

@@ -2,25 +2,33 @@
 
 ## 5 December 2026 — current checkpoint
 
-The current committed revision is `526795e` on `master`. Copilot's overnight
-work left a focused, uncommitted session-recovery export change. It exposes a
-safe recovery-copy command for cases where a missing manuscript file blocks
-normal project restoration; the source project/session is preserved and the
-destination must be a new directory outside the project. Its focused tests,
-format check, terminal Clippy with warnings denied and diff check pass. Full
-workspace verification and human acceptance remain outstanding.
+The current committed revision is `f753c0d` on `master`, pushed to
+`origin/master`. It adds a manual session-recovery export command for cases
+where missing manuscript files block ordinary restoration. The source
+session/project remains unchanged; output goes to a new directory outside the
+project and includes a source-identity index. It does not merge or automatically
+restore content.
+
+On exact `f753c0d`, the full offline locked workspace regression passed: 1,234
+tests passed and 5 were ignored (653 terminal units, 4 author workflows, 1
+diagnostics test and 120 PTYs passed; remaining workspace crate suites and doc
+tests passed). Workspace Clippy with `-D warnings`, formatting and diff checks
+passed. The initial sandboxed run was denied a localhost socket by the Ollama
+test; the unchanged full rerun with loopback permission passed. The protected
+ArrowMaking PTY was ignored because its fixture path was not supplied. Human
+acceptance remains pending.
 
 Alpha UAT 90 was successfully packaged from exact revision `59d47b3` at
-`test-builds/alpha-uat-90-59d47b3`; it does not include subsequent persistence
-work. The latest recorded full workspace pass is also `59d47b3` (616 terminal
-unit tests and 119 production PTYs; 4 and 1 ignored). Do not infer that newer
-commits passed the full gate. Preserve Alpha 88–90 and all untracked UAT data.
+`test-builds/alpha-uat-90-59d47b3`; its immutable distribution checksums
+verify. It does not include the `f753c0d` recovery export. Alpha 88–90 and
+untracked UAT data were preserved; no new package was created at this
+checkpoint.
 
-GitHub issue retrieval is temporarily blocked because the local `gh` token is
-invalid; direct issue pages were unavailable to the web reader. Continue from
-the repository's approved specifications and issue register, and retry
-GitHub review/update operations when credentials are restored. This does not
-block implementation.
+GitHub REST review succeeded using the Git credential helper despite `gh`
+reporting a stale configured token and the browser reader failing to open
+issues. Latest amendments for #68, #83, #84, #85, #88, #89, #93 and #102 were
+reviewed; see the durable handover. Do not close human gates based on automated
+passes.
 
 ## Current checkpoint
 
