@@ -15,7 +15,9 @@ the next #79 migration target.
 
 Follow-up work after `40a08f1` changes Outline setup, review return, source
 buffer navigation, spelling and reference focus callers to use registered
-pane IDs directly. Legacy IDs remain at the session/layout migration boundary.
+pane IDs directly. Other runtime paths still consume `PaneState.layout_id`;
+moving its compatibility role to session migration and removing the field are
+not complete.
 Spell Check navigation/source-origin unit tests (2/2), pane identity reuse
 (1/1), and the production review-activity close PTY (1/1) pass. Terminal
 warnings-denied Clippy, formatting and diff checks pass; full workspace

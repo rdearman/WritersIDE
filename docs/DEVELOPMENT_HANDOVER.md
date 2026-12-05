@@ -23,9 +23,10 @@
 
 - Follow-up to `40a08f1`: active focus callers in Outline setup, review return,
   source-buffer navigation, spelling and reference workflows now use each
-  registered pane's stable identity directly. Legacy geometry IDs remain
-  only in session/layout migration and saved-layout compatibility; they are
-  no longer the runtime target passed by these author workflows.
+  registered pane's stable identity directly. Those routes no longer pass a
+  legacy geometry ID as their focus target. `PaneState.layout_id` is still
+  consumed by other runtime paths as well as session/layout compatibility; it
+  has not yet been removed from runtime state.
 - Focused Spell Check navigation/source-origin tests (2/2), pane identity
   reuse (1/1), and the production PTY for closing a Spell Check activity while
   preserving author panes (1/1) passed. Terminal all-target strict Clippy,
