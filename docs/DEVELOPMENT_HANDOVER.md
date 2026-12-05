@@ -1,5 +1,23 @@
 # Development handover
 
+## 5 December 2026 — remove remaining focus-time layout-ID translations
+
+- Follow-up to `40a08f1`: active focus callers in Outline setup, review return,
+  source-buffer navigation, spelling and reference workflows now use each
+  registered pane's stable identity directly. Legacy geometry IDs remain
+  only in session/layout migration and saved-layout compatibility; they are
+  no longer the runtime target passed by these author workflows.
+- Focused Spell Check navigation/source-origin tests (2/2), pane identity
+  reuse (1/1), and the production PTY for closing a Spell Check activity while
+  preserving author panes (1/1) passed. Terminal all-target strict Clippy,
+  formatting and diff checks passed. Full workspace suite has not been rerun.
+- This remains an incremental migration: `PaneState.layout_id`, the
+  `AppState` focused-view façade, and session compatibility fields still
+  exist. Next remove runtime `layout_id` ownership by moving legacy mapping
+  into the one-way session migration boundary, then replace remaining primary
+  or secondary assumptions with direct stable IDs and verify workspace
+  save/restore and production multi-pane workflows.
+
 ## 5 December 2026 — focus routing now uses registered pane identity
 
 - The current working #79 increment removes `layout_id` translation from the

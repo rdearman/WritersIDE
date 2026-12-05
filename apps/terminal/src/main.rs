@@ -16561,7 +16561,7 @@ impl AppState {
         let Some(focused_pane) = self.pane_states.get(focused_pane_id) else {
             return Err("cannot add an Outline pane without a registered editor pane".into());
         };
-        let root_layout_id = focused_pane.layout_id.unwrap_or(focused_pane_id);
+        let root_pane_id = focused_pane.pane_id;
         let collapsed_outline_nodes = focused_pane.collapsed_outline_nodes.clone();
 
         let mut layout = pane_layout::PaneLayout::default();
@@ -16575,11 +16575,11 @@ impl AppState {
             0,
             pane_id,
         )?;
-        layout.remap_panes(&[(1, root_layout_id), (pane_id, pane_id)])?;
+        layout.remap_panes(&[(1, root_pane_id), (pane_id, pane_id)])?;
         self.pane_states
             .get_mut(focused_pane_id)
             .ok_or("the editor pane disappeared while adding the Outline pane")?
-            .layout_id = Some(root_layout_id);
+            .layout_id = Some(root_pane_id);
 
         let selected_key = self
             .focused_scene_id()
@@ -17112,7 +17112,7 @@ impl AppState {
                 self.message = "The originating manuscript pane is no longer available".into();
                 return Ok(());
             };
-            self.focus_manual_pane(pane.layout_id.unwrap_or(origin_pane_id));
+            self.focus_manual_pane(pane.pane_id);
         }
         let result = (|| {
             let documents = self.unicode_inspection_documents(scope)?;
@@ -17153,7 +17153,7 @@ impl AppState {
         if previous_focus != origin_pane_id
             && let Some(pane) = self.pane_states.get(previous_focus)
         {
-            self.focus_manual_pane(pane.layout_id.unwrap_or(previous_focus));
+            self.focus_manual_pane(pane.pane_id);
         }
         let documents = result?;
         let Some(first) = documents.first() else {
@@ -18033,8 +18033,7 @@ impl AppState {
             pane.scroll = review.selected;
         }
         if let Some(pane) = self.pane_states.get(review_pane_id) {
-            let layout_id = pane.layout_id.unwrap_or(review_pane_id);
-            self.focus_manual_pane(layout_id);
+            self.focus_manual_pane(pane.pane_id);
         }
         self.message =
             "Selected Unicode whitespace normalised · saved · Undo can restore the original".into();
@@ -18196,13 +18195,13 @@ impl AppState {
             .pane_states
             .get(origin_pane_id)
             .filter(|pane| pane.source_key == buffer_id && pane.workspace == Workspace::Editor)
-            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+            .map(|pane| pane.pane_id);
         if let Some(target) = target {
             self.focus_manual_pane(target)
         } else if self.focus_document_buffer_pane(buffer_id) {
             true
         } else if let Some(pane) = self.pane_states.get(origin_pane_id) {
-            let target = pane.layout_id.unwrap_or(origin_pane_id);
+            let target = pane.pane_id;
             if !self.focus_manual_pane(target) {
                 return false;
             }
@@ -18482,7 +18481,7 @@ impl AppState {
             };
         }
         if let Some(pane) = self.pane_states.get(review_pane_id) {
-            self.focus_manual_pane(pane.layout_id.unwrap_or(review_pane_id));
+            self.focus_manual_pane(pane.pane_id);
         }
         let notice = format!(
             "Changed '{}' to '{}' · Undo available · save to keep the correction",
@@ -31920,9 +31919,7 @@ impl AppState {
             let row = self.app.get_scene(id)?;
             let (content, _) = self.app.load_scene_text(id)?;
             let source_key = format!("scene:{id}");
-            let editor_pane = self
-                .focused_registered_pane()
-                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+            let editor_pane = self.focused_registered_pane().map(|pane| pane.pane_id);
             self.open_reference_buffer(source_key.clone(), Some(id), row.scene.title, content);
             let pane_number = self
                 .focused_pane_number_for_source(&source_key)
@@ -32193,7 +32190,7 @@ impl AppState {
                 .find(|pane| {
                     pane.workspace == Workspace::Editor && is_editable_buffer_key(&pane.source_key)
                 })
-                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+                .map(|pane| pane.pane_id);
             if let Some(editor_pane) = editor_pane.filter(|pane_id| {
                 self.pane_layout
                     .as_ref()
@@ -52126,7 +52123,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .focused_registered_pane()
                     .and_then(|pane| pane.spelling.as_ref())
                     .and_then(|review| s.pane_states.get(review.origin_pane_id))
-                    .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+                    .map(|pane| pane.pane_id);
                 if let Some(target) = target {
                     let temporary_review = s.focused_registered_pane().is_some_and(|pane| {
                         matches!(

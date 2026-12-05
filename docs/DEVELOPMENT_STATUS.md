@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — runtime callers stop translating through layout IDs
+
+Follow-up work after `40a08f1` changes Outline setup, review return, source
+buffer navigation, spelling and reference focus callers to use registered
+pane IDs directly. Legacy IDs remain at the session/layout migration boundary.
+Spell Check navigation/source-origin unit tests (2/2), pane identity reuse
+(1/1), and the production review-activity close PTY (1/1) pass. Terminal
+warnings-denied Clippy, formatting and diff checks pass; full workspace
+verification has not been rerun. Next: move legacy ID mapping completely to
+session migration and remove `PaneState.layout_id` from runtime ownership.
+
 ## 5 December 2026 — focus routes by registered pane identity
 
 Current #79 working increment: focus/editor-target helpers now pass stable
