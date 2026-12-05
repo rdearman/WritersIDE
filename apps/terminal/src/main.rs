@@ -1699,15 +1699,14 @@ const OUTLINE_MENU_INDEX: usize = 10;
 const RESEARCH_MENU_INDEX: usize = 11;
 
 fn menu_category_available(state: &AppState, index: usize) -> bool {
-    let workspace = state.focused_pane_workspace();
     if index == OUTLINE_MENU_INDEX {
-        return is_manuscript_outliner(workspace);
+        return is_manuscript_outliner(state.workspace);
     }
     if index == RESEARCH_MENU_INDEX {
-        return matches!(workspace, Workspace::Research | Workspace::Reading);
+        return matches!(state.workspace, Workspace::Research | Workspace::Reading);
     }
     // The compact card presentation leaves Publish to the command search.
-    !(workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
+    !(state.workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
 }
 
 fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
@@ -6278,7 +6277,7 @@ fn command_for_effective_shortcut(state: &AppState, key: KeyEvent) -> Option<Com
         // In an editor reference pane, Ctrl+C copies the selected reference
         // passage. Let the reference-view handler keep that established meaning
         // instead of routing it to the manuscript selection command.
-        !(state.focused_pane_workspace() == Workspace::Editor
+        !(state.workspace == Workspace::Editor
             && !state.focused_pane_is_editable_manuscript_buffer()
             && !state.focused_pane_shares_open_scene()
             && command.id == "edit.copy-selection"
@@ -6344,7 +6343,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
     // default. User command and contextual bindings have already been checked
     // above, so walking and rebuilding the full command registry for every
     // ordinary character is unnecessary and makes sustained typing costly.
-    if state.focused_pane_workspace() == Workspace::Editor
+    if state.workspace == Workspace::Editor
         && key.modifiers.is_empty()
         && matches!(key.code, KeyCode::Char(character) if !character.is_control())
     {
@@ -6403,7 +6402,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         return Some(command);
     }
     if !modal_is_open
-        && !(state.focused_pane_workspace() == Workspace::Editor
+        && !(state.workspace == Workspace::Editor
             && matches!(key.code, KeyCode::F(3 | 5 | 11 | 12)))
         && let Some(command) = workspace_command_for_shortcut(state, key)
     {
@@ -16312,10 +16311,6 @@ impl AppState {
     fn focused_registered_pane(&self) -> Option<&PaneState> {
         self.pane_states.get(self.pane_states.focused_id)
     }
-    fn focused_pane_workspace(&self) -> Workspace {
-        self.focused_registered_pane()
-            .map_or(self.workspace, |pane| pane.workspace)
-    }
     fn focused_pane_number_for_source(&self, source_key: &str) -> Option<u64> {
         self.focused_registered_pane()
             .filter(|pane| pane.source_key == source_key)
@@ -16446,7 +16441,7 @@ impl AppState {
         self.pane_states.get_mut(self.pane_states.focused_id)
     }
     fn focused_pane_is_scratch_buffer(&self) -> bool {
-        self.focused_pane_workspace() == Workspace::Editor
+        self.workspace == Workspace::Editor
             && self
                 .pane_buffer_identity(self.focused_pane_id())
                 .is_some_and(|identity| identity.starts_with("scratch-buffer:"))
@@ -16482,13 +16477,13 @@ impl AppState {
             .is_some_and(|buffer| buffer.dirty)
     }
     fn focused_pane_is_editable_manuscript_buffer(&self) -> bool {
-        self.focused_pane_workspace() == Workspace::Editor
+        self.workspace == Workspace::Editor
             && self
                 .pane_buffer_identity(self.focused_pane_id())
                 .is_some_and(is_editable_buffer_key)
     }
     fn focused_external_text_pane(&self) -> Option<&PaneState> {
-        (self.focused_pane_workspace() == Workspace::Editor)
+        (self.workspace == Workspace::Editor)
             .then(|| self.pane_states.get(self.focused_pane_id()))
             .flatten()
             .filter(|pane| pane.source_key.starts_with("external-text:"))
@@ -23351,14 +23346,13 @@ impl AppState {
     fn open_menu_category(&mut self, index: usize) {
         self.pending_command_sequence = None;
         let top = index.min(MENU_CATEGORIES.len().saturating_sub(1));
-        let workspace = self.focused_pane_workspace();
-        if top == OUTLINE_MENU_INDEX && !is_manuscript_outliner(workspace) {
+        if top == OUTLINE_MENU_INDEX && !is_manuscript_outliner(self.workspace) {
             self.menu = None;
             self.message = "Open the manuscript outline to use structural actions".into();
             return;
         }
         if top == RESEARCH_MENU_INDEX
-            && !matches!(workspace, Workspace::Research | Workspace::Reading)
+            && !matches!(self.workspace, Workspace::Research | Workspace::Reading)
         {
             self.menu = None;
             self.message = "Open Research or the Reference Library to use research actions".into();
@@ -78405,30 +78399,7 @@ mod tests {
             .position(|category| *category == "Research")
             .unwrap();
 
-        // Contextual menus follow the focused registered pane even if a
-        // transitional application-level workspace mirror is stale.
         state.workspace = Workspace::Editor;
-        state
-            .pane_states
-            .get_mut(state.focused_pane_id())
-            .unwrap()
-            .workspace = Workspace::Research;
-        assert!(visible_menu_category_indices(&state).contains(&research_index));
-        state.open_menu_category(research_index);
-        assert!(state.menu.is_some());
-        assert!(
-            state
-                .menu_commands()
-                .iter()
-                .any(|command| command.id == "research.create")
-        );
-
-        state.workspace = Workspace::Editor;
-        state
-            .pane_states
-            .get_mut(state.focused_pane_id())
-            .unwrap()
-            .workspace = Workspace::Editor;
         assert!(!visible_menu_category_indices(&state).contains(&research_index));
         state.open_menu_category(research_index);
         assert!(state.menu.is_none());
