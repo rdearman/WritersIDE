@@ -1,5 +1,22 @@
 # Development handover
 
+## 5 December 2026 — construct layouts from registered pane identities
+
+- Follow-up #79 slice removes two remaining runtime assumptions that a layout
+  starts at pane ID 1. Added `PaneLayout::single(registered_id)` and used it
+  when reconstructing retained pane trees and bootstrapping the Outline pane.
+  New split numbering still assigns the first live pane slot 1 and subsequent
+  panes stable slots; pane identity is no longer rewritten as a side effect.
+- Verification: custom-ID layout and allocation overflow unit tests passed;
+  narrow-layout restore, new-project registered pane, non-primary Outline
+  bootstrap tests passed (4/4); production legacy Scenes/Outline bootstrap PTY
+  passed (1/1); terminal all-target strict Clippy, formatting and diff checks
+  passed. Full terminal suite from `d9c2a31` passed 664/0/4 ignored; rerun the
+  full suite at the next integration checkpoint, not after this small slice.
+- Latest pane identity commit `d9c2a31`; current source change is not yet
+  committed. Continue #79 by removing remaining implicit/duplicated document
+  context only where ownership is explicit and tests can preserve behavior.
+
 ## 5 December 2026 — runtime layout identity removed from pane state
 
 - Continuing #79, deleted `PaneState.layout_id`, `for_layout`, and the runtime

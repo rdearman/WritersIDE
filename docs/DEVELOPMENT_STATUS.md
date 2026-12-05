@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — layout creation no longer assumes pane ID 1
+
+Fallback retained-pane layouts and Outline bootstrap now start from the
+registered pane identity directly using `PaneLayout::single`. Pane number 1
+remains the initial display slot, but no runtime remap assumes that ID is the
+first tree leaf. The custom-ID constructor, overflow, narrow restore, new
+project, non-primary Outline unit tests (4/4), and production Outline PTY
+(1/1) pass. Strict terminal Clippy, formatting and diff checks pass. The full
+terminal suite last passed at `d9c2a31` (664 passed, 4 ignored); rerun at the
+next integration checkpoint. Human acceptance remains open.
+
 ## 5 December 2026 — remove layout IDs from live pane state
 
 `PaneState.layout_id` and runtime lookup/allocation through that compatibility

@@ -84,6 +84,18 @@ impl Default for PaneLayout {
 }
 
 impl PaneLayout {
+    /// Create a single-pane tree for an already registered pane identity.
+    /// Runtime callers must not assume that the first pane is always ID 1.
+    pub fn single(pane_id: u64) -> Result<Self, LayoutError> {
+        let next_id = pane_id.checked_add(1).ok_or(LayoutError::PaneIdExhausted)?;
+        Ok(Self {
+            root: PaneNode::Leaf(pane_id),
+            focused: pane_id,
+            next_id,
+            numbers: BTreeMap::from([(pane_id, 1)]),
+        })
+    }
+
     pub fn root(&self) -> &PaneNode {
         &self.root
     }
@@ -655,6 +667,26 @@ mod tests {
         width: 160,
         height: 50,
     };
+
+    #[test]
+    fn single_registered_pane_does_not_assume_identity_one() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        assert_eq!(layout.panes(), [17]);
+        assert_eq!(layout.focused(), 17);
+        assert_eq!(layout.number(17), Some(1));
+
+        let second = layout
+            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        assert_eq!(second, 18);
+        assert_eq!(layout.panes(), [17, 18]);
+        assert_eq!(layout.number(17), Some(1));
+        assert_eq!(layout.number(18), Some(2));
+        assert_eq!(
+            PaneLayout::single(u64::MAX),
+            Err(LayoutError::PaneIdExhausted)
+        );
+    }
 
     #[test]
     fn restored_layout_requires_valid_geometry_unique_panes_and_four_pane_limit() {

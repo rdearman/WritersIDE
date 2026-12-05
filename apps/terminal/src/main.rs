@@ -16558,10 +16558,7 @@ impl AppState {
         let Some(root_pane_id) = pane_ids.first().copied() else {
             return Err("cannot build a pane layout without a registered pane".into());
         };
-        let mut layout = pane_layout::PaneLayout::default();
-        if root_pane_id != 1 {
-            layout.remap_panes(&[(1, root_pane_id)])?;
-        }
+        let mut layout = pane_layout::PaneLayout::single(root_pane_id)?;
         for pane_id in pane_ids.iter().skip(1).copied() {
             let rect = layout
                 .rectangles(self.pane_bounds, 18, 6)
@@ -16614,7 +16611,7 @@ impl AppState {
         let root_pane_id = focused_pane.pane_id;
         let collapsed_outline_nodes = focused_pane.collapsed_outline_nodes.clone();
 
-        let mut layout = pane_layout::PaneLayout::default();
+        let mut layout = pane_layout::PaneLayout::single(root_pane_id)?;
         // The preset tree survives narrow terminals; visible geometry collapses.
         let pane_id = self.pane_states.allocate_id()?;
         layout.split_before_focused_with_existing_id(
@@ -16625,7 +16622,6 @@ impl AppState {
             0,
             pane_id,
         )?;
-        layout.remap_panes(&[(1, root_pane_id), (pane_id, pane_id)])?;
         if self.pane_states.get(focused_pane_id).is_none() {
             return Err("the editor pane disappeared while adding the Outline pane".into());
         }
