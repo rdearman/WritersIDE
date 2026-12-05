@@ -1,20 +1,5 @@
 # Development handover
 
-## 5 December 2026 — menu presentation follows pane-local workspace
-
-- View-menu entries and context-sensitive action labels now use the focused
-  registered pane's workspace. This complements pane-local menu visibility,
-  dispatch, and disabled-reason checks. A regression sets the pane to Cards
-  while leaving the workspace facade at Editor and verifies the correct Cards
-  action label and formatting-control availability.
-- Verification: focused stale-context regression passed (1/1), all
-  menu-filtered terminal tests passed (58/58), strict terminal all-target
-  Clippy, formatting and diff checks passed. Full terminal suite last passed
-  at `6238529` (662 passed, 4 ignored).
-- #79 remains in progress; broader rendering and handler reads of the global
-  workspace facade remain. Human acceptance and full-workspace verification
-  remain open.
-
 ## 5 December 2026 — render-context identity follows the focused pane
 
 - Redraw context now reads the focused pane's registered workspace rather than
