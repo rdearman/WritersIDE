@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — #88 grapheme-aware coordinate mapping
+
+Added terminal-compatible grapheme-column/source-byte mapping to the transient
+continuous-edit projection. Focused regression verifies combining marks,
+emoji, round trips, invalid interior-byte offsets and non-editable boundaries.
+The focused `story-document` test, formatting and diff checks pass. This does
+not yet provide a continuous editing UI; #88 remains open. The next step is
+integration with shared live document buffers and source-aware editing.
+
 ## 5 December 2026 — #88 ordered source descriptor layer
 
 Added an application-service query for the stable scene/direct-prose identities

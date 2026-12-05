@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DocumentPosition<'a> {
     pub document_id: &'a str,
@@ -144,6 +146,72 @@ impl<'a> ContinuousProjection<'a> {
             document_id,
             byte_offset: source_range.start + byte_column,
         })
+    }
+
+    /// Resolve a renderer/editor coordinate whose column counts grapheme
+    /// clusters rather than UTF-8 bytes. This is the coordinate convention
+    /// used by the terminal editor, so combining marks and emoji remain one
+    /// visible cursor step while source ranges stay byte-addressed.
+    pub fn position_at_grapheme(
+        &self,
+        row: usize,
+        grapheme_column: usize,
+    ) -> Option<DocumentPosition<'a>> {
+        let ProjectionRow::Text { text, .. } = self.rows.get(row)? else {
+            return None;
+        };
+        let byte_column = text
+            .grapheme_indices(true)
+            .nth(grapheme_column)
+            .map_or_else(
+                || (grapheme_column == text.graphemes(true).count()).then_some(text.len()),
+                |(byte, _)| Some(byte),
+            )?;
+        self.position_at(row, byte_column)
+    }
+
+    /// Map a source-local byte position back to its visible row and grapheme
+    /// column. Synthetic boundary rows remain visible but are never returned
+    /// as caret positions.
+    pub fn view_position(&self, position: DocumentPosition<'_>) -> Option<(usize, usize)> {
+        let document_index = self
+            .documents
+            .iter()
+            .position(|document| document.id == position.document_id)?;
+        validate_position(self.documents[document_index], position.byte_offset).ok()?;
+        self.rows
+            .iter()
+            .enumerate()
+            .find_map(|(row, projection_row)| {
+                let ProjectionRow::Text {
+                    document_id,
+                    source_range,
+                    text,
+                    ..
+                } = projection_row
+                else {
+                    return None;
+                };
+                if *document_id != position.document_id
+                    || position.byte_offset < source_range.start
+                    || position.byte_offset > source_range.end
+                {
+                    return None;
+                }
+                let byte_column = position.byte_offset - source_range.start;
+                if byte_column != text.len()
+                    && !text
+                        .grapheme_indices(true)
+                        .any(|(byte, _)| byte == byte_column)
+                {
+                    return None;
+                }
+                let grapheme_column = text
+                    .grapheme_indices(true)
+                    .take_while(|(byte, _)| *byte < byte_column)
+                    .count();
+                Some((row, grapheme_column))
+            })
     }
 
     /// Split a logical cross-document selection into source-local byte ranges.
@@ -327,6 +395,43 @@ mod tests {
         ));
         assert!(projection.position_at(2, 0).is_none());
         assert_eq!(projection.position_at(3, 0).unwrap().document_id, "b");
+    }
+
+    #[test]
+    fn terminal_grapheme_coordinates_round_trip_through_utf8_source_offsets() {
+        let documents = vec![
+            document("a", "One", "e\u{301}🙂x"),
+            document("b", "Two", "z"),
+        ];
+        let source_documents = sources(&documents);
+        let projection = ContinuousProjection::new(&source_documents).unwrap();
+
+        for grapheme_column in 0..=3 {
+            let source = projection.position_at_grapheme(0, grapheme_column).unwrap();
+            assert_eq!(source.document_id, "a");
+            assert_eq!(projection.view_position(source), Some((0, grapheme_column)));
+        }
+        assert!(projection.position_at_grapheme(1, 0).is_none());
+        assert_eq!(
+            projection.position_at_grapheme(2, 1).unwrap().byte_offset,
+            1
+        );
+        assert_eq!(
+            projection.view_position(DocumentPosition {
+                document_id: "a",
+                byte_offset: 1,
+            }),
+            None,
+            "a character boundary inside a grapheme is not a visible caret position"
+        );
+        assert_eq!(
+            projection.view_position(DocumentPosition {
+                document_id: "a",
+                byte_offset: 2,
+            }),
+            None,
+            "a byte inside the combining grapheme is not a valid source position"
+        );
     }
 
     #[test]

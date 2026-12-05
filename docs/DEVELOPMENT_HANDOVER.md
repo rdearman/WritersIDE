@@ -1,5 +1,19 @@
 # Development handover
 
+## 5 December 2026 — #88 grapheme-aware projection coordinates
+
+`ContinuousProjection` now maps terminal grapheme-column positions to
+document-local UTF-8 offsets and maps valid source offsets back to visible
+projection coordinates. This is needed for composed characters and emoji;
+synthetic inter-document boundary rows remain non-editable. Focused regression
+covers round trips, a combining grapheme, an emoji, boundary rows, and
+rejection of an offset inside a grapheme. `cargo fmt --all -- --check`, the
+focused `story-document` test, and `git diff --check` pass. This is still
+mapping infrastructure: the production editor does not yet render or edit a
+continuous multi-document view. Next: bind the projection to loaded shared
+buffers, then add source-aware caret/edit routing and a production PTY
+save/reopen journey.
+
 ## 5 December 2026 — #88 ordered source descriptors
 
 `story-app::WriterApp::list_manuscript_documents` now returns the stable scene
