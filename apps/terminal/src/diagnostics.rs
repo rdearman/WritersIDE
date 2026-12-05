@@ -239,8 +239,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
         .map(|pane| {
             serde_json::json!({
                 "pane_id": pane.pane_id,
-                "layout_id": pane.layout_id,
-                "number": pane.layout_id.and_then(|id| state.pane_layout.as_ref().and_then(|layout| layout.number(id))),
+                "number": state.pane_layout.as_ref().and_then(|layout| layout.number(pane.pane_id)),
                 "buffer": identity(&pane.source_key),
                 "workspace": format!("{:?}", pane.workspace),
             })

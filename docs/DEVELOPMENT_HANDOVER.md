@@ -1,5 +1,30 @@
 # Development handover
 
+## 5 December 2026 — runtime layout identity removed from pane state
+
+- Continuing #79, deleted `PaneState.layout_id`, `for_layout`, and the runtime
+  allocation/reconciliation paths that depended on a second identity. The
+  recursive layout now contains registered stable `pane_id` values only.
+- Legacy sessions retain a deserialize-only `PaneViewSnapshot.layout_id`
+  field. A one-way restore-boundary mapper translates old active and
+  maximised layout trees to registered pane IDs; malformed or ambiguous maps
+  use the existing stale-layout recovery path. New session snapshots omit
+  `layout_id`.
+- Focused pane tests: 114 passed. The production three-pane Outline/editor/
+  clipboard PTY and independent manuscript/external-reference focus/copy PTY
+  each passed (1/1). The full terminal binary suite passed: 664 passed, 0
+  failed, 4 ignored. One stale named-layout test fixture failed on the first
+  full run because it deliberately made its layout ID differ from registered
+  pane identity; the fixture was updated to use the new stable-ID contract and
+  that test passed on focused rerun. Strict terminal Clippy passed. Re-run
+  formatting and diff checks after the final edits.
+- Remaining #79 work: remove `AppState`'s implicit focused-editor facade and
+  duplicated active document identity incrementally; verify shared-document
+  undo/redo, multiple dirty buffers, Save All/autosave/conflict/recovery, and
+  full author workflows. The migration is incomplete and human acceptance is
+  open.
+- Latest pushed checkpoint before this uncommitted slice: `9f56971`.
+
 ## 5 December 2026 — remove runtime layout-ID lookups from pane operations
 
 - The current #79 slice uses registered `pane_id` values for renderer lookup,

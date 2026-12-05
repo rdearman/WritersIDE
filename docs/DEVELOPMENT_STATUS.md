@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — remove layout IDs from live pane state
+
+`PaneState.layout_id` and runtime lookup/allocation through that compatibility
+identity have been removed. Recursive layout leaves now address registered
+`pane_id` values directly. The old optional `layout_id` remains only as a
+deserialize-only session field; legacy active and maximised trees are remapped
+once during restore. Newly written pane snapshots omit that field. Pane-focused
+tests pass (114/114), as do production PTYs for the three-pane Outline/editor/
+clipboard journey and the independent external-reference workflow (1/1 each).
+Full terminal binary suite: 664 passed, 0 failed, 4 ignored. The first full
+run caught one named-layout test fixture that still created a geometry-only
+ID; the fixture now registers matching stable IDs and its focused rerun passed.
+Strict terminal Clippy, formatting and diff checks pass. Human acceptance
+remains open; this does not complete #79.
+
 ## 5 December 2026 — stable pane IDs used across runtime layout consumers
 
 The current #79 slice removes runtime layout-ID translation from pane

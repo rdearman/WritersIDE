@@ -659,7 +659,6 @@ mod word_count_tests {
 #[derive(Clone, Debug)]
 pub(super) struct PaneState {
     pub(super) pane_id: u64,
-    pub(super) layout_id: Option<u64>,
     pub(super) workspace: Workspace,
     pub(super) display: EditorDisplay,
     pub(super) collapsed_outline_nodes: BTreeSet<NodeId>,
@@ -733,7 +732,6 @@ impl PaneState {
     pub(super) fn primary() -> Self {
         Self {
             pane_id: 1,
-            layout_id: Some(1),
             workspace: Workspace::Editor,
             display: EditorDisplay::default(),
             collapsed_outline_nodes: BTreeSet::new(),
@@ -803,7 +801,7 @@ impl PaneStates {
         let after_existing = self
             .panes
             .iter()
-            .flat_map(|pane| [pane.pane_id, pane.layout_id.unwrap_or(0)])
+            .map(|pane| pane.pane_id)
             .max()
             .unwrap_or(0)
             .checked_add(1)
@@ -823,7 +821,7 @@ impl PaneStates {
         self.next_id = self.next_id.max(next_id.unwrap_or(1)).max(
             self.panes
                 .iter()
-                .flat_map(|pane| [pane.pane_id, pane.layout_id.unwrap_or(0)])
+                .map(|pane| pane.pane_id)
                 .max()
                 .unwrap_or(0)
                 .saturating_add(1),
@@ -851,55 +849,24 @@ impl PaneStates {
             .is_some_and(|pane| pane.pane_id == self.focused_id)
     }
 
-    pub(super) fn for_layout(&self, layout_id: u64) -> Option<&PaneState> {
-        self.panes
-            .iter()
-            .find(|pane| pane.layout_id == Some(layout_id))
-    }
-
-    /// Rebind restored legacy layout leaves to registered pane identities.
-    /// Both active and maximised restore trees must be mappable before the
-    /// registry drops its compatibility IDs; otherwise leave the snapshot
-    /// untouched for the caller's invalid-layout recovery path.
-    pub(super) fn normalize_layout_identities(
-        &mut self,
+    /// Validate runtime layouts, whose leaves are always stable registered
+    /// pane identities. Legacy ID translation belongs only at session restore.
+    pub(super) fn layouts_reference_registered_panes(
+        &self,
         active: &mut Option<pane_layout::PaneLayout>,
         restore: &mut Option<pane_layout::PaneLayout>,
     ) -> bool {
-        fn remap(layout: &mut pane_layout::PaneLayout, panes: &PaneStates) -> bool {
-            let mut mapping = Vec::new();
-            let mut destinations = BTreeSet::new();
-            for layout_id in layout.panes() {
-                let Some(pane) = panes.for_layout(layout_id).or_else(|| panes.get(layout_id))
-                else {
-                    return false;
-                };
-                if !destinations.insert(pane.pane_id) {
-                    return false;
-                }
-                mapping.push((layout_id, pane.pane_id));
-            }
-            layout.remap_panes(&mapping).is_ok()
-        }
-
-        let mut normalized_active = active.clone();
-        let mut normalized_restore = restore.clone();
-        if normalized_active
-            .as_mut()
-            .is_some_and(|layout| !remap(layout, self))
-            || normalized_restore
-                .as_mut()
-                .is_some_and(|layout| !remap(layout, self))
-        {
-            return false;
-        }
-
-        for pane in &mut self.panes {
-            pane.layout_id = Some(pane.pane_id);
-        }
-        *active = normalized_active;
-        *restore = normalized_restore;
-        true
+        let available = self
+            .panes
+            .iter()
+            .map(|pane| pane.pane_id)
+            .collect::<Vec<_>>();
+        active
+            .as_ref()
+            .is_none_or(|layout| layout.is_valid_subset_of_panes(&available))
+            && restore
+                .as_ref()
+                .is_none_or(|layout| layout.is_valid_subset_of_panes(&available))
     }
 
     #[cfg(test)]
@@ -919,15 +886,12 @@ impl PaneStates {
         };
         self.additional()
             .iter()
-            .position(|pane| pane.pane_id == target || pane.layout_id == Some(target))
+            .position(|pane| pane.pane_id == target)
             .unwrap_or(0)
     }
 
     pub(super) fn push(&mut self, pane: PaneState) {
-        self.next_id = self
-            .next_id
-            .max(pane.pane_id.saturating_add(1))
-            .max(pane.layout_id.unwrap_or(0).saturating_add(1));
+        self.next_id = self.next_id.max(pane.pane_id.saturating_add(1));
         self.panes.push(pane);
     }
 
@@ -1065,14 +1029,11 @@ mod tests {
     fn focused_peer_index_uses_registered_root_identity() {
         let mut panes = PaneStates::default();
         panes.panes[0].pane_id = 17;
-        panes.panes[0].layout_id = Some(7);
         panes.focused_id = 17;
         let mut first_peer = PaneState::primary();
         first_peer.pane_id = 23;
-        first_peer.layout_id = Some(8);
         let mut selected_peer = PaneState::primary();
         selected_peer.pane_id = 31;
-        selected_peer.layout_id = Some(9);
         panes.push(first_peer);
         panes.push(selected_peer);
         panes.preferred_other_pane_id = Some(31);
@@ -1083,93 +1044,48 @@ mod tests {
     }
 
     #[test]
-    fn layout_leaf_resolves_to_stable_pane_identity_without_positional_assumptions() {
+    fn runtime_layout_leaf_is_the_registered_pane_identity() {
         let mut panes = PaneStates::default();
-        let mut pane = PaneState::primary();
-        pane.pane_id = 17;
-        pane.layout_id = Some(3);
-        pane.title = "Outline".into();
-        panes.push(pane);
+        panes.panes[0].pane_id = 17;
+        panes.panes[0].title = "Outline".into();
 
-        assert_eq!(panes.for_layout(3).map(|pane| pane.pane_id), Some(17));
         assert_eq!(
-            panes.for_layout(3).map(|pane| pane.title.as_str()),
+            panes.get(17).map(|pane| pane.title.as_str()),
             Some("Outline")
         );
-        assert!(panes.for_layout(17).is_none());
+        let mut layout = Some(pane_layout::PaneLayout::default());
+        layout.as_mut().unwrap().remap_panes(&[(1, 17)]).unwrap();
+        let mut restore = None;
+        assert!(panes.layouts_reference_registered_panes(&mut layout, &mut restore));
+        assert_eq!(layout.unwrap().panes(), vec![17]);
     }
 
     #[test]
-    fn allocated_pane_identity_cannot_collide_with_a_registered_layout_identity() {
+    fn allocated_pane_identity_is_unique_among_registered_panes() {
         let mut panes = PaneStates::default();
         panes.panes[0].pane_id = 17;
-        panes.panes[0].layout_id = Some(31);
         panes.focused_id = 17;
 
-        assert_eq!(panes.allocate_id().unwrap(), 32);
+        assert_eq!(panes.allocate_id().unwrap(), 18);
         panes.restore_allocation_state(Some(4));
-        assert_eq!(panes.allocate_id().unwrap(), 33);
+        assert_eq!(panes.allocate_id().unwrap(), 19);
 
         let mut restored = PaneState::primary();
         restored.pane_id = 34;
-        restored.layout_id = Some(52);
         panes.push(restored);
-        assert_eq!(panes.allocate_id().unwrap(), 53);
+        assert_eq!(panes.allocate_id().unwrap(), 35);
     }
 
     #[test]
-    fn restored_layouts_migrate_legacy_ids_to_registered_pane_ids_atomically() {
-        let mut panes = PaneStates::default();
-        let mut root = PaneState::primary();
-        root.pane_id = 17;
-        root.layout_id = Some(7);
-        let mut peer = PaneState::primary();
-        peer.pane_id = 23;
-        peer.layout_id = Some(9);
-        panes.panes = vec![root, peer];
-        panes.focused_id = 23;
-
-        let mut active = pane_layout::PaneLayout::default();
-        active.remap_panes(&[(1, 7)]).unwrap();
-        active
-            .split_with_existing_id(
-                pane_layout::Orientation::Vertical,
-                5_000,
-                pane_layout::PaneRect {
-                    x: 0,
-                    y: 0,
-                    width: 100,
-                    height: 30,
-                },
-                0,
-                0,
-                9,
-            )
-            .unwrap();
-        active.focus(9).unwrap();
-        let mut restore = active.clone();
-        restore.only_focused();
-
-        let mut active = Some(active);
-        let mut restore = Some(restore);
-        assert!(panes.normalize_layout_identities(&mut active, &mut restore));
-        assert_eq!(panes.get(17).unwrap().layout_id, Some(17));
-        assert_eq!(panes.get(23).unwrap().layout_id, Some(23));
-        assert_eq!(active.unwrap().panes(), vec![17, 23]);
-        assert_eq!(restore.unwrap().panes(), vec![23]);
-    }
-
-    #[test]
-    fn layout_identity_migration_leaves_unmappable_snapshots_untouched() {
-        let mut panes = PaneStates::default();
+    fn runtime_layout_rejects_unregistered_pane_without_mutating_the_tree() {
+        let panes = PaneStates::default();
         let mut layout = Some(pane_layout::PaneLayout::default());
         layout.as_mut().unwrap().remap_panes(&[(1, 99)]).unwrap();
         let before = layout.clone();
         let mut restore = None;
 
-        assert!(!panes.normalize_layout_identities(&mut layout, &mut restore));
+        assert!(!panes.layouts_reference_registered_panes(&mut layout, &mut restore));
         assert_eq!(layout, before);
-        assert_eq!(panes.get(1).unwrap().layout_id, Some(1));
     }
 
     #[test]
@@ -1177,7 +1093,6 @@ mod tests {
         let mut panes = PaneStates::default();
         let mut second = PaneState::primary();
         second.pane_id = 2;
-        second.layout_id = Some(2);
         second.title = "Outline".into();
         panes.push(second);
 
