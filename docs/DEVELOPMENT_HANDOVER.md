@@ -10,6 +10,8 @@
   Thesaurus fallback text uses a pane-scoped transient reading buffer.
 - Session restore reloads these shared buffers from the authoritative local
   Reading Library records and clamps invalid UTF-8 cursor/selection offsets.
+  Repeated pane references are deduplicated before loading, so large read-only
+  source text is not cloned once per pane during restore.
   The existing Reading regression filter passed (4/4), including three panes,
   two different references, two views of the same reference, and legacy
   session migration. `cargo check`, formatting, terminal all-target Clippy

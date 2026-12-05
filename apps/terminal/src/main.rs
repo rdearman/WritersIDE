@@ -12056,7 +12056,7 @@ impl AppState {
         }
         let mut reading_documents = self.app.list_reading_documents()?;
         reading_documents.extend(self.app.list_removed_reading_documents()?);
-        let mut restored_reading_buffers = Vec::new();
+        let mut restored_reading_buffers = BTreeSet::new();
         for pane in &mut self.pane_states.panes {
             let Some(reading_id) = pane.reading_document else {
                 continue;
@@ -12082,7 +12082,7 @@ impl AppState {
                         }
                     }
                 }
-                restored_reading_buffers.push((reading_id, text.clone()));
+                restored_reading_buffers.insert(reading_id);
             } else {
                 pane.reading_document = None;
                 pane.reading_offset = 0;
@@ -12090,10 +12090,14 @@ impl AppState {
                 stale_reference = true;
             }
         }
-        for (reading_id, text) in restored_reading_buffers {
+        for reading_id in restored_reading_buffers {
+            let document = reading_documents
+                .iter()
+                .find(|document| document.id == reading_id)
+                .expect("restored reading identity was validated above");
             self.editor.seed_loaded_buffer(
                 reading_buffer_key(Some(reading_id), 0),
-                text.lines().map(str::to_owned).collect(),
+                document.extracted_text.lines().map(str::to_owned).collect(),
             );
         }
         self.workspace = if active_document_needs_external_review {

@@ -5,10 +5,10 @@
 Reading Library extracted text now resides in the shared `DocumentBuffers`
 store under stable `ReadingId` keys. Panes keep independent reading cursor,
 selection and list state; panes showing the same reference share one content
-buffer. The four-test Reading unit filter passed (4/4); `cargo check`, format
-and terminal strict all-target Clippy also passed. Full workspace/PTy
-verification and human acceptance remain open. This checkpoint is not yet
-committed.
+buffer. Session restore loads each referenced ReadingId once, avoiding
+per-pane clones of large source texts. The four-test Reading unit filter
+passed (4/4); `cargo check`, format and terminal strict all-target Clippy also
+passed. Full workspace/PTy verification and human acceptance remain open.
 
 ## 5 December 2026 — pane-local Reading Library state
 
