@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane-local Reading Library state
+
+Continued the #79 pane-state migration by moving Reading Library document
+identity and navigation state from the focused-view facade into each
+registered pane. Per-pane session restore now reloads each reference by its
+stable document identity. A new save/reopen regression with two independent
+reading documents passed, verifying content, offsets, selection anchors and
+reading/list modes. The test also covers legacy sessions with a single
+top-level Reading Library selection. The four-test Reading unit-test filter
+passed (4/4), as did formatting and terminal all-target Clippy with warnings
+denied. Full workspace/PTy regression and human acceptance remain open; no UAT
+package was created.
+
 ## 5 December 2026 — workspace regression and clipboard PTY correction
 
 The locked offline workspace run on pushed `aedc102` passed all unit,

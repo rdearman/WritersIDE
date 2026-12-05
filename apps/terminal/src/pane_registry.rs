@@ -698,6 +698,14 @@ pub(super) struct PaneState {
     pub(super) extra_cursors: Vec<(usize, usize)>,
     pub(super) ownership: PaneOwnership,
     pub(super) return_contexts: Vec<PaneReturnContext>,
+    /// Reference-library document and navigation state belong to this pane,
+    /// not to the application-wide focused-view facade.
+    pub(super) reading_document: Option<story_core::ReadingId>,
+    pub(super) reading_text: String,
+    pub(super) reading_offset: u64,
+    pub(super) reading_focus: bool,
+    pub(super) reading_selection_start: Option<u64>,
+    pub(super) reading_removed_list: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -759,6 +767,12 @@ impl PaneState {
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
             return_contexts: Vec::new(),
+            reading_document: None,
+            reading_text: String::new(),
+            reading_offset: 0,
+            reading_focus: false,
+            reading_selection_start: None,
+            reading_removed_list: false,
         }
     }
 }

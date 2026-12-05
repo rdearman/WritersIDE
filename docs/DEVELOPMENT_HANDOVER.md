@@ -1,5 +1,26 @@
 # Development handover
 
+## 5 December 2026 — pane-local Reading Library state
+
+- Continued #79 by moving Reading Library document identity, extracted text,
+  byte offset, reading/list focus, selection anchor and removed-list state into
+  each registered `PaneState`. Session snapshots persist these fields per
+  pane and restore each pane's source document independently; legacy snapshots
+  without per-pane view records still migrate their single reading context to
+  the focused pane.
+- Added `reading_panes_restore_independent_document_and_navigation_state`,
+  which creates two references in distinct panes, saves/reopens the project,
+  and verifies both document identities, content, offsets, selection anchors,
+  reading focus and list mode. It also verifies migration from the old
+  top-level single-reading-document session fields when per-pane view records
+  already exist. The focused test passed; the four-test `reading_` unit-test
+  filter passed (4/4). Formatting, terminal all-target Clippy with warnings
+  denied, and `git diff --check` passed.
+- Full workspace/PTy regression has not been rerun for this migration, and no
+  human acceptance or new UAT package is claimed. Next: commit/push this
+  pane-local state migration, then continue the remaining #79 state ownership
+  gaps.
+
 ## 5 December 2026 — workspace regression and clipboard PTY correction
 
 - Exact pushed source `aedc102` passed the locked workspace run through all
