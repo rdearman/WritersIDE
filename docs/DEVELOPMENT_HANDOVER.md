@@ -3,18 +3,22 @@
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`e4b1217`; use `git log -1` for the current committed revision. The active
+`b012a69`; use `git log -1` for the current committed revision. The active
 priorities are pane state and project recovery (#38/#63/#69/#70/#79).
 
-**Recovery gap:** session recovery currently records scratch and assembly
-buffers, not dirty scene or direct-prose buffers. If autosave fails, unresolved
-manuscript edits may exist only in memory and can be lost on crash. Feedback
-now warns of this; it does not solve recovery. Resolve the failure or save
-separate recovery copies before exiting. Next implement conflict-safe,
-identity-aware recovery for all dirty manuscript buffers, including externally
-modified or removed documents, and crash/reopen regression tests (#70/#79).
-The conflict/partial-Save All regression, formatting and strict terminal
-all-target Clippy passed for the warning.
+Session checkpoints now retain each dirty scene and direct-prose buffer as an
+independent unsaved recovery copy. On reopening, **Buffer > Switch Buffer**
+lists the copies by original title when available. They are never automatically
+applied to the manuscript; compare and reconcile them with current documents.
+This also preserves the copies when a manuscript file was changed externally.
+A checkpoint can lag edits, fail or be lost with a discarded temporary project;
+autosave failure feedback still warns that edits may be lost on crash. Session
+size, memory use and checkpoint latency increase with dirty manuscript size.
+Thirty-six persistence units, two session-checkpoint units, formatting and
+strict terminal all-target Clippy passed. Actual crash/PTY drills, removed
+document recovery, full exact-revision regression and human acceptance remain
+outstanding (#70/#79). Next exercise those workflows and implement direct
+conflict resolution without replacing either version.
 
 Project Save now verifies the complete previous explicit generation before
 flushing dirty buffers and again before publishing a new baseline. Missing,

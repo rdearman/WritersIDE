@@ -10799,6 +10799,11 @@ impl AppState {
         };
         self.session_revision = Some(Some(revision));
         self.refresh()?;
+        let recovered_manuscript = snapshot.buffer_recovery.iter().any(|buffer| {
+            buffer
+                .id()
+                .starts_with("scratch-buffer:recovered-manuscript:")
+        });
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
         let repaired_pane_ids = match snapshot.repair_duplicate_pane_ids() {
@@ -12027,6 +12032,11 @@ impl AppState {
         if invalid_layout {
             self.message
                 .push_str("; invalid previous window layout was not restored");
+        }
+        if recovered_manuscript {
+            self.message.push_str(
+                "; recovered manuscript copies are available in Buffer > Switch Buffer; compare them with the current documents before using them",
+            );
         }
         Ok(())
     }
@@ -26158,6 +26168,37 @@ impl AppState {
                     path.file_name()
                         .and_then(|name| name.to_str())
                         .map_or_else(|| "Named document".into(), str::to_owned)
+                } else if id.starts_with("scratch-buffer:recovered-manuscript:") {
+                    let source = id
+                        .strip_prefix("scratch-buffer:recovered-manuscript:")
+                        .unwrap_or_default();
+                    let title = if let Some(scene) = source
+                        .strip_prefix("scene:")
+                        .and_then(|value| value.split(':').next())
+                        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                        .map(SceneId)
+                    {
+                        self.app
+                            .get_scene(scene)
+                            .ok()
+                            .map(|record| record.scene.title)
+                    } else if let Some(unit) = source
+                        .strip_prefix("content-unit:")
+                        .and_then(|value| value.split(':').next())
+                        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                        .map(story_core::ContentUnitId)
+                    {
+                        self.app
+                            .get_content_unit(unit)
+                            .ok()
+                            .map(|record| record.title)
+                    } else {
+                        None
+                    };
+                    title.map_or_else(
+                        || "Recovered manuscript (original unavailable)".into(),
+                        |title| format!("Recovered manuscript: {title}"),
+                    )
                 } else if let Some(pane) = pane {
                     pane.title.clone()
                 } else if let Some(scene) = id

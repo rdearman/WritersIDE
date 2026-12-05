@@ -259,7 +259,8 @@ impl std::ops::DerefMut for DocumentBuffer {
 
 impl DocumentBuffers {
     pub(super) fn transient_recovery(&self) -> Vec<RecoveryBuffer> {
-        self.documents
+        let mut recovery = self
+            .documents
             .iter()
             .filter(|(id, _)| {
                 id.starts_with("scratch-buffer:") || id.starts_with("assembly-draft:")
@@ -271,7 +272,22 @@ impl DocumentBuffers {
                 saved_hash: buffer.saved_hash.clone(),
                 named_path: buffer.named_path.clone(),
             })
-            .collect()
+            .collect::<Vec<_>>();
+        for (id, buffer) in &self.documents {
+            if buffer.dirty && (id.starts_with("scene:") || id.starts_with("content-unit:")) {
+                recovery.push(RecoveryBuffer {
+                    id: format!(
+                        "scratch-buffer:recovered-manuscript:{id}:{}",
+                        uuid::Uuid::new_v4()
+                    ),
+                    lines: buffer.lines.clone(),
+                    dirty: true,
+                    saved_hash: String::new(),
+                    named_path: None,
+                });
+            }
+        }
+        recovery
     }
 
     pub(super) fn restore_transient_recovery(&mut self, buffers: Vec<RecoveryBuffer>) {

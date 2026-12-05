@@ -2,10 +2,11 @@
 
 ## Current checkpoint
 
-Autosave failure feedback now warns that unsaved edits may be lost if WIDE
-stops. Dirty manuscript buffers are not currently stored in session recovery;
-after an autosave failure they may exist only in memory. Resolve the error or
-save separate recovery copies before exiting (#70/#79).
+Session checkpoints now include separate recovery copies of dirty manuscript
+buffers. On reopening, use Buffer > Switch Buffer and compare recovered copies
+with current documents; they are not automatically merged. Edits since the
+last successful checkpoint, or edits that could not be checkpointed, can still
+be lost on crash. Autosave failure feedback warns of that risk (#70/#79).
 
 Project Save now checks every file and the database in the previous explicit
 generation before flushing dirty buffers or advancing the baseline. A missing

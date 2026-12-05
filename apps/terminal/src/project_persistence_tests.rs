@@ -5,6 +5,107 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
 }
 
 #[test]
+fn session_recovery_copy_survives_external_manuscript_change() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved work").unwrap();
+    state.save_session().unwrap();
+    let path = root.join("manuscript").join(format!("{scene}.md"));
+    fs::write(&path, "External version").unwrap();
+    drop(state);
+
+    let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    reopened.restore_session().unwrap();
+    let choice = reopened
+        .loaded_buffer_choices()
+        .into_iter()
+        .find(|choice| choice.title == "Recovered manuscript: Scene")
+        .unwrap();
+    reopened.switch_to_buffer(&choice).unwrap();
+    assert_eq!(
+        reopened.focused_registered_buffer_text().unwrap(),
+        "Unsaved work"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "External version");
+}
+
+#[test]
+fn session_recovers_dirty_manuscripts_as_independent_copies_after_conflict() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let unit = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved scene").unwrap();
+    state.open_content_unit(unit).unwrap();
+    state.insert_text_at_cursor("Unsaved prose").unwrap();
+    state.save_session().unwrap();
+    let (_, scene_hash) = state.app.load_scene_text(scene).unwrap();
+    state
+        .app
+        .save_scene_text(scene, Some(&scene_hash), "Newer scene")
+        .unwrap();
+    let (_, unit_hash) = state.app.load_content_unit_text(unit).unwrap();
+    state
+        .app
+        .save_content_unit_text(unit, Some(&unit_hash), "Newer prose")
+        .unwrap();
+    drop(state);
+
+    let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    reopened.restore_session().unwrap();
+    assert!(reopened.message.contains("recovered manuscript copies"));
+    let choices = reopened.loaded_buffer_choices();
+    for (title, text) in [
+        ("Recovered manuscript: Scene", "Unsaved scene"),
+        ("Recovered manuscript: Prose", "Unsaved prose"),
+    ] {
+        let choice = choices.iter().find(|choice| choice.title == title).unwrap();
+        assert!(choice.dirty);
+        reopened.switch_to_buffer(choice).unwrap();
+        assert_eq!(reopened.focused_registered_buffer_text().unwrap(), text);
+    }
+    assert_eq!(
+        reopened.app.load_scene_text(scene).unwrap().0,
+        "Newer scene"
+    );
+    assert_eq!(
+        reopened.app.load_content_unit_text(unit).unwrap().0,
+        "Newer prose"
+    );
+    drop(reopened);
+    let mut again = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    again.restore_session().unwrap();
+    let choices = again.loaded_buffer_choices();
+    assert!(
+        choices
+            .iter()
+            .any(|choice| choice.title == "Recovered manuscript: Scene")
+    );
+    assert!(
+        choices
+            .iter()
+            .any(|choice| choice.title == "Recovered manuscript: Prose")
+    );
+}
+
+#[test]
 fn crlf_manuscript_buffers_round_trip_without_duplicate_carriage_returns() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");
