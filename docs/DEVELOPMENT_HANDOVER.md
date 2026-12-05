@@ -1,5 +1,31 @@
 # Development handover
 
+## 5 December 2026 — focused pane and presentation follow-up
+
+- Current source started at `6cd93e2`. Uncommitted implementation work
+  separates pane selection rebasing from document-owned undo history. The
+  focused PTY Outline scope/restart workflow failed intermittently because
+  its harness sampled pane output immediately after a menu closed. It now
+  waits for the expected Outline content to render; the focused production
+  PTY passes. Full terminal run before that harness correction: 655 unit
+  passes, 4 ignored; 4 author-workflow passes; 1 diagnostics pass; 119 PTYs
+  passed, 1 ignored, 1 failed. Do not record the entire PTY suite as passing
+  until it is rerun at a coherent checkpoint.
+- Issue #103 is post-v1.0 and compatible with retaining Ratatui, stable
+  document buffers and equal panes. Current presentation remains tightly
+  located in `main.rs`, uses literal Ratatui colors, and has no semantic theme
+  tokens or centralized terminal capability model. Do not begin #103 now. A
+  future theme should be injected as semantic styling into render components;
+  optional terminal graphics belong in a capability-gated renderer adapter
+  with semantic text/image placeholders preserved for limited terminals and
+  SSH. Never put terminal escape sequences into manuscript content. See
+  `docs/DEVELOPMENT_STATUS.md` for the concise assessment and exact test state.
+- Next: run formatting, strict terminal Clippy and the focused undo/redo plus
+  Outline PTY regressions; resolve any failure without weakening behavior.
+  Then complete a bounded whole-workspace verification, commit and push the
+  coherent change, update #79 and #103 with evidence, and continue the next
+  actionable v1.0 integrity/workflow task. Human acceptance is still pending.
+
 ## 5 December 2026 — resumed checkpoint
 
 - Repository branch is `master`; current committed `HEAD` is `a1e82e0`

@@ -2,6 +2,33 @@
 
 ## 5 December 2026 — current checkpoint
 
+### Shared-buffer undo and PTY outline timing follow-up
+
+The shared-buffer undo change now rebases only an active selection in the
+focused pane when undo/redo changes that document's text; it does not restore
+cursor, selection, narrowing or extra-cursor snapshots into peer panes. A new
+unit regression verifies selection continuity and independent peer view state.
+The complete terminal test command reached 655 unit passes (4 ignored), 4
+author-workflow passes, 1 diagnostics pass, and 119 PTY passes (1 ignored).
+The Outline scope/restart PTY initially failed because its harness sampled the
+pane immediately after the menu disappeared, before the updated pane content
+was observed. Its failure varied between an empty pane sample during narrowing
+and a stale pane sample after widening. The harness now waits for the target
+pane to visibly render the expected branch before asserting. The focused
+production PTY passed after this correction. The full PTY suite has not been
+rerun after the harness timing correction; human acceptance remains open.
+
+Issue #103 is a post-v1.0 presentation enhancement and does not conflict with
+the shared-buffer/pane direction or require replacing Ratatui. Current
+rendering still uses literal Ratatui colors across the large terminal module;
+there is no semantic theme palette or centralized terminal-capability model.
+When presentation code is next touched, prefer semantic style inputs over
+adding new scattered color literals, but do not refactor for #103 during v1.0.
+Keep optional terminal graphics in a renderer adapter: image meaning, paths,
+captions and fallback text must remain in the semantic document model, and
+unsupported terminals must render textual placeholders. No graphics protocol
+dependency or raw escape-sequence content belongs in manuscript buffers.
+
 The current committed revision is `a1e82e0` on `master`, pushed to
 `origin/master`. This checkpoint contains two pane ownership corrections:
 shared document undo/redo snapshots now store manuscript lines only, and

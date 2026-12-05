@@ -6155,6 +6155,8 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_screen_absence(b"Narrow Outline to Selection", timeout=3.0):
                     raise AssertionError("the named narrowing command did not finish")
+                if not wait_for_focused_pane(2, ("Needle scene",), timeout=3.0):
+                    raise AssertionError("the narrowed Outline did not render its selected branch")
                 region = current_pane_text(2) or ""
                 if "Needle scene" not in region or "Outside" in region:
                     raise AssertionError(f"pane two did not isolate its branch: {region!r}")
@@ -6194,8 +6196,11 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_screen_absence(b"Widen Outline", timeout=3.0):
                     raise AssertionError("the named widen command did not finish")
-                if "Outside scene" not in (current_pane_text(2) or ""):
-                    raise AssertionError("Widen Outline did not restore this pane's manuscript")
+                if not wait_for_focused_pane(2, ("Outside scene",), timeout=3.0):
+                    region = current_pane_text(2) or ""
+                    raise AssertionError(
+                        f"Widen Outline did not restore this pane's manuscript: {region!r}"
+                    )
                 os.write(master, b"\x1c3")
                 if not wait_for_focused_pane(3, ("Needle scene",), timeout=3.0):
                     raise AssertionError("the restored Search pane could not receive focus")

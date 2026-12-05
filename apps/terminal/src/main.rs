@@ -1082,6 +1082,119 @@ struct EditorSnapshot {
     lines: Vec<String>,
 }
 
+/// Maps grapheme boundaries through a document revision without storing pane
+/// view state in the document's undo history. The pane that invokes undo/redo
+/// can rebase its current selection against changed text; peer panes retain
+/// their own view state and are never restored from the document history.
+fn map_text_offset_between_revisions(
+    old: &str,
+    new: &str,
+    offset: usize,
+    follow_insertions_before_retained_text: bool,
+) -> usize {
+    let old_boundaries = old
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(old.len()))
+        .collect::<Vec<_>>();
+    let new_boundaries = new
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(new.len()))
+        .collect::<Vec<_>>();
+    let old_graphemes = old.graphemes(true).collect::<Vec<_>>();
+    let new_graphemes = new.graphemes(true).collect::<Vec<_>>();
+    let old_count = old_graphemes.len();
+    let new_count = new_graphemes.len();
+
+    let mut prefix = 0;
+    while prefix < old_count && prefix < new_count && old_graphemes[prefix] == new_graphemes[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_count.saturating_sub(prefix)
+        && suffix < new_count.saturating_sub(prefix)
+        && old_graphemes[old_count - suffix - 1] == new_graphemes[new_count - suffix - 1]
+    {
+        suffix += 1;
+    }
+
+    let old_middle_end = old_count - suffix;
+    let new_middle_end = new_count - suffix;
+    let mut boundaries = vec![0; old_count + 1];
+    for (index, mapped) in boundaries.iter_mut().enumerate().take(prefix + 1) {
+        *mapped = index;
+    }
+
+    // Match retained graphemes in order inside the changed region. This
+    // handles formatting edits that add/remove delimiters around selected
+    // prose, as well as ordinary insertions and deletions, without a
+    // document-sized quadratic diff table.
+    let mut new_index = prefix;
+    for old_index in prefix..old_middle_end {
+        let matched = (new_index..new_middle_end)
+            .find(|candidate| old_graphemes[old_index] == new_graphemes[*candidate]);
+        if let Some(matched) = matched {
+            boundaries[old_index] = matched;
+            boundaries[old_index + 1] = matched + 1;
+            new_index = matched + 1;
+        } else {
+            boundaries[old_index] = new_index;
+            boundaries[old_index + 1] = new_index;
+        }
+    }
+    // Keep the boundary before a retained suffix at the point established by
+    // the changed middle. An insertion immediately before a closing marker
+    // must not make a selection absorb that newly inserted marker.
+    for suffix_offset in 1..suffix {
+        boundaries[old_count - suffix_offset] = new_count - suffix_offset;
+    }
+    if suffix > 0 {
+        boundaries[old_count] = new_count;
+    }
+
+    let old_offset = offset.min(old.len());
+    let old_boundary = old_boundaries
+        .partition_point(|boundary| *boundary < old_offset)
+        .min(old_boundaries.len() - 1);
+    let boundary_index = if old_boundaries.get(old_boundary) == Some(&old_offset) {
+        old_boundary
+    } else {
+        old_boundary.saturating_sub(1)
+    };
+    if follow_insertions_before_retained_text
+        && old_middle_end == prefix
+        && new_middle_end > prefix
+        && suffix > 0
+        && boundary_index == prefix
+    {
+        return new_boundaries[new_middle_end];
+    }
+    new_boundaries[boundaries[boundary_index].min(new_count)]
+}
+
+fn remap_editor_position_between_texts(
+    old_text: &str,
+    new_text: &str,
+    old_lines: &[String],
+    new_lines: &[String],
+    position: (usize, usize),
+    follow_insertions_before_retained_text: bool,
+) -> (usize, usize) {
+    let byte = editor_position_byte(old_lines, position.0, position.1);
+    let mapped = map_text_offset_between_revisions(
+        old_text,
+        new_text,
+        byte,
+        follow_insertions_before_retained_text,
+    );
+    editor_position_from_byte(new_text, mapped).unwrap_or_else(|| {
+        let row = position.0.min(new_lines.len().saturating_sub(1));
+        (row, position.1.min(grapheme_count(&new_lines[row])))
+    })
+}
+
 #[derive(Clone, Copy)]
 enum CursorMotion {
     Left,
@@ -36316,6 +36429,53 @@ impl AppState {
         }
         buffer.redo_stack.clear();
     }
+    fn remap_pane_views_after_shared_text_change(
+        &mut self,
+        buffer_id: &str,
+        previous_text: &str,
+        current_text: &str,
+        follow_insertions_before_retained_text: bool,
+    ) {
+        let previous_lines = previous_text
+            .split('\n')
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let current_lines = current_text
+            .split('\n')
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let focused_pane_id = self.pane_states.focused_id;
+        if let Some(pane) = self.pane_states.get_mut(focused_pane_id)
+            && pane.source_key == buffer_id
+            && pane
+                .editor_selection
+                .is_some_and(|anchor| anchor != pane.cursor)
+        {
+            // A range selection represents text, rather than a historical
+            // cursor snapshot. Rebase only this focused pane's active range
+            // so it continues to select the same prose through undo/redo.
+            // Unselected cursor positions, extra cursors, narrowing and every
+            // peer pane remain untouched.
+            pane.cursor = remap_editor_position_between_texts(
+                previous_text,
+                current_text,
+                &previous_lines,
+                &current_lines,
+                pane.cursor,
+                follow_insertions_before_retained_text,
+            );
+            pane.editor_selection = pane.editor_selection.map(|position| {
+                remap_editor_position_between_texts(
+                    previous_text,
+                    current_text,
+                    &previous_lines,
+                    &current_lines,
+                    position,
+                    follow_insertions_before_retained_text,
+                )
+            });
+        }
+    }
     /// Keep the focused pane's presentation coordinates valid after a shared
     /// document edit changes shape. Undo/redo never restores view state from a
     /// document snapshot; it only clamps the currently owned pane state.
@@ -36387,6 +36547,8 @@ impl AppState {
                 .editor
                 .get_buffer(&buffer_id)
                 .expect("undo buffer must remain loaded");
+            let previous_text = buffer.lines().join("\n");
+            let restored_text = previous.lines.join("\n");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
             };
@@ -36397,6 +36559,12 @@ impl AppState {
             buffer.redo_stack.push(snapshot);
             buffer.replace_lines(previous.lines);
             buffer.dirty = true;
+            self.remap_pane_views_after_shared_text_change(
+                &buffer_id,
+                &previous_text,
+                &restored_text,
+                false,
+            );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
@@ -36425,6 +36593,8 @@ impl AppState {
                 .editor
                 .get_buffer(&buffer_id)
                 .expect("redo buffer must remain loaded");
+            let previous_text = buffer.lines().join("\n");
+            let restored_text = next.lines.join("\n");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
             };
@@ -36435,6 +36605,12 @@ impl AppState {
             buffer.undo_stack.push(snapshot);
             buffer.replace_lines(next.lines);
             buffer.dirty = true;
+            self.remap_pane_views_after_shared_text_change(
+                &buffer_id,
+                &previous_text,
+                &restored_text,
+                true,
+            );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
@@ -70508,6 +70684,9 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "Second scene prose.");
         state.redo_edit();
         assert_eq!(state.editor.join("\n"), "Second scene prose. Edited.");
+        // Keep the second pane inactive while inspecting rendered text: the
+        // focused editor deliberately draws its caret over the cursor cell.
+        state.focus_manual_pane(1);
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -70523,6 +70702,7 @@ mod tests {
             rendered.contains("Second scene prose. Edited."),
             "{rendered}"
         );
+        state.focus_manual_pane(second_pane);
         state.save_session().unwrap();
         let mut reopened = AppState::new(
             WriterApp::open_project(directory.path().join("Book")).unwrap(),
@@ -71506,6 +71686,54 @@ mod tests {
     }
 
     #[test]
+    fn shared_buffer_undo_redo_remaps_each_panes_selection_without_restoring_view_snapshots() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Formatting", 0).unwrap();
+        let source = "A **bold** and *italic* line.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.open_reference_buffer(
+            format!("scene:{scene}"),
+            Some(scene),
+            "Shared manuscript view".into(),
+            source.into(),
+        );
+        let peer = state.pane_states.focused_id;
+        assert_ne!(peer, 1);
+        state.pane_states.get_mut(1).unwrap().cursor = (0, 0);
+        state.pane_states.get_mut(1).unwrap().editor_selection = Some((0, 1));
+
+        let start = source.find("bold").unwrap();
+        let end = start + "bold".len();
+        let pane = state.pane_states.get_mut(peer).unwrap();
+        pane.editor_selection = Some(editor_position_from_byte(source, start).unwrap());
+        pane.cursor = editor_position_from_byte(source, end).unwrap();
+        state
+            .dispatch_registered(CommandAction::ToggleItalicSelection)
+            .unwrap();
+        assert_eq!(state.editor.join("\n"), "A ***bold*** and *italic* line.");
+
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), source);
+        assert_eq!(state.selected_text().as_deref(), Some("bold"));
+        state.focus_manual_pane(1);
+        assert_eq!(state.cursor, (0, 0));
+        assert_eq!(state.selected_text().as_deref(), Some("A"));
+
+        state.focus_manual_pane(peer);
+        state.redo_edit();
+        assert_eq!(state.editor.join("\n"), "A ***bold*** and *italic* line.");
+        assert_eq!(state.selected_text().as_deref(), Some("bold"));
+        state.focus_manual_pane(1);
+        assert_eq!(state.cursor, (0, 0));
+        assert_eq!(state.selected_text().as_deref(), Some("A"));
+    }
+
+    #[test]
     fn focused_document_undo_redo_ignores_the_active_buffer_facade() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -71632,7 +71860,11 @@ mod tests {
             state.editor.join("\n"),
             "shared draft\nli!ne two\nline three"
         );
-        assert_eq!(state.cursor, (1, 3));
+        assert_eq!(
+            state.cursor,
+            (1, 4),
+            "the focused pane's current caret follows retained text when redo inserts before it"
+        );
         assert_eq!(state.narrowed_passage, None);
 
         assert!(state.focus_manual_pane(1));
