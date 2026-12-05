@@ -455,6 +455,13 @@ fn quit_reports_failure_to_inspect_project_files() {
     state.request_quit();
     assert!(!state.quit_requested);
     assert!(state.message.contains("Could not check project changes"));
+    assert_eq!(state.prompt, QUIT_INSPECTION_FAILED_PROMPT);
+    assert!(!key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+    assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::NONE));
+    assert_eq!(state.mode, Some('q'));
+    assert!(key(&mut state, KeyCode::Char('k'), KeyModifiers::NONE));
+    prepare_to_quit(&mut state, false).unwrap();
+    assert!(root.join("attachments/link").is_symlink());
     assert!(state.request_close_project().is_err());
 }
 

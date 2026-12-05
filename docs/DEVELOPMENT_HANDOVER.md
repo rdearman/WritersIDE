@@ -3,14 +3,18 @@
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`e805647`; use `git log -1` for the current committed revision. The active
+`578d37c`; use `git log -1` for the current committed revision. The active
 priorities are pane state and project recovery (#38/#63/#69/#70/#79).
 
 Quit offers **Keep Work (k)**: it checkpoints recoverable buffers and leaves
 working files and temporary projects in place without advancing the explicit
 Save. Dirty scene/prose buffers reopen as separate copies; unattached dirty
 buffers block this route. A failed session checkpoint keeps WIDE open.
-Inspection errors before the quit dialogue can still block this route.
+If project inspection fails, a restricted quit prompt offers Keep Work or
+Cancel; Save and Discard are disabled there. Close/project replacement still
+block on inspection failure. The inspection-failure and three Keep Work units,
+formatting and strict terminal all-target Clippy passed for this change.
+Production PTY coverage for the restricted prompt remains outstanding.
 
 The isolated full `f1cc8e4` regression passed formatting, strict workspace
 Clippy, 643 terminal units (4 ignored), and 118 PTYs (1 ignored), but one
@@ -20,8 +24,11 @@ A new production PTY also triggers an autosave conflict, waits for checkpoint,
 kills its own child, reopens and reads the recovered copy without changing the
 external file. Forty persistence units, 20 quit-filtered units, the existing
 Save/Discard PTY, formatting and strict terminal all-target Clippy passed.
-Full exact-revision regression and human acceptance are still required; do not
-package `f1cc8e4` as a passing integration milestone.
+An isolated full regression of `578d37c` is running in
+`files/integration-578d37c`, with output in `files/workspace-full-578d37c.log`
+under this session's state directory. This newer change requires its own full
+regression and human acceptance; do not package `f1cc8e4` as a passing
+integration milestone.
 
 Session checkpoints now retain each dirty scene and direct-prose buffer as an
 independent unsaved recovery copy. On reopening, **Buffer > Switch Buffer**

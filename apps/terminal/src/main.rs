@@ -84,6 +84,7 @@ fn autosave_failure_message(error: &dyn std::error::Error) -> String {
 
 const RECOVERED_MANUSCRIPT_NOTICE: &str =
     "Recovered copies: Buffer > Switch Buffer. Compare with current documents.";
+const QUIT_INSPECTION_FAILED_PROMPT: &str = "Keep Work (k) · Cancel (Esc)";
 
 fn show_recovered_manuscript_notice(state: &mut AppState) {
     if state
@@ -26881,7 +26882,11 @@ impl AppState {
             Ok(dirty) => dirty || self.temporary_project,
             Err(error) => {
                 self.quit_requested = false;
-                self.message = format!("Could not check project changes; quit cancelled: {error}");
+                self.mode = Some('q');
+                self.prompt = QUIT_INSPECTION_FAILED_PROMPT.into();
+                self.message = format!(
+                    "Could not check project changes; Keep Work leaves files untouched, or Esc returns to editing: {error}"
+                );
                 return;
             }
         } {
@@ -40554,7 +40559,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .hidden_command_prefix_len
                 .and_then(|prefix_len| s.prompt.get(prefix_len..))
                 .unwrap_or(&s.prompt);
-            let prompt_text = if mode == 'q' && sections[0].width <= 70 {
+            let prompt_text = if mode == 'q'
+                && s.prompt != QUIT_INSPECTION_FAILED_PROMPT
+                && sections[0].width <= 70
+            {
                 if s.prompt.starts_with("Keep Work (k)") {
                     "Keep(k) Try(s) View(v) Copy(r) Discard(d) Esc"
                 } else {
@@ -51261,6 +51269,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if s.mode == Some('q') {
+            if s.prompt == QUIT_INSPECTION_FAILED_PROMPT
+                && !matches!(k.code, KeyCode::Esc | KeyCode::Char('k' | 'K'))
+            {
+                return Ok(false);
+            }
             match k.code {
                 KeyCode::Esc => {
                     s.mode = None;

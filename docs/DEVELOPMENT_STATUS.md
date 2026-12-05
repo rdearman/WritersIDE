@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+If project-file inspection fails on quit, WIDE now offers only Keep Work or
+Cancel; Save and Discard cannot be invoked from that restricted prompt. A
+session checkpoint must succeed before exit (#70).
+
 Quit now offers **Keep Work (k)** without advancing the explicit Save or
 discarding the working project. Dirty scene/prose buffers are checkpointed as
 separate recovery copies; unattached dirty buffers block this route. Temporary
