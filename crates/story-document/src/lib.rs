@@ -1,4 +1,5 @@
 //! Source-preserving semantic Markdown and renderer-neutral compilation IR.
+pub mod continuous_edit;
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

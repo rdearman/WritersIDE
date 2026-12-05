@@ -1,0 +1,427 @@
+//! Renderer-neutral projection and range editing across ordered manuscript
+//! documents. The projection borrows the individual source texts; it is never
+//! a second editable manuscript buffer.
+
+use std::ops::Range;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DocumentPosition<'a> {
+    pub document_id: &'a str,
+    /// UTF-8 byte offset in the source document.
+    pub byte_offset: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EditableDocument {
+    pub id: String,
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProjectionRow<'a> {
+    Text {
+        document_id: &'a str,
+        line_index: usize,
+        source_range: Range<usize>,
+        text: &'a str,
+    },
+    /// A visible, non-editable row separating source documents.
+    Boundary {
+        before_document_id: &'a str,
+        after_document_id: &'a str,
+        label: String,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ContinuousEditError {
+    DuplicateDocumentId(String),
+    UnknownDocument(String),
+    InvalidUtf8Boundary {
+        document_id: String,
+        byte_offset: usize,
+    },
+    ReversedRange,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DocumentEditRange<'a> {
+    pub document_id: &'a str,
+    pub bytes: Range<usize>,
+}
+
+/// A transient display projection over stable source documents.
+///
+/// Text rows borrow their source document, and document boundaries have no
+/// source range. Edits therefore resolve back to individual document IDs;
+/// callers persist the changed documents through their normal buffer service.
+#[derive(Clone, Debug)]
+pub struct ContinuousProjection<'a> {
+    documents: &'a [EditableDocument],
+    rows: Vec<ProjectionRow<'a>>,
+}
+
+impl<'a> ContinuousProjection<'a> {
+    pub fn new(documents: &'a [EditableDocument]) -> Result<Self, ContinuousEditError> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut rows = Vec::new();
+
+        for (document_index, document) in documents.iter().enumerate() {
+            if !seen.insert(document.id.as_str()) {
+                return Err(ContinuousEditError::DuplicateDocumentId(
+                    document.id.clone(),
+                ));
+            }
+
+            let mut offset = 0;
+            for (line_index, line) in document.text.split('\n').enumerate() {
+                let end = offset + line.len();
+                rows.push(ProjectionRow::Text {
+                    document_id: &document.id,
+                    line_index,
+                    source_range: offset..end,
+                    text: line,
+                });
+                offset = end.saturating_add(1);
+            }
+
+            if let Some(next) = documents.get(document_index + 1) {
+                rows.push(ProjectionRow::Boundary {
+                    before_document_id: &document.id,
+                    after_document_id: &next.id,
+                    label: format!("── {} · {} ──", document.title, next.title),
+                });
+            }
+        }
+
+        Ok(Self { documents, rows })
+    }
+
+    pub fn rows(&self) -> &[ProjectionRow<'a>] {
+        &self.rows
+    }
+
+    pub fn documents(&self) -> &'a [EditableDocument] {
+        self.documents
+    }
+
+    /// Resolve a visible text-row coordinate to its source document. Boundary
+    /// rows cannot be used as text insertion points.
+    pub fn position_at(&self, row: usize, byte_column: usize) -> Option<DocumentPosition<'a>> {
+        let ProjectionRow::Text {
+            document_id,
+            source_range,
+            text,
+            ..
+        } = self.rows.get(row)?
+        else {
+            return None;
+        };
+        if byte_column > text.len() || !text.is_char_boundary(byte_column) {
+            return None;
+        }
+        Some(DocumentPosition {
+            document_id,
+            byte_offset: source_range.start + byte_column,
+        })
+    }
+
+    /// Split a logical cross-document selection into source-local byte ranges.
+    /// The result omits structural boundary rows and never includes titles.
+    pub fn selection_ranges(
+        &self,
+        start: DocumentPosition<'_>,
+        end: DocumentPosition<'_>,
+    ) -> Result<Vec<DocumentEditRange<'a>>, ContinuousEditError> {
+        let start_index = self.document_index(start.document_id)?;
+        let end_index = self.document_index(end.document_id)?;
+        validate_position(&self.documents[start_index], start.byte_offset)?;
+        validate_position(&self.documents[end_index], end.byte_offset)?;
+        if start_index > end_index
+            || (start_index == end_index && start.byte_offset > end.byte_offset)
+        {
+            return Err(ContinuousEditError::ReversedRange);
+        }
+
+        if start_index == end_index {
+            return Ok(vec![DocumentEditRange {
+                document_id: &self.documents[start_index].id,
+                bytes: start.byte_offset..end.byte_offset,
+            }]);
+        }
+
+        Ok((start_index..=end_index)
+            .map(|index| {
+                let document = &self.documents[index];
+                let range = if index == start_index {
+                    start.byte_offset..document.text.len()
+                } else if index == end_index {
+                    0..end.byte_offset
+                } else {
+                    0..document.text.len()
+                };
+                DocumentEditRange {
+                    document_id: &document.id,
+                    bytes: range,
+                }
+            })
+            .collect())
+    }
+
+    /// Copy a selection without copying synthetic boundary labels. Document
+    /// transitions become a paragraph break in clipboard text.
+    pub fn selected_text(
+        &self,
+        start: DocumentPosition<'_>,
+        end: DocumentPosition<'_>,
+    ) -> Result<String, ContinuousEditError> {
+        let ranges = self.selection_ranges(start, end)?;
+        let mut copied = String::new();
+        for (index, range) in ranges.iter().enumerate() {
+            let document = &self.documents[self.document_index(range.document_id)?];
+            if index > 0 {
+                copied.push_str("\n\n");
+            }
+            copied.push_str(&document.text[range.bytes.clone()]);
+        }
+        Ok(copied)
+    }
+
+    fn document_index(&self, id: &str) -> Result<usize, ContinuousEditError> {
+        self.documents
+            .iter()
+            .position(|document| document.id == id)
+            .ok_or_else(|| ContinuousEditError::UnknownDocument(id.to_owned()))
+    }
+}
+
+/// Replace selected prose while preserving every document identity and
+/// boundary. For a cross-document edit, replacement text belongs to the start
+/// document; the end document retains its unselected suffix and intervening
+/// documents remain present (with selected prose removed).
+pub fn replace_selection(
+    documents: &mut [EditableDocument],
+    start: DocumentPosition<'_>,
+    end: DocumentPosition<'_>,
+    replacement: &str,
+) -> Result<Vec<String>, ContinuousEditError> {
+    let projection = ContinuousProjection::new(documents)?;
+    let ranges = projection.selection_ranges(start, end)?;
+    let start_index = projection.document_index(start.document_id)?;
+    let end_index = projection.document_index(end.document_id)?;
+
+    if start_index == end_index {
+        let document = &mut documents[start_index];
+        document
+            .text
+            .replace_range(start.byte_offset..end.byte_offset, replacement);
+        return Ok(vec![document.id.clone()]);
+    }
+
+    // Build all replacement values before mutating any document so invalid
+    // ranges and allocation failures cannot leave a partially edited set.
+    let mut updated = Vec::with_capacity(ranges.len());
+    for (relative_index, range) in ranges.iter().enumerate() {
+        let document_index = start_index + relative_index;
+        let source = &documents[document_index].text;
+        let text = if document_index == start_index {
+            format!("{}{}", &source[..range.bytes.start], replacement)
+        } else if document_index == end_index {
+            source[range.bytes.end..].to_owned()
+        } else {
+            String::new()
+        };
+        updated.push((document_index, text));
+    }
+
+    let changed = updated
+        .iter()
+        .map(|(index, _)| documents[*index].id.clone())
+        .collect();
+    for (index, text) in updated {
+        documents[index].text = text;
+    }
+    Ok(changed)
+}
+
+fn validate_position(
+    document: &EditableDocument,
+    byte_offset: usize,
+) -> Result<(), ContinuousEditError> {
+    if byte_offset > document.text.len() || !document.text.is_char_boundary(byte_offset) {
+        return Err(ContinuousEditError::InvalidUtf8Boundary {
+            document_id: document.id.clone(),
+            byte_offset,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn document(id: &str, title: &str, text: &str) -> EditableDocument {
+        EditableDocument {
+            id: id.into(),
+            title: title.into(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn projection_borrows_text_and_boundaries_are_not_editable() {
+        let documents = vec![
+            document("a", "Chapter One", "First\nSecond"),
+            document("b", "Chapter Two", "Third"),
+        ];
+        let projection = ContinuousProjection::new(&documents).unwrap();
+        assert_eq!(projection.rows().len(), 4);
+        assert_eq!(projection.position_at(0, 3).unwrap().document_id, "a");
+        assert_eq!(projection.position_at(1, 2).unwrap().byte_offset, 8);
+        assert!(matches!(
+            projection.rows()[2],
+            ProjectionRow::Boundary { .. }
+        ));
+        assert!(projection.position_at(2, 0).is_none());
+        assert_eq!(projection.position_at(3, 0).unwrap().document_id, "b");
+    }
+
+    #[test]
+    fn cross_document_selection_maps_to_individual_source_ranges() {
+        let documents = vec![
+            document("a", "One", "alpha"),
+            document("b", "Two", "middle"),
+            document("c", "Three", "omega"),
+        ];
+        let projection = ContinuousProjection::new(&documents).unwrap();
+        let ranges = projection
+            .selection_ranges(
+                DocumentPosition {
+                    document_id: "a",
+                    byte_offset: 2,
+                },
+                DocumentPosition {
+                    document_id: "c",
+                    byte_offset: 2,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            ranges,
+            vec![
+                DocumentEditRange {
+                    document_id: "a",
+                    bytes: 2..5
+                },
+                DocumentEditRange {
+                    document_id: "b",
+                    bytes: 0..6
+                },
+                DocumentEditRange {
+                    document_id: "c",
+                    bytes: 0..2
+                },
+            ]
+        );
+        assert_eq!(
+            projection
+                .selected_text(
+                    DocumentPosition {
+                        document_id: "a",
+                        byte_offset: 2,
+                    },
+                    DocumentPosition {
+                        document_id: "c",
+                        byte_offset: 2,
+                    },
+                )
+                .unwrap(),
+            "pha\n\nmiddle\n\nom"
+        );
+    }
+
+    #[test]
+    fn cross_document_replacement_preserves_ids_and_unselected_text() {
+        let mut documents = vec![
+            document("a", "One", "alpha"),
+            document("b", "Two", "middle"),
+            document("c", "Three", "omega"),
+        ];
+        let changed = replace_selection(
+            &mut documents,
+            DocumentPosition {
+                document_id: "a",
+                byte_offset: 2,
+            },
+            DocumentPosition {
+                document_id: "c",
+                byte_offset: 2,
+            },
+            "X",
+        )
+        .unwrap();
+        assert_eq!(changed, ["a", "b", "c"]);
+        assert_eq!(documents[0].text, "alX");
+        assert_eq!(documents[1].text, "");
+        assert_eq!(documents[2].text, "ega");
+        assert_eq!(
+            documents
+                .iter()
+                .map(|doc| doc.id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+    }
+
+    #[test]
+    fn invalid_utf8_or_reversed_ranges_leave_sources_unchanged() {
+        let original = vec![document("a", "One", "café"), document("b", "Two", "text")];
+        let mut documents = original.clone();
+        let invalid = replace_selection(
+            &mut documents,
+            DocumentPosition {
+                document_id: "a",
+                byte_offset: 4,
+            },
+            DocumentPosition {
+                document_id: "b",
+                byte_offset: 1,
+            },
+            "x",
+        );
+        assert!(matches!(
+            invalid,
+            Err(ContinuousEditError::InvalidUtf8Boundary { .. })
+        ));
+        assert_eq!(documents, original);
+
+        let reversed = replace_selection(
+            &mut documents,
+            DocumentPosition {
+                document_id: "b",
+                byte_offset: 1,
+            },
+            DocumentPosition {
+                document_id: "a",
+                byte_offset: 1,
+            },
+            "x",
+        );
+        assert_eq!(reversed, Err(ContinuousEditError::ReversedRange));
+        assert_eq!(documents, original);
+    }
+
+    #[test]
+    fn duplicate_document_identity_rejects_projection_before_editing() {
+        let documents = vec![
+            document("same", "One", "one"),
+            document("same", "Two", "two"),
+        ];
+        assert_eq!(
+            ContinuousProjection::new(&documents).unwrap_err(),
+            ContinuousEditError::DuplicateDocumentId("same".into())
+        );
+    }
+}

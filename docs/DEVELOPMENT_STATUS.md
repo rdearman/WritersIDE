@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — continuous editing foundation (not yet integrated)
+
+Added a renderer-neutral document projection and edit-range mapper for #88.
+It borrows ordered source document text, represents boundaries as non-editable
+rows, and maps cross-document selections back to stable per-document ranges.
+The terminal still uses its separate assembly-draft editor; the continuous
+editing author workflow is **not implemented or accepted**. The full
+`story-document` suite passes (41/41), strict crate Clippy, formatting and diff
+checks pass. Next: integrate with registered panes and shared document buffers,
+then verify the full author workflow through production PTY tests.
+
+Issue #103 is a v1.1 deferral. Its existing forward-compatibility assessment
+notes semantic theme inputs, reusable render components, centralized terminal
+capabilities and text fallback for future inline images; no visual refactor or
+graphics dependency is in the v1.0 work.
+
 ## 5 December 2026 — pane workflow production PTY checkpoint
 
 On current source `46f7772`, production PTY journeys passed for the numbered

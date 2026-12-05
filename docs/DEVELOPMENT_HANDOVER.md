@@ -1,5 +1,33 @@
 # Development handover
 
+## 5 December 2026 — continuous editing projection foundation
+
+- Added `story_document::continuous_edit` as a renderer-neutral, transient
+  projection over ordered stable document IDs. Text rows borrow source text;
+  boundaries are explicit non-editable rows. Position mapping and
+  cross-document selection resolve to document-local UTF-8 ranges. A
+  cross-document replacement updates the selected source documents while
+  retaining every document identity and the unselected end-document suffix.
+- This is a library foundation only. The terminal still uses its legacy
+  assembly-draft workflow, which is a separate editable concatenation and does
+  **not** satisfy #88. No menu, editor, pane, persistence or production author
+  workflow was changed by this increment. Do not present it as continuous
+  editing being implemented or verified end to end.
+- Verification: full `story-document` suite **41 passed, 0 failed**;
+  warnings-denied `story-document` all-target Clippy, workspace formatting
+  check and `git diff --check` passed. Production PTY, complete workspace
+  regression and human acceptance were not run for this renderer-neutral
+  utility.
+- #103 remains post-v1.0. Its recorded forward-compatibility notes remain the
+  guidance: keep presentation semantic and outside pane/buffer state, preserve
+  text fallbacks for future capability-gated images, and avoid visual/theme
+  work in v1.0. No #103 implementation was added.
+- Next for #88: connect the projection to shared per-document buffers and a
+  registered editor pane, then verify visible non-editable boundaries,
+  cross-document selection/editing, peer-pane synchronisation and persistence
+  through production PTY workflows. Retain the library tests as mapping-level
+  regression coverage.
+
 ## 5 December 2026 — production pane and proofing workflows
 
 - On source `46f7772`, production PTYs passed: `production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane`; `production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`; `split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty`; `shared_buffer_peer_can_reposition_caret_and_delete_through_the_production_pty`; `production_pty_independent_pane_buffers_external_reference_and_focus_workflow`; `closing_spellcheck_origin_retires_activity_through_the_production_pty`; `spell_check_broader_scope_and_save_project_keep_review_focus_and_document_identity`; and `grammar_review_can_correct_and_reopen_a_scene_through_the_production_pty` (8/8).
