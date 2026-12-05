@@ -18,8 +18,8 @@
 - This is an incremental #79 correction, not completion: one registry and
   stable pane identities are preserved; hidden pane cleanup is not inferred
   from focus or layout selection. Next: continue the approved buffer/view
-  ownership migration and author workflows. Latest verified source checkpoint
-  before this pending change: `3270896`; no new UAT package was produced.
+  ownership migration and author workflows. Latest verified source commit:
+  `da6c4b9`; no new UAT package was produced.
 - #103 remains deferred until post-v1.0. Its future-safe seams are semantic
   style/theme inputs to reusable render components and capability-gated inline
   images with text/alt fallbacks. Keep presentation outside pane, buffer and
