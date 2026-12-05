@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — #103 forward-compatibility review
+
+Issue #103 remains deferred to v1.1 and does not require a v1.0 refactor. The
+shared pane/buffer direction can support later semantic themes and optional
+inline graphics; preserve separation of render inputs from editing state and
+text/alt fallback. The renderer is still concentrated, literal colours are
+scattered, and terminal capability detection is not centralized, which may make
+future polish cross-cutting. No code or dependency change was warranted. Review:
+https://github.com/rdearman/WritersIDE/issues/103#issuecomment-7447483789.
+
 ## 5 December 2026 — pane navigation hint consistency
 
 Replaced the non-editor status hint that incorrectly advertised Tab/Shift+Tab

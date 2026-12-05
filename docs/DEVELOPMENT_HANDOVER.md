@@ -1,5 +1,19 @@
 # Development handover
 
+## 5 December 2026 — #103 v1.1 presentation forward-compatibility
+
+Reviewed the author-created TideMail-inspired presentation issue against the
+current code and approved constraints. It remains post-v1.0: no Ratatui
+replacement, theme refactor, graphics protocol, or new dependency is justified
+now. The pane/shared-buffer model is compatible with future semantic themes and
+optional image rendering if render inputs remain separate from pane and buffer
+state, and graphics remain capability-gated with text/alt fallback. Current
+future-facing debt is the concentrated renderer, scattered literal colors, and
+absence of centralized terminal capability detection. These do not block v1.0.
+The assessment is recorded in [issue #103](https://github.com/rdearman/WritersIDE/issues/103#issuecomment-7447483789).
+In touched v1.0 rendering code, avoid unnecessary new literal styling and
+preserve semantic asset references; this is a guardrail, not visual-work scope.
+
 ## 5 December 2026 — outdated pane status hint corrected
 
 The generic non-editor workspace footer no longer advertises Tab/Shift+Tab as
