@@ -2,33 +2,43 @@
 
 ## 5 December 2026 — current checkpoint
 
-The current committed revision is `f753c0d` on `master`, pushed to
-`origin/master`. It adds a manual session-recovery export command for cases
-where missing manuscript files block ordinary restoration. The source
-session/project remains unchanged; output goes to a new directory outside the
-project and includes a source-identity index. It does not merge or automatically
-restore content.
+The current committed revision is `ab22b9e` on `master`, pushed to
+`origin/master`. It removes cursor and selection checkpoints from shared
+document undo/redo snapshots. Document history now stores manuscript lines
+only; pane view state stays on its pane and is clamped after text changes. The
+two shared-document undo/redo regressions, stable buffer-identity regression,
+four production author-workflow tests, formatting, terminal all-target Clippy
+with warnings denied, and `git diff --check` pass on this revision. This is
+focused verification, not a new full workspace run.
 
-On exact `f753c0d`, the full offline locked workspace regression passed: 1,234
-tests passed and 5 were ignored (653 terminal units, 4 author workflows, 1
+The preceding full workspace regression passed on `f753c0d`: 1,234 tests
+passed and 5 were ignored (653 terminal units, 4 author workflows, 1
 diagnostics test and 120 PTYs passed; remaining workspace crate suites and doc
 tests passed). Workspace Clippy with `-D warnings`, formatting and diff checks
-passed. The initial sandboxed run was denied a localhost socket by the Ollama
-test; the unchanged full rerun with loopback permission passed. The protected
-ArrowMaking PTY was ignored because its fixture path was not supplied. Human
-acceptance remains pending.
+passed there. The initial sandboxed run was denied a localhost socket by the
+Ollama test; the unchanged full rerun with loopback permission passed. The
+protected ArrowMaking PTY was ignored because its fixture path was not supplied.
+Human acceptance remains pending.
 
 Alpha UAT 90 was successfully packaged from exact revision `59d47b3` at
 `test-builds/alpha-uat-90-59d47b3`; its immutable distribution checksums
-verify. It does not include the `f753c0d` recovery export. Alpha 88–90 and
-untracked UAT data were preserved; no new package was created at this
-checkpoint.
+verify. It predates the newer source changes. Alpha 88–90 and untracked UAT
+data were preserved; no new package was created at this checkpoint.
 
 GitHub REST review succeeded using the Git credential helper despite `gh`
-reporting a stale configured token and the browser reader failing to open
-issues. Latest amendments for #68, #83, #84, #85, #88, #89, #93 and #102 were
-reviewed; see the durable handover. Do not close human gates based on automated
-passes.
+reporting a stale configured token. The latest read of #79 includes the
+author's 30 November pane-closure/proofreading scenario: a surviving pane can
+display manuscript content while retaining stale spell-check interaction
+state. Reproduce this during pane-routing acceptance; this checkpoint does
+not claim to fix it. Latest reviewed amendments for #68, #83, #84, #85, #88,
+#89, #93 and #102 remain in force; see the durable handover. Do not close
+human gates based on automated passes.
+
+Earlier checkpoint `f753c0d` added the manual session-recovery export command
+for cases where missing manuscript files block ordinary restoration. It
+leaves the source session/project unchanged, writes output outside the project
+and includes a source-identity index; it does not merge or automatically
+restore content.
 
 ## Current checkpoint
 

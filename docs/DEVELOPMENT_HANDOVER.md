@@ -2,14 +2,31 @@
 
 ## 5 December 2026 — resumed checkpoint
 
-- Repository branch is `master`; current committed `HEAD` is `f753c0d`
-  (`origin/master` was updated successfully). It adds a recovery-export
-  command when a session file contains recoverable buffers but normal project
-  restoration is blocked. `writers-ide-terminal --extract-session-recovery
-  SESSION_JSON NEW_DIRECTORY` writes new text files and an identity index,
-  preserves the original session/project and refuses an output location
-  within the owning project. It is a manual recovery aid, not a merge or
-  automatic restore feature.
+- Repository branch is `master`; current committed `HEAD` is `ab22b9e`
+  (`origin/master` updated). This removes cursor and selection checkpoints from
+  document-owned undo/redo history. Undo snapshots now contain document lines
+  only; view state remains pane-local and is clamped after shared text changes.
+  Focused verification: both shared-document undo/redo tests, the stable buffer
+  identity test, all four author-workflow integration tests, formatting,
+  terminal all-target Clippy with warnings denied, and `git diff --check` pass.
+  This focused checkpoint has not had a full workspace rerun.
+- The preceding full offline locked workspace suite passed on `f753c0d`:
+  1,234 passed, 5 ignored; 653 terminal units, 4 author workflows, 1
+  diagnostics test and 120 PTYs passed, with other crate and doc tests passing.
+  Workspace Clippy and formatting also passed there. The protected
+  ArrowMaking PTY was ignored because its fixture variable was not set. The
+  initial sandboxed Ollama loopback bind failed; the unchanged elevated rerun
+  passed.
+- Alpha UAT 90 remains the latest package at
+  `test-builds/alpha-uat-90-59d47b3`; its manifest and SHA-256 list verified,
+  but it predates `f753c0d` and `ab22b9e`. Alpha 88–90 and untracked UAT data
+  remain preserved. No new package was built for this focused change.
+- Latest #79 read includes the author's 30 November regression: after closing
+  surrounding panes, a surviving spell-check pane can show manuscript content
+  with stale spell-check interaction/status; switching explicitly to
+  Manuscript restores scrolling. Keep this as an exact acceptance journey; the
+  current change does not fix or claim to fix it. #70's rolling backup policy
+  remains outstanding beyond the already tested staged recovery/checkpoint.
 - Verification on this exact revision passed: full offline locked workspace
   suite (1,234 passed, 5 ignored; 653 terminal unit, 4 author-workflow, 1
   diagnostics and 120 PTY passed), workspace Clippy with `-D warnings`,
@@ -37,6 +54,11 @@
   v1.1/v2 issues; do not treat all open issues as v1.0 work.
 - Next: continue #79 by removing remaining active-buffer/primary-secondary
   compatibility state and completing equal-pane shared-buffer workflows.
+  In particular, audit live routing/geometry (legacy session migration fields
+  are read-only compatibility data) and reproduce the proofing-pane closure
+  scenario through production PTY paths. The current undo correction removes
+  pane-local view fields from document history but does not yet eliminate the
+  AppState cursor/selection façade or the remaining legacy reference controls.
   Then address the remaining integrity items (managed-asset conflict races,
   partial multi-buffer saves and recovery drills), #83 production menu/keymap
   routes, #88 continuous shared-buffer editing, and the approved v1.0 scope in
