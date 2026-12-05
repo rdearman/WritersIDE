@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — current checkpoint
+
+The current committed revision is `526795e` on `master`. Copilot's overnight
+work left a focused, uncommitted session-recovery export change. It exposes a
+safe recovery-copy command for cases where a missing manuscript file blocks
+normal project restoration; the source project/session is preserved and the
+destination must be a new directory outside the project. Its focused tests,
+format check, terminal Clippy with warnings denied and diff check pass. Full
+workspace verification and human acceptance remain outstanding.
+
+Alpha UAT 90 was successfully packaged from exact revision `59d47b3` at
+`test-builds/alpha-uat-90-59d47b3`; it does not include subsequent persistence
+work. The latest recorded full workspace pass is also `59d47b3` (616 terminal
+unit tests and 119 production PTYs; 4 and 1 ignored). Do not infer that newer
+commits passed the full gate. Preserve Alpha 88–90 and all untracked UAT data.
+
+GitHub issue retrieval is temporarily blocked because the local `gh` token is
+invalid; direct issue pages were unavailable to the web reader. Continue from
+the repository's approved specifications and issue register, and retry
+GitHub review/update operations when credentials are restored. This does not
+block implementation.
+
 ## Current checkpoint
 
 If project-file inspection fails on quit, WIDE now offers only Keep Work or
@@ -1468,6 +1490,13 @@ both before and after relocation. This is automated evidence only: the
 reported Alpha 82 failure has not been reproduced or diagnosed, so this
 package is not presented as a resolution or ready for renewed human UAT.
 The later autosave clarification in `ff9dd0b` is not included.
+
+The same expanded focus/input/restart journey was run against the packaged
+Alpha 81 and Alpha 82 executables; both passed. Therefore this journey verifies
+the broader pane workflow but does **not** catch the reported Alpha 82
+regression and must not be represented as its regression test. The complete
+prior Alpha 77 package/session and the human's exact terminal and interaction
+context are unavailable here.
 
 Human UAT was abandoned because Ctrl+Backslash then Tab reportedly stopped
 moving pane focus. This is a release blocker; its root cause is not yet

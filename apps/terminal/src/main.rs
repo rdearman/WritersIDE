@@ -47,6 +47,7 @@ pub mod pane_layout;
 mod pane_registry;
 #[cfg(test)]
 mod project_persistence_tests;
+mod session_recovery;
 
 use pane_registry::{
     DocumentBuffer, DocumentBuffers, PaneOwnership, PaneReturnContext, PaneState, PaneStates,
@@ -36786,6 +36787,25 @@ fn main() -> std::process::ExitCode {
 }
 
 fn run_with_diagnostics() -> Result<(), Box<dyn std::error::Error>> {
+    let arguments = env::args_os().skip(1).collect::<Vec<_>>();
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--extract-session-recovery")
+    {
+        if arguments.len() != 3 {
+            return Err(
+                "Usage: writers-ide-terminal --extract-session-recovery SESSION_JSON NEW_DIRECTORY"
+                    .into(),
+            );
+        }
+        let destination = Path::new(&arguments[2]);
+        let count = session_recovery::extract(Path::new(&arguments[1]), destination)?;
+        println!(
+            "Recovered {count} buffer(s) to {}. Original files were not changed.",
+            destination.display()
+        );
+        return Ok(());
+    }
     let debug = env::args()
         .any(|argument| matches!(argument.as_str(), "--debug" | "--diagnose-input"))
         || env::var_os("WIDE_PANE_NAV_DIAGNOSTIC_LOG").is_some();

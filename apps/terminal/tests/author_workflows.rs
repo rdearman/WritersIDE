@@ -3,6 +3,48 @@ use story_core::{BookType, ContentUnitKind};
 use story_document::CompileFormat;
 
 #[test]
+fn session_recovery_command_extracts_without_overwriting_or_opening_project() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let metadata = project.join(".writers-ide");
+    std::fs::create_dir_all(&metadata).unwrap();
+    let session = metadata.join("session.json");
+    let input = r#"{"buffer_recovery":[{"id":"scratch-buffer:recovered-manuscript:scene:original:copy","lines":["First","Élodie",""],"dirty":true,"saved_hash":"","named_path":null}]}"#;
+    std::fs::write(&session, input).unwrap();
+    let output = root.path().join("copies");
+    let run = |destination: &std::path::Path| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg("--extract-session-recovery")
+            .arg(&session)
+            .arg(destination)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    };
+
+    let inside = project.join("copies");
+    assert!(!run(&inside).status.success());
+    assert!(!inside.exists());
+    let result = run(&output);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(output.join("recovered-001.txt")).unwrap(),
+        "First\nÉlodie\n"
+    );
+    let index = std::fs::read(output.join("recovery-index.json")).unwrap();
+    assert!(!run(&output).status.success());
+    assert_eq!(
+        std::fs::read(output.join("recovery-index.json")).unwrap(),
+        index
+    );
+    assert_eq!(std::fs::read_to_string(&session).unwrap(), input);
+}
+
+#[test]
 fn fiction_book_workflow_creates_orders_excludes_edits_reopens_and_compiles() {
     let root = tempfile::tempdir().unwrap();
     let project_path = root.path().join("Fiction");

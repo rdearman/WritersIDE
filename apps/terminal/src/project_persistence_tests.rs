@@ -5,6 +5,31 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
 }
 
 #[test]
+fn session_recovery_extracts_dirty_manuscript_when_its_file_is_missing() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved work\nÉlodie").unwrap();
+    state.save_session().unwrap();
+    let session = state.session_path();
+    let original = fs::read(&session).unwrap();
+    fs::remove_file(root.join("manuscript").join(format!("{scene}.md"))).unwrap();
+    drop(state);
+
+    let output = directory.path().join("recovered");
+    assert_eq!(session_recovery::extract(&session, &output).unwrap(), 1);
+    assert_eq!(
+        fs::read_to_string(output.join("recovered-001.txt")).unwrap(),
+        "Unsaved work\nÉlodie"
+    );
+    assert_eq!(fs::read(session).unwrap(), original);
+}
+
+#[test]
 fn temporary_project_quit_keeping_work_does_not_mark_it_for_discard() {
     let directory = tempfile::tempdir().unwrap();
     let project = directory.path().join("project");

@@ -1,5 +1,44 @@
 # Development handover
 
+## 5 December 2026 — resumed checkpoint
+
+- Repository branch is `master`; committed `HEAD` is `526795e` (origin/master
+  at inspection). The working tree contains an unfinished recovery-export
+  change in `main.rs`, `pane_registry.rs`, `session_recovery.rs`, and focused
+  persistence/author-workflow tests. Preserve and finish this change; it lets
+  authors export session recovery copies when a missing manuscript file
+  prevents normal project restoration. The command is
+  `writers-ide-terminal --extract-session-recovery SESSION_JSON NEW_DIRECTORY`.
+  It leaves the source session/project untouched and refuses an output path
+  inside the owning project.
+- Focused verification passed: 3 session-recovery unit tests and 1 production
+  binary author-workflow test; `cargo fmt --all -- --check`, terminal
+  all-target Clippy with `-D warnings`, and `git diff --check` passed. The
+  recovery change has **not** had a full workspace run or human acceptance.
+- Alpha UAT 90 completed successfully at
+  `test-builds/alpha-uat-90-59d47b3`, frozen from `59d47b3`. Its manifest,
+  launch script and checksums are present. It predates all commits after
+  `59d47b3` and is not evidence for the current recovery/persistence changes.
+  Alpha 88 and 89 remain untouched. `UAT/WritersIDE_UAT_Test_Plan.md` and the
+  Python `__pycache__` are untracked; do not stage either without establishing
+  ownership and purpose. Existing package directories are user data: never
+  prune or overwrite them.
+- The last full passing exact-revision workspace run recorded in the repo is
+  `59d47b3` (616 terminal units, 119 PTYs; 4 and 1 ignored). Later persistence
+  work through `526795e` has focused coverage but needs a new exact-revision
+  full regression before promotion to UAT. No matching interrupted regression
+  log or running test/build process was found in this checkout or `/tmp`.
+- GitHub issue access is currently unavailable: `gh auth status` reports the
+  configured token invalid, and the web reader cannot open issue pages. The
+  local approved interaction specification and issue-linked requirements
+  register remain available. Reauthenticate externally when possible; do not
+  treat this as a code blocker or alter issue state without access.
+- Next: finish/commit only the recovery-export batch and this handover update,
+  attempt push, then run the full workspace regression on that exact commit.
+  Fix actual failures without weakening tests. Continue #79 shared-buffer and
+  pane-state migration, followed by the approved persistence and authoring
+  backlog. Keep #79 and all human-acceptance gates open.
+
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is

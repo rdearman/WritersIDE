@@ -77,6 +77,10 @@ impl RecoveryBuffer {
         &self.id
     }
 
+    pub(super) fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
     pub(super) fn has_supported_identity(&self) -> bool {
         self.id
             .strip_prefix("scratch-buffer:")
