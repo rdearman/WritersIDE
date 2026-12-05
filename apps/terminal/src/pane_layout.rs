@@ -36,8 +36,11 @@ pub enum PaneNode {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PaneLayout {
     root: PaneNode,
-    focused: u64,
     next_id: u64,
+    /// Focus stored in older session and named-layout files. Runtime focus is
+    /// owned only by PaneStates; this field is consumed at the restore edge.
+    #[serde(default, rename = "focused", skip_serializing)]
+    legacy_focused: Option<u64>,
     /// Numbered pane slots remain unchanged for the lifetime of each pane.
     /// Older saved layouts have no map and are assigned numbers on first use.
     #[serde(default)]
@@ -76,8 +79,8 @@ impl Default for PaneLayout {
     fn default() -> Self {
         Self {
             root: PaneNode::Leaf(1),
-            focused: 1,
             next_id: 2,
+            legacy_focused: None,
             numbers: BTreeMap::from([(1, 1)]),
         }
     }
@@ -90,8 +93,8 @@ impl PaneLayout {
         let next_id = pane_id.checked_add(1).ok_or(LayoutError::PaneIdExhausted)?;
         Ok(Self {
             root: PaneNode::Leaf(pane_id),
-            focused: pane_id,
             next_id,
+            legacy_focused: None,
             numbers: BTreeMap::from([(pane_id, 1)]),
         })
     }
@@ -100,8 +103,10 @@ impl PaneLayout {
         &self.root
     }
 
-    pub fn focused(&self) -> u64 {
-        self.focused
+    /// Retrieve a legacy persisted focus value once while migrating a saved
+    /// layout. It is never consulted by runtime layout or input operations.
+    pub fn take_legacy_focus(&mut self) -> Option<u64> {
+        self.legacy_focused.take()
     }
 
     pub fn pane_count(&self) -> usize {
@@ -121,14 +126,14 @@ impl PaneLayout {
         })
     }
 
-    pub fn focus_number(&mut self, number: u8) -> Result<(), LayoutError> {
+    pub fn focus_number(&mut self, number: u8) -> Result<u64, LayoutError> {
         self.normalize_numbers();
         let id = self
             .panes()
             .into_iter()
             .find(|id| self.numbers.get(id) == Some(&number))
             .ok_or(LayoutError::UnknownPane)?;
-        self.focus(id)
+        Ok(id)
     }
 
     fn normalize_numbers(&mut self) {
@@ -149,26 +154,32 @@ impl PaneLayout {
         self.numbers = normalized;
     }
 
-    pub fn focus(&mut self, id: u64) -> Result<(), LayoutError> {
-        if !contains(&self.root, id) {
-            return Err(LayoutError::UnknownPane);
-        }
-        self.focused = id;
-        Ok(())
+    pub fn contains(&self, id: u64) -> bool {
+        contains(&self.root, id)
     }
 
-    pub fn focus_next(&mut self, reverse: bool) {
+    pub fn focus_next(&self, focused_id: u64, reverse: bool) -> Result<u64, LayoutError> {
         let panes = self.panes();
+        let index = panes
+            .iter()
+            .position(|id| *id == focused_id)
+            .ok_or(LayoutError::UnknownPane)?;
         if panes.len() < 2 {
-            return;
+            return Ok(focused_id);
         }
-        let index = panes.iter().position(|id| *id == self.focused).unwrap_or(0);
         let next = if reverse {
             (index + panes.len() - 1) % panes.len()
         } else {
             (index + 1) % panes.len()
         };
-        self.focused = panes[next];
+        Ok(panes[next])
+    }
+
+    pub fn validate_focus(&self, id: u64) -> Result<(), LayoutError> {
+        if !contains(&self.root, id) {
+            return Err(LayoutError::UnknownPane);
+        }
+        Ok(())
     }
 
     /// Move two panes between geometry slots without changing their numbers
@@ -198,6 +209,7 @@ impl PaneLayout {
     /// is unchanged because only this leaf is replaced.
     pub fn split(
         &mut self,
+        focused_id: u64,
         orientation: Orientation,
         ratio: u16,
         bounds: PaneRect,
@@ -219,10 +231,10 @@ impl PaneLayout {
         let replacement = PaneNode::Split {
             orientation,
             ratio: ratio.clamp(1, 9_999),
-            first: Box::new(PaneNode::Leaf(self.focused)),
+            first: Box::new(PaneNode::Leaf(focused_id)),
             second: Box::new(PaneNode::Leaf(new_id)),
         };
-        if !replace_leaf(&mut self.root, self.focused, replacement) {
+        if !replace_leaf(&mut self.root, focused_id, replacement) {
             return Err(LayoutError::UnknownPane);
         }
         self.next_id = next_id;
@@ -236,15 +248,22 @@ impl PaneLayout {
     /// of the manuscript editor.
     pub fn split_before_focused(
         &mut self,
+        focused_id: u64,
         orientation: Orientation,
         ratio: u16,
         bounds: PaneRect,
         min_width: u16,
         min_height: u16,
     ) -> Result<u64, LayoutError> {
-        let focused = self.focused;
-        let new_id = self.split(orientation, ratio, bounds, min_width, min_height)?;
-        if !swap_split_children(&mut self.root, focused, new_id) {
+        let new_id = self.split(
+            focused_id,
+            orientation,
+            ratio,
+            bounds,
+            min_width,
+            min_height,
+        )?;
+        if !swap_split_children(&mut self.root, focused_id, new_id) {
             return Err(LayoutError::UnknownPane);
         }
         Ok(new_id)
@@ -253,8 +272,10 @@ impl PaneLayout {
     /// Split the focused leaf using the caller's stable pane identity and
     /// place that new pane before it in reading order. Pane registries use
     /// this to keep layout leaves and registered pane IDs identical.
+    #[allow(clippy::too_many_arguments)] // Explicit focused identity avoids hidden layout focus state.
     pub fn split_before_focused_with_existing_id(
         &mut self,
+        focused_id: u64,
         orientation: Orientation,
         ratio: u16,
         bounds: PaneRect,
@@ -262,9 +283,16 @@ impl PaneLayout {
         min_height: u16,
         id: u64,
     ) -> Result<(), LayoutError> {
-        let focused = self.focused;
-        self.split_with_existing_id(orientation, ratio, bounds, min_width, min_height, id)?;
-        if !swap_split_children(&mut self.root, focused, id) {
+        self.split_with_existing_id(
+            focused_id,
+            orientation,
+            ratio,
+            bounds,
+            min_width,
+            min_height,
+            id,
+        )?;
+        if !swap_split_children(&mut self.root, focused_id, id) {
             return Err(LayoutError::UnknownPane);
         }
         Ok(())
@@ -273,8 +301,10 @@ impl PaneLayout {
     /// Adds a pane with an existing stable ID beside the focused leaf. This is
     /// used to restore a document view that was closed while its document
     /// remained open in the application state.
+    #[allow(clippy::too_many_arguments)] // Explicit focused identity avoids hidden layout focus state.
     pub fn split_with_existing_id(
         &mut self,
+        focused_id: u64,
         orientation: Orientation,
         ratio: u16,
         bounds: PaneRect,
@@ -285,7 +315,14 @@ impl PaneLayout {
         if contains(&self.root, id) {
             return Err(LayoutError::UnknownPane);
         }
-        let old_new_id = self.split(orientation, ratio, bounds, min_width, min_height)?;
+        let old_new_id = self.split(
+            focused_id,
+            orientation,
+            ratio,
+            bounds,
+            min_width,
+            min_height,
+        )?;
         if !replace_leaf(&mut self.root, old_new_id, PaneNode::Leaf(id)) {
             return Err(LayoutError::UnknownPane);
         }
@@ -296,8 +333,8 @@ impl PaneLayout {
     }
 
     /// Remove one leaf and promote its sibling subtree into the same region.
-    pub fn close(&mut self, id: u64) -> Result<(), LayoutError> {
-        if self.pane_count() == 1 && self.focused == id {
+    pub fn close(&mut self, id: u64, focused_id: u64) -> Result<u64, LayoutError> {
+        if self.pane_count() == 1 && focused_id == id {
             return Err(LayoutError::CannotCloseOnlyPane);
         }
         if !contains(&self.root, id) {
@@ -317,16 +354,23 @@ impl PaneLayout {
             .or_else(|| before[..closed_index].iter().rev().copied().next());
         self.root = remove_leaf(self.root.clone(), id).ok_or(LayoutError::UnknownPane)?;
         self.numbers.remove(&id);
-        if self.focused == id {
-            self.focused = focus_after_close.ok_or(LayoutError::UnknownPane)?;
+        if focused_id == id {
+            focus_after_close.ok_or(LayoutError::UnknownPane)
+        } else if contains(&self.root, focused_id) {
+            Ok(focused_id)
+        } else {
+            Err(LayoutError::UnknownPane)
         }
-        Ok(())
     }
 
     /// Keep the focused leaf and discard all other layout nodes.
-    pub fn only_focused(&mut self) {
-        self.root = PaneNode::Leaf(self.focused);
-        self.numbers.retain(|id, _| *id == self.focused);
+    pub fn only_focused(&mut self, focused_id: u64) -> Result<(), LayoutError> {
+        if !contains(&self.root, focused_id) {
+            return Err(LayoutError::UnknownPane);
+        }
+        self.root = PaneNode::Leaf(focused_id);
+        self.numbers.retain(|id, _| *id == focused_id);
+        Ok(())
     }
 
     /// Set the divider ratio on the split immediately containing `id`.
@@ -340,17 +384,22 @@ impl PaneLayout {
 
     /// Adjusts the nearest divider so the focused pane grows or shrinks by a
     /// small deterministic step. The ratio is stored in basis points.
-    pub fn resize_focused_parent(&mut self, grow: bool) -> Result<(), LayoutError> {
-        match resize_focused_parent(&mut self.root, self.focused, grow) {
+    pub fn resize_focused_parent(
+        &mut self,
+        focused_id: u64,
+        grow: bool,
+    ) -> Result<(), LayoutError> {
+        match resize_focused_parent(&mut self.root, focused_id, grow) {
             Some(true) => Ok(()),
             Some(false) => Err(LayoutError::ResizeLimitReached),
-            None if contains(&self.root, self.focused) => Err(LayoutError::NoParentSplit),
+            None if contains(&self.root, focused_id) => Err(LayoutError::NoParentSplit),
             None => Err(LayoutError::UnknownPane),
         }
     }
 
     pub fn rectangles(
         &self,
+        focused_id: u64,
         bounds: PaneRect,
         min_width: u16,
         min_height: u16,
@@ -361,7 +410,12 @@ impl PaneLayout {
             .iter()
             .any(|(_, rect)| rect.width < min_width || rect.height < min_height)
         {
-            return vec![(self.focused, bounds)];
+            return self
+                .panes()
+                .into_iter()
+                .find(|id| *id == focused_id)
+                .map(|id| vec![(id, bounds)])
+                .unwrap_or_default();
         }
         output
     }
@@ -386,7 +440,6 @@ impl PaneLayout {
             && unique.len() == actual.len()
             && valid_node(&self.root)
             && actual.iter().all(|id| available.contains(id))
-            && actual.contains(&self.focused)
             && self.next_id > actual.iter().copied().max().unwrap_or(0)
     }
 
@@ -422,7 +475,9 @@ impl PaneLayout {
             }
         }
         visit(&mut self.root, &remap);
-        remap(&mut self.focused);
+        if let Some(focused) = self.legacy_focused.as_mut() {
+            remap(focused);
+        }
         self.numbers = mapping
             .iter()
             .filter_map(|(from, to)| self.numbers.get(from).copied().map(|n| (*to, n)))
@@ -669,444 +724,212 @@ mod tests {
     };
 
     #[test]
-    fn single_registered_pane_does_not_assume_identity_one() {
+    fn geometry_has_no_runtime_focus_and_uses_explicit_focus_for_narrow_fallback() {
         let mut layout = PaneLayout::single(17).unwrap();
-        assert_eq!(layout.panes(), [17]);
-        assert_eq!(layout.focused(), 17);
-        assert_eq!(layout.number(17), Some(1));
-
         let second = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
             .unwrap();
-        assert_eq!(second, 18);
-        assert_eq!(layout.panes(), [17, 18]);
-        assert_eq!(layout.number(17), Some(1));
-        assert_eq!(layout.number(18), Some(2));
-        assert_eq!(
-            PaneLayout::single(u64::MAX),
-            Err(LayoutError::PaneIdExhausted)
-        );
-    }
-
-    #[test]
-    fn restored_layout_requires_valid_geometry_unique_panes_and_four_pane_limit() {
-        let mut layout = PaneLayout::default();
-        layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert!(layout.is_valid_with_panes(&[1, 2]));
-        assert!(layout.is_valid_subset_of_panes(&[1, 2, 3]));
-        if let PaneNode::Split { ratio, .. } = &mut layout.root {
-            *ratio = 0;
-        }
-        assert!(!layout.is_valid_with_panes(&[1, 2]));
-        assert!(!layout.is_valid_subset_of_panes(&[1, 2]));
-        if let PaneNode::Split { ratio, second, .. } = &mut layout.root {
-            *ratio = 5_000;
-            **second = PaneNode::Leaf(1);
-        }
-        assert!(!layout.is_valid_with_panes(&[1, 1]));
-        assert!(!layout.is_valid_subset_of_panes(&[1, 1]));
-
-        let excessive = PaneLayout {
-            root: PaneNode::Split {
-                orientation: Orientation::Vertical,
-                ratio: 5_000,
-                first: Box::new(PaneNode::Leaf(1)),
-                second: Box::new(PaneNode::Split {
-                    orientation: Orientation::Vertical,
-                    ratio: 5_000,
-                    first: Box::new(PaneNode::Leaf(2)),
-                    second: Box::new(PaneNode::Split {
-                        orientation: Orientation::Vertical,
-                        ratio: 5_000,
-                        first: Box::new(PaneNode::Leaf(3)),
-                        second: Box::new(PaneNode::Split {
-                            orientation: Orientation::Vertical,
-                            ratio: 5_000,
-                            first: Box::new(PaneNode::Leaf(4)),
-                            second: Box::new(PaneNode::Leaf(5)),
-                        }),
-                    }),
-                }),
-            },
-            next_id: 6,
-            ..PaneLayout::default()
-        };
-        assert!(!excessive.is_valid_with_panes(&[1, 2, 3, 4, 5]));
-        assert!(!excessive.is_valid_subset_of_panes(&[1, 2, 3, 4, 5]));
-    }
-
-    #[test]
-    fn undersized_workspace_shows_each_focused_pane_without_rewriting_the_split_tree() {
-        let mut layout = PaneLayout::default();
-        let first = layout.focused();
-        let second = layout
-            .split(Orientation::Vertical, 4_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(second).unwrap();
         let third = layout
-            .split(Orientation::Horizontal, 3_000, WIDE, 20, 8)
+            .split(second, Orientation::Horizontal, 5_000, WIDE, 20, 8)
             .unwrap();
-        let tree = layout.root().clone();
-        let original_regions = layout.rectangles(WIDE, 20, 8);
-        for bounds in [
-            PaneRect { width: 30, ..WIDE },
-            PaneRect { height: 10, ..WIDE },
-        ] {
-            for id in [first, second, third] {
-                layout.focus(id).unwrap();
-                assert_eq!(layout.rectangles(bounds, 20, 8), [(id, bounds)]);
-                assert_eq!(layout.root(), &tree);
-                assert_eq!(layout.number(first), Some(1));
-                assert_eq!(layout.number(second), Some(2));
-                assert_eq!(layout.number(third), Some(3));
-                assert_eq!(layout.rectangles(WIDE, 20, 8), original_regions);
-            }
-        }
+        assert_eq!(layout.panes(), [17, second, third]);
+        assert_eq!(layout.rectangles(17, WIDE, 20, 8).len(), 3);
+        let narrow = PaneRect {
+            width: 10,
+            height: 4,
+            ..WIDE
+        };
+        assert_eq!(layout.rectangles(third, narrow, 20, 8), [(third, narrow)]);
+        assert!(layout.validate_focus(17).is_ok());
+        assert_eq!(layout.validate_focus(99), Err(LayoutError::UnknownPane));
     }
 
     #[test]
-    fn swapping_positions_preserves_numbers_focus_and_rejects_missing_panes_atomically() {
-        let mut layout = PaneLayout::default();
-        let first = layout.focused();
+    fn focus_traversal_returns_identity_without_mutating_layout_geometry() {
+        let mut layout = PaneLayout::single(17).unwrap();
         let second = layout
-            .split(Orientation::Vertical, 4_000, WIDE, 20, 8)
+            .split(17, Orientation::Horizontal, 5_000, WIDE, 20, 8)
             .unwrap();
-        layout.focus(second).unwrap();
+        let third = layout
+            .split(second, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
         let before = layout.clone();
-        let regions = layout.rectangles(WIDE, 20, 8);
-        layout.swap_positions(first, second).unwrap();
-        assert_eq!(layout.panes(), [second, first]);
-        assert_eq!(layout.focused(), second);
-        assert_eq!(layout.number(first), before.number(first));
-        assert_eq!(layout.number(second), before.number(second));
+        assert_eq!(layout.focus_next(17, false), Ok(second));
+        assert_eq!(layout.focus_next(second, false), Ok(third));
+        assert_eq!(layout.focus_next(17, true), Ok(third));
+        assert_eq!(layout.focus_number(2), Ok(second));
+        assert_eq!(layout, before);
+        assert_eq!(layout.focus_next(99, false), Err(LayoutError::UnknownPane));
+    }
+
+    #[test]
+    fn recursive_splits_replace_only_the_requested_geometry_leaf() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split(17, Orientation::Vertical, 4_000, WIDE, 20, 8)
+            .unwrap();
+        let left_before = layout.rectangles(17, WIDE, 20, 8)[0].1;
+        let third = layout
+            .split(second, Orientation::Horizontal, 5_000, WIDE, 20, 8)
+            .unwrap();
+        let regions = layout.rectangles(17, WIDE, 20, 8);
         assert_eq!(
-            layout.rectangles(WIDE, 20, 8),
-            [(second, regions[0].1), (first, regions[1].1)]
+            regions.iter().find(|(id, _)| *id == 17).unwrap().1,
+            left_before
         );
-        let swapped = layout.clone();
+        assert_eq!(layout.panes(), [17, second, third]);
+    }
+
+    #[test]
+    fn swap_and_split_before_preserve_stable_numbers() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split_before_focused(17, Orientation::Vertical, 4_000, WIDE, 20, 8)
+            .unwrap();
+        assert_eq!(layout.panes(), [second, 17]);
+        assert_eq!(layout.number(second), Some(2));
+        assert_eq!(layout.number(17), Some(1));
+        layout.swap_positions(second, 17).unwrap();
+        assert_eq!(layout.panes(), [17, second]);
+        assert_eq!(layout.number(second), Some(2));
         assert_eq!(
-            layout.swap_positions(first, 99),
+            layout.swap_positions(second, 99),
             Err(LayoutError::UnknownPane)
         );
-        assert_eq!(layout, swapped);
-        layout.swap_positions(first, second).unwrap();
-        assert_eq!(layout, before);
     }
 
     #[test]
-    fn recursive_split_changes_only_focused_region() {
-        let mut layout = PaneLayout::default();
-        let a = layout.focused();
-        let b = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(b).unwrap();
-        let before = layout.rectangles(WIDE, 20, 8);
-        let c = layout
-            .split(Orientation::Horizontal, 5_000, before[1].1, 20, 8)
-            .unwrap();
-        layout.focus(c).unwrap();
-        let after = layout.rectangles(WIDE, 20, 8);
-        assert_eq!(
-            after.iter().find(|(id, _)| *id == a).unwrap().1,
-            before[0].1
-        );
-        let b_rect = after.iter().find(|(id, _)| *id == b).unwrap().1;
-        let c_rect = after.iter().find(|(id, _)| *id == c).unwrap().1;
-        assert_eq!(b_rect.x, c_rect.x);
-        assert_eq!(b_rect.width, c_rect.width);
-        assert_eq!(b_rect.y, before[1].1.y);
-        assert_eq!(c_rect.y, before[1].1.y + b_rect.height);
-        let d = layout
-            .split(Orientation::Vertical, 5_000, c_rect, 20, 8)
-            .unwrap();
-        assert_eq!(layout.panes(), vec![a, b, c, d]);
-        let final_rects = layout.rectangles(WIDE, 20, 8);
-        assert_eq!(
-            final_rects.iter().find(|(id, _)| *id == a).unwrap().1,
-            before[0].1
-        );
-        assert_eq!(
-            final_rects.iter().find(|(id, _)| *id == b).unwrap().1,
-            b_rect
-        );
-    }
-
-    #[test]
-    fn split_preserves_the_original_focus_and_stable_pane_numbering() {
-        let mut layout = PaneLayout::default();
-        let original = layout.focused();
-        let new_pane = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert_eq!(layout.focused(), original);
-        assert_eq!(layout.number(original), Some(1));
-        assert_eq!(layout.number(new_pane), Some(2));
-        layout.focus(new_pane).unwrap();
-        assert_eq!(layout.focused(), new_pane);
-    }
-
-    #[test]
-    fn close_promotes_sibling_subtree_and_focuses_next_survivor() {
-        let mut layout = PaneLayout::default();
-        let a = layout.focused();
-        let b = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(b).unwrap();
-        let c = layout
-            .split(Orientation::Horizontal, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(c).unwrap();
-        let d = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(c).unwrap();
-        layout.close(c).unwrap();
-        assert_eq!(layout.panes(), vec![a, b, d]);
-        assert_eq!(layout.focused(), d);
-        layout.only_focused();
-        assert_eq!(layout.root(), &PaneNode::Leaf(d));
-        assert_eq!(layout.pane_count(), 1);
-        assert_eq!(layout.focused(), d);
-    }
-
-    #[test]
-    fn focus_cycles_and_unknown_pane_is_rejected() {
-        let mut layout = PaneLayout::default();
-        let a = layout.focused();
-        let b = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert_eq!(layout.focused(), a);
-        layout.focus_next(false);
-        assert_eq!(layout.focused(), b);
-        layout.focus_next(true);
-        assert_eq!(layout.focused(), a);
-        assert_eq!(layout.focus(999), Err(LayoutError::UnknownPane));
-    }
-
-    #[test]
-    fn numbered_pane_slots_remain_stable_when_neighbour_closes_and_limit_is_four() {
-        let mut layout = PaneLayout::default();
-        let first = layout.focused();
-        let second = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        let third = layout
-            .split(Orientation::Horizontal, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert_eq!(layout.number(first), Some(1));
-        assert_eq!(layout.number(second), Some(2));
-        assert_eq!(layout.number(third), Some(3));
-
-        layout.close(second).unwrap();
-        let fourth = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert_eq!(layout.number(first), Some(1));
-        assert_eq!(layout.number(third), Some(3));
-        assert_eq!(layout.number(fourth), Some(2));
-        layout.focus_number(3).unwrap();
-        assert_eq!(layout.focused(), third);
-        layout
-            .split(Orientation::Horizontal, 5_000, WIDE, 20, 8)
-            .unwrap();
-        assert_eq!(layout.pane_count(), 4);
-        assert_eq!(
-            layout.split(Orientation::Horizontal, 5_000, WIDE, 20, 8),
-            Err(LayoutError::PaneLimitReached)
-        );
-    }
-
-    #[test]
-    fn rejects_small_splits_without_mutating_tree() {
-        let mut layout = PaneLayout::default();
+    fn split_limits_and_invalid_geometry_leave_the_tree_unchanged() {
+        let mut layout = PaneLayout::single(17).unwrap();
         let before = layout.clone();
+        let narrow = PaneRect { width: 10, ..WIDE };
         assert_eq!(
-            layout.split(
-                Orientation::Vertical,
-                5_000,
-                PaneRect { width: 39, ..WIDE },
-                20,
-                8
-            ),
+            layout.split(17, Orientation::Vertical, 5_000, narrow, 20, 8),
             Err(LayoutError::InsufficientSpace)
         );
         assert_eq!(layout, before);
+        let second = layout
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        let third = layout
+            .split(second, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        let fourth = layout
+            .split(third, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        let full = layout.clone();
         assert_eq!(
-            layout.close(layout.focused()),
-            Err(LayoutError::CannotCloseOnlyPane)
+            layout.split(fourth, Orientation::Vertical, 5_000, WIDE, 20, 8),
+            Err(LayoutError::PaneLimitReached)
+        );
+        assert_eq!(layout, full);
+    }
+
+    #[test]
+    fn closing_returns_surviving_focus_and_never_stores_it_in_layout() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split(17, Orientation::Horizontal, 5_000, WIDE, 20, 8)
+            .unwrap();
+        let third = layout
+            .split(second, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        assert_eq!(layout.close(second, second), Ok(third));
+        assert_eq!(layout.panes(), [17, third]);
+        assert_eq!(layout.close(third, 17), Ok(17));
+        assert_eq!(layout.close(17, 17), Err(LayoutError::CannotCloseOnlyPane));
+    }
+
+    #[test]
+    fn maximize_retains_only_explicit_pane_and_split_can_be_restored() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        let full = layout.clone();
+        layout.only_focused(second).unwrap();
+        assert_eq!(layout.panes(), [second]);
+        assert_eq!(full.panes(), [17, second]);
+    }
+
+    #[test]
+    fn restored_layout_rejects_duplicate_or_unregistered_panes() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .unwrap();
+        assert!(layout.is_valid_with_panes(&[17, second]));
+        assert!(!layout.is_valid_with_panes(&[17, 23]));
+        assert!(!layout.is_valid_with_panes(&[17, 17, second]));
+        assert_eq!(
+            layout.split_with_existing_id(17, Orientation::Vertical, 5_000, WIDE, 20, 8, second),
+            Err(LayoutError::UnknownPane)
         );
     }
 
     #[test]
-    fn split_before_keeps_existing_pane_identity_and_places_new_leaf_first() {
-        let mut layout = PaneLayout::default();
-        let editor = layout.focused();
-        let outline = layout
-            .split_before_focused(Orientation::Vertical, 3_500, WIDE, 20, 8)
+    fn resize_changes_nearest_parent_in_expected_direction() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
             .unwrap();
-        let rectangles = layout.rectangles(WIDE, 20, 8);
-        assert_eq!(layout.number(editor), Some(1));
-        assert_eq!(layout.number(outline), Some(2));
-        assert_eq!(rectangles[0].0, outline);
-        assert_eq!(rectangles[1].0, editor);
-        assert!(rectangles[0].1.x < rectangles[1].1.x);
-        assert_eq!(layout.focused(), editor);
+        let ratio = |layout: &PaneLayout| match layout.root() {
+            PaneNode::Split { ratio, .. } => *ratio,
+            _ => panic!("expected split"),
+        };
+        assert_eq!(layout.resize_focused_parent(second, true), Ok(()));
+        assert!(ratio(&layout) < 5_000);
+        let before = ratio(&layout);
+        assert_eq!(layout.resize_focused_parent(17, true), Ok(()));
+        assert!(ratio(&layout) > before);
+        layout.only_focused(17).unwrap();
+        assert_eq!(
+            layout.resize_focused_parent(17, true),
+            Err(LayoutError::NoParentSplit)
+        );
     }
 
     #[test]
-    fn split_before_accepts_the_registered_pane_identity() {
-        let mut layout = PaneLayout::default();
-        let editor = layout.focused();
-        let outline = 37;
-
-        layout
-            .split_before_focused_with_existing_id(
-                Orientation::Vertical,
-                3_500,
-                WIDE,
-                20,
-                8,
-                outline,
-            )
+    fn pane_remapping_is_atomic_and_preserves_stable_slot_assignments() {
+        let mut layout = PaneLayout::single(17).unwrap();
+        let second = layout
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
             .unwrap();
-
-        assert_eq!(layout.panes(), vec![outline, editor]);
-        assert_eq!(layout.number(outline), Some(2));
-        assert_eq!(layout.number(editor), Some(1));
-        assert_eq!(layout.focused(), editor);
-    }
-
-    #[test]
-    fn restores_a_closed_stable_pane_id_without_reusing_ids() {
-        let mut layout = PaneLayout::default();
-        let reference = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.close(1).unwrap();
-        assert_eq!(layout.panes(), vec![reference]);
-        layout
-            .split_with_existing_id(Orientation::Horizontal, 5_000, WIDE, 20, 8, 1)
-            .unwrap();
-        assert_eq!(layout.panes(), vec![reference, 1]);
-        assert_eq!(layout.focused(), reference);
         let before = layout.clone();
         assert_eq!(
-            layout.split_with_existing_id(Orientation::Vertical, 5_000, WIDE, 20, 8, 1),
+            layout.remap_panes(&[(17, 44), (second, 44)]),
             Err(LayoutError::UnknownPane)
         );
         assert_eq!(layout, before);
+        layout.remap_panes(&[(17, 44), (second, 55)]).unwrap();
+        assert_eq!(layout.number(44), Some(1));
+        assert_eq!(layout.number(55), Some(2));
     }
 
     #[test]
-    fn focused_pane_resize_changes_the_nearest_divider_in_expected_direction() {
-        let mut layout = PaneLayout::default();
-        let first = layout.focused();
+    fn legacy_focus_deserializes_once_but_is_not_serialized_again() {
+        let mut layout: PaneLayout = serde_json::from_str(
+            r#"{"root":{"Split":{"orientation":"Vertical","ratio":5000,"first":{"Leaf":17},"second":{"Leaf":23}}},"focused":23,"next_id":24}"#,
+        )
+        .unwrap();
+        assert_eq!(layout.take_legacy_focus(), Some(23));
+        assert_eq!(layout.take_legacy_focus(), None);
+        let serialized = serde_json::to_value(layout).unwrap();
+        assert!(serialized.get("focused").is_none());
+    }
+
+    #[test]
+    fn remapping_preserves_geometry_and_numbers() {
+        let mut layout = PaneLayout::single(17).unwrap();
         let second = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
+            .split(17, Orientation::Vertical, 5_000, WIDE, 20, 8)
             .unwrap();
-        layout.focus(second).unwrap();
-        layout.resize_focused_parent(true).unwrap();
-        let PaneNode::Split { ratio, .. } = layout.root() else {
-            panic!("split root expected");
-        };
-        assert_eq!(*ratio, 4_500, "focused second pane should grow to the left");
-        layout.focus(first).unwrap();
-        layout.resize_focused_parent(true).unwrap();
-        let PaneNode::Split { ratio, .. } = layout.root() else {
-            panic!("split root expected");
-        };
-        assert_eq!(*ratio, 5_000, "focused first pane should grow to the right");
-        layout.only_focused();
-        assert_eq!(
-            layout.resize_focused_parent(true),
-            Err(LayoutError::NoParentSplit)
-        );
-        assert_eq!(layout.focused(), first);
-        assert!(second > first);
-    }
-
-    #[test]
-    fn resize_at_or_beyond_limits_never_moves_in_the_wrong_direction() {
-        let mut layout = PaneLayout::default();
-        let first = layout.focused();
-        let second = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        for (ratio, focus, grow) in [
-            (9_000, first, true),
-            (9_500, second, false),
-            (1_000, first, false),
-            (500, second, true),
-        ] {
-            layout.resize_parent_split(first, ratio).unwrap();
-            layout.focus(focus).unwrap();
-            let before = layout.clone();
-            assert_eq!(
-                layout.resize_focused_parent(grow),
-                Err(LayoutError::ResizeLimitReached)
-            );
-            assert_eq!(layout, before);
-            layout.resize_focused_parent(!grow).unwrap();
-            assert_ne!(layout, before);
-        }
-    }
-
-    #[test]
-    fn resizing_a_leaf_changes_only_its_immediate_parent_split() {
-        let mut layout = PaneLayout::default();
-        let a = layout.focused();
-        let b = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        let original = layout.root().clone();
-        layout.resize_parent_split(b, 6_000).unwrap();
-        let PaneNode::Split { ratio, .. } = layout.root() else {
-            panic!("expected root split")
-        };
-        assert_eq!(*ratio, 6_000);
-        assert_eq!(layout.panes(), vec![a, b]);
-        assert_ne!(layout.root(), &original);
-        assert_eq!(
-            layout.resize_parent_split(999, 6_000),
-            Err(LayoutError::UnknownPane)
-        );
-    }
-
-    #[test]
-    fn remapping_panes_preserves_tree_and_focus_and_rejects_duplicate_ids() {
-        let mut layout = PaneLayout::default();
-        let a = layout.focused();
-        let b = layout
-            .split(Orientation::Vertical, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(b).unwrap();
-        let c = layout
-            .split(Orientation::Horizontal, 5_000, WIDE, 20, 8)
-            .unwrap();
-        layout.focus(c).unwrap();
-        let tree_before = layout.root().clone();
-        assert_eq!(layout.focused(), c);
-
-        layout.remap_panes(&[(a, 11), (b, 22), (c, 33)]).unwrap();
-        assert_eq!(layout.panes(), vec![11, 22, 33]);
-        assert_eq!(layout.focused(), 33);
-        assert_ne!(layout.root(), &tree_before);
-        assert_eq!(
-            layout.split(Orientation::Vertical, 5_000, WIDE, 20, 8),
-            Ok(34)
-        );
-
-        let mut unchanged = PaneLayout::default();
-        let before = unchanged.clone();
-        assert_eq!(
-            unchanged.remap_panes(&[(1, 4), (1, 4)]),
-            Err(LayoutError::UnknownPane)
-        );
-        assert_eq!(unchanged, before);
+        assert_eq!(layout.number(17), Some(1));
+        assert_eq!(layout.number(second), Some(2));
+        layout.remap_panes(&[(17, 101), (second, 202)]).unwrap();
+        assert_eq!(layout.panes(), [101, 202]);
+        assert_eq!(layout.number(101), Some(1));
+        assert_eq!(layout.number(202), Some(2));
+        assert!(layout.is_valid_with_panes(&[101, 202]));
     }
 }

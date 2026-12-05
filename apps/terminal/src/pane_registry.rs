@@ -1089,6 +1089,7 @@ mod tests {
 
         let mut full = pane_layout::PaneLayout::default();
         full.split(
+            1,
             pane_layout::Orientation::Vertical,
             5_000,
             pane_layout::PaneRect {
@@ -1104,7 +1105,7 @@ mod tests {
         assert!(panes.layouts_reference_registered_panes(&Some(full.clone()), &None));
 
         let mut maximized = full.clone();
-        maximized.only_focused();
+        maximized.only_focused(1).unwrap();
         assert!(
             panes.layouts_reference_registered_panes(&Some(maximized.clone()), &Some(full.clone()))
         );
