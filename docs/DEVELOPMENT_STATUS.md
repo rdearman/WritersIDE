@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — menu context resolves from the focused pane
+
+Contextual menu visibility, category opening, and central shortcut rules now
+read the focused registered pane's workspace instead of relying on the
+transitional `AppState.workspace` mirror. This narrows the duplicate-state
+surface while preserving the mirror for legacy handlers. A regression sets
+the facade to Editor while the registered pane is Research and verifies the
+Research menu remains visible and opens its normal commands.
+
+Verification: contextual/menu-filtered terminal tests passed (**58 passed,
+0 failed**); terminal all-target Clippy with warnings denied, formatting and
+diff checks passed. The full terminal suite last passed at `6238529` (**662
+passed, 0 failed, 4 ignored**). Human acceptance and full-workspace testing
+remain open; #79 is not complete.
+
 ## 5 December 2026 — pane-local session state takes precedence
 
 Session restoration now uses the registered focused pane's saved workspace

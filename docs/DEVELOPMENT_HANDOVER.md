@@ -1,5 +1,21 @@
 # Development handover
 
+## 5 December 2026 — contextual menus follow focused pane workspace
+
+- Menu-category availability and opening plus the central workspace-sensitive
+  shortcut checks now resolve the workspace from the focused registered pane.
+  The global workspace facade remains for legacy handlers but no longer
+  dictates these contextual menu decisions. A regression verifies the
+  Research menu remains available when that pane is focused while the facade
+  still says Editor.
+- Verification: menu-filtered terminal tests **58 passed, 0 failed**;
+  terminal all-target Clippy with warnings denied, formatting and diff checks
+  passed. The full terminal suite last passed at `6238529` (662 passed, 4
+  ignored). Human acceptance and full-workspace verification remain open.
+- This is another limited #79 step, not the end of the facade migration. Next
+  continue moving author command applicability and active document context to
+  pane-local state without changing accepted behavior.
+
 ## 5 December 2026 — session restoration follows focused pane records
 
 - When a session contains stable pane-view records, restoration now chooses
