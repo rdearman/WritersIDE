@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane-local session state takes precedence
+
+Session restoration now uses the registered focused pane's saved workspace
+and stable selection identity whenever pane-view records exist. Older
+top-level workspace and selected-scene fields remain supported only as
+fallbacks for pre-registry sessions; stale legacy values can no longer
+override the current pane record. The regression test deliberately writes
+conflicting top-level values and verifies the outline pane restores its
+selection by identity.
+
+Verification: terminal binary suite passed (**662 passed, 0 failed, 4
+ignored**); the targeted identity-restoration case passed (1/1), four related
+session restoration tests passed, terminal all-target Clippy with warnings
+denied passed, and formatting and diff checks passed. Human acceptance and
+full-workspace regression remain open. This is a narrow #79 migration step,
+not completion of the pane architecture.
+
 ## 5 December 2026 — PaneLayout no longer owns runtime focus
 
 Committed as `019508a`, the pane registry is the sole owner of active pane

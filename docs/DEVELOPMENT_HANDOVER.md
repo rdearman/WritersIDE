@@ -1,5 +1,23 @@
 # Development handover
 
+## 5 December 2026 — session restoration follows focused pane records
+
+- When a session contains stable pane-view records, restoration now chooses
+  the focused pane's workspace and selection. Legacy top-level workspace and
+  selected-scene metadata remains a fallback only for pre-registry sessions.
+  A regression mutates those legacy values to disagree with the saved focused
+  Outline pane and confirms the correct scene remains selected after reopen.
+- Verification: full terminal binary suite **662 passed, 0 failed, 4
+  ignored**; the targeted pane identity restore test passed (1/1), related
+  session restore tests passed (4/4), strict terminal all-target Clippy,
+  formatting and diff checks passed. Human acceptance and full workspace
+  regression remain open.
+- This is a focused #79 state-ownership correction. It does not complete the
+  migration: focused workspace/editor facade reads and remaining complete
+  author-workflow acceptance remain outstanding. No UAT package was produced.
+- #103 remains deferred to v1.1; no visual/theme or terminal-image work was
+  introduced in this v1.0 pane change.
+
 ## 5 December 2026 — runtime focus has one owner
 
 - `PaneStates.focused_id` is now the only runtime focused-pane identity.

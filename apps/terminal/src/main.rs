@@ -12177,8 +12177,12 @@ impl AppState {
                 document.extracted_text.lines().map(str::to_owned).collect(),
             );
         }
+        let has_pane_view_records = !snapshot.pane_view_states.is_empty();
         self.workspace = if active_document_needs_external_review {
             Workspace::Outline
+        } else if has_pane_view_records {
+            self.focused_registered_pane()
+                .map_or(Workspace::Dashboard, |pane| pane.workspace)
         } else {
             Workspace::ALL
                 .iter()
@@ -12186,7 +12190,14 @@ impl AppState {
                 .find(|workspace| workspace.title().eq_ignore_ascii_case(&snapshot.workspace))
                 .unwrap_or(Workspace::Dashboard)
         };
-        if matches!(self.workspace, Workspace::Outline | Workspace::Search) {
+        if has_pane_view_records {
+            // The focused pane's stable-identity record owns both its view and
+            // selection. Top-level scene/workspace fields are only fallbacks
+            // for pre-registry sessions and must not override a restored pane.
+            self.selected = self
+                .focused_registered_pane()
+                .map_or(0, |pane| pane.selected);
+        } else if matches!(self.workspace, Workspace::Outline | Workspace::Search) {
             let rows = outline_rows(self);
             if let Some(scene) = snapshot
                 .selected_scene
@@ -88046,6 +88057,21 @@ mod tests {
         assert_ne!(state.active_scene(), Some(first));
 
         state.save_session().unwrap();
+        let session_path = state.session_path();
+        let mut saved_session: serde_json::Value =
+            serde_json::from_slice(&fs::read(&session_path).unwrap()).unwrap();
+        // A newer session may retain legacy top-level fields for backwards
+        // compatibility. They must not override the focused pane's stable
+        // view record when that record is available.
+        saved_session["workspace"] = serde_json::json!("Dashboard");
+        saved_session["selected"] = serde_json::json!(0);
+        saved_session["selected_scene"] = serde_json::json!(first.to_string());
+        fs::write(
+            &session_path,
+            serde_json::to_vec_pretty(&saved_session).unwrap(),
+        )
+        .unwrap();
+
         let reopened_app = WriterApp::open_project(&project).unwrap();
         let mut reopened = AppState::new(reopened_app, default_bindings());
         reopened.restore_session().unwrap();
