@@ -107,6 +107,14 @@ four and each journey creates a unique temporary project/home. The bounded
 benchmark found useful speedup through four workers, but one of eight concurrent
 flows failed; broader parallelism needs a dedicated full-suite check.
 
+The non-PTY workspace unit/binary tier was also run with the same coverage at
+one and four test threads: both runs passed 1101 tests with 4 ignored. Summed
+crate execution time fell from 621.5 s to 392.0 s at four threads, with no
+failures. The first attempt was denied permission to bind the Ollama loopback
+test socket; the same complete run passed with the required local socket
+permission. Fast CI uses four threads for this tier. This is one full parallel
+run, not a claim of zero flakiness; the full release suite remains serial.
+
 For a focused production workflow, add its test name, for example:
 
 ```sh

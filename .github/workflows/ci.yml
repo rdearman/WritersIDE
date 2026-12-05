@@ -27,7 +27,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Workspace unit and binary tests
-        run: cargo test --workspace --lib --bins -- --test-threads=1
+        run: cargo test --workspace --lib --bins -- --test-threads=4
       - name: Author workflow integration tests
         run: cargo test -p writers-ide-terminal --test author_workflows -- --test-threads=1
 

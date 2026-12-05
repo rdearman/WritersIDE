@@ -34,6 +34,11 @@ resource leakage. Never gain speed by removing cases, assertions, diagnostics,
 or coverage. Do not migrate frameworks during v1.0; framework evaluation is
 tracked by issue #104 for v1.1.
 
+The measured non-PTY workspace unit/binary suite may use four test threads in
+CI. Keep the complete workspace/production-PTY release gate serial unless a
+full-suite concurrency run establishes safe parallel behavior; the bounded
+PTY benchmark found a load-sensitive failure at eight workers.
+
 Keep verification commands, measured limitations and exact tested revisions in
 the development docs and handover. Avoid unnecessary generated artifacts and
 do not stage private or user-owned files.

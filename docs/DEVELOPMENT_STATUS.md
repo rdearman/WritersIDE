@@ -29,6 +29,13 @@ pane/reference authoring (84–89 s). No polling/sleep optimization was justifie
 without weakening event and persistence assertions. Human acceptance remains
 open.
 
+The non-PTY workspace unit/binary tests passed with unchanged coverage at both
+one and four test threads (1101 passed, 4 ignored). Summed crate time improved
+from 621.5 s to 392.0 s at four. The initial sandboxed run was blocked only by
+the Ollama loopback socket; the complete command passed with local socket
+permission. Ordinary CI uses four threads for this non-PTY tier; full release
+regression remains serial.
+
 ## 5 December 2026 — pane restoration regression correction
 
 The workspace run at `21d7072` passed the crate test binaries reached before

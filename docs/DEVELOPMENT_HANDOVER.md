@@ -35,6 +35,11 @@ open for the broader architecture and human acceptance.
   ignored; it took 2446.27 s serially. The failed eight-worker benchmark case
   was one occurrence, not suppressed; its isolated and repeated four-worker
   runs passed. Automated verification does not replace human acceptance.
+- The workspace non-PTY unit/binary command passed 1101 tests (4 ignored) both
+  serially and at four threads. Summed crate-reported execution was 621.5 s
+  serial versus 392.0 s at four threads. The socket-binding Ollama test needed
+  the local permission grant. Fast CI now uses four threads for this tier; the
+  full workspace/PTy release gate remains serial.
 - Next: continue the active v1.0 backlog using T0–T2 for bounded work and T3/T4
   at coherent checkpoints. Preserve serial T4 until full-suite concurrency is
   verified. Existing data handover and unfinished #79/#88 work remain active.
