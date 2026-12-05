@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     env, fs, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -1122,36 +1122,56 @@ fn map_text_offset_between_revisions(
 
     let old_middle_end = old_count - suffix;
     let new_middle_end = new_count - suffix;
-    let mut boundaries = vec![0; old_count + 1];
-    for (index, mapped) in boundaries.iter_mut().enumerate().take(prefix + 1) {
-        *mapped = index;
+    let mut left_boundaries = vec![None; old_count + 1];
+    let mut right_boundaries = vec![None; old_count + 1];
+    for index in 0..=prefix {
+        left_boundaries[index] = Some(index);
+        right_boundaries[index] = Some(index);
     }
 
     // Match retained graphemes in order inside the changed region. This
     // handles formatting edits that add/remove delimiters around selected
     // prose, as well as ordinary insertions and deletions, without a
     // document-sized quadratic diff table.
+    let mut new_positions = HashMap::<&str, Vec<usize>>::new();
+    for (index, grapheme) in new_graphemes
+        .iter()
+        .enumerate()
+        .take(new_middle_end)
+        .skip(prefix)
+    {
+        new_positions.entry(*grapheme).or_default().push(index);
+    }
     let mut new_index = prefix;
+    let mut matched_any = false;
     for old_index in prefix..old_middle_end {
-        let matched = (new_index..new_middle_end)
-            .find(|candidate| old_graphemes[old_index] == new_graphemes[*candidate]);
+        let matched = new_positions
+            .get(old_graphemes[old_index])
+            .and_then(|positions| positions.get(positions.partition_point(|i| *i < new_index)))
+            .copied();
         if let Some(matched) = matched {
-            boundaries[old_index] = matched;
-            boundaries[old_index + 1] = matched + 1;
+            matched_any = true;
+            right_boundaries[old_index] = Some(matched);
+            left_boundaries[old_index + 1] = Some(matched + 1);
             new_index = matched + 1;
         } else {
-            boundaries[old_index] = new_index;
-            boundaries[old_index + 1] = new_index;
+            right_boundaries[old_index] = Some(new_index);
+            left_boundaries[old_index + 1] = Some(new_index);
         }
     }
-    // Keep the boundary before a retained suffix at the point established by
-    // the changed middle. An insertion immediately before a closing marker
-    // must not make a selection absorb that newly inserted marker.
-    for suffix_offset in 1..suffix {
-        boundaries[old_count - suffix_offset] = new_count - suffix_offset;
+    if old_middle_end > prefix {
+        // If the changed region has no corresponding grapheme, its far edge
+        // remains anchored immediately before the retained suffix.
+        if !matched_any {
+            left_boundaries[old_middle_end] = Some(new_middle_end);
+        }
+        right_boundaries[old_middle_end] = Some(new_middle_end);
     }
-    if suffix > 0 {
-        boundaries[old_count] = new_count;
+    for suffix_offset in 0..suffix {
+        let old_index = old_middle_end + suffix_offset;
+        let new_index = new_middle_end + suffix_offset;
+        right_boundaries[old_index] = Some(new_index);
+        left_boundaries[old_index + 1] = Some(new_index + 1);
     }
 
     let old_offset = offset.min(old.len());
@@ -1163,15 +1183,14 @@ fn map_text_offset_between_revisions(
     } else {
         old_boundary.saturating_sub(1)
     };
-    if follow_insertions_before_retained_text
-        && old_middle_end == prefix
-        && new_middle_end > prefix
-        && suffix > 0
-        && boundary_index == prefix
-    {
-        return new_boundaries[new_middle_end];
+    let boundary = if follow_insertions_before_retained_text {
+        right_boundaries[boundary_index]
+    } else {
+        left_boundaries[boundary_index]
     }
-    new_boundaries[boundaries[boundary_index].min(new_count)]
+    .unwrap_or(prefix)
+    .min(new_count);
+    new_boundaries[boundary]
 }
 
 fn remap_editor_position_between_texts(
@@ -36434,7 +36453,6 @@ impl AppState {
         buffer_id: &str,
         previous_text: &str,
         current_text: &str,
-        follow_insertions_before_retained_text: bool,
     ) {
         let previous_lines = previous_text
             .split('\n')
@@ -36447,33 +36465,32 @@ impl AppState {
         let focused_pane_id = self.pane_states.focused_id;
         if let Some(pane) = self.pane_states.get_mut(focused_pane_id)
             && pane.source_key == buffer_id
-            && pane
+            && let Some(anchor) = pane
                 .editor_selection
-                .is_some_and(|anchor| anchor != pane.cursor)
+                .filter(|anchor| *anchor != pane.cursor)
         {
             // A range selection represents text, rather than a historical
             // cursor snapshot. Rebase only this focused pane's active range
             // so it continues to select the same prose through undo/redo.
             // Unselected cursor positions, extra cursors, narrowing and every
             // peer pane remain untouched.
+            let cursor_is_selection_start = pane.cursor < anchor;
             pane.cursor = remap_editor_position_between_texts(
                 previous_text,
                 current_text,
                 &previous_lines,
                 &current_lines,
                 pane.cursor,
-                follow_insertions_before_retained_text,
+                cursor_is_selection_start,
             );
-            pane.editor_selection = pane.editor_selection.map(|position| {
-                remap_editor_position_between_texts(
-                    previous_text,
-                    current_text,
-                    &previous_lines,
-                    &current_lines,
-                    position,
-                    follow_insertions_before_retained_text,
-                )
-            });
+            pane.editor_selection = Some(remap_editor_position_between_texts(
+                previous_text,
+                current_text,
+                &previous_lines,
+                &current_lines,
+                anchor,
+                !cursor_is_selection_start,
+            ));
         }
     }
     /// Keep the focused pane's presentation coordinates valid after a shared
@@ -36563,7 +36580,6 @@ impl AppState {
                 &buffer_id,
                 &previous_text,
                 &restored_text,
-                false,
             );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
@@ -36609,7 +36625,6 @@ impl AppState {
                 &buffer_id,
                 &previous_text,
                 &restored_text,
-                true,
             );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
@@ -71683,6 +71698,38 @@ mod tests {
         .unwrap();
         assert_eq!(state.editor.join("\n"), "a");
         assert!(state.editor.dirty);
+    }
+
+    #[test]
+    fn text_revision_mapping_handles_replacement_boundaries_and_long_unmatched_regions() {
+        let old = format!("{}tail", "x".repeat(5_000));
+        let new = format!("{}tail", "y".repeat(5_000));
+        let old_suffix_boundary = old.len() - "tail".len();
+        let new_suffix_boundary = new.len() - "tail".len();
+        assert_eq!(
+            map_text_offset_between_revisions(&old, &new, old_suffix_boundary, false),
+            new_suffix_boundary
+        );
+
+        assert_eq!(
+            map_text_offset_between_revisions("abc", "aXbc", 1, false),
+            1
+        );
+        assert_eq!(map_text_offset_between_revisions("abc", "aXbc", 1, true), 2);
+
+        let old = "A **bold** and *italic* line.";
+        let new = "A ***bold*** and *italic* line.";
+        let start = old.find("bold").unwrap();
+        let end = start + "bold".len();
+        let new_start = new.find("bold").unwrap();
+        assert_eq!(
+            map_text_offset_between_revisions(old, new, start, true),
+            new_start
+        );
+        assert_eq!(
+            map_text_offset_between_revisions(old, new, end, false),
+            new_start + "bold".len()
+        );
     }
 
     #[test]

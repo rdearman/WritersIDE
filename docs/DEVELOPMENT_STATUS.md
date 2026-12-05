@@ -2,6 +2,20 @@
 
 ## 5 December 2026 — current checkpoint
 
+The latest pushed commit is `8d7968b`. The working tree now also contains a
+follow-up that uses left- and right-biased grapheme boundary maps for selected
+text through undo/redo. This prevents inserted Markdown delimiters from
+entering the selection and avoids rescanning the full remaining text for each
+unmatched grapheme. A 5,000-grapheme replacement-boundary test and the shared
+buffer selection/undo/redo test pass. The Outline PTY now waits for visible
+pane content after narrowing/widening; its focused production workflow passes.
+Formatting, strict terminal all-target Clippy, Python syntax and diff checks
+pass on the current tree. The full terminal run preceding these follow-ups had
+one PTY failure (119 passed, 1 ignored); the focused test then passed after the
+render wait was corrected. Full workspace regression has not been repeated at
+this checkpoint; do not treat it as passed. User-owned `UAT/` and test
+`__pycache__` remain untracked and untouched.
+
 ### Shared-buffer undo and PTY outline timing follow-up
 
 The shared-buffer undo change now rebases only an active selection in the

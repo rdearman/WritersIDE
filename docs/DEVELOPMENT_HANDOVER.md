@@ -2,8 +2,14 @@
 
 ## 5 December 2026 — focused pane and presentation follow-up
 
-- Current source started at `6cd93e2`. Uncommitted implementation work
-  separates pane selection rebasing from document-owned undo history. The
+- Latest pushed revision is `8d7968b`; working tree contains a follow-on
+  selection-mapping correction and the notes below. The implementation
+  separates pane selection rebasing from document-owned undo history. It now
+  uses left/right grapheme boundary affinities and an indexed retained-text
+  lookup, avoiding both selection bleed into inserted formatting delimiters
+  and quadratic scans over large changed regions. A 5,000-grapheme replacement
+  boundary test and the shared-buffer undo/redo selection test pass.
+- The
   focused PTY Outline scope/restart workflow failed intermittently because
   its harness sampled pane output immediately after a menu closed. It now
   waits for the expected Outline content to render; the focused production
@@ -22,9 +28,11 @@
   `docs/DEVELOPMENT_STATUS.md` for the concise assessment and exact test state.
 - Next: run formatting, strict terminal Clippy and the focused undo/redo plus
   Outline PTY regressions; resolve any failure without weakening behavior.
-  Then complete a bounded whole-workspace verification, commit and push the
-  coherent change, update #79 and #103 with evidence, and continue the next
-  actionable v1.0 integrity/workflow task. Human acceptance is still pending.
+  These targeted checks pass on the current follow-on tree. Then commit and
+  push it, run complete regression at an exact committed revision when
+  practical, update #79 with evidence, and continue the next actionable v1.0
+  integrity/workflow task. #103 has been assessed and recorded. Human
+  acceptance is still pending.
 
 ## 5 December 2026 — resumed checkpoint
 
