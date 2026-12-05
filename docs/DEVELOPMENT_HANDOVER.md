@@ -1,5 +1,17 @@
 # Development handover
 
+## 5 December 2026 — render-context identity follows the focused pane
+
+- Redraw context now reads the focused pane's registered workspace rather than
+  the transitional `AppState.workspace` mirror. This keeps render invalidation
+  consistent with the pane receiving interaction. Its regression deliberately
+  leaves the global facade stale and checks the focused pane's workspace.
+- Verification: render-context and stale-workspace menu tests passed (2/2);
+  terminal all-target strict Clippy, formatting and diff checks passed. Full
+  terminal suite last passed at `6238529` (662 passed, 4 ignored).
+- This is a small continuation of #79. Full workspace verification and human
+  acceptance remain open; no UAT build was produced.
+
 ## 5 December 2026 — contextual command gates use focused pane workspace
 
 - The command enabled/disabled reason layer now reads workspace from the
