@@ -17,6 +17,11 @@ cargo test --offline --workspace -- --test-threads=1
 ./tools/package_uat.sh
 ```
 
+Use the T0–T5 regression policy in [`DEVELOPMENT.md`](DEVELOPMENT.md) during
+ordinary implementation. The full workspace/PTy run above is a T4 release
+gate, not a command to repeat after each small change. Focused PTY tests should
+be used while developing; retain the full run before packaging a UAT candidate.
+
 The packaging script builds the current committed `HEAD` with:
 
 ```sh

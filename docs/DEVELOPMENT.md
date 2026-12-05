@@ -26,26 +26,86 @@ configured local service.
 
 ## Verification
 
-The routine workspace checks are:
+Use tiered regression rather than repeating every test after a small change.
+The repository's persistent policy is in [`AGENTS.md`](../AGENTS.md).
+
+| Tier | When to use | Typical checks |
+| --- | --- | --- |
+| T0 | Every implementation change | `cargo fmt --all -- --check`, affected-crate `cargo check`, `git diff --check` |
+| T1 | Every functional change | Relevant unit and integration tests |
+| T2 | Terminal behavior changes | Focused production PTY journey(s) covering the affected workflow |
+| T3 | Coherent workstream checkpoint | Full test suite for affected crate(s) |
+| T4 | Substantial integration, before UAT, or cross-cutting change | Full workspace and production PTY regression |
+| T5 | UAT | Human acceptance against an immutable packaged build |
+
+For example, a focused production journey can be run with:
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test -p writers-ide-terminal --test pty_smoke \
+  production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane \
+  --offline -- --exact --nocapture
 ```
 
-Target a crate or integration suite with `cargo test -p <crate-name>`; the
-terminal package also has author-workflow and PTY integration tests. Some tests
-exercise local socket binding. If a sandbox blocks that operation, rerun the
-specific test with the required local permission and report the limitation;
-the test does not need an external service.
-
-Run complete production terminal author journeys and PTY coverage with:
+The complete author-workflow and PTY suites are:
 
 ```sh
 cargo test -p writers-ide-terminal --test author_workflows --offline
 cargo test -p writers-ide-terminal --test pty_smoke --offline
 ```
+
+The PTY suite took 2446.27 seconds for 121 passed and 1 ignored in its latest
+serial run. Do not repeat that cost after bounded edits: use T2/T3 until a T4
+checkpoint is justified. The ignored case requires the author's protected
+local corpus. A parallel-load test failure was previously recorded, so worker
+counts must only be raised after the documented isolation and repeatability
+benchmark; failures must be investigated rather than hidden. Some tests bind
+local sockets. If a sandbox blocks that operation, rerun the specific test with
+the required local permission and report the limitation; it needs no external
+service.
+
+### PTY runtime investigation (5 December 2026)
+
+Eight unchanged production PTY journeys were run in isolated processes with
+fresh temporary projects and homes. Each mode exercised the same cases:
+
+| Journey | 1 worker (s) | 2 workers (s) | 4 workers (s) | 8 workers (s) | repeated 4 workers (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Independent pane/reference workflow | 84.19 | 86.08 | 88.23 | 88.57 | 85.54 |
+| Registered Scenes outline pane | 2.71 | 2.74 | 2.88 | 3.06 | 2.91 |
+| Cross-document/external clipboard | 33.32 | 33.45 | 34.07 | 38.66 | 34.22 |
+| Three-pane author journey | 118.56 | 118.59 | 120.44 | 122.31 | 118.88 |
+| Remapped pane identity/recovery | 27.47 | 28.22 | 30.69 | 34.60 | 29.86 |
+| Fiction creation, save and reopen | 34.33 | 34.30 | 34.56 | **failed at 25.54** | 34.58 |
+| Spell-check navigation and Save Project | 12.30 | 12.36 | 12.40 | 13.78 | 12.44 |
+| No-function-key author workflow | 13.62 | 13.77 | 13.95 | 14.97 | 13.81 |
+| **Wave elapsed** | **326.49** | **168.56** | **120.44** | **122.31** | **118.89** |
+
+The eight-worker failure left the fiction-creation flow in its destination
+browser; rerunning that case alone passed in 34.31 seconds. Both four-worker
+waves passed all eight journeys. This sample therefore supports a conservative
+four-worker ceiling for this isolated set, but it does **not** establish that
+the entire PTY suite is safe at four or eight workers. Keep complete release
+regression serial until an explicitly scoped full-suite concurrency checkpoint
+supports changing it. Do not use eight workers for routine PTY runs.
+
+The slowest sampled cases are the three-pane journey (about 119–122 seconds)
+and independent pane/reference journey (about 84–89 seconds). This is elapsed
+time per test, including isolated project setup, application startup, deliberate
+author input, save/reopen and persistence assertions. The harness polls using
+`select` and short state-based waits; it has only two literal `time.sleep`
+calls: a 50 ms child-cleanup poll and a 1 second intentionally blocking signal
+probe. `read_for` waits for terminal output and returns early, rather than
+sleeping through its entire requested interval. Several longer waits are
+deliberate application/autosave/recovery deadlines. No safe wait reduction was
+identified from this bounded sample.
+
+`--test-threads=1` was retained for full workspace/release runs because earlier
+parallel PTY runs recorded a load-sensitive navigation timeout and a mock
+executable `Text file busy` error; no repository-wide environment mutation was
+found in the PTY test source. The test harness itself caps active PTY cases at
+four and each journey creates a unique temporary project/home. The bounded
+benchmark found useful speedup through four workers, but one of eight concurrent
+flows failed; broader parallelism needs a dedicated full-suite check.
 
 For a focused production workflow, add its test name, for example:
 

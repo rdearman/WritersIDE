@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — tiered testing policy and PTY cost investigation
+
+Established repository-persistent T0–T5 regression tiers. Routine bounded edits
+use focused checks; full workspace and production PTY coverage is reserved for
+substantial integration and UAT checkpoints. CI now runs fast verification on
+push/PR and exposes full serial regression by manual dispatch; package smoke
+remains active. See [`AGENTS.md`](../AGENTS.md) and the benchmark in
+[`DEVELOPMENT.md`](DEVELOPMENT.md).
+
+The eight-case PTY benchmark took 326.49 s at one worker, 168.56 s at two,
+120.44 s at four, and 122.31 s at eight. A repeated four-worker run passed in
+118.89 s. One of eight cases failed at eight workers while handling Save As;
+it passed alone in 34.31 s and at four workers. Four is a promising bounded
+ceiling, not full-suite concurrency acceptance. The prior complete serial PTY
+run remains 121 passed, 0 failed, 1 protected local test ignored, in 2446.27 s.
+The sampled slowest cases were three-pane authoring (119–122 s) and independent
+pane/reference authoring (84–89 s). No polling/sleep optimization was justified
+without weakening event and persistence assertions. Human acceptance remains
+open.
+
 ## 5 December 2026 — pane restoration regression correction
 
 The workspace run at `21d7072` passed the crate test binaries reached before

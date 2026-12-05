@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Format, Clippy, workspace tests
+    name: Fast CI (format, Clippy, unit tests, author workflows)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +26,22 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Workspace regression suite
+      - name: Workspace unit and binary tests
+        run: cargo test --workspace --lib --bins -- --test-threads=1
+      - name: Author workflow integration tests
+        run: cargo test -p writers-ide-terminal --test author_workflows -- --test-threads=1
+
+  full-regression:
+    name: Full workspace and production PTY regression (T4)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Full regression checkpoint
         run: cargo test --workspace -- --test-threads=1
 
   release-package-smoke:

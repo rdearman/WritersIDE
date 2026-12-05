@@ -1,5 +1,36 @@
 # Development handover
 
+## 5 December 2026 — tiered verification and bounded PTY benchmark
+
+- Adopted the T0–T5 policy in root `AGENTS.md`, `docs/DEVELOPMENT.md` and the
+  UAT build guide. Full workspace/PTy regression is a deliberate T4 checkpoint,
+  not an automatic rerun after each bounded implementation change. CI now runs
+  format, Clippy, unit/binary tests and author-workflow tests on ordinary pushes;
+  full workspace regression remains available through manual workflow dispatch.
+- A representative set of eight production PTY journeys took 326.49 s serial,
+  168.56 s at two concurrent isolated processes, and 120.44 s at four. A second
+  four-worker wave passed in 118.89 s. At eight workers, seven passed and the
+  fiction project-creation/save journey failed while in destination selection;
+  it passed alone in 34.31 s and in both four-worker waves. Do not use eight
+  workers; the sample supports four as a ceiling but does not prove full-suite
+  parallel safety. Full release regression remains serial pending a dedicated
+  complete-suite concurrency checkpoint.
+- Slowest sample journeys were the three-pane workflow (118.56–122.31 s) and
+  independent pane/reference workflow (84.19–88.57 s). The PTY harness's
+  `read_for` uses `select` and returns on input; the 50 ms sleep is child cleanup
+  polling and the 1 s sleep is an intentional signal interruption probe. The
+  remaining long waits are event-state timeouts or deliberate application
+  behavior. No safe fixed-delay removal was established. Each journey currently
+  creates isolated project/home state and starts a real terminal process, which
+  is necessary for persistence and isolation assertions.
+- On the full run, 121 PTY tests passed and one private-fixture test was
+  ignored; it took 2446.27 s serially. The failed eight-worker benchmark case
+  was one occurrence, not suppressed; its isolated and repeated four-worker
+  runs passed. Automated verification does not replace human acceptance.
+- Next: continue the active v1.0 backlog using T0–T2 for bounded work and T3/T4
+  at coherent checkpoints. Preserve serial T4 until full-suite concurrency is
+  verified. Existing data handover and unfinished #79/#88 work remain active.
+
 ## 5 December 2026 — full workspace regression and session-layout recovery
 
 - Ran `cargo test --locked --workspace -- --test-threads=1` on source
