@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — temporary-view replacement follows stable pane IDs
+
+`open_pane_buffer` now reconciles legacy layout leaves before replacing pane
+state, then focuses by registered pane identity. This fixes a real review-pane
+failure where replacement erased the old geometry-ID mapping before focus.
+The complete terminal unit suite passes on the current worktree: 664 passed,
+0 failed, 4 ignored. The affected Spell Check production PTY passes (1/1), as
+do warnings-denied terminal Clippy, formatting and diff checks. Full workspace
+verification and human acceptance are open. Runtime `layout_id` state remains
+the next #79 migration target.
+
 ## 5 December 2026 — runtime callers stop translating through layout IDs
 
 Follow-up work after `40a08f1` changes Outline setup, review return, source

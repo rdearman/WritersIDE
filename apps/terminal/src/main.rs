@@ -19075,6 +19075,15 @@ impl AppState {
             self.message = error.to_string();
             return;
         }
+        if !self
+            .pane_states
+            .normalize_layout_identities(&mut self.pane_layout, &mut self.restore_pane_layout)
+        {
+            self.message =
+                "This pane arrangement could not be safely reconciled; restore the workspace"
+                    .into();
+            return;
+        }
         if activity_id.is_some()
             && let Err(error) = self.retire_temporary_panes_except(activity_id)
         {
@@ -19132,7 +19141,7 @@ impl AppState {
             let cursor = if shared_scene { self.cursor } else { (0, 0) };
             let selected = self.selected;
             if let Some(pane) = self.pane_states.get_mut(focused) {
-                let focused_layout_id = pane.layout_id;
+                let focused_pane_id = pane.pane_id;
                 let display = pane.display;
                 let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
                 let selected_card_chapter = pane.selected_card_chapter;
@@ -19154,7 +19163,7 @@ impl AppState {
                     removed_structural_nodes_list,
                     outline_root,
                     scene_search_ids,
-                    layout_id: focused_layout_id,
+                    layout_id: Some(focused_pane_id),
                     display,
                     workspace: Workspace::Editor,
                     selected,
@@ -19184,9 +19193,7 @@ impl AppState {
                     reading_selection_start: None,
                     reading_removed_list: false,
                 };
-                if let Some(layout_id) = focused_layout_id {
-                    self.focus_manual_pane(layout_id);
-                }
+                self.focus_manual_pane(focused_pane_id);
                 if let Err(error) = self.save_session() {
                     self.message =
                         format!("View opened, but session state could not be saved: {error}");
@@ -19340,8 +19347,8 @@ impl AppState {
             });
             self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
-        if let Some(layout_id) = layout_id {
-            self.focus_manual_pane(layout_id);
+        if let Some(focus_pane_id) = existing_pane_id.or(new_pane_id) {
+            self.focus_manual_pane(focus_pane_id);
             if let Err(error) = self.save_session() {
                 self.message =
                     format!("View opened, but session state could not be saved: {error}");
@@ -70255,9 +70262,9 @@ mod tests {
         state.sync_focused_window(outline_layout_id);
 
         state.focus_editor_pane();
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 17);
         assert_eq!(state.pane_states.focused_id, 17);
-        assert!(state.focus_manual_pane(outline_layout_id));
+        assert!(state.focus_manual_pane(23));
 
         state
             .execute_legacy_palette_command("reference-return")
@@ -70265,14 +70272,11 @@ mod tests {
 
         assert_eq!(
             state.pane_layout.as_ref().unwrap().focused(),
-            7,
+            17,
             "returning to writing should focus the registered editor pane"
         );
         assert_eq!(state.pane_states.focused_id, 17);
-        assert_eq!(
-            state.pane_layout.as_ref().unwrap().panes(),
-            [7, outline_layout_id]
-        );
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [17, 23]);
         assert!(state.pane_states.get(1).is_none());
 
         state
@@ -70282,11 +70286,8 @@ mod tests {
             .execute_legacy_palette_command("reference-return")
             .unwrap();
 
-        assert_eq!(
-            state.pane_layout.as_ref().unwrap().panes(),
-            [7, outline_layout_id]
-        );
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [17, 23]);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 17);
         assert_eq!(state.pane_states.focused_id, 17);
         assert_eq!(
             state.pane_states.get(17).unwrap().workspace,
@@ -70440,10 +70441,10 @@ mod tests {
         let text = state.editor.get_buffer(&source).unwrap().join("\n");
         state.pane_layout.as_mut().unwrap().focus(8).unwrap();
 
-        assert!(!state.focus_manual_pane(8));
+        assert!(!state.focus_manual_pane(23));
 
         assert_eq!(state.pane_states.focused_id, 17);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 7);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 17);
         assert_eq!(state.cursor, (0, 3));
         assert_eq!(state.scroll, 4);
         assert_eq!(state.editor_selection, Some((0, 1)));
@@ -70839,10 +70840,10 @@ mod tests {
 
         let layout = state.pane_layout.as_ref().unwrap();
         assert_eq!(layout.panes().len(), 2);
-        assert!(layout.panes().contains(&2));
-        assert_eq!(layout.focused(), 2);
+        assert!(layout.panes().contains(&17));
+        assert_eq!(layout.focused(), 17);
         assert_eq!(state.pane_states.focused_id, 17);
-        assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(2));
+        assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(17));
         let outline_id = state
             .pane_states
             .panes
@@ -71230,7 +71231,7 @@ mod tests {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         state.pane_states.get_mut(2).unwrap().pane_id = 17;
-        assert!(state.focus_manual_pane(2));
+        assert!(state.focus_manual_pane(17));
         state.open_scene(scene).unwrap();
         state.cursor = (1, 4);
         state.scroll = 1;

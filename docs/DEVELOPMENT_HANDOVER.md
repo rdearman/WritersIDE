@@ -1,5 +1,24 @@
 # Development handover
 
+## 5 December 2026 — normalise layout IDs before replacing pane views
+
+- The complete terminal unit rerun exposed one remaining migration-order bug:
+  `open_pane_buffer` replaced a pane's legacy `layout_id` before normalising
+  the layout tree, losing the mapping needed to reconcile that leaf. It now
+  normalises active and maximised trees before any pane replacement and sends
+  the registered pane identity to the common focus path. The split/review
+  tests were updated to assert pane IDs after migration, rather than obsolete
+  geometry IDs.
+- Final full terminal unit run on the working tree: **664 passed, 0 failed,
+  4 ignored** (668 total). The affected production Spell Check activity-close
+  PTY passed (1/1); terminal all-target Clippy with warnings denied,
+  formatting and diff checks passed. This is automated verification, not
+  human acceptance or full-workspace verification.
+- Next: continue moving legacy ID handling into the one-way session boundary;
+  remove `PaneState.layout_id` from runtime state only after session restore,
+  named layouts, temporary activities, pane close and restore all operate on
+  stable pane IDs. Preserve the existing production workflow tests.
+
 ## 5 December 2026 — remove remaining focus-time layout-ID translations
 
 - Follow-up to `40a08f1`: active focus callers in Outline setup, review return,
