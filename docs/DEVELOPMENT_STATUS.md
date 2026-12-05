@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane lifecycle refuses identity-mismatched layouts
+
+Temporary-pane cleanup and pane reordering now operate by stable pane ID after
+layout reconciliation. Layout states containing unregistered leaves fail
+safely without modifying focus or the tree. The new invalid-layout regression,
+four focused lifecycle/reorder tests and the production Spell Check cleanup
+PTY passed; strict terminal Clippy, formatting and diff checks passed. The full
+terminal unit suite most recently passed immediately before this increment
+(664 passed, 4 ignored) and has not been rerun for these targeted changes.
+Next: confine legacy layout-ID translation to session migration and remove
+runtime `PaneState.layout_id`.
+
 ## 5 December 2026 — temporary-view replacement follows stable pane IDs
 
 `open_pane_buffer` now reconciles legacy layout leaves before replacing pane

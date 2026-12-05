@@ -16099,6 +16099,7 @@ impl AppState {
         if retiring.is_empty() {
             return Ok(());
         }
+        self.ensure_manual_pane_layout()?;
         // Scratch and other non-manuscript buffers have no backing document
         // loader, so keep their pane visible rather than strand unsaved text.
         retiring.retain(|pane_id| {
@@ -16119,20 +16120,16 @@ impl AppState {
         let mut removed_focused = false;
         for pane_id in retiring {
             removed_focused |= self.pane_states.focused_id == pane_id;
-            let layout_id = self
-                .pane_states
-                .get(pane_id)
-                .and_then(|pane| pane.layout_id);
-            if let Some(layout_id) = layout_id
+            if self.pane_states.get(pane_id).is_some()
                 && self
                     .pane_layout
                     .as_ref()
-                    .is_some_and(|layout| layout.panes().contains(&layout_id))
+                    .is_some_and(|layout| layout.panes().contains(&pane_id))
             {
                 let needs_restore = self.pane_layout.as_ref().is_some_and(|layout| {
                     layout.pane_count() == 1
                         && self.restore_pane_layout.as_ref().is_some_and(|restore| {
-                            restore.pane_count() > 1 && restore.panes().contains(&layout_id)
+                            restore.pane_count() > 1 && restore.panes().contains(&pane_id)
                         })
                 });
                 if needs_restore {
@@ -16144,10 +16141,10 @@ impl AppState {
                     .map_or(0, pane_layout::PaneLayout::pane_count);
                 if visible_count > 1 {
                     let layout = self.pane_layout.as_mut().expect("layout checked above");
-                    if layout.focused() == layout_id {
+                    if layout.focused() == pane_id {
                         removed_focused = true;
                     }
-                    layout.close(layout_id)?;
+                    layout.close(pane_id)?;
                     self.pane_states.remove_id(pane_id);
                 } else {
                     self.reset_temporary_pane_to_outline(pane_id);
@@ -16161,14 +16158,13 @@ impl AppState {
         }
         if removed_focused {
             if let Some(layout) = self.pane_layout.as_ref() {
-                let target = layout.panes().into_iter().find_map(|layout_id| {
-                    self.pane_states
-                        .for_layout(layout_id)
-                        .map(|pane| (layout_id, pane.pane_id))
-                });
-                if let Some((layout_id, pane_id)) = target {
+                let target = layout
+                    .panes()
+                    .into_iter()
+                    .find(|pane_id| self.pane_states.get(*pane_id).is_some());
+                if let Some(pane_id) = target {
                     self.pane_states.focused_id = pane_id;
-                    if self.focus_manual_pane(layout_id) {
+                    if self.focus_manual_pane(pane_id) {
                         return Ok(());
                     }
                     self.message =
@@ -16488,8 +16484,14 @@ impl AppState {
     }
     fn ensure_manual_pane_layout(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.pane_layout.is_some() {
-            self.pane_states
-                .normalize_layout_identities(&mut self.pane_layout, &mut self.restore_pane_layout);
+            if !self
+                .pane_states
+                .normalize_layout_identities(&mut self.pane_layout, &mut self.restore_pane_layout)
+            {
+                return Err(
+                    "the active pane layout cannot be reconciled to registered panes".into(),
+                );
+            }
             return Ok(());
         }
         let pane_ids = self
@@ -18910,8 +18912,8 @@ impl AppState {
         self.ensure_manual_pane_layout()?;
         let focused_id = self
             .focused_registered_pane()
-            .and_then(|pane| pane.layout_id)
-            .ok_or("the focused pane has no registered geometry")?;
+            .map(|pane| pane.pane_id)
+            .ok_or("the focused pane is not registered")?;
         let layout = self
             .pane_layout
             .as_mut()
@@ -70574,6 +70576,30 @@ mod tests {
             state.pane_states.get(1).unwrap().source_key,
             format!("scene:{scene}")
         );
+    }
+
+    #[test]
+    fn manual_layout_operations_reject_unregistered_layout_leaves_atomically() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let mut layout = pane_layout::PaneLayout::default();
+        layout
+            .split(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                state.pane_bounds,
+                18,
+                6,
+            )
+            .unwrap();
+        let original = layout.clone();
+        state.pane_layout = Some(layout);
+
+        assert!(state.ensure_manual_pane_layout().is_err());
+        assert_eq!(state.pane_layout.as_ref(), Some(&original));
+        assert_eq!(state.pane_states.focused_id, 1);
+        assert_eq!(state.pane_states.panes.len(), 1);
     }
 
     #[test]

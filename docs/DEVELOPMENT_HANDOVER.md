@@ -1,5 +1,23 @@
 # Development handover
 
+## 5 December 2026 — pane operations validate layout identity first
+
+- Pane lifecycle and ordering operations now require an active recursive
+  layout to reconcile with registered pane identities. Temporary-pane cleanup
+  closes layout leaves by stable pane ID, and pane reorder resolves the
+  focused pane directly from the registry. Invalid/unregistered leaves are
+  rejected without changing the layout or focus.
+- Verification: new atomic invalid-layout regression passed; temporary pane
+  replacement, origin cleanup, pane reorder/save-restore tests passed (4/4);
+  production Spell Check activity-close PTY passed (1/1); terminal
+  warnings-denied Clippy, formatting and diff checks passed. The full terminal
+  unit suite result immediately before this increment was 664 passed/0 failed/
+  4 ignored; it has not been rerun after these targeted changes.
+- Next: move restored layout-ID mapping into the session migration boundary,
+  then remove `PaneState.layout_id` as live state. Keep named layouts,
+  maximised restore trees, temporary activity cleanup and the production
+  multi-pane save/reopen workflow covered.
+
 ## 5 December 2026 — normalise layout IDs before replacing pane views
 
 - The complete terminal unit rerun exposed one remaining migration-order bug:
