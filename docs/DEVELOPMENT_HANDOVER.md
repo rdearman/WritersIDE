@@ -1,5 +1,34 @@
 # Development handover
 
+## 5 December 2026 — runtime focus has one owner
+
+- `PaneStates.focused_id` is now the only runtime focused-pane identity.
+  `PaneLayout` retains recursive geometry and pane numbering only; its old
+  serialized focus value is read once at session/named-layout migration
+  boundaries for backward compatibility and is no longer written.
+- Focus cycling, pane-number selection, split/close/maximise/resize, mouse
+  geometry, drawing, saved layouts and session restoration now pass or update
+  the registered pane identity explicitly. Rejected focus leaves the current
+  registry focus unchanged. Legacy duplicate-ID restoration uses the old
+  layout leaf to disambiguate records, rather than trusting a colliding
+  session-level identity.
+- Verification at `019508a`: terminal binary suite **662 passed, 0 failed,
+  4 ignored**; production named-layout menu PTY passed (1/1), and the
+  three-pane Outline/editor/clipboard PTY passed during this migration slice
+  (1/1). Terminal all-target Clippy with warnings denied, formatting and diff
+  checks pass. Full workspace tests and human UAT remain open.
+- #79 remains in progress: `AppState.workspace` and the active editor facade
+  still mirror focused-pane context for legacy handlers. Continue migrating
+  those dispatch/render reads to pane-local state before removing the facade;
+  do not reintroduce focus into layout or add compatibility routing.
+- #103 remains deferred to v1.1. Its future presentation seams are semantic
+  style inputs, reusable render components, capability detection and
+  capability-gated inline images with text fallback; no related refactor was
+  included in this v1.0 change.
+- Next: remove or narrow the remaining focused-workspace/editor facade paths,
+  then verify cross-pane editing, focus, session restore and production PTY
+  workflows. Latest committed revision: `019508a`.
+
 ## 5 December 2026 — saved layouts retain registered panes
 
 - The full terminal suite exposed a valid saved-layout case that the previous

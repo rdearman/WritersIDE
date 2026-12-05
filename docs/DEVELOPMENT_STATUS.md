@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — PaneLayout no longer owns runtime focus
+
+Committed as `019508a`, the pane registry is the sole owner of active pane
+focus. PaneLayout now owns only recursive geometry and display numbering. The
+old layout focus key is accepted only while loading older session or named
+layout files and is omitted from new serialization. Split, close, maximize,
+resize, focus cycling, numbered focus, rendering, mouse geometry and restore
+paths now use the registry's stable pane identity.
+
+Verification: terminal binary suite passed (**662 passed, 0 failed, 4
+ignored**); production named-layout save/load PTY passed (1/1), and the
+three-pane Outline/editor/clipboard PTY passed during this change (1/1).
+Terminal all-target Clippy with warnings denied, formatting and diff checks
+pass. Full workspace regression and human acceptance remain open. #79 is not
+complete: focused workspace/editor facade reads remain for migration. #103
+remains deferred as v1.1; the forward-compatibility assessment is recorded on
+the issue and in the development handover.
+
 ## 5 December 2026 — named layouts preserve registered pane state
 
 Loading a saved one-pane layout while another author pane is open no longer
