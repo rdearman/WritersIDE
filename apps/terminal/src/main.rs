@@ -78,7 +78,7 @@ fn manual_save_confirmation() -> String {
 
 fn autosave_failure_message(error: &dyn std::error::Error) -> String {
     format!(
-        "Autosave failed: some documents may already have been written; unresolved edits remain open. Review the error and your documents: {error}"
+        "Autosave failed: unsaved edits may be lost if WIDE stops; some documents may already have been written. Review the error and your documents: {error}"
     )
 }
 
@@ -72458,6 +72458,7 @@ mod tests {
 
         let error = state.save_all_dirty_buffers().unwrap_err();
         let message = autosave_failure_message(error.as_ref());
+        assert!(message.contains("unsaved edits may be lost if WIDE stops"));
         assert!(message.contains("some documents may already have been written"));
         let error = error.to_string();
         assert!(error.contains("conflict resolution"), "{error}");

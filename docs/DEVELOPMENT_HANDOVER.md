@@ -3,8 +3,18 @@
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`cc32e9b`; use `git log -1` for the current committed revision. The active
+`e4b1217`; use `git log -1` for the current committed revision. The active
 priorities are pane state and project recovery (#38/#63/#69/#70/#79).
+
+**Recovery gap:** session recovery currently records scratch and assembly
+buffers, not dirty scene or direct-prose buffers. If autosave fails, unresolved
+manuscript edits may exist only in memory and can be lost on crash. Feedback
+now warns of this; it does not solve recovery. Resolve the failure or save
+separate recovery copies before exiting. Next implement conflict-safe,
+identity-aware recovery for all dirty manuscript buffers, including externally
+modified or removed documents, and crash/reopen regression tests (#70/#79).
+The conflict/partial-Save All regression, formatting and strict terminal
+all-target Clippy passed for the warning.
 
 Project Save now verifies the complete previous explicit generation before
 flushing dirty buffers and again before publishing a new baseline. Missing,
