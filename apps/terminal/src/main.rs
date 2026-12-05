@@ -19030,6 +19030,11 @@ impl AppState {
             .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
         let existing_pane_id = match &ownership {
+            // Opening an external text file is an explicit buffer switch in
+            // the focused pane. If another pane already displays the same
+            // document, both panes may share its DocumentBuffer; do not steal
+            // focus from the selected pane or create another pane.
+            PaneOwnership::Author if reuse_focused_author_pane => None,
             PaneOwnership::Author
                 if matching_pane_ids.len() > 1 && matching_pane_ids.contains(&focused_pane_id) =>
             {
@@ -19050,24 +19055,7 @@ impl AppState {
             && self.pane_states.get(focused).is_some_and(|pane| {
                 matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
                     || (reuse_focused_author_pane
-                        && matches!(pane.ownership, PaneOwnership::Author)
-                        && (self
-                            .pane_layout
-                            .as_ref()
-                            .is_some_and(|layout| layout.pane_count() > 1)
-                            || pane.source_key.starts_with("scratch-buffer:"))
-                        // Scratch buffers have no backing document to recover
-                        // after their pane changes views. Reuse a scratch pane
-                        // only while its document-owned buffer is genuinely
-                        // empty; otherwise create a pane so the author's text
-                        // remains available independently of pane presentation.
-                        && (!pane.source_key.starts_with("scratch-buffer:")
-                            || self
-                                .editor
-                                .get_buffer(&pane.source_key)
-                                .is_none_or(|buffer| {
-                                    !buffer.dirty && buffer.join("\n").is_empty()
-                                })))
+                        && matches!(pane.ownership, PaneOwnership::Author))
             })
         {
             let cursor = if shared_scene { self.cursor } else { (0, 0) };

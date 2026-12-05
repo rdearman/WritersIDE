@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — external-file pane switching
+
+Open Text File now replaces the focused pane's view, including when the same
+external file is already open in another pane. This permits equal panes to
+share the read-only document buffer without creating a new pane or redirecting
+focus. Switching away from dirty scratch text preserves it in the document
+buffer store; Keep Work checkpoints it for recovery.
+
+Production PTY verification passed for the complete interaction: switch a
+second pane from dirty scratch to a reference already displayed in the first
+pane, return to the exact scratch text, reopen the shared reference, verify the
+source file remains read-only, and confirm the scratch copy is in the Keep Work
+session checkpoint. The existing independent-pane clipboard PTY and Spell
+Check origin-close PTY also passed. Formatting, Python syntax, terminal
+warnings-denied all-target Clippy and `git diff --check` passed. Full workspace
+regression has not been rerun on this working change. Human acceptance remains
+open.
+
 ## 5 December 2026 — temporary pane origin lifecycle
 
 Working #79/#33 change: application-temporary panes now retain a generic

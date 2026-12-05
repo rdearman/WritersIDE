@@ -1941,6 +1941,46 @@ def main():
             os.write(master, b"\x1a")
             if not wait_for_screen_absence(b"\xc2\xa7", timeout=3.0):
                 raise AssertionError("scratch undo did not remove the isolated test edit")
+
+            # A non-empty scratch buffer must remain document-owned when the
+            # focused pane opens an external file. The target is already
+            # displayed in pane 1; pane 2 must still switch in place and share
+            # the same external buffer rather than stealing focus or splitting.
+            os.write(master, b"RETAINED-SCRATCH")
+            if not wait_for_pane_fragments(2, ("RETAINED-SCRATCH",), timeout=3.0):
+                raise AssertionError("the scratch buffer could not retain unsaved text")
+            open_global_menu_category("File")
+            select_visible_menu_item("Open Text File…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Text File", b"Folder contents"), timeout=3.0):
+                raise AssertionError("the focused scratch pane could not open the text-file browser")
+            os.write(master, b"\t")
+            read_for(0.25)
+            for _ in range(4):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            if not any(
+                "reference.org" in row and "▸" in row
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                raise AssertionError("the existing external buffer was not selectable from pane 2")
+            os.write(master, b"\r\r")
+            if not wait_for_pane_title(2, "reference.org", timeout=4.0):
+                raise AssertionError("opening an already-loaded file did not switch focused pane 2")
+            if any("Pane 3" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("opening the file in pane 2 created an unnecessary pane")
+
+            buffer_menu = open_global_menu_category("Buffer")
+            select_visible_menu_item("Switch Buffer…")
+            os.write(master, b"\rScratch\r")
+            if not wait_for_pane_fragments(2, ("RETAINED-SCRATCH",), timeout=3.0):
+                raise AssertionError("switching back did not restore the exact unsaved scratch buffer")
+            buffer_menu = open_global_menu_category("Buffer")
+            select_visible_menu_item("Switch Buffer…")
+            os.write(master, b"\rreference.org\r")
+            if not wait_for_pane_title(2, "reference.org", timeout=3.0):
+                raise AssertionError("the shared external buffer could not be reopened in pane 2")
+
             os.write(master, b"\x1c1")
             if not wait_for_pane_fragments(1, ("Copied from the external reference.",), timeout=3.0):
                 raise AssertionError("editing the scratch pane changed the external reference association")
@@ -1953,7 +1993,10 @@ def main():
             if open(os.path.join(isolated_home, "reference.org"), encoding="utf-8").read() != "#+TITLE: Reference notes\n\nCopied from the external reference.\n":
                 raise AssertionError("opening the external reference modified its source file")
 
-            request_saved_quit()
+            os.write(master, b"\x11")
+            if not wait_for_screen_fragments((b"Keep Work (k)",), timeout=5.0):
+                raise AssertionError("quit did not offer recovery for the detached scratch buffer")
+            os.write(master, b"k")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1965,6 +2008,10 @@ def main():
                     "Pane 1 external-reference workflow did not exit cleanly; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            session_path = os.path.join(project, ".writers-ide", "session.json")
+            with open(session_path, encoding="utf-8") as session_file:
+                if "RETAINED-SCRATCH" not in session_file.read():
+                    raise AssertionError("Keep Work did not checkpoint the detached scratch buffer")
             print("PTY Pane 1 reference workflow passed: external text stays read-only and copies through the shared clipboard.")
             return
 

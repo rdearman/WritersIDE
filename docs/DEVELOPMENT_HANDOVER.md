@@ -1,5 +1,27 @@
 # Development handover
 
+## 5 December 2026 — external-file pane switching
+
+- A second focused #79 correction makes Open Text File switch the currently
+  focused pane even when the same external buffer is already visible in a
+  peer pane. The panes may share the single read-only external buffer; no
+  third pane is created and focus is not redirected. Replacing a dirty scratch
+  view does not delete its document-owned buffer. Keep Work checkpoints that
+  detached scratch buffer for recovery.
+- Production verification passed: the actual terminal workflow opens an
+  external file in one pane, types unsaved scratch text in another, opens the
+  already-loaded file in that focused pane, switches back to the exact scratch
+  text, returns to the shared reference, verifies read-only source integrity,
+  and confirms Keep Work persisted the scratch recovery copy. Existing
+  external-text/clipboard PTY and the Spell Check origin-close PTY also passed.
+  Formatting, Python syntax, terminal strict all-target Clippy and diff checks
+  passed. Full workspace regression has not been rerun on these changes.
+- Latest pushed revision before this increment: `d0eb05f`. Commit and push this
+  focused-buffer correction, then continue the remaining #79 shared-state
+  migration. Escape-idle, open-from-dirty-context and independent selection
+  acceptance are still required; do not treat these passing PTYs as human
+  acceptance.
+
 ## 5 December 2026 — temporary pane origin lifecycle
 
 - Current working changes extend `PaneOwnership::ApplicationTemporary` with a
