@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane workflow production PTY checkpoint
+
+On current source `46f7772`, production PTY journeys passed for the numbered
+Scenes/Outline pane, three-pane outline/editor/clipboard authoring, independent
+scene editing and persistence across panes, shared-buffer peer caret/delete,
+external/reference pane focus, temporary spell-check cleanup, spell-check
+focus/identity across Save Project, and grammar correction/reopen. These are
+automated production-interface results, not human acceptance. No UAT package
+was produced. Full workspace regression remains open.
+
 ## 5 December 2026 — pane workspace ownership clarification
 
 Source review established that `AppState` has no separate workspace field:

@@ -1,5 +1,11 @@
 # Development handover
 
+## 5 December 2026 — production pane and proofing workflows
+
+- On source `46f7772`, production PTYs passed: `production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane`; `production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`; `split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty`; `shared_buffer_peer_can_reposition_caret_and_delete_through_the_production_pty`; `production_pty_independent_pane_buffers_external_reference_and_focus_workflow`; `closing_spellcheck_origin_retires_activity_through_the_production_pty`; `spell_check_broader_scope_and_save_project_keep_review_focus_and_document_identity`; and `grammar_review_can_correct_and_reopen_a_scene_through_the_production_pty` (8/8).
+- This verifies rendered/input/persistence paths in the real terminal harness for these workflows. Human UAT remains outstanding; it is not a #79 acceptance claim. No candidate package was produced.
+- The current pane architecture has a shared stable-identity buffer store and per-pane view state; active-buffer accessors are test-only. Continue other approved v1.0 work while preserving these passed PTYs as regression gates.
+
 ## 5 December 2026 — correction to workspace migration assumption
 
 - `AppState` does not store a second workspace value. Its `Deref` and
