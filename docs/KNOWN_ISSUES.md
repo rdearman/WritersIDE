@@ -14,10 +14,11 @@ path. Current uncommitted follow-up makes fallback and named layouts use
 registered IDs as well. The complete terminal unit run on `46a681a` had 660
 passes, 4 outdated ID/focus assertions failing, and 4 ignored. After the
 intermediate fixes, the full run reached 663 passes and found one more stale
-legacy-ID assertion; all five affected layout/focus tests now pass
-individually. The numbered Outline PTY passes. Full rerun and human acceptance
-remain open; runtime optional `layout_id` storage still needs removal. See the
-newest entries in `DEVELOPMENT_HANDOVER.md` and `DEVELOPMENT_STATUS.md`.
+legacy-ID assertion. The final `ca09a32` terminal unit rerun passed 664, with
+4 ignored and no failures; the numbered Outline PTY passes. Full workspace/PTy
+verification and human acceptance remain open; runtime optional `layout_id`
+storage still needs removal. See the newest entries in
+`DEVELOPMENT_HANDOVER.md` and `DEVELOPMENT_STATUS.md`.
 
 ## Alpha 86 corrective status
 

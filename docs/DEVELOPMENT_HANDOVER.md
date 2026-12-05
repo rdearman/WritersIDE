@@ -7,16 +7,13 @@
   a common layout, and reconnect named layouts to current registered pane
   identities. This removes geometry-only identity from the active operation
   paths while keeping serialized legacy IDs available for migration.
-- The full terminal unit suite on the preceding commit `46a681a` ran 668
-  tests: 663 passed, 4 ignored, and 1 failed on a stale legacy-layout-ID
-  assertion. Five affected layout/focus tests now pass individually after
-  updating them to stable registered pane identities and preserving focus on
-  the pane being split. The former Scenes/Outline production PTY passes.
-  Formatting and terminal all-target warnings-denied Clippy pass. The complete
-  suite has not yet been rerun on this working change; human acceptance remains
-  open.
-- Next: run the focused production pane workflow after these changes, commit
-  and push this checkpoint, then continue removing runtime `layout_id`
+- The exact `ca09a32` terminal unit suite passed: 664 passed, 0 failed, 4
+  ignored. This follows a prior run that exposed stale geometry-ID assertions;
+  the regressions now assert stable registered pane identities. The former
+  Scenes/Outline production PTY also passes. Terminal all-target
+  warnings-denied Clippy, formatting and diff checks pass. Full workspace/PTy
+  verification and human acceptance remain open.
+- Next: remove runtime `layout_id`
   storage while retaining one-way deserialization/session migration. Do not
   claim #79 completion or build UAT from this partial checkpoint.
 
