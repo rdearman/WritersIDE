@@ -1,5 +1,25 @@
 # Development handover
 
+## 5 December 2026 — focused external-file reuse regression
+
+- The latest terminal unit run on the current working tree passed: 658 passed,
+  4 ignored. This includes the corrected focused-pane external-file tests.
+  The tests now explicitly split before opening a reference into Pane 2, and
+  assert that opening a file already displayed by a peer reuses the focused
+  pane, shares the same read-only buffer, and preserves the replaced dirty
+  scratch buffer for session recovery.
+- Production PTY `production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+  passed (1/1, 85.24s). Terminal formatting and all-target Clippy with warnings
+  denied passed. These checks do not establish full workspace verification or
+  human acceptance. No UAT package was built.
+- Only GitHub issue access is currently unavailable: `gh issue view 79` failed
+  to connect to `api.github.com`. The previously reviewed #79/#33 requirements
+  remain recorded below. Retry issue updates when connectivity returns.
+- Next #79 work: continue removing the implicit `AppState` focused-pane
+  `Deref` facade and redundant workspace/document identity, incrementally, with
+  production workflow coverage. Preserve all passed independent-pane and
+  external-reference behavior. Human UAT remains open.
+
 ## 5 December 2026 — external-file pane switching
 
 - A second focused #79 correction makes Open Text File switch the currently

@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — focused external-file reuse regression
+
+The terminal unit suite passed with **658 passed, 4 ignored**. The external
+file unit workflows now reflect the approved behavior: opening a source in the
+focused pane reuses that pane even when a peer already displays the same
+buffer, while a replaced dirty scratch document remains available for session
+recovery. The production independent-pane/external-reference/focus PTY passed
+(1/1, 85.24s). Formatting and terminal all-target Clippy with warnings denied
+passed. The changes to the test expectations and coverage are not yet committed
+at this entry; full workspace verification and human acceptance remain open.
+GitHub issue access failed because the environment could not connect to
+`api.github.com`; retry #79/#33 updates after connectivity returns. No UAT
+candidate was created.
+
 ## 5 December 2026 — external-file pane switching
 
 Open Text File now replaces the focused pane's view, including when the same

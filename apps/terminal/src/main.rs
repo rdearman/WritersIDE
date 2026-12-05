@@ -85024,6 +85024,24 @@ mod tests {
         let original = fs::read(&external).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 48,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let external_pane_id = *state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .panes()
+            .iter()
+            .find(|id| **id != 1)
+            .unwrap();
+        assert!(state.focus_manual_pane(external_pane_id));
         state
             .start_file_browser(FileBrowserPurpose::OpenTextFile)
             .unwrap();
@@ -85042,7 +85060,8 @@ mod tests {
 
         assert!(state.file_browser.is_none());
         assert_eq!(state.workspace, Workspace::Editor);
-        assert!(state.pane_states.focused_id != 1);
+        assert_eq!(state.pane_states.focused_id, external_pane_id);
+        assert_eq!(state.pane_states.panes.len(), 2);
         let external_pane = state.focused_registered_pane().unwrap();
         assert!(external_pane.content.is_empty());
         assert_eq!(
@@ -85082,9 +85101,11 @@ mod tests {
         );
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Tab, KeyModifiers::CONTROL),
+            KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::CONTROL),
         )
         .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.pane_states.focused_id, 1);
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
@@ -85217,22 +85238,30 @@ mod tests {
         );
 
         let (mut populated_state, scratch_id) = make_state("PopulatedScratch");
+        let scratch_key = populated_state
+            .pane_states
+            .get(scratch_id)
+            .unwrap()
+            .source_key
+            .clone();
         populated_state
             .editor
             .replace_active(vec!["Keep this scratch text".into()]);
         populated_state.editor.dirty = true;
         populated_state.open_external_text_file(&source).unwrap();
-        assert_eq!(populated_state.pane_states.additional().len(), 2);
+        assert_eq!(populated_state.pane_states.additional().len(), 1);
+        assert_eq!(
+            populated_state
+                .pane_states
+                .get(scratch_id)
+                .unwrap()
+                .source_key,
+            format!("external-text:{}", source.display())
+        );
         assert_eq!(
             populated_state
                 .editor
-                .get_buffer(
-                    &populated_state
-                        .pane_states
-                        .get(scratch_id)
-                        .unwrap()
-                        .source_key
-                )
+                .get_buffer(&scratch_key)
                 .unwrap()
                 .join("\n"),
             "Keep this scratch text",
@@ -85252,6 +85281,20 @@ mod tests {
                 .additional()
                 .iter()
                 .any(|pane| pane.source_key == format!("external-text:{}", source.display()))
+        );
+        populated_state.save_session().unwrap();
+        let mut reopened = AppState::new(
+            WriterApp::open_project(directory.path().join("PopulatedScratch")).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert!(
+            reopened
+                .editor
+                .get_buffer(&scratch_key)
+                .is_some_and(|buffer| {
+                    buffer.dirty && buffer.join("\n") == "Keep this scratch text"
+                })
         );
 
         let (mut empty_dirty_state, scratch_id) = make_state("DirtyEmptyScratch");
@@ -85283,7 +85326,7 @@ mod tests {
                 .get(scratch_id)
                 .unwrap()
                 .source_key,
-            scratch_key
+            format!("external-text:{}", source.display())
         );
         assert!(
             empty_dirty_state
@@ -85292,7 +85335,7 @@ mod tests {
                 .unwrap()
                 .dirty
         );
-        assert_eq!(empty_dirty_state.pane_states.additional().len(), 2);
+        assert_eq!(empty_dirty_state.pane_states.additional().len(), 1);
 
         let (mut dirty_scene_state, _) = make_state("DirtyScene");
         let scene = dirty_scene_state
