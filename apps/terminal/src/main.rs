@@ -735,7 +735,7 @@ struct RenderContextKey {
 
 fn render_context_key(state: &AppState) -> RenderContextKey {
     RenderContextKey {
-        workspace: state.focused_pane_workspace(),
+        workspace: state.workspace,
         menu: state.menu.map(|menu| menu.top),
         help_title: state.help_panel.as_ref().map(|panel| panel.title.clone()),
         command_palette: state.command_palette.is_some(),
@@ -71490,11 +71490,6 @@ mod tests {
         assert_eq!(second_context.focused_pane_id, second_pane);
         assert_eq!(second_context.pane_count, 2);
         assert_ne!(first_context, second_context);
-
-        state.pane_states.get_mut(second_pane).unwrap().workspace = Workspace::Research;
-        let pane_context = render_context_key(&state);
-        assert_eq!(pane_context.workspace, Workspace::Research);
-        assert_ne!(pane_context, second_context);
     }
 
     #[test]

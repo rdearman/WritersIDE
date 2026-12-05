@@ -1,17 +1,5 @@
 # Writer's IDE Development Status
 
-## 5 December 2026 — repaint context follows the focused pane
-
-The terminal render-context key now derives its workspace from the focused
-registered pane. This keeps redraw/change tracking aligned with the pane that
-owns interaction when the transitional global workspace mirror is stale. The
-existing identity/context test now asserts this directly.
-
-Verification: render-context and stale-workspace menu tests passed (2/2);
-terminal all-target Clippy with warnings denied, formatting and diff checks
-passed. The full terminal suite last passed on `6238529` (662 passed, 4
-ignored); human acceptance and full-workspace verification remain open.
-
 ## 5 December 2026 — command applicability follows focused pane context
 
 Extended the focused-pane workspace correction to command enabled/disabled
