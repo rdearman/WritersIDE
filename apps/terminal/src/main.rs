@@ -82,6 +82,21 @@ fn autosave_failure_message(error: &dyn std::error::Error) -> String {
     )
 }
 
+const RECOVERED_MANUSCRIPT_NOTICE: &str =
+    "Recovered copies: Buffer > Switch Buffer. Compare with current documents.";
+
+fn show_recovered_manuscript_notice(state: &mut AppState) {
+    if state
+        .editor
+        .loaded_buffer_ids()
+        .iter()
+        .any(|id| id.starts_with("scratch-buffer:recovered-manuscript:"))
+        && !state.message.contains(RECOVERED_MANUSCRIPT_NOTICE)
+    {
+        state.message = format!("{RECOVERED_MANUSCRIPT_NOTICE} {}", state.message);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Workspace {
@@ -10799,11 +10814,6 @@ impl AppState {
         };
         self.session_revision = Some(Some(revision));
         self.refresh()?;
-        let recovered_manuscript = snapshot.buffer_recovery.iter().any(|buffer| {
-            buffer
-                .id()
-                .starts_with("scratch-buffer:recovered-manuscript:")
-        });
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
         let repaired_pane_ids = match snapshot.repair_duplicate_pane_ids() {
@@ -10812,6 +10822,7 @@ impl AppState {
                 self.message = format!(
                     "Previous pane arrangement could not be restored: {error}. Recovered buffers remain available through Buffer."
                 );
+                show_recovered_manuscript_notice(self);
                 return Ok(());
             }
         };
@@ -12033,11 +12044,7 @@ impl AppState {
             self.message
                 .push_str("; invalid previous window layout was not restored");
         }
-        if recovered_manuscript {
-            self.message.push_str(
-                "; recovered manuscript copies are available in Buffer > Switch Buffer; compare them with the current documents before using them",
-            );
-        }
+        show_recovered_manuscript_notice(self);
         Ok(())
     }
     fn refresh(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -36961,6 +36968,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
                 .to_owned();
         }
     }
+    show_recovered_manuscript_notice(&mut state);
     state.scratch_guard = startup_scratch;
     diagnostics::refresh(&state);
     let mut terminal = setup()?;

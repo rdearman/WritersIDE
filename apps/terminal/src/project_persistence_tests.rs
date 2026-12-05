@@ -99,7 +99,14 @@ fn session_recovers_dirty_manuscripts_as_independent_copies_after_conflict() {
 
     let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
     reopened.restore_session().unwrap();
-    assert!(reopened.message.contains("recovered manuscript copies"));
+    assert!(reopened.message.starts_with(RECOVERED_MANUSCRIPT_NOTICE));
+    reopened.message = "Start screen".into();
+    show_recovered_manuscript_notice(&mut reopened);
+    show_recovered_manuscript_notice(&mut reopened);
+    assert_eq!(
+        reopened.message,
+        format!("{RECOVERED_MANUSCRIPT_NOTICE} Start screen")
+    );
     let choices = reopened.loaded_buffer_choices();
     for (title, text) in [
         ("Recovered manuscript: Scene", "Unsaved scene"),

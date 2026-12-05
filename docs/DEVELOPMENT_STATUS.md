@@ -9,6 +9,8 @@ last successful checkpoint, or edits that could not be checkpointed, can still
 be lost on crash. Autosave failure feedback warns of that risk (#70/#79).
 A focused regression also preserves an unsaved copy when its scene is moved
 to Removed Scenes; actual crash and missing-file recovery remain unverified.
+Recovery guidance is placed at the start of the status message and retained
+when the startup chooser replaces the earlier session message (#70).
 
 Project Save now checks every file and the database in the previous explicit
 generation before flushing dirty buffers or advancing the baseline. A missing
