@@ -1,5 +1,18 @@
 # Development handover
 
+## 5 December 2026 — remove privileged pane constructor terminology
+
+- `PaneState::primary()` is now `PaneState::new(pane_id)`. Identity is
+  explicit at construction; the homogeneous registry's initial pane still
+  receives the first stable identity, 1. Runtime behaviour is unchanged.
+- Verification: 116 pane-filtered tests and the registered-startup-pane test
+  passed; terminal all-target strict Clippy, formatting and diff checks pass.
+  No PTY rerun was needed for this constructor-only refactor.
+- Current source commit before this slice: `31ce54b`; this change is pending a
+  commit. Next #79 task remains removal of residual state-identity ambiguity
+  and completion of integrated author workflows. Do not remove historical
+  session fields needed for one-way compatibility without migration evidence.
+
 ## 5 December 2026 — construct layouts from registered pane identities
 
 - Follow-up #79 slice removes two remaining runtime assumptions that a layout

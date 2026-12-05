@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane construction uses neutral identity-based API
+
+Renamed the uniform `PaneState::primary()` constructor to `PaneState::new(id)`
+and made its stable identity explicit. The initial project pane continues to
+use ID 1 as its display number; later panes have equal lifecycle and no
+primary-constructor path. Pane-filtered tests pass (116/116), project startup
+identity passes, and strict terminal Clippy, formatting and diff checks pass.
+Human acceptance remains open.
+
 ## 5 December 2026 — layout creation no longer assumes pane ID 1
 
 Fallback retained-pane layouts and Outline bootstrap now start from the

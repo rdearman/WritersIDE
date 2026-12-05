@@ -63743,8 +63743,7 @@ mod tests {
         let author_id = layout
             .split(pane_layout::Orientation::Vertical, 5_000, bounds, 18, 6)
             .unwrap();
-        let mut author = PaneState::primary();
-        author.pane_id = author_id;
+        let mut author = PaneState::new(author_id);
         author.source_key = "external-text:notes.txt".into();
         author.title = "Author reference".into();
         author.content = "Retain this buffer".into();
@@ -63911,14 +63910,12 @@ mod tests {
                 6,
             )
             .unwrap();
-        let mut other_author = PaneState::primary();
-        other_author.pane_id = second;
+        let mut other_author = PaneState::new(second);
         other_author.title = "Other manuscript pane".into();
         other_author.source_key = "author-outline:other".into();
         state.pane_states.push(other_author);
 
-        let mut temporary = PaneState::primary();
-        temporary.pane_id = third;
+        let mut temporary = PaneState::new(third);
         temporary.title = "Spell Check".into();
         temporary.source_key = "spellcheck:current".into();
         temporary.ownership = PaneOwnership::ApplicationTemporary {
@@ -63980,8 +63977,7 @@ mod tests {
                 6,
             )
             .unwrap();
-        let mut author = PaneState::primary();
-        author.pane_id = pane_id;
+        let mut author = PaneState::new(pane_id);
         author.workspace = Workspace::Outline;
         author.source_key = "author-outline:project".into();
         author.title = "Author Outline".into();
@@ -64010,13 +64006,11 @@ mod tests {
             origin_pane_id: None,
         };
 
-        let mut preferred = PaneState::primary();
-        preferred.pane_id = 2;
+        let mut preferred = PaneState::new(2);
         preferred.title = "Preferred author pane".into();
         state.pane_states.push(preferred);
 
-        let mut retained = PaneState::primary();
-        retained.pane_id = 3;
+        let mut retained = PaneState::new(3);
         retained.ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "retained".into(),
             origin_pane_id: None,
@@ -68640,11 +68634,9 @@ mod tests {
     #[test]
     fn selected_additional_pane_tracks_stable_identity_across_reorder_and_close() {
         let mut panes = PaneStates::default();
-        let mut first = PaneState::primary();
-        first.pane_id = 2;
+        let mut first = PaneState::new(2);
         first.source_key = "scratch-buffer:2".into();
-        let mut second = PaneState::primary();
-        second.pane_id = 3;
+        let mut second = PaneState::new(3);
         second.source_key = "scratch-buffer:3".into();
         panes.push(first);
         panes.push(second);
@@ -68671,8 +68663,7 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.pane_states.remove_id(1).unwrap();
         for id in [2, 3] {
-            let mut pane = PaneState::primary();
-            pane.pane_id = id;
+            let mut pane = PaneState::new(id);
             pane.workspace = Workspace::Outline;
             pane.title = format!("Outline {id}");
             pane.source_key = format!("outline:{id}");
@@ -70274,8 +70265,7 @@ mod tests {
         layout
             .remap_panes(&[(1, 17), (outline_layout_id, 23)])
             .unwrap();
-        let mut outline = PaneState::primary();
-        outline.pane_id = 23;
+        let mut outline = PaneState::new(23);
         outline.workspace = Workspace::Outline;
         outline.source_key = "outline:project".into();
         outline.title = "Outline".into();
@@ -70779,8 +70769,7 @@ mod tests {
         let root = state.pane_states.get_mut(1).unwrap();
         root.pane_id = 17;
 
-        let mut outline = PaneState::primary();
-        outline.pane_id = 23;
+        let mut outline = PaneState::new(23);
         outline.workspace = Workspace::Outline;
         outline.source_key = "outline:project".into();
         outline.title = "Outline".into();

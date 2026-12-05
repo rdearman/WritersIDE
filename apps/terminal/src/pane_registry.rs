@@ -729,9 +729,9 @@ pub(super) enum PaneOwnership {
 }
 
 impl PaneState {
-    pub(super) fn primary() -> Self {
+    pub(super) fn new(pane_id: u64) -> Self {
         Self {
-            pane_id: 1,
+            pane_id,
             workspace: Workspace::Editor,
             display: EditorDisplay::default(),
             collapsed_outline_nodes: BTreeSet::new(),
@@ -788,7 +788,7 @@ pub(super) struct PaneStates {
 impl Default for PaneStates {
     fn default() -> Self {
         Self {
-            panes: vec![PaneState::primary()],
+            panes: vec![PaneState::new(1)],
             focused_id: 1,
             next_id: 2,
             preferred_other_pane_id: None,
@@ -915,6 +915,14 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn pane_constructor_uses_the_registered_identity_without_a_primary_alias() {
+        let pane = PaneState::new(19);
+        assert_eq!(pane.pane_id, 19);
+        assert_eq!(pane.source_key, "manuscript-editor");
+        assert_eq!(pane.ownership, super::PaneOwnership::Author);
+    }
+
+    #[test]
     fn document_contents_and_history_stay_with_stable_buffer_identity() {
         let mut buffers = DocumentBuffers::default();
         buffers.activate("scene:first");
@@ -1030,10 +1038,8 @@ mod tests {
         let mut panes = PaneStates::default();
         panes.panes[0].pane_id = 17;
         panes.focused_id = 17;
-        let mut first_peer = PaneState::primary();
-        first_peer.pane_id = 23;
-        let mut selected_peer = PaneState::primary();
-        selected_peer.pane_id = 31;
+        let first_peer = PaneState::new(23);
+        let selected_peer = PaneState::new(31);
         panes.push(first_peer);
         panes.push(selected_peer);
         panes.preferred_other_pane_id = Some(31);
@@ -1070,8 +1076,7 @@ mod tests {
         panes.restore_allocation_state(Some(4));
         assert_eq!(panes.allocate_id().unwrap(), 19);
 
-        let mut restored = PaneState::primary();
-        restored.pane_id = 34;
+        let restored = PaneState::new(34);
         panes.push(restored);
         assert_eq!(panes.allocate_id().unwrap(), 35);
     }
@@ -1091,8 +1096,7 @@ mod tests {
     #[test]
     fn removing_first_registered_pane_uses_same_lifecycle_as_every_other_pane() {
         let mut panes = PaneStates::default();
-        let mut second = PaneState::primary();
-        second.pane_id = 2;
+        let mut second = PaneState::new(2);
         second.title = "Outline".into();
         panes.push(second);
 
