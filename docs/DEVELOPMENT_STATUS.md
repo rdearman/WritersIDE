@@ -3,7 +3,7 @@
 ## 5 December 2026 — continuous editing foundation (not yet integrated)
 
 Added a renderer-neutral document projection and edit-range mapper for #88.
-It borrows ordered source document text, represents boundaries as non-editable
+It borrows ordered source descriptors and text allocations, represents boundaries as non-editable
 rows, and maps cross-document selections back to stable per-document ranges.
 The terminal still uses its separate assembly-draft editor; the continuous
 editing author workflow is **not implemented or accepted**. The full

@@ -18,6 +18,25 @@ pub struct EditableDocument {
     pub text: String,
 }
 
+/// Borrowed input for building a display projection directly over live
+/// document buffers without cloning or concatenating their contents.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DocumentSource<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub text: &'a str,
+}
+
+impl<'a> From<&'a EditableDocument> for DocumentSource<'a> {
+    fn from(document: &'a EditableDocument) -> Self {
+        Self {
+            id: &document.id,
+            title: &document.title,
+            text: &document.text,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProjectionRow<'a> {
     Text {
@@ -58,19 +77,19 @@ pub struct DocumentEditRange<'a> {
 /// callers persist the changed documents through their normal buffer service.
 #[derive(Clone, Debug)]
 pub struct ContinuousProjection<'a> {
-    documents: &'a [EditableDocument],
+    documents: &'a [DocumentSource<'a>],
     rows: Vec<ProjectionRow<'a>>,
 }
 
 impl<'a> ContinuousProjection<'a> {
-    pub fn new(documents: &'a [EditableDocument]) -> Result<Self, ContinuousEditError> {
+    pub fn new(documents: &'a [DocumentSource<'a>]) -> Result<Self, ContinuousEditError> {
         let mut seen = std::collections::BTreeSet::new();
         let mut rows = Vec::new();
 
         for (document_index, document) in documents.iter().enumerate() {
-            if !seen.insert(document.id.as_str()) {
+            if !seen.insert(document.id) {
                 return Err(ContinuousEditError::DuplicateDocumentId(
-                    document.id.clone(),
+                    document.id.to_owned(),
                 ));
             }
 
@@ -78,7 +97,7 @@ impl<'a> ContinuousProjection<'a> {
             for (line_index, line) in document.text.split('\n').enumerate() {
                 let end = offset + line.len();
                 rows.push(ProjectionRow::Text {
-                    document_id: &document.id,
+                    document_id: document.id,
                     line_index,
                     source_range: offset..end,
                     text: line,
@@ -88,8 +107,8 @@ impl<'a> ContinuousProjection<'a> {
 
             if let Some(next) = documents.get(document_index + 1) {
                 rows.push(ProjectionRow::Boundary {
-                    before_document_id: &document.id,
-                    after_document_id: &next.id,
+                    before_document_id: document.id,
+                    after_document_id: next.id,
                     label: format!("── {} · {} ──", document.title, next.title),
                 });
             }
@@ -102,7 +121,7 @@ impl<'a> ContinuousProjection<'a> {
         &self.rows
     }
 
-    pub fn documents(&self) -> &'a [EditableDocument] {
+    pub fn documents(&self) -> &'a [DocumentSource<'a>] {
         self.documents
     }
 
@@ -136,8 +155,8 @@ impl<'a> ContinuousProjection<'a> {
     ) -> Result<Vec<DocumentEditRange<'a>>, ContinuousEditError> {
         let start_index = self.document_index(start.document_id)?;
         let end_index = self.document_index(end.document_id)?;
-        validate_position(&self.documents[start_index], start.byte_offset)?;
-        validate_position(&self.documents[end_index], end.byte_offset)?;
+        validate_position(self.documents[start_index], start.byte_offset)?;
+        validate_position(self.documents[end_index], end.byte_offset)?;
         if start_index > end_index
             || (start_index == end_index && start.byte_offset > end.byte_offset)
         {
@@ -146,7 +165,7 @@ impl<'a> ContinuousProjection<'a> {
 
         if start_index == end_index {
             return Ok(vec![DocumentEditRange {
-                document_id: &self.documents[start_index].id,
+                document_id: self.documents[start_index].id,
                 bytes: start.byte_offset..end.byte_offset,
             }]);
         }
@@ -162,7 +181,7 @@ impl<'a> ContinuousProjection<'a> {
                     0..document.text.len()
                 };
                 DocumentEditRange {
-                    document_id: &document.id,
+                    document_id: document.id,
                     bytes: range,
                 }
             })
@@ -206,10 +225,20 @@ pub fn replace_selection(
     end: DocumentPosition<'_>,
     replacement: &str,
 ) -> Result<Vec<String>, ContinuousEditError> {
-    let projection = ContinuousProjection::new(documents)?;
-    let ranges = projection.selection_ranges(start, end)?;
+    let sources = documents
+        .iter()
+        .map(DocumentSource::from)
+        .collect::<Vec<_>>();
+    let projection = ContinuousProjection::new(&sources)?;
+    let ranges = projection
+        .selection_ranges(start, end)?
+        .into_iter()
+        .map(|range| Ok((projection.document_index(range.document_id)?, range.bytes)))
+        .collect::<Result<Vec<_>, ContinuousEditError>>()?;
     let start_index = projection.document_index(start.document_id)?;
     let end_index = projection.document_index(end.document_id)?;
+    drop(projection);
+    drop(sources);
 
     if start_index == end_index {
         let document = &mut documents[start_index];
@@ -222,13 +251,12 @@ pub fn replace_selection(
     // Build all replacement values before mutating any document so invalid
     // ranges and allocation failures cannot leave a partially edited set.
     let mut updated = Vec::with_capacity(ranges.len());
-    for (relative_index, range) in ranges.iter().enumerate() {
-        let document_index = start_index + relative_index;
+    for (document_index, range) in ranges {
         let source = &documents[document_index].text;
         let text = if document_index == start_index {
-            format!("{}{}", &source[..range.bytes.start], replacement)
+            format!("{}{}", &source[..range.start], replacement)
         } else if document_index == end_index {
-            source[range.bytes.end..].to_owned()
+            source[range.end..].to_owned()
         } else {
             String::new()
         };
@@ -246,12 +274,12 @@ pub fn replace_selection(
 }
 
 fn validate_position(
-    document: &EditableDocument,
+    document: DocumentSource<'_>,
     byte_offset: usize,
 ) -> Result<(), ContinuousEditError> {
     if byte_offset > document.text.len() || !document.text.is_char_boundary(byte_offset) {
         return Err(ContinuousEditError::InvalidUtf8Boundary {
-            document_id: document.id.clone(),
+            document_id: document.id.to_owned(),
             byte_offset,
         });
     }
@@ -270,14 +298,23 @@ mod tests {
         }
     }
 
+    fn sources(documents: &[EditableDocument]) -> Vec<DocumentSource<'_>> {
+        documents.iter().map(DocumentSource::from).collect()
+    }
+
     #[test]
     fn projection_borrows_text_and_boundaries_are_not_editable() {
         let documents = vec![
             document("a", "Chapter One", "First\nSecond"),
             document("b", "Chapter Two", "Third"),
         ];
-        let projection = ContinuousProjection::new(&documents).unwrap();
+        let source_documents = sources(&documents);
+        let projection = ContinuousProjection::new(&source_documents).unwrap();
         assert_eq!(projection.rows().len(), 4);
+        let ProjectionRow::Text { text, .. } = projection.rows()[0] else {
+            panic!("the first projection row should contain source text");
+        };
+        assert_eq!(text.as_ptr(), documents[0].text.as_ptr());
         assert_eq!(projection.position_at(0, 3).unwrap().document_id, "a");
         assert_eq!(projection.position_at(1, 2).unwrap().byte_offset, 8);
         assert!(matches!(
@@ -295,7 +332,8 @@ mod tests {
             document("b", "Two", "middle"),
             document("c", "Three", "omega"),
         ];
-        let projection = ContinuousProjection::new(&documents).unwrap();
+        let source_documents = sources(&documents);
+        let projection = ContinuousProjection::new(&source_documents).unwrap();
         let ranges = projection
             .selection_ranges(
                 DocumentPosition {
@@ -419,8 +457,9 @@ mod tests {
             document("same", "One", "one"),
             document("same", "Two", "two"),
         ];
+        let source_documents = sources(&documents);
         assert_eq!(
-            ContinuousProjection::new(&documents).unwrap_err(),
+            ContinuousProjection::new(&source_documents).unwrap_err(),
             ContinuousEditError::DuplicateDocumentId("same".into())
         );
     }

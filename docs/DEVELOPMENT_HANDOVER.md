@@ -3,7 +3,8 @@
 ## 5 December 2026 — continuous editing projection foundation
 
 - Added `story_document::continuous_edit` as a renderer-neutral, transient
-  projection over ordered stable document IDs. Text rows borrow source text;
+  projection over borrowed source descriptors and ordered stable document IDs.
+  Text rows reference the original source allocations;
   boundaries are explicit non-editable rows. Position mapping and
   cross-document selection resolve to document-local UTF-8 ranges. A
   cross-document replacement updates the selected source documents while
