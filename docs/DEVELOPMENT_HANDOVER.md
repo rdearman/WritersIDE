@@ -1,5 +1,13 @@
 # Development handover
 
+## 5 December 2026 — outdated pane status hint corrected
+
+The generic non-editor workspace footer no longer advertises Tab/Shift+Tab as
+pane/view navigation. It now displays the approved Ctrl+Backslash followed by
+Tab/pane number, and mouse focus. Evidence: focused terminal unit test 1/1,
+format check and `git diff --check`. This only repairs the hint; #79 remains
+open for the broader architecture and human acceptance.
+
 ## 5 December 2026 — tiered verification and bounded PTY benchmark
 
 - Adopted the T0–T5 policy in root `AGENTS.md`, `docs/DEVELOPMENT.md` and the

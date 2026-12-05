@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane navigation hint consistency
+
+Replaced the non-editor status hint that incorrectly advertised Tab/Shift+Tab
+as primary-view navigation. It now displays the approved Ctrl+Backslash prefix
+followed by Tab or pane number, plus mouse focus. Added a regression for the
+rendered hint's source helper. Targeted terminal test 1/1, formatting and diff
+checks pass. This is not a claim that all pane workflows or #79 are complete;
+human acceptance remains open.
+
 ## 5 December 2026 — tiered testing policy and PTY cost investigation
 
 Established repository-persistent T0–T5 regression tiers. Routine bounded edits

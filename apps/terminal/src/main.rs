@@ -38119,7 +38119,7 @@ fn workspace_action_hint(state: &AppState) -> String {
             format!("↑↓ select · Enter open · Ins scene · ⇧Ins chapter · Ctrl⇧Ins section · ⇧↑↓ move · ⇧←→ nest · Ctrl+R rename · {} include · Del remove", effective_shortcut_label(state, "scene.toggle-inclusion", "Space"))
         }
         Workspace::Editor => "Esc cancels pending action · idle Esc keeps this view".into(),
-        _ => "Tab: next primary view · Shift+Tab: previous".into(),
+        _ => r"Ctrl+\ then Tab: next pane · Ctrl+\ then 1–4: focus pane · click pane to focus".into(),
     }
 }
 
@@ -63744,6 +63744,21 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("Ctrl+G switches"))
         );
+    }
+
+    #[test]
+    fn non_editor_status_hint_uses_the_approved_pane_navigation_scheme() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Research;
+
+        let hint = workspace_action_hint(&state);
+        assert!(hint.contains(r"Ctrl+\ then Tab: next pane"));
+        assert!(hint.contains(r"Ctrl+\ then 1–4: focus pane"));
+        assert!(hint.contains("click pane to focus"));
+        assert!(!hint.contains("Tab: next primary view"));
+        assert!(!hint.contains("Shift+Tab: previous"));
     }
 
     #[test]
