@@ -2,15 +2,16 @@
 
 ## 5 December 2026 — resumed checkpoint
 
-- Repository branch is `master`; current committed `HEAD` is `dff558a`
+- Repository branch is `master`; current committed `HEAD` is `a1e82e0`
   (`origin/master` updated). Since `f753c0d`, `ab22b9e` removed cursor and
-  selection checkpoints from document-owned undo/redo history, and `dff558a`
-  aligns the focused workspace dispatch state with the focused pane's view.
-  The new Outline focus/render regression, both shared-document undo/redo tests,
-  stable buffer identity test, existing production PTYs for independent
-  pane/editor/reference use and numbered Outline, formatting, terminal strict
-  all-target Clippy, and `git diff --check` pass. Four author-workflow tests
-  passed on `ab22b9e`. No full workspace rerun has been done on `dff558a`.
+  selection checkpoints from document-owned undo/redo history; `dff558a`
+  aligns focused workspace dispatch with the registered pane; `a1e82e0` adds
+  rendered Outline and Down-key dispatch coverage. Shared-buffer undo/redo,
+  stable buffer identity, Outline focus/render/navigation, production PTYs for
+  independent pane/editor/reference use, three-pane Outline/editor/clipboard,
+  split editors, and numbered Outline pass. Formatting, terminal strict
+  all-target Clippy and `git diff --check` pass. Four author-workflow tests
+  passed on `ab22b9e`; no full workspace rerun has been done on `a1e82e0`.
 - The preceding full offline locked workspace suite passed on `f753c0d`:
   1,234 passed, 5 ignored; 653 terminal units, 4 author workflows, 1
   diagnostics test and 120 PTYs passed, with other crate and doc tests passing.
@@ -20,7 +21,8 @@
   passed.
 - Alpha UAT 90 remains the latest package at
   `test-builds/alpha-uat-90-59d47b3`; its manifest and SHA-256 list verified,
-  but it predates `f753c0d`, `ab22b9e` and `dff558a`. Alpha 88–90 and untracked UAT data
+  but it predates `f753c0d`, `ab22b9e`, `dff558a` and `a1e82e0`. Alpha 88–90
+  and untracked UAT data
   remain preserved. No new package was built for this focused change.
 - Latest #79 read includes the author's 30 November regression: after closing
   surrounding panes, a surviving spell-check pane can show manuscript content
@@ -39,7 +41,7 @@
 - Alpha UAT 90 completed successfully at
   `test-builds/alpha-uat-90-59d47b3`, frozen from `59d47b3`. Its manifest,
   launcher and all immutable-file checksums verified. Alpha 88–90
-  are retained and were not modified. The newer recovery commit is not in
+  are retained and were not modified. These later implementation commits are not in
   Alpha 90; no newer UAT was built at this checkpoint. `UAT/` and the Python
   `__pycache__` remain untracked and were excluded from commits.
 - GitHub issue REST review succeeded through the Git credential helper even
