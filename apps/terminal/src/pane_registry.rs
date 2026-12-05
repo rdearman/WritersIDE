@@ -849,24 +849,38 @@ impl PaneStates {
             .is_some_and(|pane| pane.pane_id == self.focused_id)
     }
 
-    /// Validate runtime layouts, whose leaves are always stable registered
-    /// pane identities. Legacy ID translation belongs only at session restore.
+    /// Validate runtime layouts, whose leaves are stable registered pane
+    /// identities. A saved workspace may leave registered author panes dormant
+    /// until another layout is selected; maximised restore trees must contain
+    /// every pane in their active tree. Legacy ID translation belongs only at
+    /// session restore.
     pub(super) fn layouts_reference_registered_panes(
         &self,
-        active: &mut Option<pane_layout::PaneLayout>,
-        restore: &mut Option<pane_layout::PaneLayout>,
+        active: &Option<pane_layout::PaneLayout>,
+        restore: &Option<pane_layout::PaneLayout>,
     ) -> bool {
         let available = self
             .panes
             .iter()
             .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
-        active
-            .as_ref()
-            .is_none_or(|layout| layout.is_valid_subset_of_panes(&available))
-            && restore
-                .as_ref()
-                .is_none_or(|layout| layout.is_valid_subset_of_panes(&available))
+        let available_ids = available.iter().copied().collect::<BTreeSet<_>>();
+        let valid_layout =
+            |layout: &pane_layout::PaneLayout| layout.is_valid_subset_of_panes(&available);
+        let Some(active) = active.as_ref() else {
+            return available_ids.is_empty() && restore.is_none();
+        };
+        if !valid_layout(active) {
+            return false;
+        }
+        let active_ids = active.panes().into_iter().collect::<BTreeSet<_>>();
+        match restore.as_ref() {
+            Some(restore) => {
+                valid_layout(restore)
+                    && active_ids.is_subset(&restore.panes().into_iter().collect())
+            }
+            None => true,
+        }
     }
 
     #[cfg(test)]
@@ -1061,9 +1075,52 @@ mod tests {
         );
         let mut layout = Some(pane_layout::PaneLayout::default());
         layout.as_mut().unwrap().remap_panes(&[(1, 17)]).unwrap();
-        let mut restore = None;
-        assert!(panes.layouts_reference_registered_panes(&mut layout, &mut restore));
+        let restore = None;
+        assert!(panes.layouts_reference_registered_panes(&layout, &restore));
         assert_eq!(layout.unwrap().panes(), vec![17]);
+    }
+
+    #[test]
+    fn runtime_layouts_reference_registered_panes_and_restore_the_active_tree() {
+        let mut panes = PaneStates::default();
+        panes.push(PaneState::new(2));
+        let active_saved_layout = Some(pane_layout::PaneLayout::default());
+        assert!(panes.layouts_reference_registered_panes(&active_saved_layout, &None));
+
+        let mut full = pane_layout::PaneLayout::default();
+        full.split(
+            pane_layout::Orientation::Vertical,
+            5_000,
+            pane_layout::PaneRect {
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 30,
+            },
+            0,
+            0,
+        )
+        .unwrap();
+        assert!(panes.layouts_reference_registered_panes(&Some(full.clone()), &None));
+
+        let mut maximized = full.clone();
+        maximized.only_focused();
+        assert!(
+            panes.layouts_reference_registered_panes(&Some(maximized.clone()), &Some(full.clone()))
+        );
+
+        let invalid_restore = pane_layout::PaneLayout::single(99).unwrap();
+        assert!(
+            !panes.layouts_reference_registered_panes(
+                &Some(maximized.clone()),
+                &Some(invalid_restore)
+            )
+        );
+        assert!(!panes.layouts_reference_registered_panes(
+            &Some(pane_layout::PaneLayout::single(1).unwrap()),
+            &Some(pane_layout::PaneLayout::single(2).unwrap())
+        ));
+        assert!(!panes.layouts_reference_registered_panes(&None, &Some(maximized)));
     }
 
     #[test]
@@ -1087,9 +1144,9 @@ mod tests {
         let mut layout = Some(pane_layout::PaneLayout::default());
         layout.as_mut().unwrap().remap_panes(&[(1, 99)]).unwrap();
         let before = layout.clone();
-        let mut restore = None;
+        let restore = None;
 
-        assert!(!panes.layouts_reference_registered_panes(&mut layout, &mut restore));
+        assert!(!panes.layouts_reference_registered_panes(&layout, &restore));
         assert_eq!(layout, before);
     }
 

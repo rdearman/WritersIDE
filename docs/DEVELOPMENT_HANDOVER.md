@@ -1,5 +1,32 @@
 # Development handover
 
+## 5 December 2026 — saved layouts retain registered panes
+
+- The full terminal suite exposed a valid saved-layout case that the previous
+  registry invariant rejected: loading a one-pane saved layout while a second
+  author pane is open must not delete that pane or its view state. Runtime
+  validation now requires all active and maximised-restore layout leaves to
+  reference registered pane IDs, while allowing other registered panes to be
+  dormant under the selected named layout. Loading the saved two-pane layout
+  restores the retained panes.
+- Verification: terminal binary suite **667 passed, 0 failed, 4 ignored**;
+  production three-pane Outline/editor/clipboard PTY passed (1/1); terminal
+  all-target Clippy with warnings denied, formatting and diff checks pass.
+  Full-workspace regression and human acceptance remain open. The original
+  full-suite run caught this invariant mismatch; the focused saved-layout
+  workflow and pane-registry tests pass after correction.
+- This is an incremental #79 correction, not completion: one registry and
+  stable pane identities are preserved; hidden pane cleanup is not inferred
+  from focus or layout selection. Next: continue the approved buffer/view
+  ownership migration and author workflows. Latest verified source checkpoint
+  before this pending change: `3270896`; no new UAT package was produced.
+- #103 remains deferred until post-v1.0. Its future-safe seams are semantic
+  style/theme inputs to reusable render components and capability-gated inline
+  images with text/alt fallbacks. Keep presentation outside pane, buffer and
+  application state; retain Ratatui and avoid a speculative v1.0 theme or
+  capability refactor. The renderer currently has scattered color literals
+  and no centralized terminal-capability model.
+
 ## 5 December 2026 — remove privileged pane constructor terminology
 
 - `PaneState::primary()` is now `PaneState::new(pane_id)`. Identity is

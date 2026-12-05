@@ -1,5 +1,24 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — named layouts preserve registered pane state
+
+Loading a saved one-pane layout while another author pane is open no longer
+fails the pane-registry invariant. The other pane remains registered with its
+buffer and view state, and selecting a saved two-pane layout restores both.
+The invariant now checks that every displayed layout leaf refers to a
+registered pane; a named layout may leave registered panes dormant. The full
+terminal binary suite passes (**667 passed, 0 failed, 4 ignored**), as does the
+production three-pane Outline/editor/clipboard PTY (1/1). Terminal all-target
+Clippy with warnings denied, formatting and diff checks pass. Full-workspace
+verification and human acceptance remain open. Current #79 source changes
+are pending commit; no UAT build was produced.
+
+Issue #103 remains post-v1.0 and is not implemented. Preserve semantic style
+inputs and a future renderer boundary for capability-gated inline images with
+text fallbacks; keep theme/capability work out of current pane migration unless
+a small touched-code change naturally supports it. See the #103 review comment
+and development handover for compatibility considerations.
+
 ## 5 December 2026 — pane construction uses neutral identity-based API
 
 Renamed the uniform `PaneState::primary()` constructor to `PaneState::new(id)`

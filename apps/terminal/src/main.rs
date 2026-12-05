@@ -16539,10 +16539,10 @@ impl AppState {
     }
     fn ensure_manual_pane_layout(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.pane_layout.is_some() {
-            if !self.pane_states.layouts_reference_registered_panes(
-                &mut self.pane_layout,
-                &mut self.restore_pane_layout,
-            ) {
+            if !self
+                .pane_states
+                .layouts_reference_registered_panes(&self.pane_layout, &self.restore_pane_layout)
+            {
                 return Err(
                     "the active pane layout cannot be reconciled to registered panes".into(),
                 );
@@ -18797,10 +18797,10 @@ impl AppState {
         if self.pane_layout.is_none() && self.ensure_manual_pane_layout().is_err() {
             return false;
         }
-        if !self.pane_states.layouts_reference_registered_panes(
-            &mut self.pane_layout,
-            &mut self.restore_pane_layout,
-        ) {
+        if !self
+            .pane_states
+            .layouts_reference_registered_panes(&self.pane_layout, &self.restore_pane_layout)
+        {
             return self.reject_pane_focus(
                 self.pane_states.focused_id,
                 "invalid-pane-layout-identity",
@@ -19112,10 +19112,10 @@ impl AppState {
             self.message = error.to_string();
             return;
         }
-        if !self.pane_states.layouts_reference_registered_panes(
-            &mut self.pane_layout,
-            &mut self.restore_pane_layout,
-        ) {
+        if !self
+            .pane_states
+            .layouts_reference_registered_panes(&self.pane_layout, &self.restore_pane_layout)
+        {
             self.message =
                 "This pane arrangement could not be safely reconciled; restore the workspace"
                     .into();
@@ -65183,6 +65183,7 @@ mod tests {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 2);
+        state.save_named_window_layout("Split").unwrap();
 
         handle(
             &mut state,
@@ -65196,8 +65197,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             state.window_layout_picker.as_ref().unwrap().names,
-            ["Writing"]
+            ["Split", "Writing"]
         );
+        state.window_layout_picker.as_mut().unwrap().selected = 1;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -65206,6 +65208,10 @@ mod tests {
         assert!(state.window_layout_picker.is_none());
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
         assert!(state.message.contains("Loaded workspace layout"));
+        assert_eq!(state.pane_states.panes.len(), 2);
+        state.load_named_window_layout("Split").unwrap();
+        assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 2);
+        assert_eq!(state.pane_states.panes.len(), 2);
     }
 
     #[test]
@@ -69544,10 +69550,11 @@ mod tests {
         let mut layout = state.pane_layout.take().unwrap();
         layout.remap_panes(&[(1, 17), (2, 23)]).unwrap();
         state.pane_layout = Some(layout);
-        assert!(state.pane_states.layouts_reference_registered_panes(
-            &mut state.pane_layout,
-            &mut state.restore_pane_layout,
-        ));
+        assert!(
+            state
+                .pane_states
+                .layouts_reference_registered_panes(&state.pane_layout, &state.restore_pane_layout,)
+        );
 
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
@@ -87842,8 +87849,17 @@ mod tests {
 
         // Runtime pane IDs can change as views are reopened. Restore by source
         // identity while retaining the saved split tree and its focused view.
-        let mut current = pane_layout::PaneLayout::default();
-        current.remap_panes(&[(1, 17)]).unwrap();
+        let mut current = pane_layout::PaneLayout::single(17).unwrap();
+        current
+            .split_with_existing_id(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                state.pane_bounds,
+                18,
+                6,
+                reference_id,
+            )
+            .unwrap();
         current.focus(17).unwrap();
         state.pane_layout = Some(current);
         // The layout already addresses the registered stable pane identity.
