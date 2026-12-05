@@ -5896,6 +5896,17 @@ def main():
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("cross-document paste was not saved")
 
+            # Keep the destination manuscript in Pane 1 and open the external
+            # source in a real independent Pane 2. Opening another buffer in
+            # the only pane does not create a peer to paste into.
+            os.write(master, b"\x1cV")  # Prefix + side-by-side split.
+            if not wait_for_screen_fragments(
+                (b"Pane 1", b"Pane 2", b"Split side-by-side"), timeout=3.0
+            ):
+                raise AssertionError("the clipboard workflow could not create its second pane")
+            os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
+                raise AssertionError("the new external-reference pane did not receive focus")
             menu_start = open_global_menu_category("File")
             select_visible_menu_item("Open Text File…")
             os.write(master, b"\r")
@@ -5912,7 +5923,9 @@ def main():
             os.write(master, b"\r")
             read_for(0.2)  # Enter places the selected filename in the dialogue field.
             os.write(master, b"\r")  # A second Enter opens the read-only reference.
-            if not wait_for_screen_fragments((b"REFERENCE-LINE-ONE", b"REFERENCE-LINE-TWO"), timeout=5.0):
+            if not wait_for_focused_pane(
+                2, ("REFERENCE-LINE-ONE", "REFERENCE-LINE-TWO"), timeout=5.0
+            ):
                 raise AssertionError(
                     "external reference text did not open in its read-only pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -5963,13 +5976,21 @@ def main():
                     "read-only text pane accepted an edit or stopped rendering its source: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1c\t\x1b[1;5F\x16")  # prefix + Tab focuses manuscript; end, paste
-            if not wait_for_screen_fragments((b"REFERENCE-LINE-ONE",), timeout=3.0):
+            os.write(master, b"\x1c\t")  # Prefix + Tab focuses manuscript Pane 1.
+            if not wait_for_focused_pane(1, ("DESTINATION-START",), timeout=3.0):
                 raise AssertionError(
-                    "external text did not paste into the manuscript pane; screen: "
+                    "prefix + Tab did not focus the manuscript pane; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                     + "; tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
+                )
+            os.write(master, b"\x1b[1;5F\x16")  # Ctrl+End, paste the selected word.
+            if not wait_for_focused_pane(
+                1, ("REFERENCE",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "external text did not paste into the manuscript buffer: "
+                    + repr(terminal_snapshot(output, 24, 80))
                 )
             # Focusing another pane may promote the legacy editor/reference
             # split to the shared numbered pane layout. Wait for that redraw
@@ -6018,7 +6039,15 @@ def main():
             os.write(master, b"\x03")
             if not wait_for_screen_fragments((b"Copied 3 characters to WIDE's clipboard",), timeout=3.0):
                 raise AssertionError("mouse-selected external text was not copied as an exact substring")
-            os.write(master, b"\x1c\t\x1b[1;5F\x16")  # Prefix focuses manuscript; Ctrl+End then paste.
+            os.write(master, b"\x1c\t")  # Prefix + Tab focuses manuscript Pane 1.
+            if not wait_for_focused_pane(1, ("REFERENCE",), timeout=3.0):
+                raise AssertionError(
+                    "prefix + Tab did not return to the manuscript pane: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[1;5F\x16")  # Ctrl+End, paste the selected word.
+            if not wait_for_focused_pane(1, ("REFERENCETWO",), timeout=3.0):
+                raise AssertionError("mouse-copied external text did not paste into the manuscript")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"SAVED",), timeout=5.0):
                 raise AssertionError("external reference paste was not saved")

@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — workspace regression and clipboard PTY correction
+
+The locked offline workspace run on pushed `aedc102` passed all unit,
+author-workflow, diagnostics, crate and CLI integration tests: terminal 658
+passed/4 ignored; four author workflows passed; diagnostics passed. The first
+sandboxed run failed only because the Ollama local test listener could not
+bind loopback; the unchanged permission-enabled rerun completed those tests.
+Its production PTY summary was **120 passed, 1 failed, 1 protected-corpus test
+ignored**. The failure came from an invalid test path: the PTY had opened its
+external source in the only pane, then claimed a cross-pane paste based on the
+external text still appearing anywhere on screen. No manuscript pane existed.
+The application correctly reused the focused pane.
+
+The test now creates Pane 2 explicitly, opens the external source there,
+asserts Pane 1 focus after prefix + Tab, verifies both copied external-text
+segments in the manuscript pane, and checks persistence after reopen. The
+corrected targeted production PTY passed (1/1). Formatting, terminal
+warnings-denied all-target Clippy, Python syntax and diff checks passed. The
+full 122-PTY suite has **not** been rerun after this test-only correction; do
+not describe the complete workspace run as fully green. No UAT package was
+created and human acceptance remains open.
+
 ## 5 December 2026 — focused external-file reuse regression
 
 The terminal unit suite passed with **658 passed, 4 ignored**. The external

@@ -2465,7 +2465,9 @@ fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_p
     );
     assert_eq!(
         reopened.load_scene_text(target).unwrap().0,
-        "DESTINATION-STARTMANUSCRIPT-CLIPBOARD-PASSAGE REFERENCETWO"
+        "DESTINATION-STARTMANUSCRIPT-CLIPBOARD-PASSAGE REFERENCETWO",
+        "PTY trace: {}",
+        String::from_utf8_lossy(&result.stdout)
     );
     assert_eq!(
         std::fs::read_to_string(&external).unwrap(),

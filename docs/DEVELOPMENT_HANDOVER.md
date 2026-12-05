@@ -1,5 +1,31 @@
 # Development handover
 
+## 5 December 2026 — workspace regression and clipboard PTY correction
+
+- Exact pushed source `aedc102` passed the locked workspace run through all
+  unit, author-workflow and diagnostics tests: terminal 658 passed/4 ignored;
+  four author workflows passed; diagnostics passed; all other crate and CLI
+  integration suites passed. The first sandboxed run stopped only because the
+  Ollama test server could not bind loopback; the unchanged escalated run
+  completed the suite but reported 120/121 production PTYs passing, with one
+  clipboard test failure and one protected-corpus PTY ignored.
+- Root cause of that failure was the test setup, not a production regression:
+  it opened the external file in the only pane, then attempted to prove a
+  cross-pane paste. The screen correctly showed Pane 1 as the external view
+  and no manuscript peer. The harness had only checked for the external text
+  anywhere on screen, then exited successfully. It did not verify destination
+  focus or visible pasted text.
+- The PTY now explicitly creates and verifies Pane 2, opens the external file
+  there while keeping the destination manuscript in Pane 1, asserts prefix +
+  Tab focus, checks the first external paste inside Pane 1, then checks a mouse
+  selection paste there as well. The corrected focused PTY passed (1/1).
+  Formatting, terminal all-target Clippy with warnings denied, Python syntax
+  and diff checks passed. The entire 122-PTY suite has not been rerun after
+  this harness-only correction; retain that distinction.
+- Next: commit/push the corrected regression and status record. Continue the
+  #79 migration from the remaining explicit pane-state/focus issues; no human
+  acceptance or new UAT package is claimed.
+
 ## 5 December 2026 — focused external-file reuse regression
 
 - The latest terminal unit run on the current working tree passed: 658 passed,
