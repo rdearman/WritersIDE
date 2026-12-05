@@ -17,8 +17,11 @@
   restore unit tests pass. Terminal all-target Clippy with warnings denied,
   workspace formatting and `git diff --check` pass.
 - The workspace run is **not recorded as fully passing**: the full PTY suite
-  has not been rerun after this correction. Repeat that suite at the next
-  integration checkpoint. Human UAT remains separate and open.
+  itself is not recorded as fully passing because its run preceded the fix.
+  After the fix, the complete production PTY suite passed **121, 0 failed, 1
+  ignored** in 2446.27 seconds; the ignored case needs the author's protected
+  local corpus. Human UAT remains separate and open. Re-run the workspace
+  command at the next broad integration checkpoint.
 - #103 was re-read: it remains an explicit post-v1.0 visual-presentation
   enhancement. Preserve the current Ratatui/shared-buffer direction; future
   semantic theme inputs, reusable render components, centralized terminal

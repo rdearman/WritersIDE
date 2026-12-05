@@ -9,9 +9,12 @@ ignored): invalid saved pane geometry could leave a provisional one-pane tree
 in place, hiding other restored panes. The correction clears that provisional
 tree before saved-layout validation and rebuilds from all restored pane
 records. The formerly failing identity-remap PTY and its paired focus-restore
-PTY now pass; four related session restore unit tests pass. Strict terminal
-Clippy, formatting and diff checks pass. The complete PTY suite has not yet
-been rerun after the fix, so full workspace regression is not yet accepted.
+PTY now pass; four related session restore unit tests pass. The complete
+production PTY suite after the fix passed (121 passed, 0 failed, 1 ignored;
+the ignored case requires the author's protected local corpus). Strict
+terminal Clippy, formatting and diff checks pass. The workspace command itself
+has not been rerun at the fixed revision, so complete workspace verification
+remains outstanding.
 
 Issue #103 remains post-v1.0. Its forward-compatibility assessment is recorded
 at https://github.com/rdearman/WritersIDE/issues/103#issuecomment-7440874285;
