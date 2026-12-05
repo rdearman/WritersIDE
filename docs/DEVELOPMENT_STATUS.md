@@ -2,18 +2,26 @@
 
 ## 5 December 2026 — current checkpoint
 
-The latest pushed commit is `8d7968b`. The working tree now also contains a
-follow-up that uses left- and right-biased grapheme boundary maps for selected
+The exact committed revision `3dc1291` passed the complete offline locked
+workspace test suite. Terminal coverage: 656 unit tests passed, 4 ignored; all
+4 author-workflow tests and the diagnostics PTY passed; 120 production PTYs
+passed and 1 protected-private-corpus PTY was ignored because its local path
+was not supplied. Other workspace unit, integration and doc-test suites also
+passed. Workspace Clippy with `-D warnings`, formatting and diff checks pass.
+The earlier sole Outline PTY failure was a harness sampling race; after adding
+content-aware waits, the exact Outline scope/search/restart scenario passed in
+the full run. This is automated verification, not author UAT or completion of
+#79.
+
+The latest pushed commit is `3dc1291`; it contains a follow-up that uses
+left- and right-biased grapheme boundary maps for selected
 text through undo/redo. This prevents inserted Markdown delimiters from
 entering the selection and avoids rescanning the full remaining text for each
 unmatched grapheme. A 5,000-grapheme replacement-boundary test and the shared
 buffer selection/undo/redo test pass. The Outline PTY now waits for visible
 pane content after narrowing/widening; its focused production workflow passes.
 Formatting, strict terminal all-target Clippy, Python syntax and diff checks
-pass on the current tree. The full terminal run preceding these follow-ups had
-one PTY failure (119 passed, 1 ignored); the focused test then passed after the
-render wait was corrected. Full workspace regression has not been repeated at
-this checkpoint; do not treat it as passed. User-owned `UAT/` and test
+passed before the final full workspace run. User-owned `UAT/` and test
 `__pycache__` remain untracked and untouched.
 
 ### Shared-buffer undo and PTY outline timing follow-up
@@ -28,9 +36,9 @@ The Outline scope/restart PTY initially failed because its harness sampled the
 pane immediately after the menu disappeared, before the updated pane content
 was observed. Its failure varied between an empty pane sample during narrowing
 and a stale pane sample after widening. The harness now waits for the target
-pane to visibly render the expected branch before asserting. The focused
-production PTY passed after this correction. The full PTY suite has not been
-rerun after the harness timing correction; human acceptance remains open.
+pane to visibly render the expected branch before asserting. The corrected
+case passed in the full 120-PTY suite on `3dc1291`; human acceptance remains
+open.
 
 Issue #103 is a post-v1.0 presentation enhancement and does not conflict with
 the shared-buffer/pane direction or require replacing Ratatui. Current

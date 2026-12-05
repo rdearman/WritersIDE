@@ -2,21 +2,22 @@
 
 ## 5 December 2026 — focused pane and presentation follow-up
 
-- Latest pushed revision is `8d7968b`; working tree contains a follow-on
-  selection-mapping correction and the notes below. The implementation
+- Latest pushed revision is `3dc1291`. The complete offline locked workspace
+  regression passed: 656 terminal unit tests passed (4 ignored), all 4 author
+  workflows and the diagnostics PTY passed, 120 production PTYs passed, and
+  1 protected-private-corpus PTY was ignored because its local path was not
+  supplied. Other workspace unit, integration and doc tests passed. Workspace
+  warnings-denied Clippy, formatting and diff checks passed. The implementation
   separates pane selection rebasing from document-owned undo history. It now
   uses left/right grapheme boundary affinities and an indexed retained-text
   lookup, avoiding both selection bleed into inserted formatting delimiters
   and quadratic scans over large changed regions. A 5,000-grapheme replacement
   boundary test and the shared-buffer undo/redo selection test pass.
-- The
-  focused PTY Outline scope/restart workflow failed intermittently because
-  its harness sampled pane output immediately after a menu closed. It now
+- The first PTY run showed a harness sampling race: it read pane output
+  immediately after a menu closed. The test now
   waits for the expected Outline content to render; the focused production
-  PTY passes. Full terminal run before that harness correction: 655 unit
-  passes, 4 ignored; 4 author-workflow passes; 1 diagnostics pass; 119 PTYs
-  passed, 1 ignored, 1 failed. Do not record the entire PTY suite as passing
-  until it is rerun at a coherent checkpoint.
+  PTY passes, and the corrected case passed in the complete suite. This is a
+  test timing correction, not evidence of a user-visible Outline defect.
 - Issue #103 is post-v1.0 and compatible with retaining Ratatui, stable
   document buffers and equal panes. Current presentation remains tightly
   located in `main.rs`, uses literal Ratatui colors, and has no semantic theme
@@ -26,13 +27,14 @@
   with semantic text/image placeholders preserved for limited terminals and
   SSH. Never put terminal escape sequences into manuscript content. See
   `docs/DEVELOPMENT_STATUS.md` for the concise assessment and exact test state.
-- Next: run formatting, strict terminal Clippy and the focused undo/redo plus
-  Outline PTY regressions; resolve any failure without weakening behavior.
-  These targeted checks pass on the current follow-on tree. Then commit and
-  push it, run complete regression at an exact committed revision when
-  practical, update #79 with evidence, and continue the next actionable v1.0
-  integrity/workflow task. #103 has been assessed and recorded. Human
-  acceptance is still pending.
+- Next: continue #79's remaining explicit state-ownership migration. The
+  current code still includes `AppState`'s focused-pane dereference façade and
+  legacy reference visibility/focus state; do not infer completion from the
+  green full suite. Choose a bounded production-behavior migration with tests,
+  preserve passing author journeys, and run focused tests before the next full
+  exact-revision suite. #103 is recorded on its issue and in
+  `DEVELOPMENT_STATUS.md`; do not implement it before v1.0. Human acceptance
+  remains pending.
 
 ## 5 December 2026 — resumed checkpoint
 
