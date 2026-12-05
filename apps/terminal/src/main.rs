@@ -23376,6 +23376,7 @@ impl AppState {
         let Some(menu) = self.menu else {
             return Vec::new();
         };
+        let workspace = self.focused_pane_workspace();
         let menu_index = menu.top.min(MENU_CATEGORIES.len() - 1);
         let top = MENU_CATEGORIES[menu_index];
         let commands = command_registry();
@@ -23426,11 +23427,11 @@ impl AppState {
                     .copied()
             })
             .collect::<Vec<_>>();
-        let in_series_books = self.workspace == Workspace::Series
+        let in_series_books = workspace == Workspace::Series
             && !self.series_reference_view
             && !self.series_removed_books_view
             && self.scrivener_import.is_none();
-        let in_removed_series_books = self.workspace == Workspace::Series
+        let in_removed_series_books = workspace == Workspace::Series
             && self.series_removed_books_view
             && self.scrivener_import.is_none();
         direct.retain(|command| match command.id {
@@ -23448,7 +23449,7 @@ impl AppState {
             }
         }
         if menu_index == VIEW_MENU_INDEX {
-            let editor = self.workspace == Workspace::Editor;
+            let editor = workspace == Workspace::Editor;
             let has_references = self.pane_states.panes.len() > 1;
             let focused_reference = self
                 .focused_registered_pane()
@@ -23465,7 +23466,7 @@ impl AppState {
                 || has_references;
             direct.retain(|command| match command.id {
                 "view.formatting-marks" => editor,
-                "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
+                "view.rendered-markdown" => editor || workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
                 "view.pin-reference" => editor && focused_reference && has_references,
                 "view.toggle-references" => editor && has_references,
@@ -23499,7 +23500,7 @@ impl AppState {
         }
         for command in &mut direct {
             if command.id == "view.cards" {
-                command.label = if self.workspace == Workspace::Cards {
+                command.label = if workspace == Workspace::Cards {
                     "Show Outline Tree"
                 } else {
                     "Show Scene Cards"
@@ -78482,6 +78483,32 @@ mod tests {
             .unwrap()
             .workspace = Workspace::Outline;
         assert!(!visible_menu_category_indices(&state).contains(&research_index));
+
+        state.workspace = Workspace::Editor;
+        state
+            .pane_states
+            .get_mut(state.focused_pane_id())
+            .unwrap()
+            .workspace = Workspace::Cards;
+        state.menu = Some(MenuState {
+            top: VIEW_MENU_INDEX,
+            selected: 0,
+        });
+        let view_entries = state.menu_commands();
+        assert_eq!(
+            view_entries
+                .iter()
+                .find(|command| command.id == "view.cards")
+                .unwrap()
+                .label,
+            "Show Outline Tree",
+            "View menu wording follows the focused Cards pane"
+        );
+        assert!(
+            !view_entries
+                .iter()
+                .any(|command| command.id == "view.formatting-marks")
+        );
 
         state.workspace = Workspace::Research;
         state

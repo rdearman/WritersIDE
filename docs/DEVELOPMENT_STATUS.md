@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — menu contents follow focused pane context
+
+The View menu's command visibility and context-sensitive wording now use the
+focused registered pane workspace. In particular, Cards gets the matching
+"Show Outline Tree" action even when the transitional global workspace
+facade is stale, and editor-only formatting controls follow the focused pane.
+The Research context regression now checks these differences as well.
+
+Verification: stale-context Research/Reference/Cards regression passed (1/1),
+all menu-filtered terminal tests passed (**58 passed, 0 failed**), strict
+terminal all-target Clippy, formatting and diff checks passed. Full terminal
+suite last passed at `6238529` (662 passed, 4 ignored). Full-workspace
+verification and human acceptance remain open.
+
 ## 5 December 2026 — repaint context follows the focused pane
 
 The terminal render-context key now derives its workspace from the focused
