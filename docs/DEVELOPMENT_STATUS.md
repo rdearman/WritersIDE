@@ -1,5 +1,26 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — temporary pane origin lifecycle
+
+Working #79/#33 change: application-temporary panes now retain a generic
+origin pane identity, inherited when one temporary activity replaces another.
+Closing that author pane retires only its associated temporary views; unrelated
+author panes remain. Dirty unbacked temporary buffers are preserved and
+detached as author-owned. Previous session records remain readable.
+
+Targeted verification passed: lifecycle and backward-deserialization unit
+tests, a production Spell Check origin-close PTY, and the existing spell-check
+correction/reopen PTY. Formatting, terminal strict all-target Clippy, PTY
+Python syntax and `git diff --check` passed. **The full workspace suite has not
+been rerun for this working change.** The last complete workspace result is
+still the exact-revision run on `3dc1291` recorded below. No new UAT candidate
+has been built. #79 and #33 human acceptance remain open.
+
+The #103 v1.1 forward-compatibility assessment is recorded in the issue and
+handover: retain Ratatui and semantic document assets; later theme/capability
+work should enter through renderer abstractions. No #103 implementation was
+started.
+
 ## 5 December 2026 — current checkpoint
 
 The exact committed revision `3dc1291` passed the complete offline locked

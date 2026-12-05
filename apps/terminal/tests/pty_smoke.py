@@ -256,6 +256,7 @@ def main():
     review_spellcheck_dictionary_recheck = modes == ["spellcheck-dictionary-recheck"]
     review_spellcheck_no_suggestions = modes == ["spellcheck-no-suggestions"]
     review_spellcheck_scope = modes == ["spellcheck-scope"]
+    review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-suggestions"],
@@ -263,6 +264,7 @@ def main():
         ["spellcheck-dictionary-recheck"],
         ["spellcheck-no-suggestions"],
         ["spellcheck-scope"],
+        ["spellcheck-origin-close"],
     )
     review_proofread = modes == ["review-proofread"]
     removed_scenes = modes == ["removed-scenes"]
@@ -4554,7 +4556,7 @@ def main():
             else:
                 expected_location = (
                     b"line 1, column 1"
-                    if review_spellcheck_suggestions or review_spellcheck_dictionary_add or review_spellcheck_no_suggestions or review_spellcheck_scope
+                    if review_spellcheck_suggestions or review_spellcheck_dictionary_add or review_spellcheck_no_suggestions or review_spellcheck_scope or review_spellcheck_origin_close
                     else b"line 41, column 1"
                 )
                 expected = (b"Spell Check", b"Arrival", b"en-GB", b"Baad", expected_location)
@@ -4603,6 +4605,30 @@ def main():
                     "actual terminal bytes 0x1C 0x32 did not restore Spell Check focus; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if review_spellcheck_origin_close:
+                os.write(master, b"\x1c\t")
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                    raise AssertionError("could not focus the Spell Check origin before closing it")
+                os.write(master, b"\x1cx")
+                if not wait_for_workspace_title("Outline", timeout=3.0):
+                    raise AssertionError(
+                        "closing the origin did not retire its temporary Spell Check pane; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "Pane 2 · Spell Check" in screen or "Source document: Arrival" in screen or "Baad · line" in screen:
+                    raise AssertionError("stale spell-check state remained after its origin pane closed; screen: " + repr(screen.splitlines()))
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after origin-pane closure")
+                print("PTY Spell Check lifecycle passed: closing its origin retires the stale activity pane.")
+                return
             screen = "\n".join(terminal_snapshot(output, 24, 80))
             if "Wrng" in screen:
                 raise AssertionError("Spell Check included a different scene instead of the current document")

@@ -713,7 +713,13 @@ pub(super) struct PaneReturnContext {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum PaneOwnership {
     Author,
-    ApplicationTemporary { activity_id: String },
+    ApplicationTemporary {
+        activity_id: String,
+        /// Author pane that initiated this temporary activity. Lifecycle
+        /// cleanup uses this relationship; focus changes do not.
+        #[serde(default)]
+        origin_pane_id: Option<u64>,
+    },
 }
 
 impl PaneState {

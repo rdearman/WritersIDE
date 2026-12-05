@@ -15974,13 +15974,13 @@ impl AppState {
         &mut self,
         keep_activity: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut retiring = self
+        let retiring = self
             .pane_states
             .panes
             .iter()
             .filter_map(|pane| match &pane.ownership {
                 PaneOwnership::Author => None,
-                PaneOwnership::ApplicationTemporary { activity_id }
+                PaneOwnership::ApplicationTemporary { activity_id, .. }
                     if keep_activity != Some(activity_id.as_str()) =>
                 {
                     Some(pane.pane_id)
@@ -15988,6 +15988,57 @@ impl AppState {
                 PaneOwnership::ApplicationTemporary { .. } => None,
             })
             .collect::<Vec<_>>();
+        self.retire_temporary_pane_ids(retiring)
+    }
+
+    /// End application-owned activities that were opened from a pane which is
+    /// being closed. Author-created panes are never affected by this cleanup.
+    fn retire_temporary_panes_for_origin(
+        &mut self,
+        origin_pane_id: u64,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let associated = self
+            .pane_states
+            .panes
+            .iter()
+            .filter_map(|pane| match &pane.ownership {
+                PaneOwnership::ApplicationTemporary {
+                    origin_pane_id: Some(origin),
+                    ..
+                } if *origin == origin_pane_id => Some(pane.pane_id),
+                PaneOwnership::Author | PaneOwnership::ApplicationTemporary { .. } => None,
+            })
+            .collect::<Vec<_>>();
+        // A dirty unbacked buffer cannot be retired automatically. Detach it
+        // from the closing origin and preserve it as an author-owned pane.
+        let mut retiring = Vec::with_capacity(associated.len());
+        for pane_id in associated {
+            let Some(pane) = self.pane_states.get(pane_id) else {
+                continue;
+            };
+            let dirty_unbacked = self
+                .editor
+                .get_buffer(&pane.source_key)
+                .is_some_and(|buffer| {
+                    buffer.dirty
+                        && !pane.source_key.starts_with("scene:")
+                        && !pane.source_key.starts_with("content-unit:")
+                });
+            if dirty_unbacked {
+                if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                    pane.ownership = PaneOwnership::Author;
+                }
+            } else {
+                retiring.push(pane_id);
+            }
+        }
+        self.retire_temporary_pane_ids(retiring)
+    }
+
+    fn retire_temporary_pane_ids(
+        &mut self,
+        mut retiring: Vec<u64>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         if retiring.is_empty() {
             return Ok(());
         }
@@ -16741,6 +16792,10 @@ impl AppState {
                 self.save_session()?;
                 return Ok(());
             }
+            let closes_author_origin = self
+                .pane_states
+                .get(closing)
+                .is_some_and(|pane| matches!(pane.ownership, PaneOwnership::Author));
             let survivor = self
                 .pane_states
                 .preferred_other_pane_id
@@ -16756,6 +16811,9 @@ impl AppState {
             self.pane_states.remove_id(closing);
             if !self.focus_manual_pane(survivor) {
                 return Err("the remaining pane could not be restored safely".into());
+            }
+            if closes_author_origin {
+                self.retire_temporary_panes_for_origin(closing)?;
             }
             self.message = "Pane closed · remaining panes and their buffers are unchanged".into();
             self.save_session()?;
@@ -16776,6 +16834,10 @@ impl AppState {
             .map(|pane| pane.pane_id)
             .or_else(|| self.pane_states.get(closing).map(|pane| pane.pane_id))
             .ok_or("the focused window is not registered")?;
+        let closes_author_origin = self
+            .pane_states
+            .get(closing_pane_id)
+            .is_some_and(|pane| matches!(pane.ownership, PaneOwnership::Author));
         layout.close(closing)?;
         let surviving_focus = layout.focused();
         // Activate the survivor before removing the closing pane so the
@@ -16786,6 +16848,9 @@ impl AppState {
         self.pane_layout = Some(layout);
         self.pane_states.remove_id(closing_pane_id);
         self.sync_focused_window(surviving_focus);
+        if closes_author_origin {
+            self.retire_temporary_panes_for_origin(closing_pane_id)?;
+        }
         self.message = "Pane closed · remaining panes and their buffers are unchanged".into();
         self.save_session()?;
         Ok(())
@@ -17041,7 +17106,7 @@ impl AppState {
             pane.source_key == "spellcheck:current"
                 && matches!(
                     &pane.ownership,
-                    PaneOwnership::ApplicationTemporary { activity_id }
+                    PaneOwnership::ApplicationTemporary { activity_id, .. }
                         if activity_id == "review-language-tools"
                 )
         }) {
@@ -18866,6 +18931,22 @@ impl AppState {
         title: String,
         content: String,
     ) {
+        // When one temporary activity replaces another (for example Spell
+        // Check followed by Grammar Check), retain the original author pane as
+        // the lifecycle owner. Otherwise the currently focused author pane is
+        // the origin. A focus change alone never changes this association.
+        let focused_id = self.pane_states.focused_id;
+        let origin_pane_id = self
+            .pane_states
+            .get(focused_id)
+            .and_then(|pane| match &pane.ownership {
+                PaneOwnership::ApplicationTemporary {
+                    origin_pane_id: Some(origin),
+                    ..
+                } => Some(*origin),
+                PaneOwnership::Author | PaneOwnership::ApplicationTemporary { .. } => None,
+            })
+            .unwrap_or(focused_id);
         self.open_pane_buffer(
             source_key,
             scene_id,
@@ -18873,6 +18954,7 @@ impl AppState {
             content,
             PaneOwnership::ApplicationTemporary {
                 activity_id: activity_id.to_owned(),
+                origin_pane_id: Some(origin_pane_id),
             },
             false,
         );
@@ -18914,7 +18996,7 @@ impl AppState {
         };
         let activity_id = match &ownership {
             PaneOwnership::Author => None,
-            PaneOwnership::ApplicationTemporary { activity_id } => Some(activity_id.as_str()),
+            PaneOwnership::ApplicationTemporary { activity_id, .. } => Some(activity_id.as_str()),
         };
         if self.pane_layout.is_none()
             && let Err(error) = self.ensure_manual_pane_layout()
@@ -18939,9 +19021,9 @@ impl AppState {
             .iter()
             .filter(|pane| match &ownership {
                 PaneOwnership::Author => pane.source_key == source_key,
-                PaneOwnership::ApplicationTemporary { activity_id } => matches!(
+                PaneOwnership::ApplicationTemporary { activity_id, .. } => matches!(
                     &pane.ownership,
-                    PaneOwnership::ApplicationTemporary { activity_id: existing }
+                    PaneOwnership::ApplicationTemporary { activity_id: existing, .. }
                         if existing == activity_id
                 ),
             })
@@ -51989,7 +52071,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let temporary_review = s.focused_registered_pane().is_some_and(|pane| {
                         matches!(
                             &pane.ownership,
-                            PaneOwnership::ApplicationTemporary { activity_id }
+                            PaneOwnership::ApplicationTemporary { activity_id, .. }
                                 if activity_id == "review-language-tools"
                         )
                     });
@@ -63584,6 +63666,7 @@ mod tests {
         author.content = "Retain this buffer".into();
         state.pane_states.push(author);
         state.pane_layout = Some(layout);
+        assert!(state.focus_manual_pane(author_id));
 
         state.open_temporary_activity_buffer(
             "review-language-tools",
@@ -63600,6 +63683,13 @@ mod tests {
             .unwrap()
             .layout_id
             .unwrap();
+        assert_eq!(
+            state.pane_states.get(spell_id).unwrap().ownership,
+            PaneOwnership::ApplicationTemporary {
+                activity_id: "review-language-tools".into(),
+                origin_pane_id: Some(author_id),
+            }
+        );
 
         // Focus changes never trigger lifecycle cleanup.
         assert!(state.focus_manual_pane(author_id));
@@ -63704,6 +63794,86 @@ mod tests {
     }
 
     #[test]
+    fn closing_activity_origin_retires_only_its_temporary_panes() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Origins"), "Origins").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let mut layout = pane_layout::PaneLayout::default();
+        let second = layout
+            .split(
+                pane_layout::Orientation::Vertical,
+                5_000,
+                pane_layout::PaneRect {
+                    x: 0,
+                    y: 0,
+                    width: 160,
+                    height: 48,
+                },
+                18,
+                6,
+            )
+            .unwrap();
+        let third = layout
+            .split(
+                pane_layout::Orientation::Horizontal,
+                5_000,
+                pane_layout::PaneRect {
+                    x: 0,
+                    y: 0,
+                    width: 160,
+                    height: 48,
+                },
+                18,
+                6,
+            )
+            .unwrap();
+        let mut other_author = PaneState::primary();
+        other_author.pane_id = second;
+        other_author.layout_id = Some(second);
+        other_author.title = "Other manuscript pane".into();
+        other_author.source_key = "author-outline:other".into();
+        state.pane_states.push(other_author);
+
+        let mut temporary = PaneState::primary();
+        temporary.pane_id = third;
+        temporary.layout_id = Some(third);
+        temporary.title = "Spell Check".into();
+        temporary.source_key = "spellcheck:current".into();
+        temporary.ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "review-language-tools".into(),
+            origin_pane_id: Some(1),
+        };
+        state.pane_states.push(temporary);
+        state.pane_layout = Some(layout);
+        assert!(state.focus_manual_pane(1));
+
+        state.close_focused_window().unwrap();
+
+        assert!(state.pane_states.get(1).is_none());
+        assert!(state.pane_states.get(third).is_none());
+        assert_eq!(
+            state.pane_states.get(second).unwrap().title,
+            "Other manuscript pane"
+        );
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [second]);
+    }
+
+    #[test]
+    fn pane_ownership_loads_sessions_written_before_activity_origins_were_recorded() {
+        let ownership: PaneOwnership = serde_json::from_str(
+            r#"{"ApplicationTemporary":{"activity_id":"review-language-tools"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            ownership,
+            PaneOwnership::ApplicationTemporary {
+                activity_id: "review-language-tools".into(),
+                origin_pane_id: None,
+            }
+        );
+    }
+
+    #[test]
     fn temporary_pane_cleanup_includes_first_pane_and_preserves_author_view() {
         let directory = tempfile::tempdir().unwrap();
         let app =
@@ -63711,6 +63881,7 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "review".into(),
+            origin_pane_id: None,
         };
         let mut layout = pane_layout::PaneLayout::default();
         let pane_id = layout
@@ -63754,6 +63925,7 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "ended".into(),
+            origin_pane_id: None,
         };
 
         let mut preferred = PaneState::primary();
@@ -63767,6 +63939,7 @@ mod tests {
         retained.layout_id = None;
         retained.ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "retained".into(),
+            origin_pane_id: None,
         };
         state.pane_states.push(retained);
         state.pane_states.preferred_other_pane_id = Some(2);
@@ -63795,6 +63968,7 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "review".into(),
+            origin_pane_id: None,
         };
 
         state.retire_temporary_panes_except(None).unwrap();
@@ -63810,6 +63984,7 @@ mod tests {
 
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "scratch-review".into(),
+            origin_pane_id: None,
         };
         state.pane_states.get_mut(1).unwrap().source_key = "scratch-buffer:1".into();
         state.editor.activate("scratch-buffer:1");
@@ -63839,6 +64014,7 @@ mod tests {
             .unwrap();
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "review".into(),
+            origin_pane_id: None,
         };
         state.open_selected_from_outline().unwrap();
         state.retire_temporary_panes_except(None).unwrap();
@@ -63861,6 +64037,7 @@ mod tests {
         state.open_scene(scene).unwrap();
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "temporary-scene-view".into(),
+            origin_pane_id: None,
         };
         let scene_buffer_id = format!("scene:{scene}");
         let scene_buffer = state.editor.get_buffer_mut(&scene_buffer_id).unwrap();

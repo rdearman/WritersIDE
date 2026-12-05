@@ -1,5 +1,28 @@
 # Development handover
 
+## 5 December 2026 — temporary pane origin lifecycle
+
+- Current working changes extend `PaneOwnership::ApplicationTemporary` with a
+  serde-defaulted optional origin pane identity. Tool panes now inherit the
+  originating author pane when one temporary activity replaces another.
+  Closing an author pane retires only temporary panes associated with that
+  origin; unrelated author panes remain. Dirty unbacked temporary buffers are
+  detached and retained as author-owned rather than discarded. Old session
+  ownership records without the origin field still deserialize.
+- Targeted verification passed: origin-pane cleanup unit test, legacy session
+  ownership deserialization test, Spell Check origin-close production PTY, and
+  existing spell-check correction/reopen production PTY. Formatting, terminal
+  strict all-target Clippy, Python syntax and diff checks passed. The full
+  workspace suite has not been rerun for this working change. The last full
+  workspace evidence remains commit `3dc1291`.
+- Issue #103 remains a v1.1-only presentation concern; the assessment is
+  recorded in the issue and development status. No theme, terminal graphics,
+  dependency or presentation refactor was started.
+- Next: commit/push this bounded #79/#33 lifecycle correction after final
+  checks. Continue the remaining #79 state-ownership migration (focused-pane
+  compatibility façade and legacy reference visibility/focus state), then
+  address remaining integrity work. Human acceptance remains open.
+
 ## 5 December 2026 — focused pane and presentation follow-up
 
 - Latest pushed revision is `3dc1291`. The complete offline locked workspace
