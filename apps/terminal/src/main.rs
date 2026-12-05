@@ -71837,6 +71837,7 @@ mod tests {
         let first = app.create_scene(chapter, "First", 0).unwrap();
         app.create_scene(chapter, "Second", 1).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
         state.open_scene(first).unwrap();
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
@@ -71866,6 +71867,12 @@ mod tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(rendered.contains("Outline"), "rendered view: {rendered:?}");
+        let selected_before = state.selected;
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        assert_ne!(
+            state.selected, selected_before,
+            "outline navigation must dispatch to the focused Outline workspace"
+        );
     }
 
     #[test]
