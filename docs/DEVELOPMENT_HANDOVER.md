@@ -1,5 +1,25 @@
 # Development handover
 
+## 5 December 2026 — layout creation and named layouts use pane identity
+
+- Current working changes make the fallback layout builder use registered
+  pane IDs directly, normalize already-live trees before operations that need
+  a common layout, and reconnect named layouts to current registered pane
+  identities. This removes geometry-only identity from the active operation
+  paths while keeping serialized legacy IDs available for migration.
+- The full terminal unit suite on the preceding commit `46a681a` ran 668
+  tests: 663 passed, 4 ignored, and 1 failed on a stale legacy-layout-ID
+  assertion. Five affected layout/focus tests now pass individually after
+  updating them to stable registered pane identities and preserving focus on
+  the pane being split. The former Scenes/Outline production PTY passes.
+  Formatting and terminal all-target warnings-denied Clippy pass. The complete
+  suite has not yet been rerun on this working change; human acceptance remains
+  open.
+- Next: run the focused production pane workflow after these changes, commit
+  and push this checkpoint, then continue removing runtime `layout_id`
+  storage while retaining one-way deserialization/session migration. Do not
+  claim #79 completion or build UAT from this partial checkpoint.
+
 ## 5 December 2026 — pane and layout IDs unified for new panes
 
 - Newly created split panes and the restored Outline pane now use the same
@@ -15,12 +35,11 @@
   production PTY for the numbered, focusable Outline sidebar. Terminal
   all-target Clippy with warnings denied, formatting, and `git diff --check`
   passed. Full-suite verification and human acceptance remain open.
-- A follow-up working increment normalizes legacy restored `layout_id` values
+- The follow-up was pushed as `46a681a`; it normalizes legacy restored `layout_id` values
   to registered pane IDs in both active and maximised restore trees, only when
   all mappings validate; otherwise the saved trees remain untouched for the
   existing recovery path. Two migration unit tests and the three-pane
-  production outline/editor/clipboard author journey passed. This follow-up is
-  not yet committed.
+  production outline/editor/clipboard author journey passed.
 - #103 was reviewed against this work: no v1.1 presentation implementation is
   included. Continue to retain semantic asset fallbacks and avoid adding new
   scattered style decisions while touching rendering; theme abstractions and

@@ -861,7 +861,7 @@ impl PaneStates {
     /// Both active and maximised restore trees must be mappable before the
     /// registry drops its compatibility IDs; otherwise leave the snapshot
     /// untouched for the caller's invalid-layout recovery path.
-    pub(super) fn normalize_restored_layout_ids(
+    pub(super) fn normalize_layout_identities(
         &mut self,
         active: &mut Option<pane_layout::PaneLayout>,
         restore: &mut Option<pane_layout::PaneLayout>,
@@ -1152,7 +1152,7 @@ mod tests {
 
         let mut active = Some(active);
         let mut restore = Some(restore);
-        assert!(panes.normalize_restored_layout_ids(&mut active, &mut restore));
+        assert!(panes.normalize_layout_identities(&mut active, &mut restore));
         assert_eq!(panes.get(17).unwrap().layout_id, Some(17));
         assert_eq!(panes.get(23).unwrap().layout_id, Some(23));
         assert_eq!(active.unwrap().panes(), vec![17, 23]);
@@ -1167,7 +1167,7 @@ mod tests {
         let before = layout.clone();
         let mut restore = None;
 
-        assert!(!panes.normalize_restored_layout_ids(&mut layout, &mut restore));
+        assert!(!panes.normalize_layout_identities(&mut layout, &mut restore));
         assert_eq!(layout, before);
         assert_eq!(panes.get(1).unwrap().layout_id, Some(1));
     }

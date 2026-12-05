@@ -10,10 +10,14 @@ Outline pane now use matching registered-pane and layout-leaf IDs; allocation
 also avoids collisions with retained legacy layout IDs. Working follow-up
 normalizes saved active/maximised layout leaves to registered IDs only when
 all mappings validate; invalid snapshots retain the established recovery
-path. Focused identity/session tests and the production three-pane
-Outline/editor/clipboard PTY pass. The runtime optional `layout_id` mapping
-is not yet removed, full verification and human acceptance remain open. See
-the newest entries in `DEVELOPMENT_HANDOVER.md` and `DEVELOPMENT_STATUS.md`.
+path. Current uncommitted follow-up makes fallback and named layouts use
+registered IDs as well. The complete terminal unit run on `46a681a` had 660
+passes, 4 outdated ID/focus assertions failing, and 4 ignored. After the
+intermediate fixes, the full run reached 663 passes and found one more stale
+legacy-ID assertion; all five affected layout/focus tests now pass
+individually. The numbered Outline PTY passes. Full rerun and human acceptance
+remain open; runtime optional `layout_id` storage still needs removal. See the
+newest entries in `DEVELOPMENT_HANDOVER.md` and `DEVELOPMENT_STATUS.md`.
 
 ## Alpha 86 corrective status
 

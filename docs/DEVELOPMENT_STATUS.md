@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — named and fallback layouts follow registered pane IDs
+
+The current working increment normalizes live recursive trees before layout
+operations, constructs fallback trees from registered pane identities, and
+reconnects named layouts to current registered pane IDs. The complete terminal
+unit run on `46a681a` passed 663 tests, ignored 4, and found one stale
+legacy-layout-ID assertion. Five affected layout/focus tests now pass
+individually. The former Scenes/Outline production PTY, terminal all-target
+warnings-denied Clippy and formatting pass. The full suite has not yet been
+rerun on the working change, and human acceptance remains open.
+
 ## 5 December 2026 — pane/layout identity reconciliation
 
 New split panes and the restored Outline pane now use one stable ID for both

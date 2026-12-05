@@ -9972,19 +9972,12 @@ impl AppState {
 
         let mut mapping = Vec::with_capacity(saved.panes.len());
         let mut assignments = Vec::new();
-        let mut reserved = self
+        let reserved = self
             .pane_states
             .panes
             .iter()
-            .filter_map(|pane| pane.layout_id)
+            .map(|pane| pane.pane_id)
             .collect::<BTreeSet<_>>();
-        let mut next_id = reserved
-            .iter()
-            .next_back()
-            .copied()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or("window identifiers are exhausted")?;
         for source in &saved.panes {
             let pane_id = self
                 .pane_states
@@ -10024,27 +10017,11 @@ impl AppState {
                         source.source_key
                     )
                 })?;
-            let current_id = if let Some(id) = self
-                .pane_states
-                .get(pane_id)
-                .and_then(|pane| pane.layout_id)
-            {
-                id
-            } else {
-                while reserved.contains(&next_id) {
-                    next_id = next_id
-                        .checked_add(1)
-                        .ok_or("window identifiers are exhausted")?;
-                }
-                let id = next_id;
-                reserved.insert(id);
-                next_id = next_id
-                    .checked_add(1)
-                    .ok_or("window identifiers are exhausted")?;
-                id
-            };
-            mapping.push((source.pane_id, current_id));
-            assignments.push((pane_id, current_id));
+            if !reserved.contains(&pane_id) {
+                return Err(format!("Pane {pane_id} is no longer registered").into());
+            }
+            mapping.push((source.pane_id, pane_id));
+            assignments.push((pane_id, pane_id));
         }
         saved.layout.remap_panes(&mapping)?;
         if !saved.layout.is_valid_subset_of_panes(
@@ -10052,7 +10029,7 @@ impl AppState {
                 .pane_states
                 .panes
                 .iter()
-                .filter_map(|pane| pane.layout_id)
+                .map(|pane| pane.pane_id)
                 .chain(assignments.iter().map(|(_, id)| *id))
                 .collect::<Vec<_>>(),
         ) {
@@ -11878,7 +11855,7 @@ impl AppState {
         }
         self.pane_states
             .restore_allocation_state(snapshot.next_pane_id);
-        if !self.pane_states.normalize_restored_layout_ids(
+        if !self.pane_states.normalize_layout_identities(
             &mut snapshot.pane_layout,
             &mut snapshot.restore_pane_layout,
         ) {
@@ -16520,22 +16497,24 @@ impl AppState {
     }
     fn ensure_manual_pane_layout(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.pane_layout.is_some() {
+            self.pane_states
+                .normalize_layout_identities(&mut self.pane_layout, &mut self.restore_pane_layout);
             return Ok(());
         }
-        let assignments = self
+        let pane_ids = self
             .pane_states
             .panes
             .iter()
-            .map(|pane| (pane.pane_id, pane.layout_id.unwrap_or(pane.pane_id)))
+            .map(|pane| pane.pane_id)
             .collect::<Vec<_>>();
-        let Some((_, root_layout_id)) = assignments.first().copied() else {
+        let Some(root_pane_id) = pane_ids.first().copied() else {
             return Err("cannot build a pane layout without a registered pane".into());
         };
         let mut layout = pane_layout::PaneLayout::default();
-        if root_layout_id != 1 {
-            layout.remap_panes(&[(1, root_layout_id)])?;
+        if root_pane_id != 1 {
+            layout.remap_panes(&[(1, root_pane_id)])?;
         }
-        for (_, pane_id) in assignments.iter().skip(1).copied() {
+        for pane_id in pane_ids.iter().skip(1).copied() {
             let rect = layout
                 .rectangles(self.pane_bounds, 18, 6)
                 .into_iter()
@@ -16552,18 +16531,14 @@ impl AppState {
                 pane_id,
             )?;
         }
-        for (pane_id, layout_id) in assignments {
+        for pane_id in pane_ids {
             let pane = self
                 .pane_states
                 .get_mut(pane_id)
                 .ok_or_else(|| format!("Pane {pane_id} disappeared while creating a layout"))?;
-            pane.layout_id = Some(layout_id);
+            pane.layout_id = Some(pane_id);
         }
-        let focused_layout_id = self
-            .pane_states
-            .get(self.pane_states.focused_id)
-            .and_then(|pane| pane.layout_id)
-            .unwrap_or(root_layout_id);
+        let focused_layout_id = self.pane_states.focused_id;
         if layout.panes().contains(&focused_layout_id) {
             layout.focus(focused_layout_id)?;
         }
@@ -68535,7 +68510,7 @@ mod tests {
         state
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [3, 1, 2]);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [31, 17, 23]);
         assert_eq!(state.pane_states.focused_id, 31);
         assert_eq!(state.pane_states.get(31).unwrap().scene_id, Some(second));
         assert_eq!(state.pane_states.get(23).unwrap().scene_id, Some(first));
@@ -68550,7 +68525,7 @@ mod tests {
             default_bindings(),
         );
         restored.restore_session().unwrap();
-        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [3, 1, 2]);
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [31, 17, 23]);
         assert_eq!(restored.pane_states.get(31).unwrap().scene_id, Some(second));
         assert_eq!(restored.pane_states.get(23).unwrap().scene_id, Some(first));
         assert_eq!(restored.pane_states.get(31).unwrap().scroll, 2);
@@ -68559,19 +68534,19 @@ mod tests {
         restored
             .execute_legacy_palette_command("reference-move-earlier")
             .unwrap();
-        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [3, 1, 2]);
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [31, 17, 23]);
         assert_eq!(restored.pane_states.get(31).unwrap().scene_id, Some(second));
         assert!(restored.message.contains("already first"));
         restored
             .execute_legacy_palette_command("reference-move-later")
             .unwrap();
-        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [1, 3, 2]);
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [17, 31, 23]);
         assert_eq!(restored.pane_states.focused_id, 31);
         assert_eq!(restored.pane_states.get(31).unwrap().scene_id, Some(second));
         restored
             .execute_legacy_palette_command("reference-move-later")
             .unwrap();
-        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [1, 2, 3]);
+        assert_eq!(restored.pane_layout.as_ref().unwrap().panes(), [17, 23, 31]);
         assert_eq!(restored.pane_states.focused_id, 31);
     }
 
@@ -70365,7 +70340,7 @@ mod tests {
 
         assert_eq!(state.pane_states.focused_id, 17);
         assert!(state.pane_states.get(1).is_none());
-        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [7]);
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [17]);
         assert!(state.message.contains("Focused pane 1"));
 
         let mut terminal =
@@ -70381,7 +70356,7 @@ mod tests {
             .join("\n");
         assert!(rendered.contains("Pane 1 ·"), "{rendered}");
         assert!(!rendered.contains("Pane 7 ·"), "{rendered}");
-        assert_eq!(state.pane_layout.as_ref().unwrap().number(7), Some(1));
+        assert_eq!(state.pane_layout.as_ref().unwrap().number(17), Some(1));
         assert!(rendered.contains("> Stable pane text."), "{rendered}");
 
         state.save_session().unwrap();
@@ -70390,11 +70365,11 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 7);
-        assert_eq!(reopened.pane_layout.as_ref().unwrap().number(7), Some(1));
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 17);
+        assert_eq!(reopened.pane_layout.as_ref().unwrap().number(17), Some(1));
         assert_eq!(reopened.pane_states.panes.len(), 1);
         assert_eq!(reopened.pane_states.focused_id, 17);
-        assert_eq!(reopened.pane_states.get(17).unwrap().layout_id, Some(7));
+        assert_eq!(reopened.pane_states.get(17).unwrap().layout_id, Some(17));
         assert_eq!(
             reopened.pane_states.get(17).unwrap().source_key,
             format!("scene:{scene}")
@@ -70778,11 +70753,11 @@ mod tests {
         state.ensure_manual_pane_layout().unwrap();
 
         let layout = state.pane_layout.as_ref().unwrap();
-        assert_eq!(layout.panes(), [7, 9]);
-        assert_eq!(layout.focused(), 9);
+        assert_eq!(layout.panes(), [17, 23]);
+        assert_eq!(layout.focused(), 23);
         assert_eq!(state.pane_states.focused_id, 23);
-        assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(7));
-        assert_eq!(state.pane_states.get(23).unwrap().layout_id, Some(9));
+        assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(17));
+        assert_eq!(state.pane_states.get(23).unwrap().layout_id, Some(23));
     }
 
     #[test]
@@ -71277,14 +71252,32 @@ mod tests {
             .unwrap();
 
         assert_eq!(state.pane_states.focused_id, 17);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 2);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 17);
         let focused = state.pane_states.get(17).unwrap();
         assert_eq!(focused.source_key, format!("scene:{scene}"));
         assert_eq!(focused.cursor, (1, 4));
         assert_eq!(focused.scroll, 1);
         assert_eq!(focused.editor_selection, Some((1, 2)));
         assert_eq!(focused.narrowed_passage, Some((17, 24)));
-        let scratch = state.pane_states.for_layout(3).unwrap();
+        let scratch = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key.starts_with("scratch-buffer:"))
+            .unwrap();
+        assert_ne!(
+            scratch.pane_id,
+            state.pane_layout.as_ref().unwrap().focused()
+        );
+        assert!(
+            state
+                .pane_layout
+                .as_ref()
+                .unwrap()
+                .panes()
+                .contains(&scratch.pane_id)
+        );
+        assert_eq!(scratch.layout_id, Some(scratch.pane_id));
         assert!(scratch.source_key.starts_with("scratch-buffer:"));
         assert!(state.pane_states.panes.iter().all(|pane| {
             pane.pane_id == scratch.pane_id || pane.source_key != scratch.source_key
@@ -87830,11 +87823,11 @@ mod tests {
             .load_named_window_layout("writing + research")
             .unwrap();
         let restored = state.pane_layout.as_ref().unwrap();
-        assert_eq!(restored.panes(), [7, 9]);
-        assert_eq!(restored.focused(), 9);
+        assert_eq!(restored.panes(), [17, reference_id]);
+        assert_eq!(restored.focused(), reference_id);
         assert_eq!(
             state.pane_states.get(reference_id).unwrap().layout_id,
-            Some(9)
+            Some(reference_id)
         );
         assert_eq!(state.pane_states.focused_id, reference_id);
         assert_eq!(
@@ -87846,15 +87839,25 @@ mod tests {
         let reopened_app = WriterApp::open_project(&project).unwrap();
         let mut reopened = AppState::new(reopened_app, default_bindings());
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.pane_layout.as_ref().unwrap().panes(), [7, 9]);
-        assert_eq!(reopened.pane_layout.as_ref().unwrap().focused(), 9);
-        assert_eq!(reopened.pane_states.for_layout(7).unwrap().pane_id, 17);
         assert_eq!(
-            reopened.pane_states.for_layout(7).unwrap().source_key,
+            reopened.pane_layout.as_ref().unwrap().panes(),
+            [17, reference_id]
+        );
+        assert_eq!(
+            reopened.pane_layout.as_ref().unwrap().focused(),
+            reference_id
+        );
+        assert_eq!(reopened.pane_states.for_layout(17).unwrap().pane_id, 17);
+        assert_eq!(
+            reopened.pane_states.for_layout(17).unwrap().source_key,
             format!("scene:{scene}")
         );
         assert_eq!(
-            reopened.pane_states.for_layout(9).unwrap().source_key,
+            reopened
+                .pane_states
+                .for_layout(reference_id)
+                .unwrap()
+                .source_key,
             "outline:project"
         );
     }
