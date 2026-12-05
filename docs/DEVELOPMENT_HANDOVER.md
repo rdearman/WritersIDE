@@ -1,5 +1,29 @@
 # Development handover
 
+## 5 December 2026 — create the pane tree with the project
+
+- `AppState::new` now begins with its existing registered Pane 1 represented
+  by the default recursive `PaneLayout` leaf. Numbered focus no longer needs a
+  special one-pane route in ordinary project sessions. When a saved session
+  exists, restoration first discards this provisional tree, restores/migrates
+  pane records, then adopts a valid saved layout or builds a safe fallback
+  layout from retained pane views. Damaged saved layouts therefore do not
+  leave a layout-less working workspace. No-session startup keeps the initial
+  one-pane tree.
+- Added a constructor invariant test. Full terminal unit suite passed: 660
+  passed, 4 ignored. The full PTY run reported 119 passed, 2 failed, 1 ignored;
+  the failures were investigated: the split Outline save-status timing case
+  passed on isolated rerun and its Rust-level reopen/content assertions had
+  not been reached in the failed run; the nested GNU Screen/tmux case failed
+  only because sandbox socket creation was denied, then passed unchanged with
+  normal local PTY permissions. The production Outline PTY also passed.
+  Formatting, `git diff --check`, and terminal strict Clippy passed before this
+  startup-tree increment; rerun these checks after any further edits.
+- Next: continue eliminating optional `layout_id` indirection and ensure each
+  `PaneState.pane_id` is the same stable identity used by its layout leaf.
+  Human UAT remains open; do not treat this automated checkpoint as #79
+  acceptance.
+
 ## 5 December 2026 — make pane order the only swap state
 
 - Removed the live `reference_swapped` flag. The recursive pane layout is the

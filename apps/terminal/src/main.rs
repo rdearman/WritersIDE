@@ -9842,7 +9842,10 @@ impl AppState {
             window_layout_picker: None,
             pane_states,
             reference_layout: ReferenceLayout::Auto,
-            pane_layout: None,
+            // A newly opened or created project begins with one ordinary
+            // registered pane. Splitting extends this tree; it is not created
+            // lazily by an editor/reference compatibility path.
+            pane_layout: Some(pane_layout::PaneLayout::default()),
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
                 x: 0,
@@ -10950,6 +10953,11 @@ impl AppState {
                 return Ok(());
             }
         };
+        // The new-project constructor starts with a single registered pane,
+        // but session restoration must build its authoritative tree from the
+        // saved pane records (including legacy snapshots with no layout).
+        self.pane_layout = None;
+        self.restore_pane_layout = None;
         let mut stale_reference = false;
         let externally_changed_documents = self
             .app
@@ -12214,6 +12222,13 @@ impl AppState {
                 pane.workspace = Workspace::Outline;
             }
             self.message = "The last active manuscript document has external changes. Opened the outline without adopting either version; use Tools > Inspect Unicode for read-only review, then resolve the document conflict before editing or compiling.".into();
+        }
+        // Keep every successfully restored view addressable through one pane
+        // tree. When an older or invalid snapshot has no usable tree, rebuild
+        // a safe default from its retained registered views rather than leave
+        // a parallel layout-less workspace active.
+        if self.pane_layout.is_none() {
+            self.ensure_manual_pane_layout()?;
         }
         if repaired_pane_ids {
             if stale_reference || active_document_needs_external_review {
@@ -16806,17 +16821,7 @@ impl AppState {
         Ok(())
     }
     fn focus_window_number(&mut self, number: u8) -> Result<(), Box<dyn std::error::Error>> {
-        if number == 1 && self.pane_layout.is_none() && self.pane_states.panes.len() == 1 {
-            let pane_id = self
-                .focused_registered_pane()
-                .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
-                .unwrap_or(self.pane_states.focused_id);
-            if self.focus_manual_pane(pane_id) {
-                self.message = "Focused pane 1".into();
-            }
-            return Ok(());
-        }
-        if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
+        if self.pane_layout.is_none() {
             self.ensure_manual_pane_layout()?;
         }
         let Some(layout) = self.pane_layout.as_mut() else {
@@ -64005,6 +64010,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Peers"), "Peers").unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.pane_layout = None;
         state.pane_states.get_mut(1).unwrap().ownership = PaneOwnership::ApplicationTemporary {
             activity_id: "ended".into(),
             origin_pane_id: None,
@@ -66067,7 +66073,18 @@ mod tests {
             if field == "restore_pane_layout" {
                 assert!(reopened.restore_pane_layout.is_none());
             } else {
-                assert!(reopened.pane_layout.is_none());
+                let layout = reopened.pane_layout.as_ref().unwrap();
+                assert_eq!(layout.pane_count(), 2);
+                assert!(
+                    layout.is_valid_subset_of_panes(
+                        &reopened
+                            .pane_states
+                            .panes
+                            .iter()
+                            .filter_map(|pane| pane.layout_id)
+                            .collect::<Vec<_>>()
+                    )
+                );
             }
             assert!(reopened.message.contains("invalid previous window layout"));
         }
@@ -69803,6 +69820,29 @@ mod tests {
     }
 
     #[test]
+    fn new_project_starts_with_its_registered_pane_in_the_recursive_layout() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let state = AppState::new(app, default_bindings());
+
+        let layout = state
+            .pane_layout
+            .as_ref()
+            .expect("new projects have a layout from the start");
+        assert_eq!(layout.pane_count(), 1);
+        let layout_panes = layout.panes();
+        let [layout_pane_id] = layout_panes.as_slice() else {
+            panic!("a new project must have exactly one layout leaf");
+        };
+        let pane = state
+            .pane_states
+            .for_layout(*layout_pane_id)
+            .expect("the initial layout leaf must resolve to a registered view");
+        assert_eq!(pane.pane_id, state.pane_states.focused_id);
+        assert_eq!(pane.layout_id, Some(*layout_pane_id));
+    }
+
+    #[test]
     fn maximize_and_legacy_reference_visibility_restore_from_session() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
@@ -70313,12 +70353,13 @@ mod tests {
         pane.pane_id = 17;
         pane.layout_id = Some(7);
         state.pane_states.focused_id = 17;
+        state.pane_layout = None;
 
         state.focus_window_number(1).unwrap();
 
         assert_eq!(state.pane_states.focused_id, 17);
         assert!(state.pane_states.get(1).is_none());
-        assert!(state.pane_layout.is_none());
+        assert_eq!(state.pane_layout.as_ref().unwrap().panes(), [7]);
         assert!(state.message.contains("Focused pane 1"));
 
         let mut terminal =
@@ -70704,6 +70745,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.pane_layout = None;
         let root = state.pane_states.get_mut(1).unwrap();
         root.pane_id = 17;
         root.layout_id = Some(7);
@@ -87677,6 +87719,7 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        state.pane_layout = None;
         state.open_scene(scene).unwrap();
         state.pane_states.get_mut(1).unwrap().pane_id = 17;
         state.pane_states.focused_id = 17;

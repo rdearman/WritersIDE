@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — initial pane layout and session migration
+
+New projects now start with the registered Pane 1 in the recursive layout.
+Session restoration replaces that provisional tree with persisted or migrated
+pane records and reconstructs a safe tree when the stored layout is invalid.
+Terminal unit suite: 660 passed, 4 ignored. PTY suite: 119 passed, 2 initial
+failures, 1 protected-corpus skip; the two failures passed independently (one
+workflow was timing-sensitive, one required unsandboxed Screen socket access).
+Human acceptance remains open.
+
 ## 5 December 2026 — pane swap state
 
 Removed the duplicate live `reference_swapped` flag; recursive layout order now
