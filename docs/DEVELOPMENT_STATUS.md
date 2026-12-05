@@ -35,6 +35,8 @@ from 621.5 s to 392.0 s at four. The initial sandboxed run was blocked only by
 the Ollama loopback socket; the complete command passed with local socket
 permission. Ordinary CI uses four threads for this non-PTY tier; full release
 regression remains serial.
+Formatting, CI YAML parsing, `git diff --check` and workspace Clippy with
+warnings denied pass for the current checkpoint.
 
 ## 5 December 2026 — pane restoration regression correction
 

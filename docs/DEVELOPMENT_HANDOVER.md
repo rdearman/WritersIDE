@@ -40,6 +40,11 @@ open for the broader architecture and human acceptance.
   serial versus 392.0 s at four threads. The socket-binding Ollama test needed
   the local permission grant. Fast CI now uses four threads for this tier; the
   full workspace/PTy release gate remains serial.
+- Current checkpoint `53df5f8`: `cargo fmt --all -- --check`, CI YAML parsing,
+  `git diff --check`, and `cargo clippy --offline --workspace --all-targets --
+  -D warnings` pass. The four-thread workspace unit/binary run completed with
+  1101 passed and 4 ignored after granting only the loopback socket permission
+  required by the Ollama test.
 - Next: continue the active v1.0 backlog using T0–T2 for bounded work and T3/T4
   at coherent checkpoints. Preserve serial T4 until full-suite concurrency is
   verified. Existing data handover and unfinished #79/#88 work remain active.
