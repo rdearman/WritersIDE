@@ -15,7 +15,8 @@ and pushed as `da6c4b9`. The saved-layout regression was subsequently
 extended to edit a dirty scratch buffer, hide its pane under the one-pane
 layout, and restore it; content, dirty state, identity and registration all
 survive, and the updated test passes. Strict terminal Clippy, formatting and
-diff checks pass. No UAT build was produced.
+diff checks pass. A production shared-buffer peer-edit PTY also passes (1/1),
+verifying edits through peer panes persist. No UAT build was produced.
 
 Issue #103 remains post-v1.0 and is not implemented. Preserve semantic style
 inputs and a future renderer boundary for capability-gated inline images with

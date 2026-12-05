@@ -16,6 +16,8 @@
   scratch buffer, load a one-pane layout, and restore the split layout; the
   text, dirty state, registration and pane identity survive. That updated
   test passes individually, with strict Clippy, formatting and diff checks.
+  On `1604090`, the production shared-buffer peer-edit PTY workflow also
+  passed (1/1), including persisted editing through peer panes.
   Full-workspace regression and human acceptance remain open. The original
   full-suite run caught this invariant mismatch; the focused saved-layout
   workflow and pane-registry tests pass after correction.
