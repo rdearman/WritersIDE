@@ -11,7 +11,11 @@ terminal binary suite passes (**667 passed, 0 failed, 4 ignored**), as does the
 production three-pane Outline/editor/clipboard PTY (1/1). Terminal all-target
 Clippy with warnings denied, formatting and diff checks pass. Full-workspace
 verification and human acceptance remain open. The correction is committed
-and pushed as `da6c4b9`; no UAT build was produced.
+and pushed as `da6c4b9`. The saved-layout regression was subsequently
+extended to edit a dirty scratch buffer, hide its pane under the one-pane
+layout, and restore it; content, dirty state, identity and registration all
+survive, and the updated test passes. Strict terminal Clippy, formatting and
+diff checks pass. No UAT build was produced.
 
 Issue #103 remains post-v1.0 and is not implemented. Preserve semantic style
 inputs and a future renderer boundary for capability-gated inline images with

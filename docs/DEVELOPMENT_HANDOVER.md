@@ -12,6 +12,10 @@
 - Verification: terminal binary suite **667 passed, 0 failed, 4 ignored**;
   production three-pane Outline/editor/clipboard PTY passed (1/1); terminal
   all-target Clippy with warnings denied, formatting and diff checks pass.
+  The saved-layout regression was then extended to type into pane 2's dirty
+  scratch buffer, load a one-pane layout, and restore the split layout; the
+  text, dirty state, registration and pane identity survive. That updated
+  test passes individually, with strict Clippy, formatting and diff checks.
   Full-workspace regression and human acceptance remain open. The original
   full-suite run caught this invariant mismatch; the focused saved-layout
   workflow and pane-registry tests pass after correction.

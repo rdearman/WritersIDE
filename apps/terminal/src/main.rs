@@ -65183,6 +65183,37 @@ mod tests {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 2);
+        let scratch_pane_id = state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .panes()
+            .into_iter()
+            .find(|pane_id| {
+                state
+                    .pane_states
+                    .get(*pane_id)
+                    .is_some_and(|pane| pane.source_key.starts_with("scratch-buffer:"))
+            })
+            .unwrap();
+        assert!(state.focus_manual_pane(scratch_pane_id));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        let scratch_key = state
+            .pane_states
+            .get(scratch_pane_id)
+            .unwrap()
+            .source_key
+            .clone();
+        assert_eq!(
+            state.editor.get_buffer(&scratch_key).unwrap().join("\n"),
+            "n"
+        );
+        assert!(state.editor.get_buffer(&scratch_key).unwrap().dirty);
+        assert!(state.focus_manual_pane(1));
         state.save_named_window_layout("Split").unwrap();
 
         handle(
@@ -65209,9 +65240,18 @@ mod tests {
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
         assert!(state.message.contains("Loaded workspace layout"));
         assert_eq!(state.pane_states.panes.len(), 2);
+        assert_eq!(
+            state.editor.get_buffer(&scratch_key).unwrap().join("\n"),
+            "n"
+        );
+        assert!(state.editor.get_buffer(&scratch_key).unwrap().dirty);
         state.load_named_window_layout("Split").unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 2);
         assert_eq!(state.pane_states.panes.len(), 2);
+        assert_eq!(
+            state.pane_states.get(scratch_pane_id).unwrap().source_key,
+            scratch_key
+        );
     }
 
     #[test]
