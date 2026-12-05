@@ -803,7 +803,7 @@ impl PaneStates {
         let after_existing = self
             .panes
             .iter()
-            .map(|pane| pane.pane_id)
+            .flat_map(|pane| [pane.pane_id, pane.layout_id.unwrap_or(0)])
             .max()
             .unwrap_or(0)
             .checked_add(1)
@@ -823,7 +823,7 @@ impl PaneStates {
         self.next_id = self.next_id.max(next_id.unwrap_or(1)).max(
             self.panes
                 .iter()
-                .map(|pane| pane.pane_id)
+                .flat_map(|pane| [pane.pane_id, pane.layout_id.unwrap_or(0)])
                 .max()
                 .unwrap_or(0)
                 .saturating_add(1),
@@ -879,7 +879,10 @@ impl PaneStates {
     }
 
     pub(super) fn push(&mut self, pane: PaneState) {
-        self.next_id = self.next_id.max(pane.pane_id.saturating_add(1));
+        self.next_id = self
+            .next_id
+            .max(pane.pane_id.saturating_add(1))
+            .max(pane.layout_id.unwrap_or(0).saturating_add(1));
         self.panes.push(pane);
     }
 
@@ -1048,6 +1051,24 @@ mod tests {
             Some("Outline")
         );
         assert!(panes.for_layout(17).is_none());
+    }
+
+    #[test]
+    fn allocated_pane_identity_cannot_collide_with_a_registered_layout_identity() {
+        let mut panes = PaneStates::default();
+        panes.panes[0].pane_id = 17;
+        panes.panes[0].layout_id = Some(31);
+        panes.focused_id = 17;
+
+        assert_eq!(panes.allocate_id().unwrap(), 32);
+        panes.restore_allocation_state(Some(4));
+        assert_eq!(panes.allocate_id().unwrap(), 33);
+
+        let mut restored = PaneState::primary();
+        restored.pane_id = 34;
+        restored.layout_id = Some(52);
+        panes.push(restored);
+        assert_eq!(panes.allocate_id().unwrap(), 53);
     }
 
     #[test]

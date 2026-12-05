@@ -1,5 +1,29 @@
 # Development handover
 
+## 5 December 2026 — pane and layout IDs unified for new panes
+
+- Newly created split panes and the restored Outline pane now use the same
+  stable numeric identity in `PaneState.pane_id` and the recursive layout
+  leaf. Allocation also considers legacy `layout_id` values, including when
+  allocation state is restored or a pane is pushed, so migration-era IDs
+  cannot collide. Existing restored legacy panes may still have distinct
+  identities; optional `layout_id` compatibility remains to be removed in
+  subsequent #79 increments.
+- Regression coverage verifies custom-ID splits, allocation beyond both
+  identity spaces, repeated split/close/reuse, and Outline bootstrap from a
+  legacy root identity. Focused terminal unit tests passed, as did the
+  production PTY for the numbered, focusable Outline sidebar. Terminal
+  all-target Clippy with warnings denied, formatting, and `git diff --check`
+  passed. Full-suite verification and human acceptance remain open.
+- #103 was reviewed against this work: no v1.1 presentation implementation is
+  included. Continue to retain semantic asset fallbacks and avoid adding new
+  scattered style decisions while touching rendering; theme abstractions and
+  terminal graphics remain deferred.
+- Next: remove `layout_id` as a second identity source for the remaining
+  legacy-restored views, then simplify `ensure_manual_pane_layout` so layout
+  construction consumes registered pane identities directly. Preserve session
+  migrations and rerun the production multi-pane save/reopen workflows.
+
 ## 5 December 2026 — create the pane tree with the project
 
 - `AppState::new` now begins with its existing registered Pane 1 represented

@@ -238,6 +238,26 @@ impl PaneLayout {
         Ok(new_id)
     }
 
+    /// Split the focused leaf using the caller's stable pane identity and
+    /// place that new pane before it in reading order. Pane registries use
+    /// this to keep layout leaves and registered pane IDs identical.
+    pub fn split_before_focused_with_existing_id(
+        &mut self,
+        orientation: Orientation,
+        ratio: u16,
+        bounds: PaneRect,
+        min_width: u16,
+        min_height: u16,
+        id: u64,
+    ) -> Result<(), LayoutError> {
+        let focused = self.focused;
+        self.split_with_existing_id(orientation, ratio, bounds, min_width, min_height, id)?;
+        if !swap_split_children(&mut self.root, focused, id) {
+            return Err(LayoutError::UnknownPane);
+        }
+        Ok(())
+    }
+
     /// Adds a pane with an existing stable ID beside the focused leaf. This is
     /// used to restore a document view that was closed while its document
     /// remained open in the application state.
@@ -903,6 +923,29 @@ mod tests {
         assert_eq!(rectangles[0].0, outline);
         assert_eq!(rectangles[1].0, editor);
         assert!(rectangles[0].1.x < rectangles[1].1.x);
+        assert_eq!(layout.focused(), editor);
+    }
+
+    #[test]
+    fn split_before_accepts_the_registered_pane_identity() {
+        let mut layout = PaneLayout::default();
+        let editor = layout.focused();
+        let outline = 37;
+
+        layout
+            .split_before_focused_with_existing_id(
+                Orientation::Vertical,
+                3_500,
+                WIDE,
+                20,
+                8,
+                outline,
+            )
+            .unwrap();
+
+        assert_eq!(layout.panes(), vec![outline, editor]);
+        assert_eq!(layout.number(outline), Some(2));
+        assert_eq!(layout.number(editor), Some(1));
         assert_eq!(layout.focused(), editor);
     }
 

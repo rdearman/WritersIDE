@@ -16594,17 +16594,16 @@ impl AppState {
 
         let mut layout = pane_layout::PaneLayout::default();
         // The preset tree survives narrow terminals; visible geometry collapses.
-        let generated_pane_id =
-            layout.split_before_focused(pane_layout::Orientation::Vertical, 3_500, bounds, 0, 0)?;
         let pane_id = self.pane_states.allocate_id()?;
-        let outline_layout_id = if generated_pane_id == root_layout_id {
-            root_layout_id
-                .checked_add(1)
-                .ok_or(pane_layout::LayoutError::PaneIdExhausted)?
-        } else {
-            generated_pane_id
-        };
-        layout.remap_panes(&[(1, root_layout_id), (generated_pane_id, outline_layout_id)])?;
+        layout.split_before_focused_with_existing_id(
+            pane_layout::Orientation::Vertical,
+            3_500,
+            bounds,
+            0,
+            0,
+            pane_id,
+        )?;
+        layout.remap_panes(&[(1, root_layout_id), (pane_id, pane_id)])?;
         self.pane_states
             .get_mut(focused_pane_id)
             .ok_or("the editor pane disappeared while adding the Outline pane")?
@@ -16644,7 +16643,7 @@ impl AppState {
 
         self.pane_states.push(PaneState {
             pane_id,
-            layout_id: Some(outline_layout_id),
+            layout_id: Some(pane_id),
             collapsed_outline_nodes,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
@@ -16707,8 +16706,9 @@ impl AppState {
             .find(|(id, _)| *id == focused)
             .map(|(_, rect)| rect)
             .unwrap_or(self.pane_bounds);
-        let new_id = layout.split(orientation, 5_000, bounds, 18, 6)?;
         let new_pane_id = self.pane_states.allocate_id()?;
+        layout.split_with_existing_id(orientation, 5_000, bounds, 18, 6, new_pane_id)?;
+        let new_id = new_pane_id;
         let focused_pane_id = self.pane_states.focused_id;
         let focused_scene = self.focused_scene_id();
         let selected_scene = selected_scene_for_workspace(self);
@@ -70525,6 +70525,16 @@ mod tests {
                     .len(),
                 "a geometry identity collided with a restored pane identity"
             );
+            let layout = state.pane_layout.as_ref().unwrap();
+            for pane in state
+                .pane_states
+                .panes
+                .iter()
+                .filter(|pane| pane.pane_id != 3)
+            {
+                assert_eq!(pane.layout_id, Some(pane.pane_id));
+                assert!(layout.panes().contains(&pane.pane_id));
+            }
             state.focus_window_number(2).unwrap();
             let id = state.focused_pane_id();
             assert_ne!(id, 3);
@@ -70859,14 +70869,22 @@ mod tests {
         let layout = state.pane_layout.as_ref().unwrap();
         assert_eq!(layout.panes().len(), 2);
         assert!(layout.panes().contains(&2));
-        assert!(layout.panes().contains(&3));
         assert_eq!(layout.focused(), 2);
         assert_eq!(state.pane_states.focused_id, 17);
         assert_eq!(state.pane_states.get(17).unwrap().layout_id, Some(2));
-        let outline = state.pane_states.for_layout(3).unwrap();
-        assert!(outline.pane_id > 17);
+        let outline_id = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.workspace == Workspace::Outline)
+            .unwrap()
+            .pane_id;
+        assert!(outline_id > 17);
+        assert!(layout.panes().contains(&outline_id));
+        let outline = state.pane_states.for_layout(outline_id).unwrap();
+        assert_eq!(outline.pane_id, outline_id);
         assert_eq!(outline.workspace, Workspace::Outline);
-        assert_eq!(outline.layout_id, Some(3));
+        assert_eq!(outline.layout_id, Some(outline_id));
         assert!(state.pane_states.get(1).is_none());
     }
 

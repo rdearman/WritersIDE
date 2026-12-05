@@ -1,9 +1,17 @@
 # Outstanding v1.0 requirements and known defects
 
-Status snapshot: 4 December 2026. This is an implementation handover, not a
+Status snapshot: 5 December 2026. This is an implementation handover, not a
 change to scope. “Automated evidence” is not author acceptance; #44 and other
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
+
+Current #79 implementation increment: new split panes and the restored
+Outline pane now use matching registered-pane and layout-leaf IDs; allocation
+also avoids collisions with retained legacy layout IDs. Focused identity,
+Outline bootstrap and production Outline PTY checks pass. The optional legacy
+`layout_id` mapping is not yet removed, full verification and human acceptance
+remain open. See the newest entries in `DEVELOPMENT_HANDOVER.md` and
+`DEVELOPMENT_STATUS.md`.
 
 ## Alpha 86 corrective status
 

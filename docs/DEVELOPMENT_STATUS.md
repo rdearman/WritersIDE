@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane/layout identity reconciliation
+
+New split panes and the restored Outline pane now use one stable ID for both
+the registered `PaneState` and its recursive layout leaf. ID allocation takes
+both current and legacy layout IDs into account, including restored allocator
+state and newly registered panes. Focused tests passed for allocation,
+repeated pane split/close, legacy-root Outline bootstrap and a production PTY
+that renders and focuses the former Scenes sidebar. Terminal all-target
+warnings-denied Clippy, formatting and diff checks passed. Full-suite
+verification and human UAT remain open. Legacy session views can still carry a
+distinct optional `layout_id`; removing that compatibility mapping is the next
+#79 architecture step. No #103 implementation was made; its v1.1 theme and
+terminal-capability considerations remain recorded in #103 and the handover.
+
 ## 5 December 2026 — initial pane layout and session migration
 
 New projects now start with the registered Pane 1 in the recursive layout.
