@@ -1,5 +1,27 @@
 # Development handover
 
+## 5 December 2026 — remove runtime layout-ID lookups from pane operations
+
+- The current #79 slice uses registered `pane_id` values for renderer lookup,
+  focused external-reference geometry, scene/content opening, close, review
+  return, session layout validation, and named-layout save/restore. New panes
+  receive their registry ID when added to the recursive tree. Rendering and
+  routing no longer translate those leaves through `PaneState.layout_id`.
+- `PaneState.layout_id` itself is still present for session restoration and
+  identity normalization. This is not the completed migration. Next, move the
+  legacy mapping to the one-way session decoding boundary, then delete the
+  live field and compatibility lookup helpers. Preserve old-session recovery,
+  named layouts, maximised restore trees and source-key reconnection.
+- Verification: terminal binary suite **665 passed, 0 failed, 4 ignored**;
+  production PTY journeys passed for three-pane Outline/editor/clipboard
+  (1/1) and independent manuscript/external-reference focus and copy workflow
+  (1/1); terminal all-target Clippy with warnings denied, formatting, and
+  `git diff --check` passed. These results cover this source tree; they do not
+  establish full-workspace verification or human acceptance. Human acceptance
+  remains open. #103 remains a post-v1.0 visual issue; the
+  forward-compatibility assessment is recorded in #103 and below. Keep styling
+  semantic and avoid adding a capability/image dependency during v1.0 work.
+
 ## 5 December 2026 — pane operations validate layout identity first
 
 - Pane lifecycle and ordering operations now require an active recursive

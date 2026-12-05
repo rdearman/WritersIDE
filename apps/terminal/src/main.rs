@@ -7150,11 +7150,11 @@ fn focused_external_reference_area(state: &AppState) -> Option<Rect> {
     if !pane.source_key.starts_with("external-text:") {
         return None;
     }
-    if let (Some(layout), Some(id)) = (state.pane_layout.as_ref(), pane.layout_id) {
+    if let Some(layout) = state.pane_layout.as_ref() {
         return layout
             .rectangles(state.pane_bounds, 18, 6)
             .into_iter()
-            .find(|(pane_id, _)| *pane_id == id)
+            .find(|(pane_id, _)| *pane_id == pane.pane_id)
             .map(|(_, rect)| Rect::new(rect.x, rect.y, rect.width, rect.height));
     }
     Some(state.editor_screen_area)
@@ -9873,7 +9873,7 @@ impl AppState {
         for pane_id in layout.panes() {
             let pane = self
                 .pane_states
-                .for_layout(pane_id)
+                .get(pane_id)
                 .ok_or_else(|| format!("Window {pane_id} has no open view to save"))?;
             let pane_index = self
                 .pane_states
@@ -9971,7 +9971,6 @@ impl AppState {
             .ok_or_else(|| format!("No saved window layout named “{name}”"))?;
 
         let mut mapping = Vec::with_capacity(saved.panes.len());
-        let mut assignments = Vec::new();
         let reserved = self
             .pane_states
             .panes
@@ -10021,7 +10020,6 @@ impl AppState {
                 return Err(format!("Pane {pane_id} is no longer registered").into());
             }
             mapping.push((source.pane_id, pane_id));
-            assignments.push((pane_id, pane_id));
         }
         saved.layout.remap_panes(&mapping)?;
         if !saved.layout.is_valid_subset_of_panes(
@@ -10030,16 +10028,9 @@ impl AppState {
                 .panes
                 .iter()
                 .map(|pane| pane.pane_id)
-                .chain(assignments.iter().map(|(_, id)| *id))
                 .collect::<Vec<_>>(),
         ) {
             return Err("The saved window layout contains invalid or unavailable panes".into());
-        }
-        for (pane_id, layout_id) in assignments {
-            self.pane_states
-                .get_mut(pane_id)
-                .ok_or_else(|| format!("Pane {pane_id} disappeared while restoring a layout"))?
-                .layout_id = Some(layout_id);
         }
         self.pane_layout = Some(saved.layout);
         self.restore_pane_layout = None;
@@ -11954,11 +11945,11 @@ impl AppState {
                 .pane_states
                 .panes
                 .iter()
-                .filter_map(|pane| pane.layout_id)
+                .map(|pane| pane.pane_id)
                 .collect::<Vec<_>>();
             if layout.is_valid_subset_of_panes(&available) {
-                if let Some(focused) = self.pane_states.for_layout(layout.focused()) {
-                    self.pane_states.focused_id = focused.pane_id;
+                if self.pane_states.get(layout.focused()).is_some() {
+                    self.pane_states.focused_id = layout.focused();
                 } else {
                     stale_reference = true;
                 }
@@ -11975,7 +11966,7 @@ impl AppState {
                 .pane_states
                 .panes
                 .iter()
-                .filter_map(|pane| pane.layout_id)
+                .map(|pane| pane.pane_id)
                 .collect::<Vec<_>>();
             layout.is_valid_with_panes(&available)
         });
@@ -16830,6 +16821,7 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish the active writing challenge before closing a pane".into());
         }
+        self.ensure_manual_pane_layout()?;
         let Some(mut layout) = self.pane_layout.clone() else {
             let closing = self.pane_states.focused_id;
             if self.pane_states.panes.len() <= 1 {
@@ -16876,12 +16868,10 @@ impl AppState {
             return Ok(());
         }
         let closing = layout.focused();
-        let closing_pane_id = self
-            .pane_states
-            .for_layout(closing)
-            .map(|pane| pane.pane_id)
-            .or_else(|| self.pane_states.get(closing).map(|pane| pane.pane_id))
-            .ok_or("the focused window is not registered")?;
+        let closing_pane_id = closing;
+        if self.pane_states.get(closing_pane_id).is_none() {
+            return Err("the focused pane is not registered".into());
+        }
         let closes_author_origin = self
             .pane_states
             .get(closing_pane_id)
@@ -18316,12 +18306,7 @@ impl AppState {
             }
         );
         if self.pane_states.get(review_pane_id).is_some() {
-            let layout_id = self
-                .pane_states
-                .get(review_pane_id)
-                .and_then(|pane| pane.layout_id)
-                .unwrap_or(review_pane_id);
-            self.focus_manual_pane(layout_id);
+            self.focus_manual_pane(review_pane_id);
         }
         Ok(())
     }
@@ -19129,11 +19114,7 @@ impl AppState {
             PaneOwnership::ApplicationTemporary { .. } => matching_pane_ids.first().copied(),
         };
         if existing_pane_id.is_none()
-            && let Some(focused) = self
-                .pane_layout
-                .as_ref()
-                .and_then(|layout| self.pane_states.for_layout(layout.focused()))
-                .map(|pane| pane.pane_id)
+            && let Some(focused) = self.pane_layout.as_ref().map(|layout| layout.focused())
             && self.pane_states.get(focused).is_some_and(|pane| {
                 matches!(pane.ownership, PaneOwnership::ApplicationTemporary { .. })
                     || (reuse_focused_author_pane
@@ -19214,15 +19195,11 @@ impl AppState {
         } else {
             None
         };
-        let mut layout_id = existing_pane_id.and_then(|pane_id| {
-            self.pane_states
-                .get(pane_id)
-                .and_then(|pane| pane.layout_id)
-        });
         let selected = self.selected;
-        if self.pane_layout.is_some() && layout_id.is_none() {
-            match self.add_reference_window_to_layout() {
-                Ok(id) => layout_id = Some(id),
+        if self.pane_layout.is_some() && existing_pane_id.is_none() {
+            let pane_id = new_pane_id.expect("a new pane identity was allocated");
+            match self.add_reference_window_to_layout(pane_id) {
+                Ok(()) => {}
                 Err(error) => {
                     self.message = format!("Could not open view: {error}");
                     return;
@@ -19265,7 +19242,7 @@ impl AppState {
                     removed_structural_nodes_list,
                     outline_root,
                     scene_search_ids,
-                    layout_id,
+                    layout_id: Some(pane_id),
                     display,
                     workspace: Workspace::Editor,
                     selected,
@@ -19317,7 +19294,7 @@ impl AppState {
                 removed_structural_nodes_list: false,
                 outline_root: None,
                 scene_search_ids: None,
-                layout_id,
+                layout_id: Some(pane_id),
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
                 selected: self.selected,
@@ -19357,7 +19334,10 @@ impl AppState {
             }
         }
     }
-    fn add_reference_window_to_layout(&mut self) -> Result<u64, pane_layout::LayoutError> {
+    fn add_reference_window_to_layout(
+        &mut self,
+        pane_id: u64,
+    ) -> Result<(), pane_layout::LayoutError> {
         let bounds = self.pane_bounds;
         let layout = self
             .pane_layout
@@ -19370,7 +19350,14 @@ impl AppState {
             .find(|(id, _)| *id == focused)
             .map(|(_, rect)| rect)
             .ok_or(pane_layout::LayoutError::UnknownPane)?;
-        layout.split(pane_layout::Orientation::Vertical, 5_000, rect, 18, 6)
+        layout.split_with_existing_id(
+            pane_layout::Orientation::Vertical,
+            5_000,
+            rect,
+            18,
+            6,
+            pane_id,
+        )
     }
     fn open_external_text_file(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let canonical_path = path.canonicalize()?;
@@ -21080,7 +21067,8 @@ impl AppState {
             return Err("finish the active writing challenge before opening another scene".into());
         }
         let buffer_key = format!("scene:{id}");
-        let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
+        self.ensure_manual_pane_layout()?;
+        let focused_pane_id = self.pane_states.focused_id;
         let pane_keeps_view_state = self
             .pane_states
             .get(self.pane_states.focused_id)
@@ -21127,16 +21115,12 @@ impl AppState {
         // record is updated below after the transition.
         self.switch(Workspace::Editor);
         let scene_title = self.app.get_scene(id)?.scene.title;
-        let focused_pane = focused_layout_pane;
         let view_cursor = self.cursor;
         let view_scroll = self.scroll;
         let view_selection = self.editor_selection;
         let view_narrowing = self.narrowed_passage;
         let view_extra_cursors = self.extra_cursors.clone();
-        let focused_identity = focused_pane
-            .and_then(|layout_id| self.pane_states.for_layout(layout_id))
-            .map_or(self.pane_states.focused_id, |pane| pane.pane_id);
-        if let Some(pane) = self.pane_states.get_mut(focused_identity) {
+        if let Some(pane) = self.pane_states.get_mut(focused_pane_id) {
             // Every pane adopts the opened document through the same state
             // update. Pane ID 1 has no separate editor ownership path.
             pane.workspace = Workspace::Editor;
@@ -21152,8 +21136,8 @@ impl AppState {
             pane.editor_selection = view_selection;
             pane.narrowed_passage = view_narrowing;
             pane.extra_cursors = view_extra_cursors;
-            self.pane_states.focused_id = focused_identity;
         }
+        self.pane_states.focused_id = focused_pane_id;
         #[cfg(test)]
         self.editor.activate(buffer_key.clone());
         self.set_focused_assembly_draft_identity(None);
@@ -21456,10 +21440,8 @@ impl AppState {
             );
         }
         let buffer_key = format!("content-unit:{id}");
-        let focused_layout_pane = self.pane_layout.as_ref().map(|layout| layout.focused());
-        let focused_identity = focused_layout_pane
-            .and_then(|layout_id| self.pane_states.for_layout(layout_id))
-            .map_or(self.pane_states.focused_id, |pane| pane.pane_id);
+        self.ensure_manual_pane_layout()?;
+        let focused_identity = self.pane_states.focused_id;
         let pane_keeps_view_state = self
             .pane_states
             .get(focused_identity)
@@ -37333,7 +37315,7 @@ fn pane_navigation_focus_identity(state: &AppState) -> serde_json::Value {
         .as_ref()
         .map(pane_layout::PaneLayout::focused);
     let pane = layout_id
-        .and_then(|id| state.pane_states.for_layout(id))
+        .and_then(|id| state.pane_states.get(id))
         .or_else(|| state.pane_states.get(state.pane_states.focused_id));
     serde_json::json!({
         "pane_id": pane.map(|pane| pane.pane_id),
@@ -39665,12 +39647,7 @@ fn draw_manual_pane_layout(
     };
     for (pane_id, rect) in layout.rectangles(bounds, 18, 6) {
         let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-        let Some(pane) = state
-            .pane_states
-            .panes
-            .iter()
-            .find(|pane| pane.layout_id == Some(pane_id))
-        else {
+        let Some(pane) = state.pane_states.get(pane_id) else {
             f.render_widget(
                 Paragraph::new("This view is no longer available")
                     .block(Block::default().title("Window").borders(Borders::ALL)),
@@ -39814,11 +39791,7 @@ fn draw_inactive_workspace_panes(
             continue;
         }
         let pane_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-        let pane_state = state
-            .pane_states
-            .panes
-            .iter()
-            .find(|pane| pane.layout_id == Some(pane_id));
+        let pane_state = state.pane_states.get(pane_id);
         if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Outline) {
             draw_outline_preview(
                 f,
@@ -52143,11 +52116,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     });
                     if temporary_review {
                         if let Some(mut restored) = s.restore_pane_layout.clone() {
-                            let review_layout = s
+                            let review_pane_id = s
                                 .focused_registered_pane()
-                                .and_then(|pane| pane.layout_id)
+                                .map(|pane| pane.pane_id)
                                 .ok_or("Spell Check pane is not attached to its layout")?;
-                            restored.focus(review_layout)?;
+                            restored.focus(review_pane_id)?;
                             s.pane_layout = Some(restored);
                             s.restore_pane_layout = None;
                             s.editor_focus_mode = false;
@@ -66060,7 +66033,7 @@ mod tests {
                             .pane_states
                             .panes
                             .iter()
-                            .filter_map(|pane| pane.layout_id)
+                            .map(|pane| pane.pane_id)
                             .collect::<Vec<_>>()
                     )
                 );
@@ -67773,7 +67746,7 @@ mod tests {
                 .unwrap()
                 .rectangles(state.pane_bounds, 18, 6)
                 .into_iter()
-                .find(|(id, _)| Some(*id) == pane.layout_id)
+                .find(|(id, _)| *id == pane.pane_id)
                 .unwrap();
             let rows = (rect.y..rect.y + rect.height)
                 .map(|y| {
@@ -69527,6 +69500,12 @@ mod tests {
         state.pane_states.get_mut(2).unwrap().pane_id = 23;
         state.pane_states.focused_id = 17;
         state.editor_focus_mode = true;
+        assert!(
+            state.pane_states.normalize_layout_identities(
+                &mut state.pane_layout,
+                &mut state.restore_pane_layout,
+            )
+        );
 
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
@@ -72571,15 +72550,11 @@ mod tests {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
-        // Opening content resolves the pane from layout identity without
-        // relying on the legacy "selected additional pane" slot.
+        // Opening content follows the registered focused pane, independent of
+        // the legacy "selected additional pane" slot.
         state.pane_states.preferred_other_pane_id = None;
-        state
-            .pane_layout
-            .as_mut()
-            .unwrap()
-            .focus(second_pane)
-            .unwrap();
+        assert!(state.focus_manual_pane(second_pane));
+        state.pane_states.preferred_other_pane_id = None;
         state.open_scene(second).unwrap();
 
         assert_eq!(state.pane_states.preferred_other_pane_id, None);

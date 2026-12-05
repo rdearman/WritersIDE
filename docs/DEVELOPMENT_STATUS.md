@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — stable pane IDs used across runtime layout consumers
+
+The current #79 slice removes runtime layout-ID translation from pane
+rendering, reference geometry, document opening, pane closure, review return,
+session layout validation and named-layout save/restore. The live
+`PaneState.layout_id` field remains for session compatibility/normalization
+and is the next migration target. Verification on this worktree: terminal
+suite 665 passed, 0 failed, 4 ignored; three-pane Outline/editor/clipboard
+and manuscript/external-reference production PTY journeys passed (1/1 each);
+strict terminal Clippy, formatting and diff checks passed. Human UAT and
+full-workspace verification remain open.
+
 ## 5 December 2026 — pane lifecycle refuses identity-mismatched layouts
 
 Temporary-pane cleanup and pane reordering now operate by stable pane ID after
