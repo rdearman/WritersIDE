@@ -16,14 +16,18 @@
   failed, 4 ignored. One stale named-layout test fixture failed on the first
   full run because it deliberately made its layout ID differ from registered
   pane identity; the fixture was updated to use the new stable-ID contract and
-  that test passed on focused rerun. Strict terminal Clippy passed. Re-run
-  formatting and diff checks after the final edits.
+  that test passed on focused rerun. Strict terminal Clippy, formatting and
+  diff checks passed on the final tree. Latest verified/pushed commit:
+  `d9c2a31` (`refactor(panes): remove runtime layout compatibility IDs`).
 - Remaining #79 work: remove `AppState`'s implicit focused-editor facade and
   duplicated active document identity incrementally; verify shared-document
   undo/redo, multiple dirty buffers, Save All/autosave/conflict/recovery, and
   full author workflows. The migration is incomplete and human acceptance is
   open.
-- Latest pushed checkpoint before this uncommitted slice: `9f56971`.
+- The latest available frozen UAT at this checkpoint is Alpha 90 from
+  `59d47b3` at `test-builds/alpha-uat-90-59d47b3`; all six listed SHA-256
+  entries verify. It predates `d9c2a31`, remains unchanged, and no UAT 91 has
+  been generated.
 
 ## 5 December 2026 — remove runtime layout-ID lookups from pane operations
 
