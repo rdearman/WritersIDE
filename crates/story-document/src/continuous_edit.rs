@@ -196,8 +196,12 @@ impl<'a> ContinuousProjection<'a> {
         end: DocumentPosition<'_>,
     ) -> Result<String, ContinuousEditError> {
         let ranges = self.selection_ranges(start, end)?;
+        let selected = ranges
+            .iter()
+            .filter(|range| !range.bytes.is_empty())
+            .collect::<Vec<_>>();
         let mut copied = String::new();
-        for (index, range) in ranges.iter().enumerate() {
+        for (index, range) in selected.iter().enumerate() {
             let document = &self.documents[self.document_index(range.document_id)?];
             if index > 0 {
                 copied.push_str("\n\n");
@@ -377,6 +381,21 @@ mod tests {
                 )
                 .unwrap(),
             "pha\n\nmiddle\n\nom"
+        );
+        assert_eq!(
+            projection
+                .selected_text(
+                    DocumentPosition {
+                        document_id: "a",
+                        byte_offset: 5,
+                    },
+                    DocumentPosition {
+                        document_id: "b",
+                        byte_offset: 0,
+                    },
+                )
+                .unwrap(),
+            ""
         );
     }
 

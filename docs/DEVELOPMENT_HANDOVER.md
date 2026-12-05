@@ -7,8 +7,10 @@
   Text rows reference the original source allocations;
   boundaries are explicit non-editable rows. Position mapping and
   cross-document selection resolve to document-local UTF-8 ranges. A
-  cross-document replacement updates the selected source documents while
-  retaining every document identity and the unselected end-document suffix.
+  cross-document copy omits synthetic boundary labels and does not copy an
+  empty boundary-only range. Replacement updates selected source documents
+  while retaining every document identity and the unselected end-document
+  suffix.
 - This is a library foundation only. The terminal still uses its legacy
   assembly-draft workflow, which is a separate editable concatenation and does
   **not** satisfy #88. No menu, editor, pane, persistence or production author
