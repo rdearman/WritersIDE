@@ -1080,16 +1080,6 @@ enum ReferenceLayout {
 #[derive(Clone, Debug)]
 struct EditorSnapshot {
     lines: Vec<String>,
-    /// Optional view restoration belongs only to the pane that initiated this
-    /// edit. Shared document history must never restore it into another pane.
-    pane_view: Option<PaneEditCheckpoint>,
-}
-
-#[derive(Clone, Debug)]
-struct PaneEditCheckpoint {
-    owner_pane_id: u64,
-    cursor: (usize, usize),
-    selection: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy)]
@@ -36309,21 +36299,6 @@ impl AppState {
             .expect("undo requires a loaded document buffer");
         let snapshot = EditorSnapshot {
             lines: buffer.lines().to_vec(),
-            pane_view: self
-                .pane_states
-                .get(self.pane_states.focused_id)
-                .filter(|pane| pane.source_key == buffer_id)
-                .or_else(|| {
-                    self.pane_states
-                        .panes
-                        .iter()
-                        .find(|pane| pane.source_key == buffer_id)
-                })
-                .map(|pane| PaneEditCheckpoint {
-                    owner_pane_id: pane.pane_id,
-                    cursor: pane.cursor,
-                    selection: pane.editor_selection,
-                }),
         };
         let buffer = self
             .editor
@@ -36408,11 +36383,6 @@ impl AppState {
                 .expect("undo buffer must remain loaded");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
-                pane_view: Some(PaneEditCheckpoint {
-                    owner_pane_id: self.pane_states.focused_id,
-                    cursor: self.cursor,
-                    selection: self.editor_selection,
-                }),
             };
             let buffer = self
                 .editor
@@ -36421,12 +36391,6 @@ impl AppState {
             buffer.redo_stack.push(snapshot);
             buffer.replace_lines(previous.lines);
             buffer.dirty = true;
-            if let Some(view) = previous.pane_view
-                && view.owner_pane_id == self.pane_states.focused_id
-            {
-                self.cursor = view.cursor;
-                self.editor_selection = view.selection;
-            }
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
@@ -36457,11 +36421,6 @@ impl AppState {
                 .expect("redo buffer must remain loaded");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
-                pane_view: Some(PaneEditCheckpoint {
-                    owner_pane_id: self.pane_states.focused_id,
-                    cursor: self.cursor,
-                    selection: self.editor_selection,
-                }),
             };
             let buffer = self
                 .editor
@@ -36470,12 +36429,6 @@ impl AppState {
             buffer.undo_stack.push(snapshot);
             buffer.replace_lines(next.lines);
             buffer.dirty = true;
-            if let Some(view) = next.pane_view
-                && view.owner_pane_id == self.pane_states.focused_id
-            {
-                self.cursor = view.cursor;
-                self.editor_selection = view.selection;
-            }
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
@@ -71499,8 +71452,9 @@ mod tests {
         assert_eq!(state.editor.join("\n"), "a");
         assert_eq!(state.cursor, (0, 1));
         assert_eq!(
-            state.editor_selection, None,
-            "undo restores the initiating pane's own selection checkpoint"
+            state.editor_selection,
+            Some((0, 1)),
+            "undo changes document text without restoring a cursor or selection snapshot"
         );
         assert_eq!(
             state.narrowed_passage,
@@ -71621,17 +71575,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            state
-                .editor
-                .undo_stack
-                .last()
-                .unwrap()
-                .pane_view
-                .as_ref()
-                .unwrap()
-                .owner_pane_id,
-            second,
-            "shared document history records view restoration against its initiating pane"
+            state.editor.undo_stack.last().unwrap().lines,
+            [
+                "shared draft".to_owned(),
+                "line two".to_owned(),
+                "line three".to_owned(),
+            ],
+            "shared document history stores document text, not pane presentation state"
         );
         assert_eq!(
             state.editor.join("\n"),
