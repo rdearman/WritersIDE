@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — #88 ordered source descriptor layer
+
+Added an application-service query for the stable scene/direct-prose identities
+within a selected structural subtree or the whole outline. It orders direct
+section/chapter prose and placed scenes through the hierarchy, includes
+publication-excluded documents for authoring, and omits unplaced scenes. The
+storage query reads metadata only. Focused `story-app` regression passed (1/1),
+affected storage/application all-target Clippy with warnings denied passed, as
+did workspace formatting and `git diff --check`. The terminal does not yet use
+this API; continuous editing remains unimplemented and #88 remains open.
+
 ## 5 December 2026 — #103 forward-compatibility review
 
 Issue #103 remains deferred to v1.1 and does not require a v1.0 refactor. The

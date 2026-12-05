@@ -1,5 +1,19 @@
 # Development handover
 
+## 5 December 2026 — #88 ordered source descriptors
+
+`story-app::WriterApp::list_manuscript_documents` now returns the stable scene
+and direct-prose identities in outline order for a selected structural node or
+the whole outline, using metadata-only storage queries. It keeps excluded text
+visible to the author and excludes unplaced scenes from the manuscript-order
+projection. A focused application test verifies ordering and identities.
+Formatting, affected-crate strict Clippy and the focused test pass. This is
+source enumeration groundwork, not continuous editing: the production terminal
+still opens its separate assembly-draft buffer and has not connected these
+descriptors to the shared editor buffers. Next #88 step: construct a transient
+projection from the live document buffers and route caret/edit operations to
+the mapped source identity without persisting a concatenated replacement.
+
 ## 5 December 2026 — #103 v1.1 presentation forward-compatibility
 
 Reviewed the author-created TideMail-inspired presentation issue against the

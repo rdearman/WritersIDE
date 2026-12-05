@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     fs,
@@ -38,6 +39,17 @@ pub struct ProjectSymbolDefinition {
     pub name: String,
     pub aliases: Vec<String>,
     pub source_path: Option<PathBuf>,
+}
+
+/// Stable identity of one prose source participating in an authoring view.
+/// The view is only a projection: persistence and undo remain owned by the
+/// referenced scene or direct-prose document.
+pub type ManuscriptDocumentIdentity = story_storage::ManuscriptTextDocumentId;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManuscriptDocumentReference {
+    pub identity: ManuscriptDocumentIdentity,
+    pub title: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2359,6 +2371,115 @@ impl WriterApp {
     }
     pub fn list_structural_nodes(&self) -> Result<Vec<story_storage::StructuralNodeSummary>> {
         Ok(self.store.list_structural_nodes()?)
+    }
+
+    /// Return the active prose documents in manuscript order for a structural
+    /// node or the whole manuscript. This is metadata-only: it neither loads
+    /// the source files nor filters documents excluded from publication. A
+    /// continuous editor can therefore bind live shared buffers lazily and
+    /// keep publication inclusion independent from authoring visibility.
+    pub fn list_manuscript_documents(
+        &self,
+        root: Option<NodeId>,
+    ) -> Result<Vec<ManuscriptDocumentReference>> {
+        let nodes = self.list_structural_nodes()?;
+        if root.is_some_and(|root| !nodes.iter().any(|node| node.id == root)) {
+            return Err(AppError::Domain(
+                "the selected manuscript container is no longer available".into(),
+            ));
+        }
+        let documents = self
+            .store
+            .list_manuscript_text_document_summaries()?
+            .into_iter()
+            .fold(HashMap::<NodeId, Vec<_>>::new(), |mut grouped, document| {
+                grouped
+                    .entry(document.parent_node_id)
+                    .or_default()
+                    .push(document);
+                grouped
+            });
+        let children = nodes
+            .iter()
+            .fold(HashMap::<NodeId, Vec<_>>::new(), |mut grouped, node| {
+                if let Some(parent) = node.parent_id {
+                    grouped.entry(parent).or_default().push(node);
+                }
+                grouped
+            });
+        let mut roots = nodes
+            .iter()
+            .filter(|node| node.parent_id.is_none())
+            .collect::<Vec<_>>();
+        roots.sort_by_key(|node| (node.position, node.id));
+
+        fn append_node(
+            id: NodeId,
+            nodes: &[story_storage::StructuralNodeSummary],
+            children: &HashMap<NodeId, Vec<&story_storage::StructuralNodeSummary>>,
+            documents: &HashMap<NodeId, Vec<story_storage::ManuscriptTextDocumentSummary>>,
+            visited: &mut std::collections::HashSet<NodeId>,
+            output: &mut Vec<ManuscriptDocumentReference>,
+        ) {
+            if !visited.insert(id) {
+                return;
+            }
+            let Some(node) = nodes.iter().find(|node| node.id == id) else {
+                return;
+            };
+            let mut direct = documents.get(&id).into_iter().flatten().collect::<Vec<_>>();
+            direct.sort_by_key(|document| {
+                (
+                    matches!(document.id, ManuscriptDocumentIdentity::Scene(_)),
+                    document.position,
+                    document.title.as_str(),
+                )
+            });
+            output.extend(direct.into_iter().filter_map(|document| {
+                let compatible = matches!(
+                    (&document.id, node.kind.as_str()),
+                    (ManuscriptDocumentIdentity::Scene(_), "chapter")
+                        | (
+                            ManuscriptDocumentIdentity::ContentUnit(_),
+                            "chapter" | "section"
+                        )
+                );
+                compatible.then(|| ManuscriptDocumentReference {
+                    identity: document.id.clone(),
+                    title: document.title.clone(),
+                })
+            }));
+            let mut child_nodes = children.get(&id).cloned().unwrap_or_default();
+            child_nodes.sort_by_key(|child| (child.position, child.id));
+            for child in child_nodes {
+                append_node(child.id, nodes, children, documents, visited, output);
+            }
+        }
+
+        let mut output = Vec::new();
+        let mut visited = std::collections::HashSet::new();
+        if let Some(root) = root {
+            append_node(
+                root,
+                &nodes,
+                &children,
+                &documents,
+                &mut visited,
+                &mut output,
+            );
+        } else {
+            for node in roots {
+                append_node(
+                    node.id,
+                    &nodes,
+                    &children,
+                    &documents,
+                    &mut visited,
+                    &mut output,
+                );
+            }
+        }
+        Ok(output)
     }
     pub fn rename_structural_node(&mut self, id: NodeId, title: &str) -> Result<()> {
         Ok(self.store.rename_structural_node(id, title)?)
@@ -8242,6 +8363,76 @@ unexpected_prose = "must not be silently discarded"
         .unwrap();
         assert_eq!(app.get_project().unwrap().language_code, "it-IT");
         assert_eq!(preferences.ui_language, "en-GB");
+    }
+
+    #[test]
+    fn continuous_manuscript_source_order_includes_excluded_prose_and_omits_unplaced_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Guide"), "Guide").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let section_body = app
+            .create_content_unit(
+                ContentUnitKind::SectionBody,
+                "Part One prose",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+        let first_chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let chapter_body = app
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter One opening prose",
+                Some(first_chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let first_scene = app.create_scene(first_chapter, "First scene", 0).unwrap();
+        let excluded_scene = app
+            .create_scene(first_chapter, "Excluded scene", 1)
+            .unwrap();
+        app.set_scene_included(excluded_scene, false).unwrap();
+        let second_chapter = app.create_chapter(Some(section), "Chapter Two", 1).unwrap();
+        let later_scene = app.create_scene(second_chapter, "Later scene", 0).unwrap();
+        let _unplaced = app
+            .create_unplaced_scene("Unplaced research draft")
+            .unwrap();
+
+        let sources = app.list_manuscript_documents(Some(section)).unwrap();
+        assert_eq!(
+            sources,
+            vec![
+                ManuscriptDocumentReference {
+                    identity: ManuscriptDocumentIdentity::ContentUnit(section_body),
+                    title: "Part One prose".into(),
+                },
+                ManuscriptDocumentReference {
+                    identity: ManuscriptDocumentIdentity::ContentUnit(chapter_body),
+                    title: "Chapter One opening prose".into(),
+                },
+                ManuscriptDocumentReference {
+                    identity: ManuscriptDocumentIdentity::Scene(first_scene),
+                    title: "First scene".into(),
+                },
+                ManuscriptDocumentReference {
+                    identity: ManuscriptDocumentIdentity::Scene(excluded_scene),
+                    title: "Excluded scene".into(),
+                },
+                ManuscriptDocumentReference {
+                    identity: ManuscriptDocumentIdentity::Scene(later_scene),
+                    title: "Later scene".into(),
+                },
+            ],
+            "the edit projection uses structural order, retains excluded author material, and does not claim unplaced prose"
+        );
+        assert_eq!(
+            app.list_manuscript_documents(None).unwrap(),
+            sources,
+            "the whole-book projection includes a root section exactly once"
+        );
+        assert!(app.list_manuscript_documents(Some(NodeId::new())).is_err());
     }
 
     #[test]

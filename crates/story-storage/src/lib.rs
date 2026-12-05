@@ -770,6 +770,23 @@ pub struct ContentUnitRecord {
     pub included: bool,
     pub language_code: Option<String>,
 }
+
+/// Stable identity and outline placement for a prose document. This metadata-
+/// only projection deliberately does not read manuscript files or compute word
+/// counts, so consumers can construct editing views without eager text I/O.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ManuscriptTextDocumentId {
+    Scene(SceneId),
+    ContentUnit(ContentUnitId),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManuscriptTextDocumentSummary {
+    pub id: ManuscriptTextDocumentId,
+    pub title: String,
+    pub parent_node_id: NodeId,
+    pub position: u32,
+}
 impl ContentUnitRecord {
     pub fn effective_language_code<'a>(&'a self, project: &'a Project) -> &'a str {
         self.language_code
@@ -2858,6 +2875,65 @@ impl ProjectStore {
                 title,
                 position,
                 archived: false,
+            })
+        })
+        .collect::<std::result::Result<Vec<_>, rusqlite::Error>>()
+        .map_err(StorageError::from)
+    }
+
+    /// List active manuscript prose identities and their parent placement
+    /// without reading their text files or counting words. The records include
+    /// excluded documents so an authoring projection can show the complete
+    /// manuscript; publication inclusion remains a separate compile concern.
+    pub fn list_manuscript_text_document_summaries(
+        &self,
+    ) -> Result<Vec<ManuscriptTextDocumentSummary>> {
+        let mut statement = self.conn.prepare(
+            "SELECT kind,id,title,parent_node_id,position FROM (
+                SELECT 'content_unit' AS kind,id,title,parent_node_id,position
+                FROM content_unit
+                WHERE archived=0 AND kind IN ('section_body','chapter_body')
+                UNION ALL
+                SELECT 'scene' AS kind,s.id,s.title,p.chapter_id,p.position
+                FROM scene s JOIN scene_placement p ON p.scene_id=s.id
+                WHERE s.archived=0
+            ) ORDER BY parent_node_id,position,kind,id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, u32>(4)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (kind, id, title, parent, position) = row?;
+            let id = Uuid::parse_str(&id).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    1,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            let parent = Uuid::parse_str(&parent).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    3,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            let id = match kind.as_str() {
+                "scene" => ManuscriptTextDocumentId::Scene(SceneId(id)),
+                "content_unit" => ManuscriptTextDocumentId::ContentUnit(ContentUnitId(id)),
+                _ => unreachable!("the query only returns declared manuscript text kinds"),
+            };
+            Ok(ManuscriptTextDocumentSummary {
+                id,
+                title,
+                parent_node_id: NodeId(parent),
+                position,
             })
         })
         .collect::<std::result::Result<Vec<_>, rusqlite::Error>>()
