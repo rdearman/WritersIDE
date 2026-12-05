@@ -7,8 +7,10 @@ Source review established that `AppState` has no separate workspace field:
 focused `PaneState`. Four intervening commits added helper wrappers and tests
 on the false premise that this was a stale global mirror; they did not migrate
 ownership and were reverted at `f3b571a`. The terminal source therefore has
-the same behavior as `6238529`. Do not repeat workspace-wrapper work; continue
-from verified residual editor-buffer identity/routing paths. The original
+the same behavior as `6238529`. `DocumentBuffers.active_id`, its activation
+helper and its implicit accessors are all `cfg(test)` only; production
+buffer access is by stable identity. Do not describe these test shims as a
+production active-buffer facade or repeat workspace-wrapper work. The original
 session restore correction at `6238529` remains.
 
 ## 5 December 2026 — pane-local session state takes precedence
@@ -42,11 +44,11 @@ ignored**); production named-layout save/load PTY passed (1/1), and the
 three-pane Outline/editor/clipboard PTY passed during this change (1/1).
 Terminal all-target Clippy with warnings denied, formatting and diff checks
 pass. Full workspace regression and human acceptance remain open. #79 is not
-complete: the active editor-buffer facade still needs a source-backed
-ownership/routing migration. `AppState.workspace` is not a separate state
-copy; field access dereferences to the focused pane. #103 remains deferred as
-v1.1; the forward-compatibility assessment is recorded on the issue and in
-the development handover.
+complete. Source access through `AppState` dereferences to the focused pane;
+the `DocumentBuffers.active_id` compatibility facade is test-only, not in the
+production binary. See the current workspace-ownership clarification above.
+#103 remains deferred as v1.1; the forward-compatibility assessment is
+recorded on the issue and in the development handover.
 
 ## 5 December 2026 — named layouts preserve registered pane state
 

@@ -11,13 +11,22 @@
   identical to `6238529`.
 - The earlier claim below that `AppState.workspace` mirrored pane context is
   incorrect. Do not refactor this alias as if it were duplicate state. The
-  actual follow-up must trace remaining `DocumentBuffers.active_id` coupling,
-  implicit focused-buffer access and verified focus transitions against #79.
+  `DocumentBuffers.active_id` field, `activate`, active-buffer dereference and
+  test convenience accessors are guarded by `cfg(test)`; they are not part of
+  the production binary. Production buffer operations use explicit identities.
+  These shims may still mask mistakes in unit tests, so exercise affected
+  workflows through production PTY tests; do not characterize them as runtime
+  coupling or plan a production-facade removal that has already happened.
 - `focus_manual_pane` also contained a stale comment and a no-op assignment to
   `self.workspace` immediately after changing `PaneStates.focused_id`. Because
   the assignment dereferences to the newly focused pane, it only wrote that
   pane's existing workspace back to itself. The no-op and misleading comment
   have been removed; pane-local cursor/selection behavior remains unchanged.
+- The remaining #79 review should focus on actual production paths such as
+  focused pane identity changes, per-pane buffer source selection, temporary
+  view lifecycles, and renderer/input behavior. `DocumentBuffers.active_id`
+  removal is not production work; retire its test-only compatibility shims
+  only if they prevent useful regressions from exposing wrong-target behavior.
 - The retained real behavior change is session restoration precedence at
   `6238529`, verified with the terminal suite (662 passed, 4 ignored). The
   subsequent redundant wrapper commits were reverted. Human UAT remains open.
@@ -36,9 +45,9 @@
   formatting and diff checks passed. Human acceptance and full workspace
   regression remain open.
 - This is a focused #79 state-ownership correction. It does not complete the
-  migration: the `DocumentBuffers.active_id` facade and remaining implicit
-  focused-buffer access paths still require source-backed work. No UAT package
-  was produced.
+  migration. `DocumentBuffers.active_id` is test-only at this checkpoint; the
+  source ownership statement in the correction above supersedes earlier
+  references to it as a production facade. No UAT package was produced.
 - #103 remains deferred to v1.1; no visual/theme or terminal-image work was
   introduced in this v1.0 pane change.
 
@@ -61,17 +70,18 @@
   checks pass. Full workspace tests and human UAT remain open.
 - #79 remains in progress. Workspace and view fields reached through the
   `AppState` dereference are pane-local, not duplicated global fields. The
-  active editor-buffer facade and remaining implicit focused-buffer paths
-  still require a source-backed migration audit; do not treat workspace field
-  syntax itself as duplicated ownership.
+  `DocumentBuffers.active_id` facade is test-only. The claims in this
+  historical checkpoint about an active production editor-buffer facade are
+  superseded by the correction above; do not treat field syntax itself as
+  duplicated ownership.
 - #103 remains deferred to v1.1. Its future presentation seams are semantic
   style inputs, reusable render components, capability detection and
   capability-gated inline images with text fallback; no related refactor was
   included in this v1.0 change.
-- Next: continue the `DocumentBuffers.active_id`/implicit focused-buffer
-  migration, then verify cross-pane editing, focus, session restore and
-  production PTY workflows. Latest committed revision at this historical
-  checkpoint: `019508a`.
+- Next at this historical checkpoint: continue auditing runtime pane
+  lifecycle, context, and rendered/interactive view parity, then verify
+  cross-pane editing, focus, session restore and production PTY workflows.
+  Latest committed revision at this historical checkpoint: `019508a`.
 
 ## 5 December 2026 — saved layouts retain registered panes
 
