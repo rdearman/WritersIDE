@@ -18891,12 +18891,6 @@ impl AppState {
             }
         }
         self.sync_focused_window(pane_id);
-        // `workspace` remains a temporary dispatch/render façade while the
-        // per-pane routing migration proceeds. Keep it aligned with the pane
-        // whose input now owns focus; otherwise the pane frame can show an
-        // Outline (or review view) while global rendering and key dispatch
-        // continue to use the previous pane's workspace.
-        self.workspace = target_workspace;
         if target_workspace == Workspace::Editor
             && is_editable_buffer_key(&target_source)
             && let Some(buffer) = self.editor.get_buffer(&target_source)

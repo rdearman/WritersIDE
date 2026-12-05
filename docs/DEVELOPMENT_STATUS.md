@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane workspace ownership clarification
+
+Source review established that `AppState` has no separate workspace field:
+`Deref` and `DerefMut` resolve legacy `state.workspace` syntax directly to the
+focused `PaneState`. Four intervening commits added helper wrappers and tests
+on the false premise that this was a stale global mirror; they did not migrate
+ownership and were reverted at `f3b571a`. The terminal source therefore has
+the same behavior as `6238529`. Do not repeat workspace-wrapper work; continue
+from verified residual editor-buffer identity/routing paths. The original
+session restore correction at `6238529` remains.
+
 ## 5 December 2026 — pane-local session state takes precedence
 
 Session restoration now uses the registered focused pane's saved workspace
@@ -31,9 +42,11 @@ ignored**); production named-layout save/load PTY passed (1/1), and the
 three-pane Outline/editor/clipboard PTY passed during this change (1/1).
 Terminal all-target Clippy with warnings denied, formatting and diff checks
 pass. Full workspace regression and human acceptance remain open. #79 is not
-complete: focused workspace/editor facade reads remain for migration. #103
-remains deferred as v1.1; the forward-compatibility assessment is recorded on
-the issue and in the development handover.
+complete: the active editor-buffer facade still needs a source-backed
+ownership/routing migration. `AppState.workspace` is not a separate state
+copy; field access dereferences to the focused pane. #103 remains deferred as
+v1.1; the forward-compatibility assessment is recorded on the issue and in
+the development handover.
 
 ## 5 December 2026 — named layouts preserve registered pane state
 
