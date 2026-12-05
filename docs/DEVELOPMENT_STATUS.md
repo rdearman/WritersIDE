@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane restoration regression correction
+
+The workspace run at `21d7072` passed the crate test binaries reached before
+the failure, including terminal unit tests, but its production PTYs had one
+failure (120 passed, 1 failed, 1
+ignored): invalid saved pane geometry could leave a provisional one-pane tree
+in place, hiding other restored panes. The correction clears that provisional
+tree before saved-layout validation and rebuilds from all restored pane
+records. The formerly failing identity-remap PTY and its paired focus-restore
+PTY now pass; four related session restore unit tests pass. Strict terminal
+Clippy, formatting and diff checks pass. The complete PTY suite has not yet
+been rerun after the fix, so full workspace regression is not yet accepted.
+
+Issue #103 remains post-v1.0. Its forward-compatibility assessment is recorded
+at https://github.com/rdearman/WritersIDE/issues/103#issuecomment-7440874285;
+no visual refactor, terminal graphics feature or dependency was added.
+
 ## 5 December 2026 — continuous editing foundation (not yet integrated)
 
 Added a renderer-neutral document projection and edit-range mapper for #88.

@@ -12022,6 +12022,12 @@ impl AppState {
                 self.cursor = (row, column);
             }
         }
+        // Opening the restored focused document above may have constructed a
+        // temporary one-pane layout. Session geometry is authoritative when it
+        // is valid; otherwise rebuild from every restored pane below. Keeping
+        // that temporary layout here would silently strand the other restored
+        // panes outside the visible tree after a stale/corrupt layout record.
+        self.pane_layout = None;
         let mut invalid_layout = false;
         if let Some(mut layout) = snapshot.pane_layout.clone() {
             let available = self

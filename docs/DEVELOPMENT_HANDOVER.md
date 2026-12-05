@@ -1,5 +1,34 @@
 # Development handover
 
+## 5 December 2026 — full workspace regression and session-layout recovery
+
+- Ran `cargo test --locked --workspace -- --test-threads=1` on source
+  `21d7072`. All workspace crate test binaries reached before the failure
+  passed, including the terminal's 662 unit tests, four author-workflow tests
+  and diagnostics. The production
+  PTY suite reached 120 passed, 1 failed, 1 ignored: a pane-ID recovery case
+  exposed that opening the restored document could create a provisional
+  one-pane layout before rejecting the saved layout, leaving other restored
+  panes registered but outside the visible tree.
+- Cleared that provisional layout before applying restored geometry, so an
+  invalid or absent saved layout is rebuilt from all restored pane records.
+  The previously failing `remapped_pane_identities_survive_split_close_and_hidden_draft_recovery_in_a_real_pty`
+  now passes, as does the paired restored-focus PTY. Four related session
+  restore unit tests pass. Terminal all-target Clippy with warnings denied,
+  workspace formatting and `git diff --check` pass.
+- The workspace run is **not recorded as fully passing**: the full PTY suite
+  has not been rerun after this correction. Repeat that suite at the next
+  integration checkpoint. Human UAT remains separate and open.
+- #103 was re-read: it remains an explicit post-v1.0 visual-presentation
+  enhancement. Preserve the current Ratatui/shared-buffer direction; future
+  semantic theme inputs, reusable render components, centralized terminal
+  capability detection and capability-gated inline images with textual
+  fallback remain considerations only. No #103 implementation or dependency
+  was introduced. Assessment: https://github.com/rdearman/WritersIDE/issues/103#issuecomment-7440874285.
+- Next: commit/push this focused #79 restore correction with the test evidence,
+  then continue the active v1.0 backlog. #88's continuous-edit projection is
+  only a library foundation and remains to be integrated into production panes.
+
 ## 5 December 2026 — continuous editing projection foundation
 
 - Added `story_document::continuous_edit` as a renderer-neutral, transient
