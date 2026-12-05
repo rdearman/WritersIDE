@@ -615,7 +615,6 @@ struct AppState {
     window_prefix_active: bool,
     window_layout_picker: Option<WindowLayoutPickerState>,
     reference_layout: ReferenceLayout,
-    reference_swapped: bool,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
     pane_bounds: pane_layout::PaneRect,
@@ -1904,8 +1903,6 @@ struct SessionSnapshot {
     reference_layout: ReferenceLayout,
     #[serde(default)]
     secondary_panes_hidden: bool,
-    #[serde(default)]
-    reference_swapped: bool,
     #[serde(default)]
     pane_layout: Option<pane_layout::PaneLayout>,
     #[serde(default)]
@@ -9845,7 +9842,6 @@ impl AppState {
             window_layout_picker: None,
             pane_states,
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -10766,7 +10762,6 @@ impl AppState {
             focused_pane_is_secondary: false,
             reference_layout: self.reference_layout,
             secondary_panes_hidden: false,
-            reference_swapped: self.reference_swapped,
             pane_layout: self.pane_layout.clone(),
             restore_pane_layout: self.restore_pane_layout.clone(),
             pane_view_states: self
@@ -11281,7 +11276,6 @@ impl AppState {
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
         self.reference_layout = snapshot.reference_layout;
-        self.reference_swapped = snapshot.reference_swapped;
         self.writing_stats_enabled =
             snapshot.writing_stats_enabled && self.writing_session.is_some();
         self.typed_characters = snapshot.typed_characters;
@@ -32273,7 +32267,6 @@ impl AppState {
                 );
             }
             layout.swap_positions(panes[0], panes[1])?;
-            self.reference_swapped = !self.reference_swapped;
             self.message = "Pane sides swapped".into();
             self.save_session()?;
         } else if cmd == "window-maximize" {
@@ -65784,7 +65777,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -69825,9 +69817,14 @@ mod tests {
         state
             .execute_legacy_palette_command("reference-layout vertical")
             .unwrap();
+        let pane_order_before_swap = state.pane_layout.as_ref().unwrap().panes();
         state.execute_legacy_palette_command("window-swap").unwrap();
         assert_eq!(state.reference_layout, ReferenceLayout::Stacked);
-        assert!(state.reference_swapped);
+        let pane_order_after_swap = state.pane_layout.as_ref().unwrap().panes();
+        assert_eq!(
+            pane_order_after_swap,
+            vec![pane_order_before_swap[1], pane_order_before_swap[0]]
+        );
         state
             .execute_legacy_palette_command("reference-toggle")
             .unwrap();
@@ -69841,7 +69838,6 @@ mod tests {
         );
         reopened.restore_session().unwrap();
         assert_eq!(reopened.reference_layout, ReferenceLayout::Stacked);
-        assert!(reopened.reference_swapped);
         assert_eq!(reopened.pane_states.additional().len(), 1);
         assert_eq!(reopened.pane_layout.as_ref().unwrap().pane_count(), 1);
         assert_eq!(
@@ -69852,6 +69848,10 @@ mod tests {
             .execute_legacy_palette_command("reference-toggle")
             .unwrap();
         assert_eq!(reopened.pane_layout.as_ref().unwrap().pane_count(), 2);
+        assert_eq!(
+            reopened.pane_layout.as_ref().unwrap().panes(),
+            pane_order_after_swap
+        );
         reopened
             .execute_legacy_palette_command("window-maximize")
             .unwrap();
@@ -72451,6 +72451,7 @@ mod tests {
         assert!(saved_session.get("reference_cursors").is_none());
         assert!(saved_session.get("reference_scrolls").is_none());
         assert!(saved_session.get("reference_sources").is_none());
+        assert!(saved_session.get("reference_swapped").is_none());
         assert!(saved_session.get("focused_secondary_index").is_none());
         assert!(saved_session.get("focused_pane_is_secondary").is_none());
         assert_eq!(saved_session["focused_pane_id"], second);
@@ -76075,7 +76076,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -76247,7 +76247,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -76539,7 +76538,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -76715,7 +76713,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -77046,7 +77043,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Dashboard),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -77222,7 +77218,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -79381,7 +79376,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Revisions),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -79774,7 +79768,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Reading),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -81700,7 +81693,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Search),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -81886,7 +81878,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Search),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -82124,7 +82115,6 @@ mod tests {
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
             reference_layout: ReferenceLayout::Auto,
-            reference_swapped: false,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {

@@ -1,5 +1,22 @@
 # Development handover
 
+## 5 December 2026 — make pane order the only swap state
+
+- Removed the live `reference_swapped` flag. The recursive pane layout is the
+  authoritative record of spatial order; save/restore tests now assert that
+  actual order survives maximisation and session reopening. Older session
+  JSON may contain `reference_swapped`; Serde safely ignores this obsolete
+  field, and new sessions do not write it.
+- The focused `maximize_and_legacy_reference_visibility_restore_from_session`
+  and `session_restore_keeps_narrowing_local_when_shared_document_views_differ`
+  tests passed. Terminal all-target strict Clippy, workspace formatting and
+  `git diff --check` passed. Full workspace/PTy regression and human acceptance
+  remain open.
+- This removes one duplicate pane-order representation. Next: continue the
+  #79 migration by reconciling `PaneState.pane_id` and `layout_id`, then remove
+  optional legacy layout construction so all active panes are registered in
+  the authoritative layout from creation.
+
 ## 5 December 2026 — replace hidden-reference state with pane maximisation
 
 - Removed the live `secondary_panes_hidden` state and its root/secondary

@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — pane swap state
+
+Removed the duplicate live `reference_swapped` flag; recursive layout order now
+records pane swaps and is verified across maximise, save, reopen and restore.
+Older JSON containing the flag is ignored, and new sessions omit it. Two
+targeted pane/session tests, formatting, diff checks and strict terminal Clippy
+passed. Full regression and human acceptance remain open.
+
 ## 5 December 2026 — hidden-pane state migration
 
 Removed the live secondary-pane visibility flag and converted the old
