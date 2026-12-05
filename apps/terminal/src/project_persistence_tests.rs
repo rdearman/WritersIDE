@@ -5,6 +5,35 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
 }
 
 #[test]
+fn session_recovery_copy_survives_scene_removal() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    let mut app = WriterApp::create_project(&root, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Unsaved work").unwrap();
+    state.save_session().unwrap();
+    state.app.archive_scene(scene).unwrap();
+    drop(state);
+
+    let mut reopened = AppState::new(WriterApp::open_project(&root).unwrap(), default_bindings());
+    reopened.restore_session().unwrap();
+    let choice = reopened
+        .loaded_buffer_choices()
+        .into_iter()
+        .find(|choice| choice.title == "Recovered manuscript: Scene")
+        .unwrap();
+    reopened.switch_to_buffer(&choice).unwrap();
+    assert_eq!(
+        reopened.focused_registered_buffer_text().unwrap(),
+        "Unsaved work"
+    );
+    assert_eq!(reopened.app.load_scene_text(scene).unwrap().0, "");
+}
+
+#[test]
 fn session_recovery_copy_survives_external_manuscript_change() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("project");

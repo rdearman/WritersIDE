@@ -7,6 +7,8 @@ buffers. On reopening, use Buffer > Switch Buffer and compare recovered copies
 with current documents; they are not automatically merged. Edits since the
 last successful checkpoint, or edits that could not be checkpointed, can still
 be lost on crash. Autosave failure feedback warns of that risk (#70/#79).
+A focused regression also preserves an unsaved copy when its scene is moved
+to Removed Scenes; actual crash and missing-file recovery remain unverified.
 
 Project Save now checks every file and the database in the previous explicit
 generation before flushing dirty buffers or advancing the baseline. A missing

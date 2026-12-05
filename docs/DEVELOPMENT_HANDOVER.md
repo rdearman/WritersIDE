@@ -3,7 +3,7 @@
 ## Current checkpoint
 
 WIDE is **not Beta 1**. The latest committed revision before this milestone is
-`b012a69`; use `git log -1` for the current committed revision. The active
+`dab736a`; use `git log -1` for the current committed revision. The active
 priorities are pane state and project recovery (#38/#63/#69/#70/#79).
 
 Session checkpoints now retain each dirty scene and direct-prose buffer as an
@@ -15,8 +15,11 @@ A checkpoint can lag edits, fail or be lost with a discarded temporary project;
 autosave failure feedback still warns that edits may be lost on crash. Session
 size, memory use and checkpoint latency increase with dirty manuscript size.
 Thirty-six persistence units, two session-checkpoint units, formatting and
-strict terminal all-target Clippy passed. Actual crash/PTY drills, removed
-document recovery, full exact-revision regression and human acceptance remain
+strict terminal all-target Clippy passed. A separate removed-scene regression
+also confirms that the recovery copy remains available. A missing manuscript
+file can still prevent session restoration before copies are exposed; preserve
+the session file and project for recovery. Actual crash/PTY drills, missing-file
+recovery, full exact-revision regression and human acceptance remain
 outstanding (#70/#79). Next exercise those workflows and implement direct
 conflict resolution without replacing either version.
 
