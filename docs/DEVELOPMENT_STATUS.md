@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## 5 December 2026 — focus routes by registered pane identity
+
+Current #79 working increment: focus/editor-target helpers now pass stable
+registered `pane_id` values rather than translating through optional
+`layout_id`. Focus normalises legacy active/restore trees first; reopening an
+existing author pane also goes through the common focus path. Targeted identity,
+reuse and named-layout tests, plus the production numbered/focusable Outline
+PTY, passed. Terminal strict Clippy, formatting and diff checks passed. The
+full workspace suite has not been rerun and human acceptance remains open.
+Continue removing runtime layout-ID storage and focused `AppState` facades.
+
+Issue #103 is a post-v1.0 visual enhancement. Ratatui and shared buffers are
+compatible; the renderer still has scattered literal colours and no central
+terminal-capability model. Preserve semantic asset fallbacks and avoid adding
+new style literals while touching rendering. Theme abstraction and optional
+inline images remain deferred; no speculative refactor is planned.
+
 ## 5 December 2026 — named and fallback layouts follow registered pane IDs
 
 The current working increment normalizes live recursive trees before layout

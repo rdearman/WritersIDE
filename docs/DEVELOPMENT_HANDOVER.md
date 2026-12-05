@@ -1,5 +1,31 @@
 # Development handover
 
+## 5 December 2026 — focus routing now uses registered pane identity
+
+- The current working #79 increment removes `layout_id` translation from the
+  central focus operation and the editor/source-buffer focus helpers. Layout
+  identities are normalised before focus, then only registered `pane_id`
+  values are accepted by the focus path. Reopening an already-present author
+  view now uses the same focus operation as other panes. Named-layout tests
+  were updated to exercise the stable-ID contract after legacy-tree
+  normalisation.
+- Targeted pane identity, pane reuse, named-layout restoration and the
+  production numbered/focusable Outline PTY passed. Terminal all-target
+  warnings-denied Clippy, formatting and `git diff --check` passed. The full
+  workspace suite was not rerun for this increment; human acceptance remains
+  open. Runtime `layout_id` storage and the focused `AppState` facade remain
+  subsequent #79 work.
+- #103 was checked against its current issue text: it is explicitly post-v1.0,
+  retains Ratatui/shared buffers, and calls for semantic themes and
+  capability-gated optional image rendering with textual fallback. Existing
+  handover/status notes record the actual compatibility gap (literal colors
+  and no central terminal capability model). No #103 implementation is in
+  scope now; avoid new scattered style literals when touching rendering.
+
+Next: commit and push this focus-routing increment, then continue eliminating
+runtime `layout_id` and implicit focused-pane state without changing accepted
+interaction behavior.
+
 ## 5 December 2026 — layout creation and named layouts use pane identity
 
 - Current working changes make the fallback layout builder use registered

@@ -16223,7 +16223,7 @@ impl AppState {
     fn focused_pane_number_for_source(&self, source_key: &str) -> Option<u64> {
         self.focused_registered_pane()
             .filter(|pane| pane.source_key == source_key)
-            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+            .map(|pane| pane.pane_id)
     }
     fn focused_pane_id(&self) -> u64 {
         self.pane_states.focused_id
@@ -16413,7 +16413,7 @@ impl AppState {
         let target = self
             .focused_registered_pane()
             .filter(|pane| pane.workspace == Workspace::Editor && pane_is_authoring_view(pane))
-            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+            .map(|pane| pane.pane_id)
             .or_else(|| {
                 self.pane_states
                     .panes
@@ -16423,7 +16423,7 @@ impl AppState {
                             && (pane.workspace == Workspace::Editor
                                 || pane.source_key == "manuscript-editor")
                     })
-                    .map(|pane| pane.layout_id.unwrap_or(pane.pane_id))
+                    .map(|pane| pane.pane_id)
             });
         if let Some(target) = target {
             self.focus_manual_pane(target);
@@ -16443,7 +16443,7 @@ impl AppState {
                     && pane.unicode.is_none()
                     && pane.thesaurus.is_none()
             })
-            .map(|pane| pane.layout_id.unwrap_or(pane.pane_id));
+            .map(|pane| pane.pane_id);
         target.is_some_and(|pane_id| self.focus_manual_pane(pane_id))
     }
     fn focus_other_pane(&mut self) {
@@ -16464,29 +16464,20 @@ impl AppState {
                     .map(|pane| pane.pane_id)
             });
         if let Some(target_id) = target_id
-            && let Some(target) = self.pane_states.get(target_id)
+            && self.pane_states.get(target_id).is_some()
         {
-            let layout_id = target.layout_id.unwrap_or(target.pane_id);
-            self.focus_manual_pane(layout_id);
+            self.focus_manual_pane(target_id);
         }
     }
     fn sync_focused_window(&mut self, pane_id: u64) {
         let previous = self.pane_states.focused_id;
-        if let Some(identity) = self
-            .pane_states
-            .for_layout(pane_id)
-            .or_else(|| self.pane_states.get(pane_id))
-            .map(|pane| pane.pane_id)
-        {
-            // Layout IDs may be remapped when a saved layout reconnects to
-            // currently open views. Keep the stable pane identity used for
-            // input routing, not the transient geometry slot number.
-            self.pane_states.focused_id = identity;
-            if previous != identity {
+        if self.pane_states.get(pane_id).is_some() {
+            self.pane_states.focused_id = pane_id;
+            if previous != pane_id {
                 self.pane_states.preferred_other_pane_id = Some(previous);
             }
             #[cfg(test)]
-            if let Some(pane) = self.pane_states.get(identity)
+            if let Some(pane) = self.pane_states.get(pane_id)
                 && pane.workspace == Workspace::Editor
                 && is_editable_buffer_key(&pane.source_key)
                 && self.editor.get_buffer(&pane.source_key).is_some()
@@ -18767,25 +18758,27 @@ impl AppState {
         }
     }
     fn focus_manual_pane(&mut self, pane_id: u64) -> bool {
+        if self.pane_layout.is_none() && self.ensure_manual_pane_layout().is_err() {
+            return false;
+        }
+        if !self
+            .pane_states
+            .normalize_layout_identities(&mut self.pane_layout, &mut self.restore_pane_layout)
+        {
+            return self.reject_pane_focus(
+                self.pane_states.focused_id,
+                "invalid-pane-layout-identity",
+                "This pane arrangement could not be safely reconciled; restore the workspace",
+            );
+        }
         let previous_workspace = self.workspace;
         let previous_pane = self.focused_pane_id();
-        let previous_layout_id = self
-            .pane_states
-            .get(previous_pane)
-            .and_then(|pane| pane.layout_id)
-            .unwrap_or(previous_pane);
+        let previous_layout_id = previous_pane;
         let target = self
             .pane_states
-            .for_layout(pane_id)
-            .or_else(|| self.pane_states.get(pane_id))
-            .map(|pane| {
-                (
-                    pane.layout_id.unwrap_or(pane.pane_id),
-                    pane.workspace,
-                    pane.source_key.clone(),
-                )
-            });
-        let Some((target_layout_id, target_workspace, target_source)) = target else {
+            .get(pane_id)
+            .map(|pane| (pane.workspace, pane.source_key.clone()));
+        let Some((target_workspace, target_source)) = target else {
             return self.reject_pane_focus(
                 previous_layout_id,
                 "pane-unavailable",
@@ -18802,7 +18795,7 @@ impl AppState {
                 "This document is unavailable; open it again or recover it",
             );
         }
-        if self.active_challenge.is_some() && previous_layout_id != target_layout_id {
+        if self.active_challenge.is_some() && previous_pane != pane_id {
             return self.reject_pane_focus(
                 previous_layout_id,
                 "writing-challenge-active",
@@ -18810,7 +18803,7 @@ impl AppState {
             );
         }
         if let Some(layout) = self.pane_layout.as_mut()
-            && layout.focus(target_layout_id).is_err()
+            && layout.focus(pane_id).is_err()
         {
             return self.reject_pane_focus(
                 previous_layout_id,
@@ -18818,7 +18811,7 @@ impl AppState {
                 "This pane is not in the current layout; restore its workspace",
             );
         }
-        if previous_layout_id != target_layout_id {
+        if previous_pane != pane_id {
             let selection_key =
                 is_manuscript_outliner(previous_workspace).then(|| outliner_selection_key(self));
             if is_manuscript_outliner(previous_workspace)
@@ -18830,7 +18823,7 @@ impl AppState {
                 pane.selection_key = selection_key.flatten();
             }
         }
-        self.sync_focused_window(target_layout_id);
+        self.sync_focused_window(pane_id);
         // `workspace` remains a temporary dispatch/render façade while the
         // per-pane routing migration proceeds. Keep it aligned with the pane
         // whose input now owns focus; otherwise the pane frame can show an
@@ -19233,8 +19226,7 @@ impl AppState {
                 return;
             };
             if matches!(existing.ownership, PaneOwnership::Author) {
-                let focus_id = existing.layout_id.unwrap_or(pane_id);
-                self.sync_focused_window(focus_id);
+                self.focus_manual_pane(pane_id);
                 return;
             }
             let scroll = existing.scroll;
@@ -70407,8 +70399,8 @@ mod tests {
         state.focus_other_pane();
 
         assert_eq!(state.pane_states.focused_id, 23);
-        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 8);
-        assert_eq!(state.pane_states.for_layout(8).unwrap().pane_id, 23);
+        assert_eq!(state.pane_layout.as_ref().unwrap().focused(), 23);
+        assert_eq!(state.pane_states.for_layout(23).unwrap().pane_id, 23);
     }
 
     #[test]
@@ -70576,7 +70568,8 @@ mod tests {
         assert_eq!(state.pane_states.panes.len(), 2);
         assert_eq!(state.focused_pane_id(), 17);
         let pane = state.pane_states.get(17).unwrap();
-        assert_eq!(pane.layout_id, Some(2));
+        assert_eq!(pane.layout_id, Some(17));
+        assert!(state.pane_layout.as_ref().unwrap().panes().contains(&17));
         assert_eq!(pane.source_key, "analysis:second");
         assert_eq!(pane.ownership, PaneOwnership::Author);
         assert_eq!(
@@ -87793,8 +87786,8 @@ mod tests {
             reading_removed_list: false,
         });
         layout.focus(reference_id).unwrap();
-        assert!(state.focus_manual_pane(reference_id));
         state.pane_layout = Some(layout.clone());
+        assert!(state.focus_manual_pane(reference_id));
 
         state
             .save_named_window_layout("  Writing + Research  ")
@@ -87818,7 +87811,9 @@ mod tests {
         state.pane_layout = Some(current);
         state.pane_states.get_mut(17).unwrap().layout_id = Some(7);
         state.pane_states.get_mut(reference_id).unwrap().layout_id = Some(9);
-        assert!(state.focus_manual_pane(7));
+        // Layout leaves from an older session are normalised to the stable
+        // registered pane identity before focus is applied.
+        assert!(state.focus_manual_pane(17));
         state
             .load_named_window_layout("writing + research")
             .unwrap();
