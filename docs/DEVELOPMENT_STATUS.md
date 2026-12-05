@@ -2,14 +2,18 @@
 
 ## 5 December 2026 — current checkpoint
 
-The current committed revision is `ab22b9e` on `master`, pushed to
-`origin/master`. It removes cursor and selection checkpoints from shared
-document undo/redo snapshots. Document history now stores manuscript lines
-only; pane view state stays on its pane and is clamped after text changes. The
-two shared-document undo/redo regressions, stable buffer-identity regression,
-four production author-workflow tests, formatting, terminal all-target Clippy
-with warnings denied, and `git diff --check` pass on this revision. This is
-focused verification, not a new full workspace run.
+The current committed revision is `dff558a` on `master`, pushed to
+`origin/master`. This checkpoint contains two pane ownership corrections:
+shared document undo/redo snapshots now store manuscript lines only, and
+focusing a registered pane aligns the temporary app-wide workspace dispatch
+state with that pane's workspace. Focused regressions confirm that undo does
+not restore a saved cursor/selection, shared-document pane views remain
+independent, and an Outline pane becomes the rendered/dispatched view when
+focused. On this revision, those unit tests, the existing production PTYs for
+independent pane/editor/reference use and the numbered Outline pane,
+formatting, terminal all-target Clippy with warnings denied, and `git diff
+--check` pass. The four author-workflow integration tests passed on parent
+`ab22b9e`; no full workspace regression has been run on `dff558a`.
 
 The preceding full workspace regression passed on `f753c0d`: 1,234 tests
 passed and 5 were ignored (653 terminal units, 4 author workflows, 1

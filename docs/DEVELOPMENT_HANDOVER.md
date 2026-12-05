@@ -2,14 +2,15 @@
 
 ## 5 December 2026 — resumed checkpoint
 
-- Repository branch is `master`; current committed `HEAD` is `ab22b9e`
-  (`origin/master` updated). This removes cursor and selection checkpoints from
-  document-owned undo/redo history. Undo snapshots now contain document lines
-  only; view state remains pane-local and is clamped after shared text changes.
-  Focused verification: both shared-document undo/redo tests, the stable buffer
-  identity test, all four author-workflow integration tests, formatting,
-  terminal all-target Clippy with warnings denied, and `git diff --check` pass.
-  This focused checkpoint has not had a full workspace rerun.
+- Repository branch is `master`; current committed `HEAD` is `dff558a`
+  (`origin/master` updated). Since `f753c0d`, `ab22b9e` removed cursor and
+  selection checkpoints from document-owned undo/redo history, and `dff558a`
+  aligns the focused workspace dispatch state with the focused pane's view.
+  The new Outline focus/render regression, both shared-document undo/redo tests,
+  stable buffer identity test, existing production PTYs for independent
+  pane/editor/reference use and numbered Outline, formatting, terminal strict
+  all-target Clippy, and `git diff --check` pass. Four author-workflow tests
+  passed on `ab22b9e`. No full workspace rerun has been done on `dff558a`.
 - The preceding full offline locked workspace suite passed on `f753c0d`:
   1,234 passed, 5 ignored; 653 terminal units, 4 author workflows, 1
   diagnostics test and 120 PTYs passed, with other crate and doc tests passing.
@@ -19,7 +20,7 @@
   passed.
 - Alpha UAT 90 remains the latest package at
   `test-builds/alpha-uat-90-59d47b3`; its manifest and SHA-256 list verified,
-  but it predates `f753c0d` and `ab22b9e`. Alpha 88–90 and untracked UAT data
+  but it predates `f753c0d`, `ab22b9e` and `dff558a`. Alpha 88–90 and untracked UAT data
   remain preserved. No new package was built for this focused change.
 - Latest #79 read includes the author's 30 November regression: after closing
   surrounding panes, a surviving spell-check pane can show manuscript content
@@ -27,8 +28,8 @@
   Manuscript restores scrolling. Keep this as an exact acceptance journey; the
   current change does not fix or claim to fix it. #70's rolling backup policy
   remains outstanding beyond the already tested staged recovery/checkpoint.
-- Verification on this exact revision passed: full offline locked workspace
-  suite (1,234 passed, 5 ignored; 653 terminal unit, 4 author-workflow, 1
+- Full offline locked workspace suite passed on `f753c0d` (1,234 passed,
+  5 ignored; 653 terminal unit, 4 author-workflow, 1
   diagnostics and 120 PTY passed), workspace Clippy with `-D warnings`,
   formatting, and `git diff --check`. The first sandboxed run stopped because
   the Ollama localhost test could not bind a socket; the identical full run
