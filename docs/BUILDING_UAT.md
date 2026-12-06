@@ -73,13 +73,13 @@ targets.
 
 Inspect preserved state before manually removing it; it may contain author
 work. The monotonically increasing version is stored outside numbered packages
-at `${XDG_STATE_HOME:-~/.local/state}/wide/uat-packaging.json`. Removing older
-packages therefore does not reset the next Alpha number. Exclusive locks
-protect the shared state and each output root.
+at test-builds/.wide-uat-state.json. Removing older packages therefore does
+not reset the next Alpha number. Exclusive locks protect the counter and output
+root.
 
 Do not manually remove the durable state file if sequential numbering must be
-preserved. `--output-root` is available for controlled packaging tests; supply
-a separate `WIDE_UAT_STATE_FILE` to isolate their package registry.
+preserved. `--output-root` is available for controlled packaging tests; each
+output root has independent state, or use `WIDE_UAT_STATE_FILE` to select one.
 
 ## Regression commands
 

@@ -41,7 +41,7 @@ if [[ -L "$OUTPUT_ROOT" ]]; then
 fi
 mkdir -p -- "$OUTPUT_ROOT"
 OUTPUT_ROOT=$(cd -- "$OUTPUT_ROOT" && pwd -P)
-STATE_FILE=${WIDE_UAT_STATE_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/wide/uat-packaging.json}
+STATE_FILE=${WIDE_UAT_STATE_FILE:-$OUTPUT_ROOT/.wide-uat-state.json}
 export WIDE_UAT_STATE_FILE="$STATE_FILE"
 mkdir -p -- "$(dirname -- "$STATE_FILE")"
 if [[ -L "$STATE_FILE" || -L "${STATE_FILE}.lock" ]]; then

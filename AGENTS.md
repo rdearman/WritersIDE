@@ -63,7 +63,7 @@ and preferences. Reject unsafe paths and symlinks, preserve packages in use,
 and report deferred cleanup. Never delete UAT/, current-test/, source fixtures
 or arbitrary paths as part of package retention.
 
-The durable Alpha counter and last-package timestamp/revision live outside
-numbered bundles. A failed build must not advance the counter. Package
+The durable Alpha counter and last-package timestamp/revision live in the
+output root but outside numbered bundles. A failed build must not advance the counter. Package
 manifests must distinguish targeted package smoke evidence from a complete T4
 regression and must not imply human acceptance.

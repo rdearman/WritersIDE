@@ -17,15 +17,14 @@ import tempfile
 NAME = re.compile(r"^alpha-uat-([0-9]+)-([0-9a-f]{7})$")
 
 
-def state_path() -> pathlib.Path:
+def state_path(root: pathlib.Path) -> pathlib.Path:
     override = os.environ.get("WIDE_UAT_STATE_FILE")
     if override:
         path = pathlib.Path(override).expanduser().absolute()
         if path.is_symlink():
             raise ValueError(f"Durable UAT state must not be a symlink: {path}")
         return path
-    base = pathlib.Path(os.environ.get("XDG_STATE_HOME", pathlib.Path.home() / ".local/state"))
-    path = base / "wide" / "uat-packaging.json"
+    path = root / ".wide-uat-state.json"
     if path.is_symlink():
         raise ValueError(f"Durable UAT state must not be a symlink: {path}")
     return path
@@ -183,7 +182,7 @@ def in_use(path: pathlib.Path) -> bool:
 
 def cmd_next(args: argparse.Namespace) -> int:
     root, _ = package_roots(args.root)
-    state = load_state(state_path())
+    state = load_state(state_path(root))
     highest = int(state.get("last_successful_version", 0))
     for child in root.iterdir():
         match = NAME.fullmatch(child.name)
@@ -196,7 +195,7 @@ def cmd_next(args: argparse.Namespace) -> int:
 def cmd_record(args: argparse.Namespace) -> int:
     root, _ = package_roots(args.root)
     path, number, commit = verified_bundle(root, args.name)
-    state_file = state_path()
+    state_file = state_path(root)
     state = load_state(state_file)
     state["last_successful_version"] = max(int(state.get("last_successful_version", 0)), number)
     local = output_state(state, root)
@@ -215,7 +214,7 @@ def cmd_record(args: argparse.Namespace) -> int:
 def cmd_adopt(args: argparse.Namespace) -> int:
     """Register only complete bundles matching our exact historical manifest format."""
     root, _ = package_roots(args.root)
-    state_file = state_path()
+    state_file = state_path(root)
     state = load_state(state_file)
     local = output_state(state, root)
     managed = set(local.get("managed_packages", []))
@@ -239,7 +238,7 @@ def cmd_adopt(args: argparse.Namespace) -> int:
 
 def cmd_retain(args: argparse.Namespace) -> int:
     root, preserved_root = package_roots(args.root)
-    state_file = state_path()
+    state_file = state_path(root)
     state = load_state(state_file)
     local = output_state(state, root)
     managed = []
@@ -268,7 +267,7 @@ def cmd_retain(args: argparse.Namespace) -> int:
 
 def cmd_list(args: argparse.Namespace) -> int:
     root, _ = package_roots(args.root)
-    state = load_state(state_path())
+    state = load_state(state_path(root))
     local = output_state(state, root)
     managed = set(local.get("managed_packages", []))
     packages = []
