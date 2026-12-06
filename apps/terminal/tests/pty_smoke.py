@@ -5831,10 +5831,27 @@ def main():
                     "Enter on a section did not render its direct prose and descendant scene"
                 )
 
+            # Shift+Down crosses the direct-prose boundary while retaining a
+            # source-aware selection. Copy is handled by WIDE's internal
+            # clipboard; clearing the selection then leaves the scene cursor
+            # at its first character for the edit below.
+            os.write(master, b"\x1b[1;2B")
+            read_for(0.15)
+            os.write(master, b"\x03")  # Ctrl+C copies the cross-source selection
+            if not wait_for_screen_fragments(
+                (b"Selection copied to the local clipboard",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "cross-source selection did not copy through the internal clipboard; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[B")  # clear selection without leaving the source
+            read_for(0.15)
+
             # The continuous view follows manuscript order. Moving below the
             # direct-prose source enters the scene's own shared buffer; typing
             # and saving must not flatten or overwrite the chapter prose.
-            os.write(master, b"\x1b[B")
+            # Shift+Down already crossed that boundary, so type at its start.
             read_for(0.15)
             for character in "Edited scene: ":
                 os.write(master, character.encode("utf-8"))

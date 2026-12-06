@@ -714,6 +714,14 @@ pub(super) struct PaneState {
 pub(super) struct ContinuousEditPane {
     pub(super) root: NodeId,
     pub(super) sources: Vec<ContinuousEditSource>,
+    #[serde(default)]
+    pub(super) selection_anchor: Option<ContinuousSelectionAnchor>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ContinuousSelectionAnchor {
+    pub(super) source_key: String,
+    pub(super) byte_offset: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

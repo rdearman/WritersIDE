@@ -7100,6 +7100,46 @@ fn continuous_editor_view(
         )
         .collect::<Vec<_>>();
     let projection = story_document::continuous_edit::ContinuousProjection::new(&sources).ok()?;
+    let continuous_selection = context.selection_anchor.as_ref().and_then(|anchor| {
+        let anchor_index = context
+            .sources
+            .iter()
+            .position(|source| source.key == anchor.source_key)?;
+        let current_index = context
+            .sources
+            .iter()
+            .position(|source| source.key == pane.source_key)?;
+        let current_buffer = buffers.get_buffer(&pane.source_key)?;
+        let current_offset =
+            editor_position_byte(current_buffer.lines(), pane.cursor.0, pane.cursor.1);
+        let (start, end) = if (anchor_index, anchor.byte_offset) <= (current_index, current_offset)
+        {
+            (
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: anchor.source_key.as_str(),
+                    byte_offset: anchor.byte_offset,
+                },
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: pane.source_key.as_str(),
+                    byte_offset: current_offset,
+                },
+            )
+        } else {
+            (
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: pane.source_key.as_str(),
+                    byte_offset: current_offset,
+                },
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: anchor.source_key.as_str(),
+                    byte_offset: anchor.byte_offset,
+                },
+            )
+        };
+        (start != end)
+            .then(|| projection.selection_ranges(start, end).ok())
+            .flatten()
+    });
     let cursor = buffers.get_buffer(&pane.source_key).and_then(|buffer| {
         projection.view_position(story_document::continuous_edit::DocumentPosition {
             document_id: &pane.source_key,
@@ -7128,33 +7168,59 @@ fn continuous_editor_view(
             story_document::continuous_edit::ProjectionRow::Text {
                 document_id,
                 line_index,
+                source_range,
                 text,
-                ..
             } => {
                 let line_cursor = cursor
                     .filter(|(cursor_row, _)| *cursor_row == row_index)
                     .map(|(_, column)| (0, column))
                     .unwrap_or((0, 0));
-                let line_selection = selection.and_then(|(start, end)| {
-                    if *document_id != pane.source_key {
-                        return None;
-                    }
-                    let start_column = if *line_index == start.0 {
-                        start.1
-                    } else if *line_index > start.0 && *line_index <= end.0 {
-                        0
-                    } else {
-                        return None;
-                    };
-                    let end_column = if *line_index == end.0 {
-                        end.1
-                    } else if *line_index >= start.0 && *line_index < end.0 {
-                        text.graphemes(true).count()
-                    } else {
-                        return None;
-                    };
-                    (start_column < end_column).then_some(((0, start_column), (0, end_column)))
-                });
+                let line_selection = continuous_selection
+                    .as_ref()
+                    .and_then(|ranges| {
+                        ranges
+                            .iter()
+                            .find(|range| range.document_id == *document_id)
+                    })
+                    .and_then(|range| {
+                        let start = range.bytes.start.max(source_range.start);
+                        let end = range.bytes.end.min(source_range.end);
+                        if start >= end {
+                            return None;
+                        }
+                        let start_column = text
+                            .get(..start - source_range.start)?
+                            .graphemes(true)
+                            .count();
+                        let end_column = text
+                            .get(..end - source_range.start)?
+                            .graphemes(true)
+                            .count();
+                        Some(((0, start_column), (0, end_column)))
+                    })
+                    .or_else(|| {
+                        selection.and_then(|(start, end)| {
+                            if *document_id != pane.source_key {
+                                return None;
+                            }
+                            let start_column = if *line_index == start.0 {
+                                start.1
+                            } else if *line_index > start.0 && *line_index <= end.0 {
+                                0
+                            } else {
+                                return None;
+                            };
+                            let end_column = if *line_index == end.0 {
+                                end.1
+                            } else if *line_index >= start.0 && *line_index < end.0 {
+                                text.graphemes(true).count()
+                            } else {
+                                return None;
+                            };
+                            (start_column < end_column)
+                                .then_some(((0, start_column), (0, end_column)))
+                        })
+                    });
                 render_editor_lines(EditorRenderOptions {
                     text,
                     start: 0,
@@ -7180,6 +7246,74 @@ fn continuous_editor_view(
         })
         .collect();
     Some(ContinuousEditorView { lines })
+}
+
+fn continuous_selected_text(
+    buffers: &DocumentBuffers,
+    pane: &PaneState,
+    cursor: (usize, usize),
+) -> Option<String> {
+    let context = pane.continuous_edit.as_ref()?;
+    let anchor = context.selection_anchor.as_ref()?;
+    let texts = context
+        .sources
+        .iter()
+        .map(|source| {
+            buffers
+                .get_buffer(&source.key)
+                .map(|buffer| buffer.join("\n"))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let sources = context
+        .sources
+        .iter()
+        .zip(&texts)
+        .map(
+            |(source, text)| story_document::continuous_edit::DocumentSource {
+                id: &source.key,
+                title: &source.title,
+                text,
+            },
+        )
+        .collect::<Vec<_>>();
+    let projection = story_document::continuous_edit::ContinuousProjection::new(&sources).ok()?;
+    let anchor_index = context
+        .sources
+        .iter()
+        .position(|source| source.key == anchor.source_key)?;
+    let current_index = context
+        .sources
+        .iter()
+        .position(|source| source.key == pane.source_key)?;
+    let current_buffer = buffers.get_buffer(&pane.source_key)?;
+    let current_offset = editor_position_byte(current_buffer.lines(), cursor.0, cursor.1);
+    let (start, end) = if (anchor_index, anchor.byte_offset) <= (current_index, current_offset) {
+        (
+            story_document::continuous_edit::DocumentPosition {
+                document_id: anchor.source_key.as_str(),
+                byte_offset: anchor.byte_offset,
+            },
+            story_document::continuous_edit::DocumentPosition {
+                document_id: pane.source_key.as_str(),
+                byte_offset: current_offset,
+            },
+        )
+    } else {
+        (
+            story_document::continuous_edit::DocumentPosition {
+                document_id: pane.source_key.as_str(),
+                byte_offset: current_offset,
+            },
+            story_document::continuous_edit::DocumentPosition {
+                document_id: anchor.source_key.as_str(),
+                byte_offset: anchor.byte_offset,
+            },
+        )
+    };
+    if start == end {
+        return None;
+    }
+    projection.selected_text(start, end).ok()
 }
 
 fn reference_selection_byte_range(pane: &PaneState, text: &str) -> Option<std::ops::Range<usize>> {
@@ -21210,6 +21344,11 @@ impl AppState {
             story_app::ManuscriptDocumentIdentity::Scene(id) => self.open_scene(id)?,
             story_app::ManuscriptDocumentIdentity::ContentUnit(id) => self.open_content_unit(id)?,
         }
+        // This is a new ordered view context. Do not carry a selection or
+        // viewport from the previously focused document into its first source.
+        self.cursor = (0, 0);
+        self.editor_selection = None;
+        self.scroll = 0;
         let root_title = self
             .app
             .list_structural_nodes()?
@@ -21218,7 +21357,14 @@ impl AppState {
             .map(|node| node.title)
             .unwrap_or_else(|| "Manuscript".into());
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
-            pane.continuous_edit = Some(pane_registry::ContinuousEditPane { root, sources });
+            pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
+                root,
+                sources,
+                selection_anchor: None,
+            });
+            pane.cursor = (0, 0);
+            pane.editor_selection = None;
+            pane.scroll = 0;
             pane.title = root_title.clone();
             pane.source_key = first_key;
         }
@@ -35558,6 +35704,14 @@ impl AppState {
         })
     }
     fn selected_text(&self) -> Option<String> {
+        if let Some(pane) = self.focused_registered_pane()
+            && pane
+                .continuous_edit
+                .as_ref()
+                .is_some_and(|context| context.selection_anchor.is_some())
+        {
+            return continuous_selected_text(&self.editor, pane, self.cursor);
+        }
         let ((start_row, start_col), (end_row, end_col)) = self.selection_bounds()?;
         let buffer = self.focused_registered_buffer()?;
         if start_row == end_row {
@@ -36563,6 +36717,14 @@ impl AppState {
     }
     fn move_editor_cursors(&mut self, motion: CursorMotion, selecting: bool) {
         self.last_yank = None;
+        if !selecting
+            && let Some(context) = self
+                .pane_states
+                .get_mut(self.pane_states.focused_id)
+                .and_then(|pane| pane.continuous_edit.as_mut())
+        {
+            context.selection_anchor = None;
+        }
         if self.move_continuous_document_boundary(motion, selecting) {
             return;
         }
@@ -36602,9 +36764,6 @@ impl AppState {
     /// it never joins, copies or transfers text between documents. Cross-source
     /// selection needs a two-document anchor and is handled separately.
     fn move_continuous_document_boundary(&mut self, motion: CursorMotion, selecting: bool) -> bool {
-        if selecting {
-            return false;
-        }
         let focused_id = self.pane_states.focused_id;
         let Some(pane) = self.pane_states.get(focused_id) else {
             return false;
@@ -36644,7 +36803,35 @@ impl AppState {
         let Some((target_index, requested_row)) = target else {
             return false;
         };
-        let Some(target_source) = context.sources.get(target_index).cloned() else {
+        let sources = context.sources.clone();
+        let source_key = pane.source_key.clone();
+        let needs_selection_anchor = pane
+            .continuous_edit
+            .as_ref()
+            .is_some_and(|context| context.selection_anchor.is_none());
+        if selecting {
+            if needs_selection_anchor {
+                let anchor = self.editor_selection.unwrap_or(self.cursor);
+                let byte_offset = editor_position_byte(&current_lines, anchor.0, anchor.1);
+                if let Some(context) = self
+                    .pane_states
+                    .get_mut(focused_id)
+                    .and_then(|pane| pane.continuous_edit.as_mut())
+                {
+                    context.selection_anchor = Some(pane_registry::ContinuousSelectionAnchor {
+                        source_key: source_key.clone(),
+                        byte_offset,
+                    });
+                }
+            }
+        } else if let Some(context) = self
+            .pane_states
+            .get_mut(focused_id)
+            .and_then(|pane| pane.continuous_edit.as_mut())
+        {
+            context.selection_anchor = None;
+        }
+        let Some(target_source) = sources.get(target_index).cloned() else {
             return false;
         };
         let Some(target_buffer) = self.editor.get_buffer(&target_source.key) else {
@@ -75588,14 +75775,18 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
-        app.create_content_unit(
-            story_core::ContentUnitKind::ChapterBody,
-            "Chapter prose",
-            Some(chapter),
-            0,
-            None,
-        )
-        .unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, body_hash) = app.load_content_unit_text(body).unwrap();
+        app.save_content_unit_text(body, Some(&body_hash), "Chapter prose")
+            .unwrap();
         let scene = app.create_scene(chapter, "First", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), "Saved manuscript text.")
@@ -75651,12 +75842,63 @@ mod tests {
         let body_source = continuous.sources[0].key.clone();
         let body_lines = state.editor.get_buffer(&body_source).unwrap().lines().len();
         state.cursor = (body_lines - 1, 0);
-        state.move_editor_cursors(CursorMotion::Down, false);
+        state.move_editor_cursors(CursorMotion::Down, true);
         let scene_source = format!("scene:{scene}");
+        assert_eq!(
+            state
+                .pane_states
+                .get(pane_id)
+                .unwrap()
+                .continuous_edit
+                .as_ref()
+                .unwrap()
+                .selection_anchor,
+            Some(pane_registry::ContinuousSelectionAnchor {
+                source_key: body_source.clone(),
+                byte_offset: 0,
+            })
+        );
         assert_eq!(
             state.pane_buffer_identity(pane_id),
             Some(scene_source.as_str())
         );
+        state.move_editor_cursors(CursorMotion::Right, true);
+        state.move_editor_cursors(CursorMotion::Right, true);
+        assert_eq!(
+            continuous_selected_text(
+                &state.editor,
+                state.pane_states.get(pane_id).unwrap(),
+                state.cursor,
+            )
+            .as_deref(),
+            Some("Chapter prose\n\nUn")
+        );
+        assert_eq!(
+            state.selected_text().as_deref(),
+            Some("Chapter prose\n\nUn")
+        );
+        state.copy_selected_text().unwrap();
+        assert_eq!(state.clipboard, "Chapter prose\n\nUn");
+        state.pane_states.get_mut(pane_id).unwrap().cursor = state.cursor;
+        let rendered = continuous_editor_view(
+            &mut state.editor,
+            state.pane_states.get(pane_id).unwrap(),
+            &state.editor_preferences,
+            true,
+        )
+        .unwrap();
+        let selected_fragments = rendered
+            .lines
+            .iter()
+            .flat_map(|line| line.spans.iter())
+            .filter(|span| span.style.bg == Some(Color::Blue))
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(selected_fragments.contains("Chapter prose"));
+        assert!(selected_fragments.contains("Un"));
+        state.move_editor_cursors(CursorMotion::Left, false);
+        state.cursor = (0, 0);
+        state.editor_selection = None;
         assert!(
             state
                 .pane_states
@@ -88772,6 +89014,7 @@ mod tests {
         pane.cursor = (0, 6);
         pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
             root: story_core::NodeId(uuid::Uuid::new_v4()),
+            selection_anchor: None,
             sources: vec![
                 pane_registry::ContinuousEditSource {
                     key: first.into(),

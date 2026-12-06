@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 cross-document selection and clipboard, partial
+
+The continuous manuscript pane can now extend a selection across ordered source
+documents using Shift+Arrow. It stores the anchor with the source identity and
+byte offset, maps highlighted spans back into each source, and copies selected
+prose through WIDE's internal clipboard without copying synthetic boundary
+labels. Entering the continuous view resets stale selection/scroll from the
+previous document. The production PTY workflow verifies the real Shift+Down,
+Ctrl+C, subsequent scene edit, Save, return to Outline and reopen; saved scene
+content changes while the chapter prose stays intact. Relevant terminal unit
+tests passed, including 3 continuous-edit tests; PTY 1/1; warnings-denied
+terminal Clippy, formatting and diff checks pass. This is not complete #88:
+cross-source deletion/replacement/paste and multi-buffer undo/recovery are still
+unimplemented. Human acceptance remains open.
+
 ## 6 December 2026 — #88 continuous manuscript editing, partial
 
 Populated chapter/section activation now creates a transient view over the

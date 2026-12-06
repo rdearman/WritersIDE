@@ -1,5 +1,23 @@
 # Development handover
 
+## 6 December 2026 — #88 cross-document selection and copy
+
+Continuous panes now retain a source-identity/byte-offset selection anchor when
+Shift+Arrow crosses a source boundary. The transient projection maps that
+selection back to per-document ranges for rendering and WIDE's existing local
+clipboard; boundary labels remain excluded. Opening a continuous view clears
+the old document's selection/scroll so it cannot contaminate the new context.
+A synthetic regression verifies source-local text, copied content and visible
+selection on both sides of the boundary. The production PTY workflow sends the
+actual Shift+Down and Ctrl+C sequences, then edits, saves, returns to Outline,
+reopens and verifies source-specific persistence. Relevant unit tests, the
+continuous-filtered unit subset (3 passed), the PTY journey (1 passed), strict
+terminal Clippy, formatting and diff checks pass. Cross-document cut/delete,
+replacement/paste, shared transactional undo, scroll/large-book performance
+and semantic Markdown rendering remain incomplete. Do not imply #88 is
+complete. Next, design safe multi-buffer edit history for a single cross-source
+replacement and verify Save All/recovery across the affected documents.
+
 ## 6 December 2026 — #88 live continuous-edit projection checkpoint
 
 The terminal now opens a populated chapter/section as a transient ordered view
