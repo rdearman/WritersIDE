@@ -27913,8 +27913,18 @@ impl AppState {
             .and_then(|(_, value)| value);
         self.pending_scene_custom_field = Some((scene_id, definition.id));
         self.help_panel = None;
-        self.mode = Some('E');
         self.prompt = custom_field_prompt_value(self, &definition, value.clone());
+        if definition.field_type == story_core::FieldType::LongText {
+            self.mode = Some('Y');
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.prompt_selection_anchor = None;
+            self.message = format!(
+                "Edit {} · Enter new paragraph · Ctrl+S saves · Esc cancels",
+                definition.name
+            );
+            return Ok(());
+        }
+        self.mode = Some('E');
         let instructions = match definition.field_type {
             story_core::FieldType::Integer => "enter a whole number",
             story_core::FieldType::Decimal => "enter a finite decimal number",
@@ -27938,6 +27948,56 @@ impl AppState {
             "Edit {} · {instructions}{enum_options} · Enter saves · Esc cancels",
             definition.name,
         );
+        Ok(())
+    }
+
+    fn save_pending_long_custom_field(
+        &mut self,
+        text: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
+            return Err("custom metadata editor expired".into());
+        };
+        let definition = self
+            .app
+            .scene_custom_field_values(scene_id)?
+            .into_iter()
+            .find(|(definition, _)| definition.id == field_id)
+            .map(|(definition, _)| definition)
+            .ok_or("custom metadata field is no longer available")?;
+        if definition.field_type != story_core::FieldType::LongText {
+            return Err("selected custom field is not long text".into());
+        }
+        let targets = if self.pending_scene_custom_field_targets.is_empty() {
+            vec![scene_id]
+        } else {
+            self.pending_scene_custom_field_targets.clone()
+        };
+        if let Err(error) = self.app.set_custom_field_for_scenes(
+            &targets,
+            field_id,
+            &story_core::FieldValue::Text(text.to_owned()),
+        ) {
+            self.mode = Some('Y');
+            self.prompt = text.to_owned();
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.message = format!("Value was not saved: {error} · correct it and retry");
+            return Ok(());
+        }
+        self.pending_scene_custom_field = None;
+        self.pending_scene_custom_field_targets.clear();
+        self.prompt_selection_anchor = None;
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        self.message = if targets.len() == 1 {
+            format!("{} saved", definition.name)
+        } else {
+            format!(
+                "{} saved for {} selected scenes",
+                definition.name,
+                targets.len()
+            )
+        };
         Ok(())
     }
 
@@ -29450,6 +29510,9 @@ impl AppState {
         };
         self.hidden_command_prefix_len = None;
         if mode == Some('Y') {
+            if self.pending_scene_custom_field.is_some() {
+                return self.save_pending_long_custom_field(&cmd);
+            }
             let synopsis = if cmd.trim().is_empty() {
                 String::new()
             } else {
@@ -40424,9 +40487,8 @@ fn run(
                 }
                 Event::Paste(text) if s.mode == Some('Y') => {
                     // Bracketed desktop paste is a terminal event, not a run
-                    // of key presses. Route it to the multiline Synopsis
-                    // editor as well as to manuscript buffers so paragraph
-                    // breaks and the current selection are preserved.
+                    // of key presses. Keep paragraph breaks in multiline
+                    // synopsis and long-text metadata edits.
                     let pasted = text.replace("\r\n", "\n").replace('\r', "\n");
                     single_line_replace_selection(
                         &mut s.prompt,
@@ -40434,7 +40496,11 @@ fn run(
                         &mut s.prompt_selection_anchor,
                         &pasted,
                     );
-                    s.message = "Pasted synopsis text · Enter new paragraph · Ctrl+S saves".into();
+                    s.message = if s.pending_scene_custom_field.is_some() {
+                        "Pasted metadata text · Enter new paragraph · Ctrl+S saves".into()
+                    } else {
+                        "Pasted synopsis text · Enter new paragraph · Ctrl+S saves".into()
+                    };
                 }
                 Event::Paste(text) if s.workspace == Workspace::Editor => {
                     if s.focused_scene_id().is_none()
@@ -44377,8 +44443,13 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
         height,
     );
     frame.render_widget(Clear, popup);
+    let title = if state.pending_scene_custom_field.is_some() {
+        " Custom metadata · Enter new paragraph · Ctrl+S save · Esc cancel "
+    } else {
+        " Synopsis · Enter new paragraph · Ctrl+S save · Esc cancel "
+    };
     let block = Block::default()
-        .title(" Synopsis · Enter new paragraph · Ctrl+S save · Esc cancel ")
+        .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
@@ -54790,7 +54861,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.mode = None;
                     s.prompt.clear();
                     s.prompt_selection_anchor = None;
-                    s.message = "Synopsis edit cancelled · outline metadata unchanged".into();
+                    if s.pending_scene_custom_field.take().is_some() {
+                        s.pending_scene_custom_field_targets.clear();
+                        s.message = "Custom metadata edit cancelled · value unchanged".into();
+                    } else {
+                        s.message = "Synopsis edit cancelled · outline metadata unchanged".into();
+                    }
                 }
                 KeyCode::Char('s' | 'S') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                     s.command()?

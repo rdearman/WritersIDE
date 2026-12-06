@@ -2647,7 +2647,9 @@ fn selected_scenes_share_purpose_goal_and_outcome_through_the_production_pty() {
                 .find(|(definition, _)| definition.id == custom_field)
                 .unwrap()
                 .1,
-            Some(story_core::FieldValue::Text("A source to verify.".into()))
+            Some(story_core::FieldValue::Text(
+                "A source to verify.\nSecond paragraph.".into()
+            ))
         );
     }
     let planning = reopened.get_scene(unchanged).unwrap().scene;

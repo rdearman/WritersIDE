@@ -9165,9 +9165,9 @@ def main():
             if not wait_for_screen_fragments((b"Edit Custom Metadata Value", b"Research note"), menu_start, timeout=3.0):
                 raise AssertionError("custom metadata actions did not open for the selected scene set")
             os.write(master, b"\r")  # Edit value.
-            if not wait_for_screen_fragments((b"Edit Research note",), menu_start, timeout=2.0):
-                raise AssertionError("typed custom metadata editor did not open")
-            os.write(master, b"A source to verify.\r")
+            if not wait_for_screen_fragments((b"Custom metadata", b"Enter new paragraph", b"Ctrl+S save"), menu_start, timeout=2.0):
+                raise AssertionError("multiline long-text metadata editor did not open")
+            os.write(master, b"\x1b[200~A source to verify.\nSecond paragraph.\x1b[201~\x13")
             if not wait_for_screen_fragments((b"Research note saved for 2 selected scenes",), menu_start, timeout=3.0):
                 raise AssertionError("typed custom metadata was not applied to the selected scenes")
             request_saved_quit()

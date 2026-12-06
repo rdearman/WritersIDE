@@ -20,7 +20,10 @@ acceptance remains open; this does not establish bulk editing of every
 applicable metadata field or human acceptance of the overall workflow. The
 follow-up clear operation has a production PTY workflow: it cleared the custom
 field for two selected scenes, then quit/reopened and confirmed the third scene
-retained its value (1/1, 15.77 s).
+retained its value (1/1, 15.77 s). Long Text custom fields now use the existing
+multiline editor with bracketed paste and paragraph preservation; the PTY
+edited a two-paragraph value for two selected scenes and verified it after
+reopen (1/1, 47.56 s).
 
 ## 6 December 2026 — bulk plotline membership
 

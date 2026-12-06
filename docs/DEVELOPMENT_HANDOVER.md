@@ -2,7 +2,7 @@
 
 ## Latest implementation checkpoint — 6 December 2026
 
-Commits `3075853` and `07813f7` are pushed. The existing Outline custom-value
+Commits `f2abb25`, `3075853`, `07813f7` and `fffa0c5` are pushed. The existing Outline custom-value
 editor applies one validated typed value to the selected scene set; value clearing and
 explicit empty values use the same batch scope. The Storage operations are
 transactional, retain entity-reference validation and roll back if a selected
@@ -18,6 +18,11 @@ Clippy for Storage/App/Terminal, relevant terminal compilation, format check,
 Python harness syntax and `git diff --check` pass. No full T4 run was performed,
 per the current Alpha development policy. Alpha 97 predates these increments.
 Human acceptance remains open.
+
+The Long Text custom-field editor now uses the existing multiline synopsis
+overlay; Enter inserts paragraphs, bracketed paste preserves newlines, Ctrl+S
+saves, and Esc cancels. The production PTY verifies a two-paragraph custom
+value across two selected scenes after reopen (1/1, 47.56 s).
 
 Next: continue the remaining approved
 #55/#68 outlining metadata workflow (bulk status/inclusion consistency and
