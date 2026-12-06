@@ -57114,7 +57114,11 @@ mod tests {
         );
         assert_eq!(
             state.help_panel.as_ref().unwrap().lines,
-            ["[ ] Mara's Subplot", "[ ] The Main Plot"]
+            [
+                "[ ] Mara's Subplot",
+                "[ ] The Main Plot",
+                "Create new plotline…"
+            ]
         );
         handle(
             &mut state,
