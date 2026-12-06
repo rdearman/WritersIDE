@@ -2,23 +2,24 @@
 
 ## Latest implementation checkpoint — 6 December 2026
 
-Latest pushed revision before this local increment: `f2abb25` (bulk scene
-plotline membership). Local changes extend the existing Outline custom-value
-editor to apply one validated typed value to the selected scene set. The
-Storage operation is transactional, retains entity-reference validation and
-rolls back if a selected scene identity is missing. A targeted Storage test
-passes for multiline text persistence, no change to an unselected scene and
-all-or-nothing rollback. A production PTY test passed in 47.78 s for selecting
+Commit `3075853` is pushed. The existing Outline custom-value editor applies
+one validated typed value to the selected scene set; value clearing and
+explicit empty values use the same batch scope. The Storage operations are
+transactional, retain entity-reference validation and roll back if a selected
+scene identity is missing. A targeted Storage test passes for multiline text
+persistence, no change to an unselected scene, and all-or-nothing assignment
+and clear rollback. A production PTY test passed in 47.78 s for selecting
 two of three scenes, editing Purpose/Goal/Outcome and a custom Long Text field,
 then reopening and verifying both selected scenes changed while the third did
 not. The first PTY attempt failed only because the reopen assertion expected a
 second paragraph the test did not enter; the assertion was corrected. Strict
 Clippy for Storage/App/Terminal, relevant terminal compilation, format check,
 Python harness syntax and `git diff --check` pass. No full T4 run was performed,
-per the current Alpha development policy. This increment is not yet committed
-or pushed and Alpha 97 predates it. Human acceptance remains open.
+per the current Alpha development policy. Alpha 97 predates this increment.
+The focused terminal clear-selection route has not yet been separately
+exercised by PTY. Human acceptance remains open.
 
-Next: commit and push this increment; then continue the remaining approved
+Next: continue the remaining approved
 #55/#68 outlining metadata workflow (bulk status/inclusion consistency and
 remaining applicable scene associations/metadata), using targeted persistence
 tests and PTY journeys. Preserve user-owned untracked `UAT/` and Python cache

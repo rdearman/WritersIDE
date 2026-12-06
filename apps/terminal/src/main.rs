@@ -27824,21 +27824,50 @@ impl AppState {
                 story_core::FieldType::EntityRefs => story_core::FieldValue::EntityRefs(Vec::new()),
                 _ => unreachable!(),
             };
-            self.app.set_custom_field(scene_id, field_id, &value)?;
+            let targets = if self.pending_scene_custom_field_targets.is_empty() {
+                vec![scene_id]
+            } else {
+                self.pending_scene_custom_field_targets.clone()
+            };
+            self.app
+                .set_custom_field_for_scenes(&targets, field_id, &value)?;
             self.pending_scene_custom_field = None;
+            self.pending_scene_custom_field_targets.clear();
             self.help_panel = None;
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
-            self.message = format!("{} set to an empty value", definition.name);
+            self.message = if targets.len() == 1 {
+                format!("{} set to an empty value", definition.name)
+            } else {
+                format!(
+                    "{} set to an empty value for {} selected scenes",
+                    definition.name,
+                    targets.len()
+                )
+            };
             return Ok(());
         }
         if clear_value_index == Some(selected) {
-            self.app.clear_custom_field(scene_id, field_id)?;
+            let targets = if self.pending_scene_custom_field_targets.is_empty() {
+                vec![scene_id]
+            } else {
+                self.pending_scene_custom_field_targets.clone()
+            };
+            self.app.clear_custom_field_for_scenes(&targets, field_id)?;
             self.pending_scene_custom_field = None;
+            self.pending_scene_custom_field_targets.clear();
             self.help_panel = None;
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
-            self.message = format!("{} value cleared", definition.name);
+            self.message = if targets.len() == 1 {
+                format!("{} value cleared", definition.name)
+            } else {
+                format!(
+                    "{} value cleared for {} selected scenes",
+                    definition.name,
+                    targets.len()
+                )
+            };
             return Ok(());
         }
         self.message = "No custom metadata action selected · value unchanged".into();

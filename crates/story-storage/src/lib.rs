@@ -13120,8 +13120,21 @@ impl ProjectStore {
         Ok(())
     }
     pub fn clear_custom_field(&mut self, scene: SceneId, field: FieldId) -> Result<()> {
+        self.clear_custom_field_for_scenes(&[scene], field)
+    }
+
+    /// Clear a custom field from several scenes atomically.
+    pub fn clear_custom_field_for_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        field: FieldId,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before clearing custom metadata".into(),
+            ));
+        }
         self.require_active_custom_field(field)?;
-        self.get_scene(scene)?;
         let required: bool = self
             .conn
             .query_row(
@@ -13137,14 +13150,24 @@ impl ProjectStore {
             ));
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "DELETE FROM custom_field_entity_ref WHERE scene_id=?1 AND field_id=?2",
-            params![scene.to_string(), field.to_string()],
-        )?;
-        tx.execute(
-            "DELETE FROM custom_field_value WHERE scene_id=?1 AND field_id=?2",
-            params![scene.to_string(), field.to_string()],
-        )?;
+        for scene in scenes {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [scene.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+            tx.execute(
+                "DELETE FROM custom_field_entity_ref WHERE scene_id=?1 AND field_id=?2",
+                params![scene.to_string(), field.to_string()],
+            )?;
+            tx.execute(
+                "DELETE FROM custom_field_value WHERE scene_id=?1 AND field_id=?2",
+                params![scene.to_string(), field.to_string()],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -17611,10 +17634,21 @@ mod tests {
         assert_eq!(read_value(&store, second), Some(value.clone()));
         assert_eq!(read_value(&store, third), None);
         drop(store);
-        let reopened = ProjectStore::open(&project).unwrap();
+        let mut reopened = ProjectStore::open(&project).unwrap();
         assert_eq!(read_value(&reopened, first), Some(value.clone()));
         assert_eq!(read_value(&reopened, second), Some(value));
         assert_eq!(read_value(&reopened, third), None);
+        assert!(
+            reopened
+                .clear_custom_field_for_scenes(&[first, SceneId::new()], field)
+                .is_err()
+        );
+        assert!(read_value(&reopened, first).is_some());
+        reopened
+            .clear_custom_field_for_scenes(&[first, second], field)
+            .unwrap();
+        assert_eq!(read_value(&reopened, first), None);
+        assert_eq!(read_value(&reopened, second), None);
     }
 
     #[test]
