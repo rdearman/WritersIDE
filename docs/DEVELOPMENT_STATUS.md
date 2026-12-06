@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — full regression passed; preparing Alpha 96
+
+Full T4 workspace regression completed successfully on pushed revision
+`de26e442578f7b3ba3a8e2266e45555f90917ba0` (exit code 0). Production PTY
+coverage: 128 passed, 0 failed, 1 ignored because it requires the author's
+private arrow-making fixture. Terminal unit coverage: 682 passed, 0 failed,
+4 ignored. All workspace crates, CLI/author-workflow integration targets and
+doc tests completed without failures. Formatting and warnings-denied terminal
+Clippy passed at this checkpoint. This is automated verification, not human
+acceptance.
+
+The first Alpha 96 build failed before publication: its debug-sidebar PTY
+combined pane interaction with the input-capture relay and expected an
+enhanced keyboard encoding. That was a test-path mismatch; actual raw `0x1C`
+pane interaction and capture are covered by production PTYs. The debug UI
+journey now runs directly against the production terminal, while the packaged
+launcher smoke separately verifies `--debug` start/clean exit. This focused
+check passed against a fresh synthetic project. No incomplete package was
+published and prior bundles remain untouched. Alpha 96 will be rebuilt after
+the harness correction is committed; its manifest will identify the exact T4
+application revision and the packaging revision separately.
+
 ## 6 December 2026 — Alpha 95 regression failures reproduced and corrected locally
 
 Alpha 95 is still the latest immutable package and remains exploratory. The

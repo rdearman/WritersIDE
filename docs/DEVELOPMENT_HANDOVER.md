@@ -1,6 +1,30 @@
 # Development handover
 
-## Current checkpoint — 6 December 2026, Alpha 95 and T4 regression repair
+## Current checkpoint — 6 December 2026, full T4 passed; Alpha 96 packaging
+
+- Full T4 completed on exact pushed application revision
+  `de26e442578f7b3ba3a8e2266e45555f90917ba0` with exit code 0. The production
+  PTY target reports 128 passed, 0 failed, 1 ignored (the ignored test requires
+  the author's private arrow-making fixture); the terminal unit target reports
+  682 passed, 0 failed, 4 ignored. Workspace crates, CLI and author-workflow
+  integration targets and doc tests completed without failures. Formatting and
+  warnings-denied terminal Clippy had passed on this implementation checkpoint.
+- The first Alpha 96 staging build failed its diagnostic-sidebar PTY smoke and
+  was not published; existing bundles were untouched. The harness had routed
+  interactive pane checks through the debug input-capture relay and required
+  enhanced-key protocol input. The check now exercises the debug UI directly
+  using the approved raw Ctrl+Backslash sequence. Relay startup/clean exit
+  remains covered by bundle smoke; the separate production PTY checks exact
+  raw input capture and pane command behavior. This harness correction passed
+  locally against a fresh synthetic project. Commit it before rebuilding.
+- Current source change: `apps/terminal/tests/debug_sidebar.py` only. Preserve
+  untracked author-owned `UAT/` and Python `__pycache__/` directories.
+- Next action: commit/push this test correction, then rebuild Alpha 96 from the
+  resulting revision. The application code is unchanged from the fully T4-
+  verified `de26e44`; record both packaging revision and exact T4 revision in
+  the package evidence. Do not claim human acceptance.
+
+## Previous checkpoint — 6 December 2026, Alpha 95 and T4 regression repair
 
 - Alpha 95 remains the latest package and is exploratory. The next UAT must
   pass the complete T4 workspace and production PTY regression on its exact
