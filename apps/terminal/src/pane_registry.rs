@@ -807,6 +807,12 @@ pub(super) struct PaneState {
     pub(super) history_index: usize,
     pub(super) location_history: Vec<crate::EditorBookmark>,
     pub(super) forward_location_history: Vec<crate::EditorBookmark>,
+    /// Series browsing and reference views retain their own selection context
+    /// when another pane is focused.
+    pub(super) selected_series_root: Option<PathBuf>,
+    pub(super) series_reference_view: bool,
+    pub(super) series_removed_books_view: bool,
+    pub(super) series_references: Vec<crate::SeriesReferenceRow>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -907,6 +913,10 @@ impl PaneState {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         }
     }
 }

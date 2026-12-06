@@ -593,11 +593,7 @@ struct AppState {
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
     pane_bounds: pane_layout::PaneRect,
-    selected_series_root: Option<PathBuf>,
-    series_reference_view: bool,
-    series_removed_books_view: bool,
     pending_series_book_removal: Option<story_series::SeriesBook>,
-    series_references: Vec<SeriesReferenceRow>,
     scrivener_import: Option<ScrivenerImportWizard>,
     series_form: Option<SeriesActionForm>,
     book_type_dialog: Option<story_core::BookType>,
@@ -10117,6 +10113,7 @@ impl AppState {
         .join(" · ");
         let mut pane_states = PaneStates::for_workspace(Workspace::Dashboard);
         pane_states.panes[0].display = EditorDisplay::from(&editor_preferences);
+        pane_states.panes[0].selected_series_root = selected_series_root;
         Self {
             app,
             temporary_project: false,
@@ -10168,11 +10165,7 @@ impl AppState {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -12232,6 +12225,10 @@ impl AppState {
                     history_index: 0,
                     location_history: Vec::new(),
                     forward_location_history: Vec::new(),
+                    selected_series_root: None,
+                    series_reference_view: false,
+                    series_removed_books_view: false,
+                    series_references: Vec::new(),
                 });
             } else {
                 stale_reference = true;
@@ -17182,6 +17179,10 @@ impl AppState {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         });
         self.pane_states.preferred_other_pane_id = Some(pane_id);
         self.pane_layout = Some(layout);
@@ -17299,6 +17300,10 @@ impl AppState {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         };
         self.pane_states.push(new_pane);
         let new_number = layout.number(new_id).unwrap_or(0);
@@ -19769,6 +19774,10 @@ impl AppState {
                     history_index: 0,
                     location_history: Vec::new(),
                     forward_location_history: Vec::new(),
+                    selected_series_root: None,
+                    series_reference_view: false,
+                    series_removed_books_view: false,
+                    series_references: Vec::new(),
                 };
                 self.focus_manual_pane(focused_pane_id);
                 if let Err(error) = self.save_session() {
@@ -19886,6 +19895,10 @@ impl AppState {
                     history_index: 0,
                     location_history: Vec::new(),
                     forward_location_history: Vec::new(),
+                    selected_series_root: None,
+                    series_reference_view: false,
+                    series_removed_books_view: false,
+                    series_references: Vec::new(),
                 };
             }
             if self
@@ -19959,6 +19972,10 @@ impl AppState {
                 history_index: 0,
                 location_history: Vec::new(),
                 forward_location_history: Vec::new(),
+                selected_series_root: None,
+                series_reference_view: false,
+                series_removed_books_view: false,
+                series_references: Vec::new(),
             });
             self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
@@ -66966,11 +66983,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -67568,6 +67581,67 @@ mod tests {
         assert_eq!(state.history_index, 1);
         assert_eq!(state.location_history[0].quote, "second pane passage");
         assert!(state.forward_location_history.is_empty());
+    }
+
+    #[test]
+    fn series_browsing_context_is_independent_per_pane() {
+        let root = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(root.path().join("Series panes"), "Series panes").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let first = state.pane_states.focused_id;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first)
+            .unwrap()
+            .pane_id;
+        let first_series_root = root.path().join("First series");
+        let second_series_root = root.path().join("Second series");
+
+        {
+            let pane = state.pane_states.get_mut(first).unwrap();
+            pane.workspace = Workspace::Series;
+            pane.selected_series_root = Some(first_series_root.clone());
+            pane.series_reference_view = true;
+            pane.series_references = vec![SeriesReferenceRow {
+                book_title: "First book".into(),
+                document_title: "First note".into(),
+                source_key: "first-reference".into(),
+                content: "First pane reference".into(),
+            }];
+        }
+        {
+            let pane = state.pane_states.get_mut(second).unwrap();
+            pane.workspace = Workspace::Series;
+            pane.selected_series_root = Some(second_series_root.clone());
+            pane.series_removed_books_view = true;
+        }
+
+        assert!(state.focus_manual_pane(first));
+        assert_eq!(
+            state.selected_series_root.as_deref(),
+            Some(first_series_root.as_path())
+        );
+        assert!(state.series_reference_view);
+        assert_eq!(state.series_references[0].content, "First pane reference");
+        assert!(!state.series_removed_books_view);
+
+        assert!(state.focus_manual_pane(second));
+        assert_eq!(
+            state.selected_series_root.as_deref(),
+            Some(second_series_root.as_path())
+        );
+        assert!(state.series_removed_books_view);
+        assert!(!state.series_reference_view);
+        assert!(state.series_references.is_empty());
+
+        assert!(state.focus_manual_pane(first));
+        assert_eq!(state.series_references[0].source_key, "first-reference");
     }
 
     #[test]
@@ -78150,11 +78224,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -78298,11 +78368,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -78566,11 +78632,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -78718,11 +78780,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -79025,11 +79083,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -79177,11 +79231,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -81316,11 +81366,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -81685,11 +81731,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -83587,11 +83629,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -83749,11 +83787,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -83963,11 +83997,7 @@ mod tests {
             pending_scene_removal: None,
             pending_content_unit_removal: None,
             pending_structural_node_removal: None,
-            selected_series_root: None,
-            series_reference_view: false,
-            series_removed_books_view: false,
             pending_series_book_removal: None,
-            series_references: Vec::new(),
             scrivener_import: None,
             series_form: None,
             book_type_dialog: None,
@@ -89663,6 +89693,10 @@ mod tests {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         });
         state.pane_states.focused_id = reference_id;
         state.pane_layout = Some(layout.clone());
@@ -89822,6 +89856,10 @@ mod tests {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         });
         state.pane_layout = Some(layout);
 
@@ -89942,6 +89980,10 @@ mod tests {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         });
         state.pane_layout = Some(saved);
         state.save_named_window_layout("Research").unwrap();
@@ -90068,6 +90110,10 @@ mod tests {
             history_index: 0,
             location_history: Vec::new(),
             forward_location_history: Vec::new(),
+            selected_series_root: None,
+            series_reference_view: false,
+            series_removed_books_view: false,
+            series_references: Vec::new(),
         });
         state.pane_layout = Some(layout);
 

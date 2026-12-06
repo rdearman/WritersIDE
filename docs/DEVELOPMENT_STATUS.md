@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Series state is pane-local (working increment)
+
+Series root selection and reference/removed-book view context have moved from
+`AppState` into each pane. The new two-pane focus regression and all 11
+`series_` unit tests pass; strict terminal Clippy, formatting and diff checks
+pass. This bounded state-ownership migration did not change command dispatch or
+rendering, so production PTY tests were not rerun. The change is not yet
+committed; #79 and human acceptance remain open.
+
 ## 6 December 2026 — pane-local navigation history
 
 Commit `c051cf5` moves workspace and manuscript-location navigation stacks
