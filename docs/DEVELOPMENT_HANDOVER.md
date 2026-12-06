@@ -1,5 +1,26 @@
 # Development handover
 
+## Current checkpoint — 6 December 2026
+
+- Branch `master`, pushed `HEAD=e392d42` (`refactor(panes): persist scene selection per pane`).
+- Recent implementation commits: cross-platform storage lock `028d074`; pane
+  session compatibility-field migrations `689c547`, `48bf72f`, `e392d42`.
+- Verification: storage crate 145/145; Windows GNU storage cross-compile;
+  production Spell Check origin-close PTY 1/1 (10.28 s); pane shared-view and
+  legacy-session targeted tests pass. Terminal strict Clippy and formatting
+  pass. No full workspace/PTy run since `f753c0d`; latest package remains the
+  older Alpha UAT 90 at `test-builds/alpha-uat-90-59d47b3`.
+- Tiered T0–T5 policy and bounded PTY benchmark are recorded in `AGENTS.md`
+  and `docs/DEVELOPMENT.md`. Do not repeat the 2,446-second PTY suite for
+  bounded changes; retain the full serial gate for substantial integration or
+  UAT packaging.
+- Untracked user data `UAT/` and generated `apps/terminal/tests/__pycache__/`
+  remain untouched.
+- Next: continue #79's remaining runtime state-ownership migration and exact
+  pane author journeys; then address the documented conflict/recovery gaps
+  (#38/#70). Human acceptance remains open. Do not treat the focused checks as
+  completion or package readiness.
+
 ## 6 December 2026 — omit global selected scene from new pane sessions
 
 Modern session snapshots no longer write top-level `selected_scene`; the
