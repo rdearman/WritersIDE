@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; `035142a` is the latest pushed implementation checkpoint.
+- Branch `master`; `86d7a9c` is the latest pushed implementation checkpoint.
 - This checkpoint changes focus validation and session checkpointing to read
   cursor, selection, scroll, narrowing, extra cursors and workspace state from
   registered pane records, instead of routing focused-pane values through the
@@ -31,6 +31,11 @@
   external-text read-only production PTY passes (1/1, 24.74 s). Terminal
   test-target check, strict Clippy, formatting and diff checks pass. Current
   uncommitted source and this handover/status update are this narrow follow-up.
+- The implementation distinguishes the generic empty `manuscript-editor`
+  placeholder (which retains its existing selected-scene fallback) from other
+  non-scene Editor sources. Scratch-isolation plus stale-index tests pass
+  (2/2); production external-text read-only PTY passes (1/1, 24.74 s). Check,
+  strict Clippy, formatting and diff checks pass.
 - Next: continue replacing implicit focused-pane reads/writes in persistence
   and active-view paths with direct pane/buffer ownership, adding affected
   author-workflow coverage. Use T0–T5 according to changed scope.

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — scratch and external buffers have no scene target
+
+The generic empty `manuscript-editor` placeholder keeps its existing selected
+scene fallback, but other non-scene Editor buffers such as Scratch and
+external text resolve to no scene. The stale-index identity and scratch
+isolation tests pass (2/2); the production external-text read-only PTY passes
+(1/1, 24.74 s). Terminal check, strict Clippy, formatting and diff checks
+pass. #79 remains open for wider pane routing migration and human acceptance.
+
 ## 6 December 2026 — editor panes cannot inherit an unrelated scene target
 
 Editor panes now return a scene action target only for a scene-backed buffer;
