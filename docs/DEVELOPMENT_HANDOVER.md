@@ -1,5 +1,16 @@
 # Development handover
 
+## 6 December 2026 — omit global selected scene from new pane sessions
+
+Modern session snapshots no longer write top-level `selected_scene`; the
+focused pane's stable selection is authoritative. The optional field remains
+readable for legacy sessions. Shared-pane view-state restoration and legacy
+pane-session migration tests pass (2/2), as do formatting, warnings-denied
+terminal Clippy and diff checks. No PTY run was warranted for this serialized
+field boundary. The old terminal test target required a 66-second rebuild for
+the focused change; this supports targeted T0–T5 test selection, not reduced
+coverage.
+
 ## 6 December 2026 — stop writing the legacy global workspace field
 
 New pane-based session snapshots now omit the top-level `workspace` label;

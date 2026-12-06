@@ -1817,6 +1817,9 @@ struct SessionSnapshot {
     /// Read only as a fallback for legacy sessions without pane records.
     #[serde(default, skip_serializing)]
     workspace: String,
+    /// Read only for legacy selection restoration; modern selection is local
+    /// to each pane's view snapshot.
+    #[serde(default, skip_serializing)]
     selected_scene: Option<String>,
     /// Read for legacy sessions only. New sessions store each pane's buffer
     /// identity in `pane_view_states` and must not persist a global active
@@ -73666,6 +73669,7 @@ mod tests {
         assert!(saved_session.get("focused_pane_is_secondary").is_none());
         assert!(saved_session.get("secondary_panes_hidden").is_none());
         assert!(saved_session.get("workspace").is_none());
+        assert!(saved_session.get("selected_scene").is_none());
         assert!(saved_session.get("editing_scene").is_none());
         assert!(saved_session.get("editing_content_unit").is_none());
         assert_eq!(saved_session["focused_pane_id"], second);

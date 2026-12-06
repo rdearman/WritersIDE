@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — remove duplicate global scene selection from sessions
+
+New pane-based snapshots omit `selected_scene`; old sessions still deserialize
+it for fallback restoration. Shared pane state and legacy migration tests pass
+(2/2); formatting, strict terminal Clippy and diff checks pass. No PTY rerun
+was needed. The monolithic terminal target took 66 seconds to rebuild for
+focused tests, reinforcing the documented tiered verification approach.
+
 ## 6 December 2026 — pane sessions no longer write a global workspace label
 
 New snapshots omit the redundant top-level active workspace string and still
