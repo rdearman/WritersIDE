@@ -1,5 +1,18 @@
 # Development handover
 
+## 6 December 2026 — pane focus validation reads registered pane state
+
+`focus_manual_pane` now obtains the previous workspace from the focused pane
+record and validates the target pane's cursor, selection, extra cursors and
+narrowing directly against the target buffer. It no longer validates those
+values through implicit `AppState` focused-pane dereference. The focused-pane
+transition unit passes (1/1), and the production PTY journey
+`restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_real_pty`
+passes (1/1, 26.21 s). Terminal test-target check, warnings-denied all-target
+Clippy, formatting and diff checks pass. This is a bounded #79 state ownership
+step; the global focused-pane facade and remaining primary-pane assumptions
+still require migration, and human acceptance remains open.
+
 ## 6 December 2026 — viewport follow resolves the buffer-owning pane explicitly
 
 `update_editor_scroll_to_cursor_for_buffer` now resolves the focused pane ID,

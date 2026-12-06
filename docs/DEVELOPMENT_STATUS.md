@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — focus transitions validate the target pane directly
+
+Pane focus now reads the previous workspace and validates target view state
+from registered pane records rather than routing those checks through the
+implicit `AppState` focused-pane facade. The focus-transition unit test and
+the production restored-pane/buffer PTY journey pass (1/1, 26.21 s). Terminal
+test-target check, strict Clippy, formatting and diff checks pass. #79 remains
+under migration; the facade and remaining legacy assumptions are not yet
+removed, and human acceptance remains open.
+
 ## 6 December 2026 — editor viewport follows its registered pane
 
 Viewport-follow now reads the focused pane's geometry, cursor, scroll and

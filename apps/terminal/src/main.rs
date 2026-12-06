@@ -19362,8 +19362,17 @@ impl AppState {
                 "This pane arrangement could not be safely reconciled; restore the workspace",
             );
         }
-        let previous_workspace = self.workspace;
         let previous_pane = self.focused_pane_id();
+        let Some(previous_workspace) = self
+            .pane_states
+            .get(previous_pane)
+            .map(|pane| pane.workspace)
+        else {
+            return self.reject_pane_focus(
+                "focused-pane-unavailable",
+                "The focused pane is unavailable; reopen its view",
+            );
+        };
         let target = self
             .pane_states
             .get(pane_id)
@@ -19410,32 +19419,38 @@ impl AppState {
             }
         }
         self.sync_focused_window(pane_id);
-        if target_workspace == Workspace::Editor
+        let invalid_target_view = if target_workspace == Workspace::Editor
             && is_editable_buffer_key(&target_source)
-            && let Some(buffer) = self.editor.get_buffer(&target_source)
         {
-            let lines = buffer.lines();
-            let valid_position = |(row, column): (usize, usize)| {
-                lines
-                    .get(row)
-                    .is_some_and(|line| column <= grapheme_count(line))
-            };
-            let invalid_narrowing = self.narrowed_passage.is_some_and(|(start, end)| {
-                let text = lines.join("\n");
-                start > end
-                    || end > text.len()
-                    || !text.is_char_boundary(start)
-                    || !text.is_char_boundary(end)
-            });
-            if !valid_position(self.cursor)
-                || self
-                    .editor_selection
-                    .is_some_and(|pos| !valid_position(pos))
-                || self.extra_cursors.iter().any(|pos| !valid_position(*pos))
-                || invalid_narrowing
-            {
-                self.clamp_focused_editor_view_after_text_change(&target_source);
-            }
+            self.pane_states
+                .get(pane_id)
+                .zip(self.editor.get_buffer(&target_source))
+                .is_some_and(|(pane, buffer)| {
+                    let lines = buffer.lines();
+                    let valid_position = |(row, column): (usize, usize)| {
+                        lines
+                            .get(row)
+                            .is_some_and(|line| column <= grapheme_count(line))
+                    };
+                    let invalid_narrowing = pane.narrowed_passage.is_some_and(|(start, end)| {
+                        let text = lines.join("\n");
+                        start > end
+                            || end > text.len()
+                            || !text.is_char_boundary(start)
+                            || !text.is_char_boundary(end)
+                    });
+                    !valid_position(pane.cursor)
+                        || pane
+                            .editor_selection
+                            .is_some_and(|pos| !valid_position(pos))
+                        || pane.extra_cursors.iter().any(|pos| !valid_position(*pos))
+                        || invalid_narrowing
+                })
+        } else {
+            false
+        };
+        if invalid_target_view {
+            self.clamp_focused_editor_view_after_text_change(&target_source);
         }
         let focused_pane = self.pane_states.get(self.pane_states.focused_id);
         let target_selection_key = focused_pane.and_then(|pane| pane.selection_key.clone());
