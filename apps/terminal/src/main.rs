@@ -7171,10 +7171,10 @@ fn continuous_editor_view(
                 .unwrap_or(""),
         )),
     );
-    let cursor_source_byte = editor_position_byte(cursor_lines, cursor.0, cursor.1);
     let cursor_display = projections[cursor_source]
         .as_ref()
         .map(|projection| {
+            let cursor_source_byte = editor_position_byte(cursor_lines, cursor.0, cursor.1);
             let cursor_display_byte = projection
                 .source_to_display(cursor_source_byte, story_document::ProjectionBias::After)
                 .unwrap_or(projection.text.len());
@@ -90004,6 +90004,9 @@ mod tests {
             selection_anchor: None,
         });
 
+        let detection_started = Instant::now();
+        assert_eq!(buffers.may_contain_rendered_markdown(source), Some(false));
+        let detection_elapsed = detection_started.elapsed();
         let started = Instant::now();
         let view = continuous_editor_view(
             &mut buffers,
@@ -90027,6 +90030,8 @@ mod tests {
         assert_eq!(view.lines.len(), 10);
         assert!(visible.contains("Paragraph 99999"));
         assert!(!visible.contains("Paragraph 00000"));
-        eprintln!("100,000-row continuous projection rendered 10 visible rows in {elapsed:?}");
+        eprintln!(
+            "100,000-row continuous view: syntax scan {detection_elapsed:?}; 10-row render {elapsed:?}"
+        );
     }
 }

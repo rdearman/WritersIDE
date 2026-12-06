@@ -6093,6 +6093,9 @@ def main():
                 )
 
             os.write(master, b"\x1b")
+            # Let the standalone Escape pass through Crossterm's ESC/Alt
+            # disambiguation before the next Ctrl+/ chord arrives.
+            read_for(0.22)
             if not wait_for_workspace_title("Editor", timeout=3.0):
                 raise AssertionError("Escape changed the active editor view")
             if not wait_for_screen_fragments((b"Edited scene: Opening paragraph remains editable.",), timeout=3.0):

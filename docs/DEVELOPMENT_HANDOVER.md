@@ -7,19 +7,24 @@ viewport case from the earlier 213.63 µs measurement to 1.84 s because it
 projected the entire plain-text document and materialized every display line.
 The continuous renderer now caches a conservative per-buffer Markdown-syntax
 hint, skips semantic projection for ordinary text, and slices only visible
-rows. The large synthetic viewport now measures 31.11 ms on the first pass
-(29.80–31.11 ms across focused runs); the plain-text case asserts that no full
-semantic projection is built. The hint is invalidated with text edits, and a
-regression verifies a plain buffer switches to semantic rendering when edited
-to contain Markdown. This recovers most of the regression, though first-render
-scanning remains slower than the earlier unformatted path and repeated-edit
-latency for very large buffers has not been benchmarked.
+rows. The large synthetic viewport measures 28.30–29.38 ms for the initial
+syntax scan and 0.25–0.67 ms for rendering its 10 visible rows once the hint is
+cached; the combined first pass is about 28.55–30.05 ms. The plain-text case
+asserts that no full semantic projection is built. The hint is invalidated with
+text edits, and a regression verifies a plain buffer switches to semantic
+rendering when edited to contain Markdown. This avoids the 1.84 s
+full-projection regression; the full-document syntax scan after an edit remains
+a performance limitation for very large buffers and repeated-edit latency
+remains unbenchmarked.
 
 Verification: the cache/invalidation unit 1/1, continuous-view units 2/2, and
-production Outline-to-continuous-editor PTY 1/1 (18.19 s) pass. The PTY verifies
+production Outline-to-continuous-editor PTY 1/1 (18.31 s) pass. The PTY verifies
 rendered bold/italic scene and direct prose while saving/reopening unchanged
-canonical Markdown. Terminal all-target Clippy with warnings denied, fmt,
-Python harness syntax, and diff checks pass. T0–T2 only; no full suite rerun.
+canonical Markdown. The first two post-change PTY attempts failed because the
+harness queued Ctrl+/ immediately after Escape; a full input/render interval
+now separates the two physical actions and the exact journey passes. Terminal
+all-target Clippy with warnings denied, fmt, Python harness syntax, and diff
+checks pass. T0–T2 only; no full suite rerun.
 
 ## 6 December 2026 — #88 continuous editing renders semantic formatting
 

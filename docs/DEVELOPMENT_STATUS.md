@@ -1,15 +1,29 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 continuous viewport performance and PTY sequence
+
+The 100,000-row plain-text viewport now takes 28.30–29.38 ms for its initial
+syntax scan and 0.25–0.67 ms to render 10 visible rows with the hint cached,
+avoiding the 1.84 s full projection. The cache invalidation/Markdown activation
+unit, continuous rendering units (2), and production Outline-to-continuous
+editing PTY pass. Two PTY attempts exposed a harness sequencing ambiguity:
+Ctrl+/ was sent immediately after Escape, before a distinct Escape event had
+completed. The harness now waits one input/render interval, after which the
+exact production journey passes (18.31 s). All-target strict terminal Clippy,
+formatting, Python syntax and diff checks pass. Repeated-edit latency after
+invalidating the syntax hint remains unmeasured; no full workspace/PTY rerun
+was made under T0–T5. See the handover for details.
+
 ## 6 December 2026 — #88 continuous rendering fast path for plain prose
 
 Corrected a measured cost introduced by semantic continuous rendering: the
-100,000-row plain-text case fell from 1.84 s to 29.80–31.11 ms by avoiding full
-Markdown projection and full display-line arrays. A cached syntax hint is
-invalidated after edits; tests verify plain-to-Markdown transitions. The
-semantic formatted path and production edit/save/reopen PTY still pass. First
-render remains slower than the former unformatted 213.63 µs path; repeated
-large-buffer typing has not yet been benchmarked. T0–T2 passed; no full suite
-rerun. Details are in the development handover.
+100,000-row plain-text case fell from 1.84 s to ~30.05 ms combined (29.38 ms
+initial syntax scan; 0.67 ms render with cached hint) by avoiding full Markdown
+projection and full display-line arrays. A cached syntax hint is invalidated
+after edits; tests verify plain-to-Markdown transitions. The semantic
+formatted path and production edit/save/reopen PTY still pass. The syntax scan
+after edits on very large buffers and repeated-edit latency remain unmeasured.
+T0–T2 passed; no full suite rerun. Details are in the development handover.
 
 ## 6 December 2026 — #88 continuous view preserves semantic formatting
 
