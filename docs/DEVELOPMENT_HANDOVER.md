@@ -1,5 +1,17 @@
 # Development handover
 
+## 6 December 2026 — session files stop writing a global active manuscript ID
+
+New session JSON no longer writes top-level `editing_scene` or
+`editing_content_unit`; stable per-pane `source_key` records are authoritative.
+Serde still reads the old fields for pre-pane session migration. The shared
+document/two-view restore test now asserts both fields are absent and verifies
+independent narrowing, cursor positions and focused pane after reopening.
+That test and two legacy session restoration tests pass (3/3); formatting,
+terminal warnings-denied all-target Clippy and diff checks pass. This is a
+serialization-only #79 increment; no PTY run was needed. The broad pane
+migration and human acceptance remain open.
+
 ## 6 December 2026 — Spell Check pane-origin closure regression reproduced
 
 Ran the existing exact production Linux PTY journey

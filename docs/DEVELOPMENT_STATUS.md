@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — remove duplicate active-document IDs from new sessions
+
+New snapshots now rely on each pane's stable buffer identity instead of also
+serializing a global active scene/content-unit ID. Legacy fields remain
+readable for older snapshots. Shared-buffer view-state restoration plus two
+legacy-session restoration tests pass (3/3); format, strict terminal Clippy
+and diff checks pass. This does not complete #79 or human acceptance.
+
 ## 6 December 2026 — production Spell Check origin-close journey
 
 The existing `closing_spellcheck_origin_retires_activity_through_the_production_pty`

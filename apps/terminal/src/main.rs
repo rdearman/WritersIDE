@@ -1816,8 +1816,12 @@ struct SessionSnapshot {
     buffer_recovery: Vec<pane_registry::RecoveryBuffer>,
     workspace: String,
     selected_scene: Option<String>,
+    /// Read for legacy sessions only. New sessions store each pane's buffer
+    /// identity in `pane_view_states` and must not persist a global active
+    /// manuscript document identity.
+    #[serde(default, skip_serializing)]
     editing_scene: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     editing_content_unit: Option<String>,
     #[serde(default, skip_serializing)]
     primary_pane_scene: Option<String>,
@@ -73659,6 +73663,8 @@ mod tests {
         assert!(saved_session.get("focused_secondary_index").is_none());
         assert!(saved_session.get("focused_pane_is_secondary").is_none());
         assert!(saved_session.get("secondary_panes_hidden").is_none());
+        assert!(saved_session.get("editing_scene").is_none());
+        assert!(saved_session.get("editing_content_unit").is_none());
         assert_eq!(saved_session["focused_pane_id"], second);
         let pane_views = saved_session["pane_view_states"].as_array_mut().unwrap();
         assert_eq!(pane_views.len(), 2);
