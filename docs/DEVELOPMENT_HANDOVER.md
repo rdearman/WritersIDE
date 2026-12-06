@@ -1,5 +1,27 @@
 # Development handover
 
+## 6 December 2026 — production PTY latency probe connected to regression suite
+
+Added a Linux production-terminal PTY test around the existing synthetic
+`latency-probe`. It creates an isolated one-scene manuscript, records 60
+insert/backspace cycles, 60 rendered navigation events, handler/draw times and
+autosave/session persistence timings, then verifies clean exit and that all
+measurement series are present. Two debug/test-profile runs passed after
+correcting harness sequencing (one initial run exposed that the harness sent
+Quit before queued arrows had drained): input-to-visible edit p50 51.8–54.1 ms
+/ p95 58.3–68.6 ms; navigation input-to-render p50 50.4 ms / p95 52.2–53.3 ms;
+handler p95 14.6–15.1 ms and draw p95 38.4–38.8 ms. Optimized release-profile
+run passed in 3.80 s: edit p50 6.23 ms / p95 6.24 ms; navigation input-to-render
+p50 4.95 ms / p95 9.16 ms; handler p95 2.36 ms and draw p95 6.80 ms. Release
+autosave sample was 14.8 ms; only one save occurred in this short fixture. The
+measurements use a tiny synthetic manuscript, so they do not establish
+large-project or sustained-session performance. The release result does not
+justify a speculative event-loop optimization; benchmark a larger real
+authoring journey if that workload becomes a reported issue. The prior
+1/2/4/8-worker sample and serial-only full-suite policy remain in
+`DEVELOPMENT.md` and `AGENTS.md`; the sample does not prove full-suite
+concurrency safety. Continue #79/#88 using targeted regression tiers.
+
 ## 6 December 2026 — viewport geometry is pane-owned
 
 Moved the editor viewport width, height and last rendered rectangle from the

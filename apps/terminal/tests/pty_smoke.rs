@@ -42,6 +42,56 @@ fn production_pty_input_diagnostic_reports_approved_pane_prefix_sequences() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_latency_probe_measures_visible_edits_and_navigation() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Synthetic latency manuscript");
+    let mut app = WriterApp::create_project(&project, "Synthetic latency manuscript").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app
+        .create_scene(chapter, "Performance baseline", 0)
+        .unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "PERFBASELINE")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("latency-probe")
+        .env("WIDE_PTY_LATENCY_TEXT_BYTES", "12")
+        .output()
+        .expect("run the production terminal latency probe in an isolated Linux PTY");
+    assert!(
+        result.status.success(),
+        "production PTY latency probe failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = String::from_utf8_lossy(&result.stdout);
+    let report = output
+        .lines()
+        .find(|line| line.starts_with('{'))
+        .expect("latency probe emits a JSON measurement record");
+    let metrics: serde_json::Value = serde_json::from_str(report).unwrap();
+    assert_eq!(metrics["editing_input_to_visible_output"]["count"], 60);
+    assert!(metrics["editing_input_to_visible_output"]["p95_us"].is_number());
+    assert_eq!(metrics["navigation_event_to_render"]["count"], 60);
+    assert!(metrics["navigation_handler"]["p95_us"].is_number());
+    assert!(metrics["navigation_draw"]["p95_us"].is_number());
+    assert!(!metrics["persistence"].as_array().unwrap().is_empty());
+    eprintln!("production PTY latency measurements: {report}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn delete_sentence_removes_only_the_current_unpunctuated_line_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

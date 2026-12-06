@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — production terminal latency probe
+
+Connected the existing synthetic latency harness to a repeatable Linux
+production-PTY integration test. It records visible edit latency, navigation
+handler/render latency and autosave/session timings while verifying clean
+application exit. Two debug/test-profile runs passed after correcting a
+harness sequencing race: edit input-to-visible p50 51.8–54.1 ms / p95
+58.3–68.6 ms; navigation p50 50.4 ms / p95 52.2–53.3 ms. The optimized
+release-profile run passed: edit p50 6.23 ms / p95 6.24 ms; navigation p50
+4.95 ms / p95 9.16 ms; handler p95 2.36 ms; draw p95 6.80 ms; one autosave
+sample 14.8 ms. This synthetic single-scene sample does not establish
+large-project performance. It does not justify a speculative event-loop change;
+human sustained-session acceptance remains open.
+
 ## 6 December 2026 — pane-local viewport ownership
 
 Editor viewport width, height and last rendered rectangle now live in

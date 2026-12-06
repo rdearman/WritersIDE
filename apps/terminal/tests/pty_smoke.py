@@ -1003,9 +1003,10 @@ def main():
                 "Save and Quit (s)", "Save and quit (s)", "Save Project and Quit (s)"
             )):
                 os.write(master, b"s")
-                return
+                return True
             if os.waitid(os.P_PID, child_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
-                return
+                return True
+        return False
 
     try:
         if compile_diagnostic_navigation:
@@ -1801,7 +1802,15 @@ def main():
                 os.write(master, b"\x1b[C")
                 read_for(0.002)
 
-            request_saved_quit()
+            # Let the production event loop drain the queued arrows before the
+            # quit command; otherwise the measurement harness can enqueue Ctrl+Q
+            # behind still-pending input and mistake that for a runtime hang.
+            read_for(0.5)
+            if not request_saved_quit():
+                raise AssertionError(
+                    "latency fixture did not expose the normal Save and Quit action; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             quit_deadline = time.monotonic() + 10.0
             finished_pid = 0
             status = 0
@@ -1813,7 +1822,10 @@ def main():
                 or not os.WIFEXITED(status)
                 or os.WEXITSTATUS(status) != 0
             ):
-                raise AssertionError("latency fixture did not exit cleanly")
+                raise AssertionError(
+                    "latency fixture did not exit cleanly; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             def distribution(values):
                 ordered = sorted(values)
