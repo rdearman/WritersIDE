@@ -5824,9 +5824,28 @@ def main():
             read_for(0.2)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Opening paragraph remains editable.",), timeout=5.0
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=5.0,
             ):
-                raise AssertionError("Enter on a section did not open its first scene")
+                raise AssertionError(
+                    "Enter on a section did not render its direct prose and descendant scene"
+                )
+
+            # The continuous view follows manuscript order. Moving below the
+            # direct-prose source enters the scene's own shared buffer; typing
+            # and saving must not flatten or overwrite the chapter prose.
+            os.write(master, b"\x1b[B")
+            read_for(0.15)
+            for character in "Edited scene: ":
+                os.write(master, character.encode("utf-8"))
+            os.write(master, b"\x13")  # Ctrl+S saves the focused source document
+            if not wait_for_screen_fragments(
+                (b"Edited scene: Opening paragraph remains editable.",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "continuous source-boundary editing did not reach the scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=3.0):

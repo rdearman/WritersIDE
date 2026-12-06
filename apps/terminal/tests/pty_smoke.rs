@@ -5736,7 +5736,7 @@ fn previous_position_with_history_returns_once_and_preserves_unsaved_text_at_bou
 
 #[cfg(target_os = "linux")]
 #[test]
-fn outline_enter_opens_a_section_descendant_and_returns_to_the_same_scene() {
+fn continuous_outline_edits_ordered_source_buffers_and_returns_to_the_outline() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -5746,6 +5746,22 @@ fn outline_enter_opens_a_section_descendant_and_returns_to_the_same_scene() {
     let mut app = WriterApp::create_project(&project, "Outline PTY").unwrap();
     let section = app.create_section("Part I", 0).unwrap();
     let chapter = app.create_chapter(Some(section), "Chapter 1", 0).unwrap();
+    let prose = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Chapter prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let prose_hash = app.load_content_unit_text(prose).unwrap().1;
+    app.save_content_unit_text(
+        prose,
+        Some(&prose_hash),
+        "Direct chapter prose remains unchanged.",
+    )
+    .unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
     let expected = "Opening paragraph remains editable.";
     let expected_hash = app.load_scene_text(scene).unwrap().1;
@@ -5774,7 +5790,14 @@ fn outline_enter_opens_a_section_descendant_and_returns_to_the_same_scene() {
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();
-    assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        format!("Edited scene: {expected}")
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(prose).unwrap().0,
+        "Direct chapter prose remains unchanged."
+    );
 }
 
 #[cfg(target_os = "linux")]

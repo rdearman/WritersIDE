@@ -1746,6 +1746,8 @@ struct PaneViewSnapshot {
     #[serde(default, skip_serializing)]
     layout_id: Option<u64>,
     source_key: String,
+    #[serde(default)]
+    continuous_edit: Option<pane_registry::ContinuousEditPane>,
     scene_id: Option<String>,
     workspace: Workspace,
     selected: usize,
@@ -7062,6 +7064,124 @@ fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
         })
 }
 
+struct ContinuousEditorView {
+    lines: Vec<Line<'static>>,
+}
+
+/// Build only a presentation projection. Every text row is copied from its
+/// stable shared source buffer; rendered rows are never registered, edited,
+/// or persisted as a manuscript buffer.
+fn continuous_editor_view(
+    buffers: &mut DocumentBuffers,
+    pane: &PaneState,
+    preferences: &EditorPreferences,
+    focused: bool,
+) -> Option<ContinuousEditorView> {
+    let context = pane.continuous_edit.as_ref()?;
+    let source_texts = context
+        .sources
+        .iter()
+        .map(|source| {
+            buffers
+                .get_buffer_mut(&source.key)
+                .map(|buffer| buffer.render_data(false).0)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let sources = context
+        .sources
+        .iter()
+        .zip(&source_texts)
+        .map(
+            |(source, text)| story_document::continuous_edit::DocumentSource {
+                id: &source.key,
+                title: &source.title,
+                text,
+            },
+        )
+        .collect::<Vec<_>>();
+    let projection = story_document::continuous_edit::ContinuousProjection::new(&sources).ok()?;
+    let cursor = buffers.get_buffer(&pane.source_key).and_then(|buffer| {
+        projection.view_position(story_document::continuous_edit::DocumentPosition {
+            document_id: &pane.source_key,
+            byte_offset: editor_position_byte(buffer.lines(), pane.cursor.0, pane.cursor.1),
+        })
+    });
+    let selection = pane.editor_selection.and_then(|anchor| {
+        let (start, end) = ordered_editor_positions(pane.cursor, anchor);
+        let buffer = buffers.get_buffer(&pane.source_key)?;
+        let start =
+            projection.view_position(story_document::continuous_edit::DocumentPosition {
+                document_id: &pane.source_key,
+                byte_offset: editor_position_byte(buffer.lines(), start.0, start.1),
+            })?;
+        let end = projection.view_position(story_document::continuous_edit::DocumentPosition {
+            document_id: &pane.source_key,
+            byte_offset: editor_position_byte(buffer.lines(), end.0, end.1),
+        })?;
+        Some((start, end))
+    });
+    let lines = projection
+        .rows()
+        .iter()
+        .enumerate()
+        .flat_map(|(row_index, row)| match row {
+            story_document::continuous_edit::ProjectionRow::Text {
+                document_id,
+                line_index,
+                text,
+                ..
+            } => {
+                let line_cursor = cursor
+                    .filter(|(cursor_row, _)| *cursor_row == row_index)
+                    .map(|(_, column)| (0, column))
+                    .unwrap_or((0, 0));
+                let line_selection = selection.and_then(|(start, end)| {
+                    if *document_id != pane.source_key {
+                        return None;
+                    }
+                    let start_column = if *line_index == start.0 {
+                        start.1
+                    } else if *line_index > start.0 && *line_index <= end.0 {
+                        0
+                    } else {
+                        return None;
+                    };
+                    let end_column = if *line_index == end.0 {
+                        end.1
+                    } else if *line_index >= start.0 && *line_index < end.0 {
+                        text.graphemes(true).count()
+                    } else {
+                        return None;
+                    };
+                    (start_column < end_column).then_some(((0, start_column), (0, end_column)))
+                });
+                render_editor_lines(EditorRenderOptions {
+                    text,
+                    start: 0,
+                    projection: None,
+                    cursor: line_cursor,
+                    selection: line_selection,
+                    spelling: None,
+                    mentions: &[],
+                    preferences,
+                    display: pane.display,
+                    focused: focused
+                        && cursor.is_some_and(|(cursor_row, _)| cursor_row == row_index),
+                    line_marker: true,
+                    scroll: 0,
+                })
+            }
+            story_document::continuous_edit::ProjectionRow::Boundary { label, .. } => {
+                vec![Line::from(Span::styled(
+                    label.clone(),
+                    Style::default().add_modifier(Modifier::DIM),
+                ))]
+            }
+        })
+        .collect();
+    Some(ContinuousEditorView { lines })
+}
+
 fn reference_selection_byte_range(pane: &PaneState, text: &str) -> Option<std::ops::Range<usize>> {
     let anchor = pane.text_selection_anchor?;
     let start = reference_position_byte(text, anchor);
@@ -10842,6 +10962,7 @@ impl AppState {
                         pane_id: pane.pane_id,
                         layout_id: None,
                         source_key,
+                        continuous_edit: pane.continuous_edit.clone(),
                         scene_id: scene_id.map(|id| id.to_string()),
                         workspace: challenge_context
                             .map_or(pane.workspace, |challenge| challenge.previous_workspace),
@@ -11793,6 +11914,7 @@ impl AppState {
                     ),
                     selection_key,
                     source_key: value.clone(),
+                    continuous_edit: saved_view.and_then(|pane| pane.continuous_edit.clone()),
                     scene_id,
                     title,
                     content: if document_owned {
@@ -11915,6 +12037,24 @@ impl AppState {
             stale_reference = true;
         }
         self.pane_states.panes = restored_panes;
+        let continuous_panes = self
+            .pane_states
+            .panes
+            .iter()
+            .filter_map(|pane| {
+                pane.continuous_edit
+                    .as_ref()
+                    .map(|context| (pane.pane_id, context.sources.clone()))
+            })
+            .collect::<Vec<_>>();
+        for (pane_id, sources) in continuous_panes {
+            if self.ensure_continuous_source_buffers(&sources).is_err() {
+                if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                    pane.continuous_edit = None;
+                }
+                stale_reference = true;
+            }
+        }
         if self
             .pane_states
             .panes
@@ -16718,6 +16858,7 @@ impl AppState {
             selected,
             selection_key: selected_key,
             source_key: format!("author-manuscript-outline:{pane_id}"),
+            continuous_edit: None,
             scene_id: None,
             title: "Manuscript Outline".into(),
             content: String::new(),
@@ -16813,6 +16954,7 @@ impl AppState {
             selected: focused_selected,
             selection_key: None,
             source_key: self.editor.create_scratch_buffer(),
+            continuous_edit: None,
             scene_id: None,
             title: "Scratch buffer".into(),
             content: String::new(),
@@ -19222,6 +19364,7 @@ impl AppState {
                     selected,
                     selection_key: None,
                     source_key: source_key.clone(),
+                    continuous_edit: None,
                     scene_id,
                     title,
                     content,
@@ -19317,6 +19460,7 @@ impl AppState {
                     selected,
                     selection_key: None,
                     source_key: source_key.clone(),
+                    continuous_edit: None,
                     scene_id,
                     title,
                     content,
@@ -19368,6 +19512,7 @@ impl AppState {
                 selected: self.selected,
                 selection_key: None,
                 source_key: source_key.clone(),
+                continuous_edit: None,
                 scene_id,
                 title,
                 content,
@@ -21018,6 +21163,107 @@ impl AppState {
         }
         Ok(())
     }
+    /// Open a chapter or section as a transient projection over its existing
+    /// shared document buffers. The source buffers remain independently
+    /// editable and saveable; no assembly draft or flattened manuscript is
+    /// created.
+    fn open_continuous_outline(
+        &mut self,
+        root: story_core::NodeId,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let references = self.app.list_manuscript_documents(Some(root))?;
+        if references.is_empty() {
+            return Ok(false);
+        }
+        let sources = references
+            .iter()
+            .map(|reference| {
+                let key = match reference.identity {
+                    story_app::ManuscriptDocumentIdentity::Scene(id) => format!("scene:{id}"),
+                    story_app::ManuscriptDocumentIdentity::ContentUnit(id) => {
+                        format!("content-unit:{id}")
+                    }
+                };
+                pane_registry::ContinuousEditSource {
+                    key,
+                    title: reference.title.clone(),
+                }
+            })
+            .collect::<Vec<_>>();
+
+        self.ensure_continuous_source_buffers(&sources)?;
+
+        let first = &references[0];
+        let first_key = sources[0].key.clone();
+        let selected_row = match first.identity {
+            story_app::ManuscriptDocumentIdentity::Scene(id) => outline_rows(self)
+                .iter()
+                .position(|row| *row == OutlineRow::Scene(id)),
+            story_app::ManuscriptDocumentIdentity::ContentUnit(id) => outline_rows(self)
+                .iter()
+                .position(|row| *row == OutlineRow::ContentUnit(id)),
+        };
+        if let Some(selected_row) = selected_row {
+            self.selected = selected_row;
+        }
+        match first.identity {
+            story_app::ManuscriptDocumentIdentity::Scene(id) => self.open_scene(id)?,
+            story_app::ManuscriptDocumentIdentity::ContentUnit(id) => self.open_content_unit(id)?,
+        }
+        let root_title = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .find(|node| node.id == root)
+            .map(|node| node.title)
+            .unwrap_or_else(|| "Manuscript".into());
+        if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
+            pane.continuous_edit = Some(pane_registry::ContinuousEditPane { root, sources });
+            pane.title = root_title.clone();
+            pane.source_key = first_key;
+        }
+        self.message = format!(
+            "{root_title} · continuous manuscript view · edits stay in their original documents"
+        );
+        Ok(true)
+    }
+
+    fn ensure_continuous_source_buffers(
+        &mut self,
+        sources: &[pane_registry::ContinuousEditSource],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // Load only missing sources: a peer pane or recovered dirty buffer is
+        // already authoritative and must not be overwritten.
+        for source in sources {
+            if self.editor.get_buffer(&source.key).is_some() {
+                continue;
+            }
+            let loaded = if let Some(identity) = source.key.strip_prefix("scene:") {
+                let id = SceneId(uuid::Uuid::parse_str(identity)?);
+                let (text, hash) = self.app.load_scene_text(id)?;
+                Some((manuscript_editor_lines(&text), hash))
+            } else if let Some(identity) = source.key.strip_prefix("content-unit:") {
+                let id = story_core::ContentUnitId(uuid::Uuid::parse_str(identity)?);
+                let (text, hash) = self.app.load_content_unit_text(id)?;
+                Some((manuscript_editor_lines(&text), hash))
+            } else {
+                None
+            };
+            if let Some((lines, hash)) = loaded {
+                self.editor.seed_loaded_buffer(source.key.clone(), lines);
+                if let Some(buffer) = self.editor.get_buffer_mut(&source.key) {
+                    buffer.saved_hash = hash;
+                    buffer.dirty = false;
+                    buffer.undo_stack.clear();
+                    buffer.redo_stack.clear();
+                }
+            } else {
+                return Err(format!("unsupported continuous-editor source {}", source.key).into());
+            }
+        }
+        Ok(())
+    }
+
     fn open_outline_container(
         &mut self,
         node_id: story_core::NodeId,
@@ -21046,6 +21292,9 @@ impl AppState {
         // when the author returns to the outliner.
         self.collapsed_outline_nodes
             .retain(|collapsed| *collapsed != node_id && !descendants.contains(collapsed));
+        if self.open_continuous_outline(node_id)? {
+            return Ok(());
+        }
         if nodes
             .iter()
             .any(|node| node.id == node_id && node.kind == "chapter")
@@ -21195,6 +21444,7 @@ impl AppState {
             pane.workspace = Workspace::Editor;
             pane.scene_id = Some(id);
             pane.source_key = format!("scene:{id}");
+            pane.continuous_edit = None;
             pane.title = scene_title;
             pane.content.clear();
             pane.shared_scene = true;
@@ -21562,6 +21812,7 @@ impl AppState {
         if let Some(pane) = self.pane_states.get_mut(focused_identity) {
             pane.workspace = Workspace::Editor;
             pane.source_key = format!("content-unit:{id}");
+            pane.continuous_edit = None;
             pane.scene_id = None;
             pane.title = title.clone();
             pane.content.clear();
@@ -36312,6 +36563,9 @@ impl AppState {
     }
     fn move_editor_cursors(&mut self, motion: CursorMotion, selecting: bool) {
         self.last_yank = None;
+        if self.move_continuous_document_boundary(motion, selecting) {
+            return;
+        }
         let Some(buffer) = self.focused_registered_buffer() else {
             return;
         };
@@ -36344,6 +36598,88 @@ impl AppState {
         self.extra_cursors.dedup();
     }
 
+    /// Crossing a source boundary changes the focused shared-buffer identity;
+    /// it never joins, copies or transfers text between documents. Cross-source
+    /// selection needs a two-document anchor and is handled separately.
+    fn move_continuous_document_boundary(&mut self, motion: CursorMotion, selecting: bool) -> bool {
+        if selecting {
+            return false;
+        }
+        let focused_id = self.pane_states.focused_id;
+        let Some(pane) = self.pane_states.get(focused_id) else {
+            return false;
+        };
+        let Some(context) = pane.continuous_edit.as_ref() else {
+            return false;
+        };
+        let Some(current_index) = context
+            .sources
+            .iter()
+            .position(|source| source.key == pane.source_key)
+        else {
+            return false;
+        };
+        let Some(current_buffer) = self.editor.get_buffer(&pane.source_key) else {
+            return false;
+        };
+        let current_lines = current_buffer.lines().to_vec();
+        if current_lines.is_empty() {
+            return false;
+        }
+        let last_row = current_lines.len() - 1;
+        let previous = current_index.checked_sub(1);
+        let next = (current_index + 1 < context.sources.len()).then_some(current_index + 1);
+        let target = match motion {
+            CursorMotion::Up if self.cursor.0 == 0 => previous.map(|index| (index, None)),
+            CursorMotion::Down if self.cursor.0 >= last_row => next.map(|index| (index, Some(0))),
+            CursorMotion::Left if self.cursor == (0, 0) => previous.map(|index| (index, None)),
+            CursorMotion::Right
+                if self.cursor.0 == last_row
+                    && self.cursor.1 >= grapheme_count(&current_lines[last_row]) =>
+            {
+                next.map(|index| (index, Some(0)))
+            }
+            _ => None,
+        };
+        let Some((target_index, requested_row)) = target else {
+            return false;
+        };
+        let Some(target_source) = context.sources.get(target_index).cloned() else {
+            return false;
+        };
+        let Some(target_buffer) = self.editor.get_buffer(&target_source.key) else {
+            return false;
+        };
+        let target_lines = target_buffer.lines();
+        if target_lines.is_empty() {
+            return false;
+        }
+        let row = requested_row.unwrap_or(target_lines.len() - 1);
+        let column = match motion {
+            CursorMotion::Up | CursorMotion::Down => self.cursor.1,
+            CursorMotion::Left => grapheme_count(&target_lines[row]),
+            CursorMotion::Right => 0,
+            CursorMotion::Home | CursorMotion::End => return false,
+        }
+        .min(grapheme_count(&target_lines[row]));
+        let scene_id = target_source
+            .key
+            .strip_prefix("scene:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(SceneId);
+        if let Some(pane) = self.pane_states.get_mut(focused_id) {
+            pane.source_key = target_source.key.clone();
+            pane.scene_id = scene_id;
+            pane.shared_scene = scene_id.is_some();
+            pane.editor_selection = None;
+        }
+        self.cursor = (row, column);
+        self.editor_selection = None;
+        #[cfg(test)]
+        self.editor.activate(target_source.key);
+        true
+    }
+
     fn editor_display(&self) -> EditorDisplay {
         self.focused_registered_pane().map_or_else(
             || EditorDisplay::from(&self.editor_preferences),
@@ -36352,7 +36688,9 @@ impl AppState {
     }
 
     fn renders_manuscript_markdown(&self) -> bool {
-        self.editor_display().rendered_markdown
+        self.focused_registered_pane()
+            .is_none_or(|pane| pane.continuous_edit.is_none())
+            && self.editor_display().rendered_markdown
             && (self.focused_scene_id().is_some()
                 || self.focused_content_unit_id().is_some()
                 || self.focused_assembly_draft_id().is_some())
@@ -39758,6 +40096,10 @@ fn draw_manual_pane_layout(
                 pane.scroll,
                 state.editor_preferences.indent_width.clamp(1, 8),
             )
+        } else if let Some(view) =
+            continuous_editor_view(&mut state.editor, pane, &state.editor_preferences, false)
+        {
+            view.lines
         } else if pane_workspace == Workspace::Editor
             && let Some(lines) =
                 inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, pane)
@@ -40244,6 +40586,12 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 ],
                 "Start Writing".into(),
             )
+        } else if let Some(pane) = s.pane_states.get(s.pane_states.focused_id)
+            && let Some(view) =
+                continuous_editor_view(&mut s.editor, pane, &s.editor_preferences, true)
+        {
+            let title = format!("Editor — {} · continuous", pane.title);
+            (view.lines, title)
         } else if s.focused_registered_buffer_identity().is_none() {
             (
                 vec![Line::from(UNAVAILABLE_DOCUMENT_BUFFER)],
@@ -75240,6 +75588,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        app.create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Chapter prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
         let scene = app.create_scene(chapter, "First", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), "Saved manuscript text.")
@@ -75261,6 +75617,133 @@ mod tests {
             "Saved manuscript text."
         );
         assert!(state.focused_content_unit_id().is_some());
+        let pane_id = state.focused_pane_id();
+        let continuous = state
+            .pane_states
+            .get(pane_id)
+            .unwrap()
+            .continuous_edit
+            .as_ref()
+            .unwrap();
+        assert_eq!(continuous.root, chapter);
+        assert_eq!(continuous.sources.len(), 2);
+        let rendered = continuous_editor_view(
+            &mut state.editor,
+            state.pane_states.get(pane_id).unwrap(),
+            &state.editor_preferences,
+            true,
+        )
+        .unwrap();
+        let rendered_text = rendered
+            .lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace('\u{a0}', " ");
+        assert!(rendered_text.contains("Unsaved scene edit"));
+
+        let body_source = continuous.sources[0].key.clone();
+        let body_lines = state.editor.get_buffer(&body_source).unwrap().lines().len();
+        state.cursor = (body_lines - 1, 0);
+        state.move_editor_cursors(CursorMotion::Down, false);
+        let scene_source = format!("scene:{scene}");
+        assert_eq!(
+            state.pane_buffer_identity(pane_id),
+            Some(scene_source.as_str())
+        );
+        assert!(
+            state
+                .pane_states
+                .get(pane_id)
+                .unwrap()
+                .continuous_edit
+                .is_some()
+        );
+        state.insert_text_at_cursor("Next scene: ").unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&scene_source).unwrap().join("\n"),
+            "Next scene: Unsaved scene edit"
+        );
+        state.save_all_dirty_buffers().unwrap();
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Next scene: Unsaved scene edit",
+            "continuous editing saves through the original scene identity"
+        );
+    }
+
+    #[test]
+    fn continuous_editor_session_restores_source_order_and_live_buffers() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Continuous Session");
+        let mut app = WriterApp::create_project(&project_path, "Continuous Session").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let prose = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let prose_hash = app.load_content_unit_text(prose).unwrap().1;
+        app.save_content_unit_text(prose, Some(&prose_hash), "Body text.")
+            .unwrap();
+        let scene = app.create_scene(chapter, "The Arrival", 0).unwrap();
+        let scene_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&scene_hash), "Scene text.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        state.save_session().unwrap();
+        drop(state);
+
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let mut restored = AppState::new(reopened, default_bindings());
+        restored.restore_session().unwrap();
+        let pane = restored
+            .pane_states
+            .get(restored.focused_pane_id())
+            .unwrap();
+        let continuous = pane.continuous_edit.as_ref().unwrap();
+        assert_eq!(continuous.root, chapter);
+        assert_eq!(continuous.sources.len(), 2);
+        let rendered = continuous_editor_view(
+            &mut restored.editor,
+            pane,
+            &restored.editor_preferences,
+            true,
+        )
+        .unwrap();
+        let visible = rendered
+            .lines
+            .iter()
+            .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
+            .collect::<String>()
+            .replace('\u{a0}', " ");
+        assert!(visible.contains("Body text."));
+        assert!(visible.contains("Scene text."));
+        assert!(
+            restored
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .is_some()
+        );
+        assert!(
+            restored
+                .editor
+                .get_buffer(&format!("content-unit:{prose}"))
+                .is_some()
+        );
     }
 
     #[test]
@@ -87896,6 +88379,7 @@ mod tests {
             selected: 0,
             selection_key: None,
             source_key: "outline:project".into(),
+            continuous_edit: None,
             scene_id: None,
             title: "Field Notes".into(),
             content: "A persistent reference view.".into(),
@@ -88033,6 +88517,7 @@ mod tests {
             selected: 2,
             selection_key: Some(format!("scene:{later}")),
             source_key: "outline:project".into(),
+            continuous_edit: None,
             scene_id: None,
             title: "Outline".into(),
             content: String::new(),
@@ -88131,6 +88616,7 @@ mod tests {
             selected: 0,
             selection_key: None,
             source_key: "research:missing-later".into(),
+            continuous_edit: None,
             scene_id: None,
             title: "Reference".into(),
             content: "Reference text.".into(),
@@ -88235,6 +88721,7 @@ mod tests {
             selected: 0,
             selection_key: None,
             source_key: format!("scene:{scene}"),
+            continuous_edit: None,
             scene_id: Some(scene),
             title: "Scene".into(),
             content: String::new(),
@@ -88271,5 +88758,57 @@ mod tests {
         assert_eq!(state.editor_selection, Some((0, 1)));
         assert_eq!(state.editor.join("\n"), text);
         assert_eq!(state.pane_states.get(peer_id).unwrap().cursor, (9, 6));
+    }
+
+    #[test]
+    fn continuous_editor_view_renders_live_source_buffers_with_noneditable_boundaries() {
+        let first = "scene:00000000-0000-0000-0000-000000000001";
+        let second = "content-unit:00000000-0000-0000-0000-000000000002";
+        let mut buffers = DocumentBuffers::default();
+        buffers.seed_loaded_buffer(first, vec!["First scene text".into()]);
+        buffers.seed_loaded_buffer(second, vec!["Direct chapter prose".into()]);
+        let mut pane = PaneState::new(7);
+        pane.source_key = second.into();
+        pane.cursor = (0, 6);
+        pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
+            root: story_core::NodeId(uuid::Uuid::new_v4()),
+            sources: vec![
+                pane_registry::ContinuousEditSource {
+                    key: first.into(),
+                    title: "The Arrival".into(),
+                },
+                pane_registry::ContinuousEditSource {
+                    key: second.into(),
+                    title: "Chapter prose".into(),
+                },
+            ],
+        });
+
+        let view = continuous_editor_view(&mut buffers, &pane, &EditorPreferences::default(), true)
+            .unwrap();
+        let visible = view
+            .lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        let searchable = visible.join("\n").replace('\u{a0}', " ");
+
+        assert!(searchable.contains("First scene text"));
+        assert!(searchable.contains("Direct chapter prose"));
+        assert!(searchable.contains("The Arrival"));
+        assert_eq!(
+            buffers.get_buffer(first).unwrap().join("\n"),
+            "First scene text"
+        );
+        assert_eq!(
+            buffers.get_buffer(second).unwrap().join("\n"),
+            "Direct chapter prose",
+            "rendering a continuous view must not rewrite or flatten its source buffers"
+        );
     }
 }

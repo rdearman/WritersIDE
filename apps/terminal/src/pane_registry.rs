@@ -217,7 +217,7 @@ impl DocumentBuffer {
         cache.total.min(u64::from(u32::MAX)) as u32
     }
 
-    fn render_data(
+    pub(super) fn render_data(
         &mut self,
         render_markdown: bool,
     ) -> (Arc<str>, Option<Arc<story_document::RenderedProjection>>) {
@@ -673,6 +673,10 @@ pub(super) struct PaneState {
     pub(super) selected: usize,
     pub(super) selection_key: Option<String>,
     pub(super) source_key: String,
+    /// A transient continuous-editor projection over these shared manuscript
+    /// buffers. The source buffers remain authoritative and independently
+    /// undoable; this context stores only their stable order and labels.
+    pub(super) continuous_edit: Option<ContinuousEditPane>,
     pub(super) scene_id: Option<SceneId>,
     pub(super) title: String,
     pub(super) content: String,
@@ -704,6 +708,19 @@ pub(super) struct PaneState {
     pub(super) reading_focus: bool,
     pub(super) reading_selection_start: Option<u64>,
     pub(super) reading_removed_list: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ContinuousEditPane {
+    pub(super) root: NodeId,
+    pub(super) sources: Vec<ContinuousEditSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ContinuousEditSource {
+    /// `scene:<uuid>` or `content-unit:<uuid>` shared-buffer identity.
+    pub(super) key: String,
+    pub(super) title: String,
 }
 
 #[derive(Clone, Debug)]
@@ -746,6 +763,7 @@ impl PaneState {
             selected: 0,
             selection_key: None,
             source_key: "manuscript-editor".into(),
+            continuous_edit: None,
             scene_id: None,
             title: "Manuscript".into(),
             content: String::new(),

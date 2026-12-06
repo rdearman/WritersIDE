@@ -1,5 +1,24 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 continuous manuscript editing, partial
+
+Populated chapter/section activation now creates a transient view over the
+ordered existing scene and direct-prose shared buffers. Cursor movement across
+source boundaries switches document identity without flattening or persisting
+a replacement copy. Session restoration retains source order, and dirty source
+buffers are not overwritten. A production PTY journey edits a prose source and
+a following scene, saves, returns to Outline, reopens the project and verifies
+the persisted scene edit and unchanged prose. Verification: terminal unit suite
+665 passed, 4 ignored at four workers; continuous projection render test 1/1;
+production PTY journey passed; terminal strict Clippy, formatting and diff
+checks passed. A strict Clippy warning found during the initial checkpoint was
+fixed and affected checks rerun. #88 remains open: cross-document selection,
+copy/cut/paste, delete/replace, semantic Markdown presentation and large-book
+render performance still require implementation and workflow coverage. Human
+acceptance is not established. Current uncommitted implementation is in
+`apps/terminal/src/main.rs`, `apps/terminal/src/pane_registry.rs` and the
+continuous-edit PTY test; do not stage user-owned `UAT/` or Python cache files.
+
 ## 5 December 2026 — #88 grapheme-aware coordinate mapping
 
 Added terminal-compatible grapheme-column/source-byte mapping to the transient

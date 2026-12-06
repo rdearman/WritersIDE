@@ -1,5 +1,26 @@
 # Development handover
 
+## 6 December 2026 — #88 live continuous-edit projection checkpoint
+
+The terminal now opens a populated chapter/section as a transient ordered view
+over its existing shared scene and prose buffers. Boundary rows are
+non-editable; moving across a boundary switches the pane's source identity and
+keeps edits in that source buffer. Existing dirty buffers are reused, and the
+source list is restored with the pane session. A production PTY journey opens
+the outline, edits across prose/scene sources, saves, returns to the outline,
+reopens the project and verifies only the intended source changed. The terminal
+unit suite passed 665 tests (4 ignored) at four workers; the focused projection
+render test passed, terminal all-target Clippy with warnings denied, formatting
+and diff checks passed. One strict Clippy finding in the new renderer was fixed
+and the focused test/checks rerun. This is partial #88 implementation, not
+complete continuous editing: cross-document selection, clipboard, deletion,
+replacement and semantic rendered-Markdown editing remain outstanding. Review
+large-manuscript render cost before expanding this path. Uncommitted source is
+limited to `main.rs`, `pane_registry.rs` and the continuous-edit PTY test; keep
+the user-owned `UAT/` and Python cache untracked and untouched. Next: implement
+source-aware cross-document selection/edit operations with Save All and undo
+coverage, then profile viewport rendering on a synthetic large manuscript.
+
 ## 5 December 2026 — #88 grapheme-aware projection coordinates
 
 `ContinuousProjection` now maps terminal grapheme-column positions to
