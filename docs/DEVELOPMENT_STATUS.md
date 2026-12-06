@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — latest pushed pane resolver checkpoint
+
+Checkpoint `7abd1d6` is pushed. `active_scene()` reads workspace and selected
+row from the registered focused pane. Search-subset persistence and independent
+search-pane context tests pass (1/1 each); terminal test-target check, strict
+Clippy, formatting and diff checks pass. #79 remains in progress; human
+acceptance is open.
+
 ## 6 December 2026 — active scene lookup uses the focused pane record
 
 `active_scene()` now reads workspace and selected row from the registered

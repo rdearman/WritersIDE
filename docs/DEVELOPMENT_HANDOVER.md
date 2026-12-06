@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; `11baf0d` is the latest pushed implementation checkpoint.
+- Branch `master`; `7abd1d6` is the latest pushed implementation checkpoint.
 - This checkpoint changes focus validation and session checkpointing to read
   cursor, selection, scroll, narrowing, extra cursors and workspace state from
   registered pane records, instead of routing focused-pane values through the
@@ -19,9 +19,6 @@
 - `active_scene()` now reads workspace and selected row from the focused
   registered pane explicitly. Search subset and independent registered-search
   pane tests pass (1/1 each); terminal test-target check and strict Clippy pass.
-- Current uncommitted change: the `active_scene()` explicit pane lookup and
-  this handover/status update. Targeted verification is complete; commit and
-  push this bounded resolver migration next.
 - Next: continue replacing implicit focused-pane reads/writes in persistence
   and active-view paths with direct pane/buffer ownership, adding affected
   author-workflow coverage. Use T0–T5 according to changed scope.
