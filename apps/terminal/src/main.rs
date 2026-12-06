@@ -49,7 +49,9 @@ mod pane_registry;
 mod project_persistence_tests;
 mod session_recovery;
 
-use pane_registry::{DocumentBuffer, DocumentBuffers, PaneOwnership, PaneState, PaneStates};
+use pane_registry::{
+    DocumentBuffer, DocumentBuffers, OutlinerColumn, PaneOwnership, PaneState, PaneStates,
+};
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
 type SceneCardRow = (Option<SceneId>, Option<NodeId>, String);
@@ -174,35 +176,8 @@ fn default_authoring_workspace(_book_type: story_core::BookType) -> Workspace {
     // specific workspace.
     Workspace::Outline
 }
-const PRIMARY_DESTINATIONS: [Workspace; 3] =
-    [Workspace::Editor, Workspace::Outline, Workspace::Reading];
-
 fn is_manuscript_outliner(workspace: Workspace) -> bool {
     matches!(workspace, Workspace::Outline | Workspace::Cards)
-}
-
-fn next_primary_destination(current: Workspace, forward: bool) -> Workspace {
-    let current = if current == Workspace::Cards {
-        Workspace::Outline
-    } else {
-        current
-    };
-    let Some(index) = PRIMARY_DESTINATIONS
-        .iter()
-        .position(|destination| *destination == current)
-    else {
-        return if forward {
-            PRIMARY_DESTINATIONS[0]
-        } else {
-            PRIMARY_DESTINATIONS[PRIMARY_DESTINATIONS.len() - 1]
-        };
-    };
-    let next = if forward {
-        (index + 1) % PRIMARY_DESTINATIONS.len()
-    } else {
-        (index + PRIMARY_DESTINATIONS.len() - 1) % PRIMARY_DESTINATIONS.len()
-    };
-    PRIMARY_DESTINATIONS[next]
 }
 
 fn destination_title(workspace: Workspace) -> &'static str {
@@ -1612,6 +1587,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "document.removed-content-units",
         "document.restore-content-unit",
         "document.insert-multiple",
+        "outline.columns",
         "document.removed-nodes",
         "document.restore-node",
         "scene.removed-list",
@@ -1728,6 +1704,8 @@ struct PaneViewSnapshot {
     display: Option<EditorDisplay>,
     #[serde(default)]
     collapsed_outline_nodes: Option<Vec<String>>,
+    #[serde(default)]
+    outliner_columns: Vec<OutlinerColumn>,
     #[serde(default)]
     selected_scenes: Vec<String>,
     #[serde(default)]
@@ -2686,6 +2664,7 @@ enum CommandAction {
     WriteSelectedChapter,
     CreateSection,
     CreateChapter,
+    ConfigureOutlinerColumns,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
     MoveOutlineDown,
@@ -4349,6 +4328,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::InsertMultipleStructuralNodes,
             task_group: "Outline",
             menu_priority: 22,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.columns",
+            label: "Configure Outliner Columns…",
+            description: "Choose a named outline presentation and its visible metadata columns",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["outline columns", "outliner columns", "outline preset"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::ConfigureOutlinerColumns,
+            task_group: "Manuscript Structure",
+            menu_priority: 14,
             advanced: false,
         },
         CommandSpec {
@@ -11233,6 +11227,7 @@ impl AppState {
                                 .map(ToString::to_string)
                                 .collect(),
                         ),
+                        outliner_columns: pane.outliner_columns.clone(),
                         selected_scenes: pane
                             .selected_scenes
                             .iter()
@@ -12111,6 +12106,10 @@ impl AppState {
                             || legacy_collapsed_outline_nodes.clone(),
                             |collapsed| restore_outline_expansion(collapsed),
                         ),
+                    outliner_columns: saved_view
+                        .map(|pane| pane.outliner_columns.clone())
+                        .filter(|columns| !columns.is_empty())
+                        .unwrap_or_else(OutlinerColumn::default_columns),
                     display: saved_view
                         .and_then(|pane| pane.display)
                         .unwrap_or_else(|| EditorDisplay::from(&self.editor_preferences)),
@@ -17195,6 +17194,7 @@ impl AppState {
             selection_key: selected_key,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             source_key: format!("author-manuscript-outline:{pane_id}"),
             continuous_edit: None,
             scene_id: None,
@@ -17308,6 +17308,7 @@ impl AppState {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             source_key: self.editor.create_scratch_buffer(),
             continuous_edit: None,
             scene_id: None,
@@ -19802,6 +19803,7 @@ impl AppState {
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
+                    outliner_columns: OutlinerColumn::default_columns(),
                     source_key: source_key.clone(),
                     continuous_edit: None,
                     scene_id,
@@ -19928,6 +19930,7 @@ impl AppState {
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
+                    outliner_columns: OutlinerColumn::default_columns(),
                     source_key: source_key.clone(),
                     continuous_edit: None,
                     scene_id,
@@ -20010,6 +20013,7 @@ impl AppState {
                 selection_key: None,
                 outline_detail_focused: false,
                 outline_detail_field: 0,
+                outliner_columns: OutlinerColumn::default_columns(),
                 source_key: source_key.clone(),
                 continuous_edit: None,
                 scene_id,
@@ -26442,6 +26446,96 @@ impl AppState {
         Ok(())
     }
 
+    fn outliner_column_picker_lines(&self) -> Vec<String> {
+        let columns = self
+            .focused_registered_pane()
+            .filter(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+            .map(|pane| pane.outliner_columns.as_slice())
+            .unwrap_or(&[]);
+        let mut lines = vec![
+            "Apply preset: Compact".into(),
+            "Apply preset: Planning".into(),
+            "Apply preset: Progress".into(),
+            "Visible metadata columns · Space toggles · Title/hierarchy stays visible".into(),
+        ];
+        lines.extend(OutlinerColumn::ALL.into_iter().map(|column| {
+            let selected = columns.contains(&column);
+            let marker = if column == OutlinerColumn::Inclusion || selected {
+                "[x]"
+            } else {
+                "[ ]"
+            };
+            format!("{marker} {}", column.label())
+        }));
+        lines
+    }
+
+    fn open_outliner_columns_dialog(&mut self) {
+        if !self
+            .focused_registered_pane()
+            .is_some_and(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+        {
+            self.message = "Open Outline or Scene Cards to configure its columns".into();
+            return;
+        }
+        let lines = self.outliner_column_picker_lines();
+        self.help_panel = Some(HelpPanel {
+            title: "Outliner Columns".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message =
+            "↑/↓ select · Enter applies preset or closes · Space toggles a column · Esc closes"
+                .into();
+    }
+
+    fn set_outliner_column_preset(&mut self, preset: usize) {
+        let columns = match preset {
+            0 => OutlinerColumn::default_columns(),
+            1 => OutlinerColumn::planning_preset(),
+            2 => OutlinerColumn::progress_preset(),
+            _ => return,
+        };
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
+        {
+            pane.outliner_columns = columns;
+        }
+        let label = ["Compact", "Planning", "Progress"][preset];
+        self.message = format!(
+            "Outliner columns set to the {label} preset · columns are saved with this workspace"
+        );
+    }
+
+    fn toggle_outliner_column(&mut self, index: usize) {
+        let Some(column) = OutlinerColumn::ALL.get(index).copied() else {
+            return;
+        };
+        if column == OutlinerColumn::Inclusion {
+            self.message = "Inclusion remains visible in every Outliner preset".into();
+            return;
+        }
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
+        {
+            if let Some(position) = pane
+                .outliner_columns
+                .iter()
+                .position(|candidate| *candidate == column)
+            {
+                pane.outliner_columns.remove(position);
+                self.message = format!("{} column hidden", column.label());
+            } else {
+                pane.outliner_columns.push(column);
+                self.message = format!("{} column shown", column.label());
+            }
+        }
+        let lines = self.outliner_column_picker_lines();
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.lines = lines;
+        }
+    }
+
     fn start_scene_planning_edit(&mut self, mode: char, field: &str) {
         let Some(scene_id) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before editing its metadata".into();
@@ -28107,6 +28201,7 @@ impl AppState {
                 };
                 self.create_empty_chapter_at_selection(title)?;
             }
+            CommandAction::ConfigureOutlinerColumns => self.open_outliner_columns_dialog(),
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
                 self.open_structural_conversion_dialog()?
@@ -49073,6 +49168,192 @@ fn outline_workspace_items_for_pane(s: &AppState, pane: &PaneState) -> Vec<Strin
     outline_cache::items(s, pane, || outline_workspace_items_uncached(s, pane))
 }
 
+fn outline_structural_column_suffix(
+    node: &story_storage::StructuralNodeSummary,
+    columns: &[OutlinerColumn],
+) -> String {
+    let mut values = Vec::new();
+    if columns.contains(&OutlinerColumn::PlannedWords) {
+        values.push(format!(
+            "Planned {} words",
+            node.target_words
+                .map_or_else(|| "—".into(), |words| words.to_string())
+        ));
+    }
+    if columns.contains(&OutlinerColumn::Synopsis) {
+        values.push(format!(
+            "Synopsis {}",
+            if node.synopsis.trim().is_empty() {
+                "—".into()
+            } else {
+                node.synopsis
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+        ));
+    }
+    if values.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", values.join(" · "))
+    }
+}
+
+fn outline_scene_column_suffix(
+    state: &AppState,
+    scene_id: SceneId,
+    columns: &[OutlinerColumn],
+) -> String {
+    if !columns.iter().any(|column| {
+        matches!(
+            column,
+            OutlinerColumn::PlannedWords
+                | OutlinerColumn::Synopsis
+                | OutlinerColumn::PovCharacter
+                | OutlinerColumn::Characters
+                | OutlinerColumn::Plotlines
+                | OutlinerColumn::Locations
+                | OutlinerColumn::StoryTime
+                | OutlinerColumn::CustomMetadata
+        )
+    }) {
+        return String::new();
+    }
+    let Ok(scene) = state.app.get_scene_metadata(scene_id) else {
+        return " · Metadata unavailable".into();
+    };
+    let mut values = Vec::new();
+    if columns.contains(&OutlinerColumn::PlannedWords) {
+        values.push(format!(
+            "Planned {} words",
+            scene
+                .target_words
+                .map_or_else(|| "—".into(), |words| words.to_string())
+        ));
+    }
+    if columns.contains(&OutlinerColumn::Synopsis) {
+        values.push(format!(
+            "Synopsis {}",
+            if scene.synopsis.trim().is_empty() {
+                "—".into()
+            } else {
+                scene
+                    .synopsis
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+        ));
+    }
+    if columns.contains(&OutlinerColumn::PovCharacter) {
+        let name = scene.pov_character.and_then(|id| {
+            state
+                .app
+                .list_characters()
+                .ok()?
+                .into_iter()
+                .find(|character| character.id == id)
+                .map(|character| character.name)
+        });
+        values.push(format!("POV {}", name.as_deref().unwrap_or("—")));
+    }
+    if columns.contains(&OutlinerColumn::Characters) {
+        let names = state
+            .app
+            .scene_character_analytics(scene_id)
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|(_, name, _)| name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        values.push(format!(
+            "Characters {}",
+            if names.is_empty() { "—" } else { &names }
+        ));
+    }
+    if columns.contains(&OutlinerColumn::Plotlines) {
+        let names = state
+            .app
+            .scene_plotline_links(scene_id)
+            .ok()
+            .and_then(|links| {
+                let plotlines = state.app.list_plotlines().ok()?;
+                Some(
+                    links
+                        .into_iter()
+                        .filter_map(|link| {
+                            plotlines
+                                .iter()
+                                .find(|plotline| plotline.id == link.plotline_id)
+                                .map(|plotline| plotline.name.clone())
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            })
+            .unwrap_or_default();
+        values.push(format!(
+            "Plotlines {}",
+            if names.is_empty() { "—" } else { &names }
+        ));
+    }
+    if columns.contains(&OutlinerColumn::Locations) {
+        let locations = state.app.list_locations().unwrap_or_default();
+        let start = scene
+            .start_location
+            .and_then(|id| locations.iter().find(|location| location.id == id))
+            .map(|location| location.name.as_str())
+            .unwrap_or("—");
+        let end = scene
+            .end_location
+            .and_then(|id| locations.iter().find(|location| location.id == id))
+            .map(|location| location.name.as_str())
+            .unwrap_or("—");
+        values.push(format!("Locations {start} → {end}"));
+    }
+    if columns.contains(&OutlinerColumn::StoryTime) {
+        values.push(format!(
+            "Story time {} → {}",
+            format_story_interval(scene.start_time),
+            format_story_interval(scene.end_time)
+        ));
+    }
+    if columns.contains(&OutlinerColumn::CustomMetadata) {
+        let fields = state
+            .app
+            .scene_custom_field_values(scene_id)
+            .map(|fields| {
+                fields
+                    .into_iter()
+                    .filter_map(|(definition, value)| {
+                        value.map(|value| {
+                            format!(
+                                "{}: {}",
+                                definition.name,
+                                custom_field_display_value(state, &definition, Some(value))
+                            )
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        values.push(format!(
+            "Custom {}",
+            if fields.is_empty() { "—" } else { &fields }
+        ));
+    }
+    if values.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", values.join(" · "))
+    }
+}
+
 fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<String> {
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
     let content_units = s
@@ -49085,13 +49366,14 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeMap<_, _>>();
-    let parents = match s.app.list_structural_nodes() {
-        Ok(nodes) => nodes
-            .into_iter()
-            .map(|node| (node.id, node.parent_id))
-            .collect::<BTreeMap<_, _>>(),
+    let structural_nodes = match s.app.list_structural_nodes() {
+        Ok(nodes) => nodes,
         Err(error) => return vec![format!("Outline counts unavailable: {error}")],
     };
+    let parents = structural_nodes
+        .iter()
+        .map(|node| (node.id, node.parent_id))
+        .collect::<BTreeMap<_, _>>();
     let mut node_words = BTreeMap::<NodeId, u64>::new();
     let contributions = s
         .scenes
@@ -49132,18 +49414,26 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 title,
                 collapsed,
             } => {
+                let metadata = structural_nodes.iter().find(|node| node.id == id);
                 let excluded = content_units.iter().any(|unit| {
                     unit.kind == story_core::ContentUnitKind::SectionBody
                         && unit.parent_id == Some(id)
                         && !unit.included
                 });
-                format!(
+                let mut line = format!(
                     "{} {}{} · {} words",
                     if collapsed { "▸" } else { "▾" },
                     title,
                     if excluded { " [excluded]" } else { "" },
                     node_words.get(&id).copied().unwrap_or(0),
-                )
+                );
+                if let Some(metadata) = metadata {
+                    line.push_str(&outline_structural_column_suffix(
+                        metadata,
+                        &pane.outliner_columns,
+                    ));
+                }
+                line
             }
             OutlineRow::Chapter {
                 id,
@@ -49152,40 +49442,63 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 collapsed,
             } => {
                 let words = node_words.get(&id).copied().unwrap_or(0);
+                let metadata = structural_nodes.iter().find(|node| node.id == id);
                 let excluded = content_units.iter().any(|unit| {
                     unit.kind == story_core::ContentUnitKind::ChapterBody
                         && unit.parent_id == Some(id)
                         && !unit.included
                 });
-                format!(
+                let mut line = format!(
                     "  {} {}{} · {} scene(s) · {words} words",
                     if collapsed { "▸" } else { "▾" },
                     title,
                     if excluded { " [excluded]" } else { "" },
                     scene_count
-                )
+                );
+                if let Some(metadata) = metadata {
+                    line.push_str(&outline_structural_column_suffix(
+                        metadata,
+                        &pane.outliner_columns,
+                    ));
+                }
+                line
             }
             OutlineRow::Scene(id) => s.scenes.iter().find(|scene| scene.0 == id).map_or_else(
                 || format!("  <missing scene {id}>"),
                 |scene| {
                     let excluded = excluded_scenes.contains(&id);
                     let exclusion = if excluded { " [excluded]" } else { "" };
-                    let placement = if placements.get(&id) == Some(&None) {
-                        " · Unplaced"
+                    let inclusion = if pane.outliner_columns.contains(&OutlinerColumn::Inclusion) {
+                        if excluded { " ×" } else { " ✓" }
                     } else {
                         ""
                     };
-                    format!(
-                        "  {}{}{exclusion}   {}   {} words{placement}",
+                    let placement = if placements.get(&id) == Some(&None) {
+                        Some("Unplaced".to_owned())
+                    } else {
+                        None
+                    };
+                    let mut fields = vec![format!("{}{}{inclusion}{exclusion}", scene.1, "")];
+                    if pane.outliner_columns.contains(&OutlinerColumn::Status) {
+                        fields.push(manuscript_status_label(scene.2, &status_definitions));
+                    }
+                    if pane.outliner_columns.contains(&OutlinerColumn::ActualWords) {
+                        fields.push(format!("{} words", s.displayed_scene_words(id, scene.3)));
+                    }
+                    if let Some(placement) = placement {
+                        fields.push(placement);
+                    }
+                    let mut line = format!(
+                        "  {}{}",
                         if pane.selected_scenes.contains(&id) {
                             "[x] "
                         } else {
                             "[ ] "
                         },
-                        scene.1,
-                        manuscript_status_label(scene.2, &status_definitions),
-                        s.displayed_scene_words(id, scene.3)
-                    )
+                        fields.join("   ")
+                    );
+                    line.push_str(&outline_scene_column_suffix(s, id, &pane.outliner_columns));
+                    line
                 },
             ),
             OutlineRow::ContentUnit(id) => {
@@ -52096,6 +52409,45 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if panel_title == Some("Outliner Columns") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Outliner column choices retained for this workspace".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Char(' ') => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if selected >= 4 {
+                        s.toggle_outliner_column(selected - 4);
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if selected < 3 {
+                        s.set_outliner_column_preset(selected);
+                    } else if selected >= 4 {
+                        s.toggle_outliner_column(selected - 4);
+                        s.message = "Column choice applied; press Esc to close".into();
+                        return Ok(false);
+                    }
+                    s.help_panel = None;
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if matches!(
             panel_title,
             Some("Delete Custom Field?" | "Restore Deleted Custom Field")
@@ -54831,8 +55183,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             s.message = "Outline tree focused · Enter opens the selected item".into();
         }
-        KeyCode::Tab => s.switch(next_primary_destination(s.workspace, true)),
-        KeyCode::BackTab => s.switch(next_primary_destination(s.workspace, false)),
+        // Tab remains local to editors, controls, and dialogue field navigation.
+        // Global pane focus uses the approved Ctrl+Backslash prefix instead.
+        KeyCode::Tab | KeyCode::BackTab => {}
         KeyCode::Up | KeyCode::Char('k')
             if s.workspace == Workspace::Research && s.proposal_review_active =>
         {
@@ -73330,7 +73683,8 @@ mod tests {
         assert!(rendered.contains("Opening Scene"), "{rendered}");
         assert!(rendered.contains("Selected Outline Item"), "{rendered}");
         assert!(
-            rendered.contains("Enter opens this item in the manuscript"),
+            rendered.contains("Chapter: Chapter One")
+                && rendered.contains("Enter opens this item · Tab edits its fields"),
             "{rendered}"
         );
     }
@@ -81997,27 +82351,35 @@ mod tests {
     }
 
     #[test]
-    fn primary_destinations_are_easy_to_cycle_and_card_view_is_an_outline_presentation() {
+    fn tab_preserves_view_context_and_scene_cards_remain_an_outline_presentation() {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Outline;
         handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Reading);
-        assert_eq!(destination_title(state.workspace), "Reference");
-        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Editor);
-        state.workspace = Workspace::Outline;
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .outline_detail_focused
+        );
         handle(
             &mut state,
             KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT),
         )
         .unwrap();
-        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert!(
+            !state
+                .focused_registered_pane()
+                .unwrap()
+                .outline_detail_focused
+        );
 
         state.workspace = Workspace::Analytics;
         handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.workspace, Workspace::Analytics);
 
         let navigate = MENU_CATEGORIES
             .iter()
@@ -90532,6 +90894,7 @@ mod tests {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             source_key: "outline:project".into(),
             continuous_edit: None,
             scene_id: None,
@@ -90700,6 +91063,7 @@ mod tests {
             selection_key: Some(format!("scene:{later}")),
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             source_key: "outline:project".into(),
             continuous_edit: None,
             scene_id: None,
@@ -90829,6 +91193,7 @@ mod tests {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             source_key: "research:missing-later".into(),
             continuous_edit: None,
             scene_id: None,
@@ -90967,6 +91332,7 @@ mod tests {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             source_key: format!("scene:{scene}"),
             continuous_edit: None,
             scene_id: Some(scene),

@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — configurable Outliner columns in progress
+
+The current uncommitted increment adds per-pane Compact, Planning and Progress
+column presets and optional planning metadata columns, persisting them in the
+workspace snapshot. Outline and Scene Cards use the shared hierarchy renderer;
+inclusion remains visible. A production PTY flow applies Planning, verifies
+rendered word-target/synopsis values, reopens the project and verifies they
+remain present (1/1, 26.88 s); focused Outline unit tests pass 45/45. Formatting,
+terminal compilation and warnings-denied terminal Clippy pass. A stale test
+screen size after PTY resize was corrected in the test harness. This is
+implementation and automated verification only; no human acceptance is
+claimed. Metadata filters, presentation-only sorting and bulk metadata editing
+remain incomplete; Alpha 92 predates this work.
+
 ## 6 December 2026 — Alpha 92 and outlining workflow in progress
 
 Alpha UAT 92 is an immutable package from pushed revision

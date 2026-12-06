@@ -726,6 +726,80 @@ mod word_count_tests {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+pub(super) enum OutlinerColumn {
+    Inclusion,
+    Status,
+    ActualWords,
+    PlannedWords,
+    Synopsis,
+    PovCharacter,
+    Characters,
+    Plotlines,
+    Locations,
+    StoryTime,
+    CustomMetadata,
+}
+
+impl OutlinerColumn {
+    pub(super) const ALL: [Self; 11] = [
+        Self::Inclusion,
+        Self::Status,
+        Self::ActualWords,
+        Self::PlannedWords,
+        Self::Synopsis,
+        Self::PovCharacter,
+        Self::Characters,
+        Self::Plotlines,
+        Self::Locations,
+        Self::StoryTime,
+        Self::CustomMetadata,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Inclusion => "Inclusion (always visible)",
+            Self::Status => "Status",
+            Self::ActualWords => "Actual words",
+            Self::PlannedWords => "Planned words",
+            Self::Synopsis => "Synopsis",
+            Self::PovCharacter => "POV character",
+            Self::Characters => "Characters",
+            Self::Plotlines => "Plotlines",
+            Self::Locations => "Locations",
+            Self::StoryTime => "Story time",
+            Self::CustomMetadata => "Custom metadata",
+        }
+    }
+
+    pub(super) fn default_columns() -> Vec<Self> {
+        vec![Self::Inclusion, Self::Status, Self::ActualWords]
+    }
+
+    pub(super) fn planning_preset() -> Vec<Self> {
+        vec![
+            Self::Inclusion,
+            Self::Status,
+            Self::ActualWords,
+            Self::PlannedWords,
+            Self::Synopsis,
+            Self::PovCharacter,
+            Self::Characters,
+            Self::Plotlines,
+            Self::Locations,
+        ]
+    }
+
+    pub(super) fn progress_preset() -> Vec<Self> {
+        vec![
+            Self::Inclusion,
+            Self::Status,
+            Self::ActualWords,
+            Self::PlannedWords,
+        ]
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct PaneState {
     pub(super) pane_id: u64,
@@ -745,6 +819,7 @@ pub(super) struct PaneState {
     /// pane-local because Outline panes retain independent selections.
     pub(super) outline_detail_focused: bool,
     pub(super) outline_detail_field: usize,
+    pub(super) outliner_columns: Vec<OutlinerColumn>,
     pub(super) selection_key: Option<String>,
     pub(super) source_key: String,
     /// A transient continuous-editor projection over these shared manuscript
@@ -876,6 +951,7 @@ impl PaneState {
             selected: 0,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            outliner_columns: OutlinerColumn::default_columns(),
             selection_key: None,
             source_key: "manuscript-editor".into(),
             continuous_edit: None,

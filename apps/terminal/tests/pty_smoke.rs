@@ -1861,6 +1861,61 @@ fn bulk_outline_insertion_uses_the_production_menu_and_persists_through_reopen()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outliner Planning Columns");
+    let mut app = WriterApp::create_project(&project, "Outliner Planning Columns").unwrap();
+    let part = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(part), "The Arrival", 0).unwrap();
+    app.update_structural_node_synopsis(chapter, "The signal draws the keeper outside.")
+        .unwrap();
+    app.update_structural_node_target_words(chapter, Some(1200))
+        .unwrap();
+    let scene = app.create_scene(chapter, "At the Harbour", 0).unwrap();
+    let mut metadata = app.get_scene(scene).unwrap().scene;
+    metadata.synopsis = "Mara discovers the missing chart.".into();
+    metadata.target_words = Some(850);
+    app.update_scene_metadata(&metadata).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["outliner-columns", "outliner-columns-restore"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join("isolated-home"))
+            .arg(mode)
+            .output()
+            .expect("exercise planning columns through the production Linux PTY");
+        assert!(
+            result.status.success(),
+            "Outliner columns PTY mode {mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let structural = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == chapter)
+        .unwrap();
+    assert_eq!(structural.synopsis, "The signal draws the keeper outside.");
+    assert_eq!(structural.target_words, Some(1200));
+    let scene_metadata = reopened.get_scene(scene).unwrap().scene;
+    assert_eq!(scene_metadata.synopsis, "Mara discovers the missing chart.");
+    assert_eq!(scene_metadata.target_words, Some(850));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -187,6 +187,8 @@ def main():
     scene_status_picker = modes == ["scene-status-picker"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
+    outliner_columns = modes == ["outliner-columns"]
+    outliner_columns_restore = modes == ["outliner-columns-restore"]
     scene_card_pov = modes == ["scene-card-pov"]
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
@@ -343,6 +345,8 @@ def main():
         or scene_status_picker
         or manuscript_status_settings
         or scene_planning_fields
+        or outliner_columns
+        or outliner_columns_restore
         or scene_card_pov
         or unicode_policy
         or search_outline_restore
@@ -8188,6 +8192,51 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk outline insertion")
             print("PTY bulk outline insertion passed: numbered chapters and scenes were created through the production Outline menu.")
+            return
+
+        if outliner_columns:
+            show_outline_tree_presentation()
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Configure Outliner Columns…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Outliner Columns", b"Apply preset: Compact"), menu_start, timeout=3.0):
+                raise AssertionError("Configure Outliner Columns did not open its author-facing selector")
+            os.write(master, b"\x1b[B\r")  # Apply Planning.
+            if not wait_for_screen_fragments((b"Planning preset",), menu_start, timeout=2.0):
+                raise AssertionError("the Planning column preset was not applied")
+            screen_rows, screen_columns = 60, 180
+            set_size(master, screen_rows, screen_columns)
+            read_for(0.3)
+            if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis: Mara discovers the missing chart."), menu_start, timeout=3.0):
+                raise AssertionError("Planning columns did not show persisted hierarchy metadata in the rendered Outline; screen: " + repr(terminal_snapshot(output, 60, 180)))
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after configuring Outliner columns")
+            print("PTY Outliner columns passed: Planning preset rendered hierarchy metadata through the production menu.")
+            return
+
+        if outliner_columns_restore:
+            show_outline_tree_presentation()
+            screen_rows, screen_columns = 60, 180
+            set_size(master, screen_rows, screen_columns)
+            if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis: Mara discovers the missing chart."), timeout=3.0):
+                raise AssertionError("Outliner preset or synopsis data did not survive close and reopen; screen: " + repr(terminal_snapshot(output, 60, 180)))
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after restoring Outliner columns")
+            print("PTY Outliner persistence passed: column preset and synopsis remained visible after reopening the project.")
             return
 
         if scene_planning_fields:

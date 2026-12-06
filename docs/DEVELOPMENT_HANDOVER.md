@@ -2,6 +2,19 @@
 
 ## Current checkpoint — 6 December 2026
 
+- Current local outlining increment adds per-pane Compact, Planning and
+  Progress Outliner column presets plus optional synopsis, planned words,
+  character, POV, plot, location, chronology and custom-metadata values.
+  Column choices are included in workspace session snapshots and render from
+  the same hierarchy source in Outline/Scene Cards. Inclusion remains visible.
+  A production PTY journey selects Planning, inspects rendered planning values,
+  closes/reopens, and confirms they remain visible; this passed 1/1 (26.88 s).
+  The focused Outline unit group passes 45/45. `cargo check` and warnings-denied
+  terminal Clippy pass; formatting and diff checks pass. One initial PTY failure
+  was a stale test-screen size after resize, corrected in the harness. Existing
+  list rows remain width-constrained; the Selected Outline Item panel shows the
+  complete selected synopsis. Filtering, sorting and bulk metadata editing are
+  still incomplete. This increment is not committed yet.
 - Latest pushed source: `9ff013d` (`feat(outline): edit and persist structural synopses`).
 - Alpha UAT 92 is immutable at `test-builds/alpha-uat-92-1e4071c/`; launch:
   `./test-builds/alpha-uat-92-1e4071c/run.sh`. It passed isolated release
@@ -23,7 +36,7 @@
   incomplete requirements (#55/#68/#77). The synopsis field is currently
   persisted through schema migration 57. Human acceptance remains open.
 - Next: continue completing the Outliner/Scene Cards workflow, prioritizing
-  configurable columns/presets, metadata filters and sorting before the next
+  metadata filters, presentation-only sorting and bulk metadata editing before the next
   outlining checkpoint;
   do not stage user-owned untracked `UAT/`, Python `__pycache__/` directories,
   or any private manuscript data. After a coherent verified outline increment,
