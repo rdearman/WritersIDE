@@ -784,6 +784,13 @@ pub(super) struct PaneState {
     pub(super) planning_board_area: Option<ratatui::layout::Rect>,
     pub(super) planning_drag: Option<crate::PlanningBoardDrag>,
     pub(super) planning_connector_source: Option<story_core::PlanningBoardItemId>,
+    /// Search and query results are transient view context, not application-
+    /// global state; separate Search panes retain independent result sets.
+    pub(super) search_hits: Vec<story_storage::ProjectSearchHit>,
+    pub(super) search_locations: Vec<(story_core::SceneId, usize, usize, u64)>,
+    pub(super) search_result_rows: Vec<String>,
+    pub(super) search_location_index: usize,
+    pub(super) query_view: Option<story_core::QueryId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -867,6 +874,11 @@ impl PaneState {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         }
     }
 }

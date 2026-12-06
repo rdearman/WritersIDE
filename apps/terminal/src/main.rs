@@ -566,12 +566,7 @@ struct AppState {
     revision_scene: Option<SceneId>,
     revision_index: usize,
     revision_hunk: usize,
-    search_hits: Vec<story_storage::ProjectSearchHit>,
-    search_locations: Vec<(SceneId, usize, usize, u64)>,
-    search_result_rows: Vec<String>,
-    search_location_index: usize,
     last_compile_diagnostic: Option<usize>,
-    query_view: Option<story_core::QueryId>,
     proposal_review_active: bool,
     proposal_review_rows: Vec<String>,
     proposal_review_index: usize,
@@ -10215,12 +10210,7 @@ impl AppState {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -12249,6 +12239,11 @@ impl AppState {
                     planning_board_area: None,
                     planning_drag: None,
                     planning_connector_source: None,
+                    search_hits: Vec::new(),
+                    search_locations: Vec::new(),
+                    search_result_rows: Vec::new(),
+                    search_location_index: 0,
+                    query_view: None,
                 });
             } else {
                 stale_reference = true;
@@ -17182,6 +17177,11 @@ impl AppState {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         });
         self.pane_states.preferred_other_pane_id = Some(pane_id);
         self.pane_layout = Some(layout);
@@ -17282,6 +17282,11 @@ impl AppState {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         };
         self.pane_states.push(new_pane);
         let new_number = layout.number(new_id).unwrap_or(0);
@@ -19735,6 +19740,11 @@ impl AppState {
                     planning_board_area: None,
                     planning_drag: None,
                     planning_connector_source: None,
+                    search_hits: Vec::new(),
+                    search_locations: Vec::new(),
+                    search_result_rows: Vec::new(),
+                    search_location_index: 0,
+                    query_view: None,
                 };
                 self.focus_manual_pane(focused_pane_id);
                 if let Err(error) = self.save_session() {
@@ -19835,6 +19845,11 @@ impl AppState {
                     planning_board_area: None,
                     planning_drag: None,
                     planning_connector_source: None,
+                    search_hits: Vec::new(),
+                    search_locations: Vec::new(),
+                    search_result_rows: Vec::new(),
+                    search_location_index: 0,
+                    query_view: None,
                 };
             }
             if self
@@ -19891,6 +19906,11 @@ impl AppState {
                 planning_board_area: None,
                 planning_drag: None,
                 planning_connector_source: None,
+                search_hits: Vec::new(),
+                search_locations: Vec::new(),
+                search_result_rows: Vec::new(),
+                search_location_index: 0,
+                query_view: None,
             });
             self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
@@ -66925,12 +66945,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -67381,6 +67396,44 @@ mod tests {
         reopened.refresh().unwrap();
         assert_eq!(reopened.active_scene(), Some(selected));
         assert_eq!(workspace_items(&reopened).len(), 11);
+    }
+
+    #[test]
+    fn registered_search_panes_keep_independent_result_context_when_focus_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(root.path().join("Search panes"), "Search panes").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let first = state.pane_states.focused_id;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first)
+            .unwrap()
+            .pane_id;
+
+        assert!(state.focus_manual_pane(first));
+        state.workspace = Workspace::Search;
+        state.search_result_rows = vec!["first pane result".into()];
+        state.search_location_index = 3;
+
+        assert!(state.focus_manual_pane(second));
+        assert!(state.search_result_rows.is_empty());
+        assert_eq!(state.search_location_index, 0);
+        state.workspace = Workspace::Search;
+        state.search_result_rows = vec!["second pane result".into()];
+        state.search_location_index = 1;
+
+        assert!(state.focus_manual_pane(first));
+        assert_eq!(state.search_result_rows, ["first pane result"]);
+        assert_eq!(state.search_location_index, 3);
+        assert!(state.focus_manual_pane(second));
+        assert_eq!(state.search_result_rows, ["second pane result"]);
+        assert_eq!(state.search_location_index, 1);
     }
 
     #[test]
@@ -77993,12 +78046,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -78158,12 +78206,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -78443,12 +78486,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -78612,12 +78650,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -78936,12 +78969,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -79105,12 +79133,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -81261,12 +81284,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -81647,12 +81665,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -83566,12 +83579,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -83745,12 +83753,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -83976,12 +83979,7 @@ mod tests {
             revision_scene: None,
             revision_index: 0,
             revision_hunk: 0,
-            search_hits: Vec::new(),
-            search_locations: Vec::new(),
-            search_result_rows: Vec::new(),
-            search_location_index: 0,
             last_compile_diagnostic: None,
-            query_view: None,
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
@@ -89646,6 +89644,11 @@ mod tests {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         });
         state.pane_states.focused_id = reference_id;
         state.pane_layout = Some(layout.clone());
@@ -89788,6 +89791,11 @@ mod tests {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         });
         state.pane_layout = Some(layout);
 
@@ -89891,6 +89899,11 @@ mod tests {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         });
         state.pane_layout = Some(saved);
         state.save_named_window_layout("Research").unwrap();
@@ -90000,6 +90013,11 @@ mod tests {
             planning_board_area: None,
             planning_drag: None,
             planning_connector_source: None,
+            search_hits: Vec::new(),
+            search_locations: Vec::new(),
+            search_result_rows: Vec::new(),
+            search_location_index: 0,
+            query_view: None,
         });
         state.pane_layout = Some(layout);
 
