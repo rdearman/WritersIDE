@@ -2,6 +2,18 @@
 
 ## 6 December 2026 — exploratory Alpha 97 delivery policy
 
+Alpha 97 is available at `test-builds/alpha-uat-97-c94c38f/`; launch with
+`./test-builds/alpha-uat-97-c94c38f/run.sh`. It contains pushed source
+`c94c38f6238f70af7f0a4c3ce957781b798c63e7`. The isolated offline release
+build, synthetic project database integrity, package checksum validation,
+startup/sample-open/clean-exit smoke, packaged pane-prefix regression and
+diagnostic-sidebar production PTY workflow passed. The package verifier
+passes. This is an exploratory Alpha: T4 did not pass on the prior app
+revision, and human acceptance remains pending. Exact test gaps and known
+outlining limitations are inside the package's `KNOWN-LIMITATIONS.md`.
+Managed retention now has Alphas 95–97; incomplete Alpha 89 remains untouched
+and unmanaged.
+
 Author policy now permits Alpha UAT after isolated compilation, package
 integrity and basic launch/sample-open/clean-exit verification; a passing T4
 suite is not required for exploratory packages. Do not run routine full T4.

@@ -2,6 +2,19 @@
 
 ## Current checkpoint — 6 December 2026, Alpha 97 exploratory package
 
+- Alpha 97 is published at `test-builds/alpha-uat-97-c94c38f/`, from pushed
+  revision `c94c38f6238f70af7f0a4c3ce957781b798c63e7`. Launch with
+  `./test-builds/alpha-uat-97-c94c38f/run.sh`. The package verifier and
+  immutable SHA-256 checks pass. Isolated offline release build, synthetic
+  sample DB integrity, startup/sample-open/clean-exit smoke, pane prefix
+  create/restore regression, and production diagnostic-sidebar PTY workflow
+  passed before and after bundle relocation. This is exploratory; no full T4
+  or human acceptance is claimed. See the package's
+  `BUILD-MANIFEST.md`, `VERIFICATION.md` and `KNOWN-LIMITATIONS.md`.
+- Safe retention now shows managed Alpha 95, 96 and 97. Historical incomplete
+  Alpha 89 is unmanaged and preserved. Missing old registered packages 88 and
+  90–94 were deferred and untouched. No user-owned `UAT/` or `current-test/`
+  data was modified.
 - User policy now explicitly permits exploratory Alpha packages without a
   passing T4 suite. Routine development must not rerun full T4; retain T4 for
   Beta preparation and justified cross-cutting integration checkpoints. Alpha
