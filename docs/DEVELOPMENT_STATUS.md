@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — terminal regression checkpoint
+
+The four-worker terminal unit target initially exposed ten failures. Fixed
+session restore of saved hashes for active scene/direct-prose buffers,
+diagnostic navigation state after focus changes, and search navigation from
+unsaved assembly drafts. Corrected tests that still asserted legacy session
+fields, old UI wording, stale find results or the compatibility editor dirty
+flag; the underlying behaviours remain asserted against current pane/buffer
+state and persisted results. The keybinding reference was regenerated from the
+current command registry. Final affected-crate result: **679 passed, 0 failed,
+4 ignored in 285.05 s at four workers**. Focused regressions pass. This is
+automated verification only; pane architecture remains in progress and human
+acceptance is still open. No UAT candidate was produced.
+
 ## 6 December 2026 — Series state is pane-local (68b2c2f)
 
 Series root selection and reference/removed-book view context have moved from

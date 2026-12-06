@@ -1,5 +1,22 @@
 # Development handover
 
+## 6 December 2026 — restore saved hashes and keep diagnostic navigation with results
+
+The terminal crate checkpoint initially exposed ten failures. Restored active
+scene and chapter-prose buffers were seeded without the persisted content
+hash, so their first subsequent Save correctly looked like an external-change
+conflict. Session restoration now reinstates the exact hash returned by the
+storage load. Compile Next/Previous now keep their result index on the stable
+diagnostics pane while opening findings in the manuscript editor. Open-scope
+search from an unsaved assembly draft maps the finding back into that draft's
+buffer, preserving its identity and dirty text. Updated stale tests to mutate
+modern pane-local session fields and assert current spelling UI labels and
+focused-buffer saved state. Regenerated the keybinding inventory after the
+command registry changed. The affected terminal target passes at four workers:
+679 passed, 0 failed, 4 ignored (285.05 s). Focused affected tests passed;
+formatting, diff checks and terminal all-target Clippy with warnings denied
+pass. Human UAT remains required; no UAT package was produced.
+
 ## 6 December 2026 — Series browsing context follows its pane
 
 Commit `68b2c2f` moves the active Series root, reference/removed-book view

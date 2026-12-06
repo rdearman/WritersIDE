@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **418 IDs**, **415 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **416 IDs**, **413 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **418 IDs**, **415 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/415 (25.1%)** distinct registry actions have a proposed route, of which **46/415 (11.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/413 (25.2%)** distinct registry actions have a proposed route, of which **46/413 (11.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -635,7 +635,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Close Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, X` | `window.close` — Close the focused pane without deleting its buffer or project document |
 | Follow Scene Card | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.follow-scene-card` — Open a scene-card reference that follows the active scene |
 | Grow Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, G` | `window.grow` — Move the nearest divider to give the focused pane more room |
-| Hide or Show Reference Panes | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.toggle-references` — Temporarily hide reference panes without closing their buffers |
 | Load Layout… | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.load-layout` — Restore a named window arrangement for currently open views |
 | Maximize Current Window | **UNBOUND — no explicit proposal; author allocation needed** | `F12`; `Ctrl+\, M` | `window.maximize` — Expand the currently focused editor or reference pane |
 | Move Pane Earlier | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.move-reference-earlier` — Move the focused pane earlier in the split order |
@@ -652,7 +651,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Restore Window Layout | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.restore-layout` — Restore the prior split layout |
 | Return to Writing | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.return-to-writing` — Return focus to the manuscript editor |
 | Save Layout… | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.save-layout` — Save the current recursive window arrangement under a name |
-| Set Reference Split Layout | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `view.reference-layout` — Choose automatic, side-by-side, or stacked editor/reference panes |
 | Shrink Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, R` | `window.shrink` — Move the nearest divider to give the focused pane less room |
 | Single View | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.only` — Keep the focused view and close the other panes |
 | Split side-by-side | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, V` | `window.split-side-by-side` — Add an empty scratch buffer to the right of the focused pane |

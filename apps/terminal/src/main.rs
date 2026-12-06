@@ -11502,9 +11502,13 @@ impl AppState {
                 stale_reference = true;
                 active_document_needs_external_review = true;
             } else if self.app.get_scene(scene_id).is_ok() {
-                let (text, _) = self.app.load_scene_text(scene_id)?;
+                let (text, hash) = self.app.load_scene_text(scene_id)?;
                 self.editor
                     .seed_loaded_buffer(restored_source.clone(), manuscript_editor_lines(&text));
+                self.editor
+                    .get_buffer_mut(&restored_source)
+                    .ok_or("restored scene buffer was not initialized")?
+                    .saved_hash = hash;
             } else {
                 stale_reference = true;
             }
@@ -11521,9 +11525,13 @@ impl AppState {
                 stale_reference = true;
                 active_document_needs_external_review = true;
             } else if self.app.get_content_unit(content_id).is_ok() {
-                let (text, _) = self.app.load_content_unit_text(content_id)?;
+                let (text, hash) = self.app.load_content_unit_text(content_id)?;
                 self.editor
                     .seed_loaded_buffer(restored_source.clone(), manuscript_editor_lines(&text));
+                self.editor
+                    .get_buffer_mut(&restored_source)
+                    .ok_or("restored chapter prose buffer was not initialized")?
+                    .saved_hash = hash;
             } else {
                 stale_reference = true;
             }
@@ -20188,13 +20196,28 @@ impl AppState {
             self.message = "No current Compile diagnostics".into();
             return Ok(());
         }
-        let next = match self.last_compile_diagnostic {
+        // The navigation cursor belongs to the diagnostics view, not whichever
+        // manuscript pane is opened to inspect a finding. Keep it attached to
+        // the stable diagnostics pane identity across focus changes.
+        let cursor_pane_id = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key == "diagnostics:project")
+            .map_or(self.focused_pane_id(), |pane| pane.pane_id);
+        let current = self
+            .pane_states
+            .get(cursor_pane_id)
+            .and_then(|pane| pane.last_compile_diagnostic);
+        let next = match current {
             Some(current) if forward => (current + 1) % diagnostics.len(),
             Some(current) => (current + diagnostics.len() - 1) % diagnostics.len(),
             None if forward => 0,
             None => diagnostics.len() - 1,
         };
-        self.last_compile_diagnostic = Some(next);
+        if let Some(pane) = self.pane_states.get_mut(cursor_pane_id) {
+            pane.last_compile_diagnostic = Some(next);
+        }
         self.navigate_to_compile_diagnostic(diagnostics[next].clone())
     }
     fn navigate_search_match(&mut self, forward: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -20209,6 +20232,46 @@ impl AppState {
                 % self.search_locations.len()
         };
         let (scene, start, end, fingerprint) = self.search_locations[index];
+        if self
+            .find_panel
+            .as_ref()
+            .is_some_and(|panel| panel.scope == "open")
+            && let Some(draft_id) = self.focused_assembly_draft_id()
+        {
+            let buffer_id = format!("assembly-draft:{draft_id}");
+            let assembled = self
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("open assembly buffer is not loaded")?
+                .join("\n");
+            let marker = assembly_scene_marker(draft_id, scene);
+            let marker_start = assembled
+                .find(&marker)
+                .ok_or("search result scene marker is missing from the open assembly")?;
+            let body_start = marker_start + marker.len() + 1;
+            let body = self.find_scope_text(scene, "open")?.0;
+            if search_source_fingerprint(&body) != fingerprint
+                || assembled
+                    .get(body_start..)
+                    .is_none_or(|text| !text.starts_with(&body))
+            {
+                return Err(
+                    "Search results are stale; run the search again before navigating".into(),
+                );
+            }
+            let start_position = editor_position_from_byte(&assembled, body_start + start)
+                .ok_or("assembly search start no longer aligns with manuscript UTF-8")?;
+            let end_position = editor_position_from_byte(&assembled, body_start + end)
+                .ok_or("assembly search end no longer aligns with manuscript UTF-8")?;
+            self.cursor = end_position;
+            self.editor_selection = Some(start_position);
+            self.search_location_index = index;
+            self.message = format!(
+                "Search result in {}",
+                self.app.get_scene(scene)?.scene.title
+            );
+            return Ok(());
+        }
         let buffer_key = format!("scene:{scene}");
         let cached = self.editor.get_buffer(&buffer_key);
         let was_unloaded = cached.is_none();
@@ -32852,7 +32915,15 @@ impl AppState {
                 .get(index - 1)
                 .cloned()
                 .ok_or("compile diagnostic index is no longer present")?;
-            self.last_compile_diagnostic = Some(index - 1);
+            let cursor_pane_id = self
+                .pane_states
+                .panes
+                .iter()
+                .find(|pane| pane.source_key == "diagnostics:project")
+                .map_or(self.focused_pane_id(), |pane| pane.pane_id);
+            if let Some(pane) = self.pane_states.get_mut(cursor_pane_id) {
+                pane.last_compile_diagnostic = Some(index - 1);
+            }
             self.navigate_to_compile_diagnostic(diagnostic)?;
         } else if let Some(terms) = cmd.strip_prefix("reference-search ") {
             let terms = terms.trim();
@@ -63113,7 +63184,7 @@ mod tests {
                 .map(|cell| cell.symbol())
                 .collect::<String>();
             assert!(screen.contains("Spell Check > Opening"), "{screen}");
-            assert!(screen.contains("Esc Close"), "{screen}");
+            assert!(screen.contains("Esc closes"), "{screen}");
             assert!(!screen.contains("No manuscript open"), "{screen}");
             if maximize {
                 state
@@ -63567,7 +63638,7 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect::<String>();
-        assert!(rendered.contains("I ignore once"), "{rendered}");
+        assert!(rendered.contains("Ignore once (I)"), "{rendered}");
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             source_text,
@@ -67217,7 +67288,11 @@ mod tests {
         let mut stale =
             serde_json::from_slice::<SessionSnapshot>(&fs::read(state.session_path()).unwrap())
                 .unwrap();
-        stale.editing_scene = Some(uuid::Uuid::new_v4().to_string());
+        let saved_pane = stale
+            .pane_view_states
+            .first_mut()
+            .expect("modern session snapshot stores pane-local state");
+        saved_pane.reading_document = Some(uuid::Uuid::new_v4().to_string());
         fs::write(state.session_path(), serde_json::to_vec(&stale).unwrap()).unwrap();
         state.restore_session().unwrap();
         assert!(
@@ -69854,7 +69929,13 @@ mod tests {
                 assert!(state.editor.dirty);
                 let save_started = Instant::now();
                 state.save().unwrap();
-                assert!(!state.editor.dirty);
+                assert!(
+                    !state
+                        .editor
+                        .get_buffer(&format!("scene:{scene}"))
+                        .unwrap()
+                        .dirty
+                );
                 state.save_session().unwrap();
                 drop(state);
                 state = AppState::new(
@@ -77443,6 +77524,20 @@ mod tests {
         state.run_find_panel_search().unwrap();
         assert_eq!(state.search_locations.len(), 1);
         assert_eq!(state.search_locations[0].0, scene);
+        let find_panel = state.find_panel.as_mut().unwrap();
+        find_panel.pattern = "cat".into();
+        find_panel.pattern_cursor = find_panel.pattern.chars().count();
+        state.run_find_panel_search().unwrap();
+        assert_eq!(state.search_locations.len(), 1);
+        assert_eq!(state.selected_text().as_deref(), Some("cat"));
+        assert_eq!(state.focused_assembly_draft_id(), Some(draft.id));
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("assembly-draft:{}", draft.id))
+                .unwrap()
+                .dirty
+        );
         state
             .stage_replace_preview(
                 "open",
