@@ -1,5 +1,19 @@
 # Development handover
 
+## 6 December 2026 — Split no longer checkpoints view state into its focused pane
+
+Removed the split path's redundant copy-back of cursor, scroll, text selection,
+narrowing, extra cursors, workspace and selected row into the currently focused
+`PaneState`. Those values already resolve through the focused-pane facade and
+are owned by that pane; the copies were a leftover synchronization pattern.
+Split still records the selected outline identity needed for later navigation
+and carries the initial selection into the newly created pane as before. The
+exact reported legacy Scenes pane production PTY passes (1/1, 2.77 s), and the
+split interactive Outline/editor author journey passes (1/1, 67.88 s), including
+reorganization, independent editing and persisted state. Formatting and diff
+checks pass. This removes one redundant state-transfer site, not the remaining
+focused-pane facade; human acceptance remains open.
+
 ## 6 December 2026 — Reference Library list and scroll state use explicit pane access
 
 Extended the reader-state migration from `ea47e3f`: the Reference Library's

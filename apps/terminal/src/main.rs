@@ -17233,24 +17233,11 @@ impl AppState {
         let focused_selection_key = is_manuscript_outliner(self.workspace)
             .then(|| outliner_selection_key(self))
             .flatten();
-        let focused_cursor = self.cursor;
-        let focused_scroll = self.scroll;
-        let focused_selection = self.editor_selection;
-        let focused_narrowing = self.narrowed_passage;
-        let focused_extra_cursors = self.extra_cursors.clone();
-        let focused_workspace = self.workspace;
         let focused_selected = self.selected;
         if let Some(pane) = self.pane_states.get_mut(focused_pane_id) {
             if let Some(scene) = focused_scene.or(selected_scene) {
                 pane.scene_id = Some(scene);
             }
-            pane.cursor = focused_cursor;
-            pane.scroll = focused_scroll;
-            pane.editor_selection = focused_selection;
-            pane.narrowed_passage = focused_narrowing;
-            pane.extra_cursors = focused_extra_cursors;
-            pane.workspace = focused_workspace;
-            pane.selected = focused_selected;
             if let Some(selection_key) = focused_selection_key {
                 pane.selection_key = Some(selection_key);
             }

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Split stops copying focused view state back into its pane
+
+Removed redundant cursor, scroll, selection, narrowing, extra-cursor, workspace
+and selected-row checkpoint copies during pane split. The selected outline
+identity and initial new-pane selection behavior remain intact. Production PTY
+journeys pass for the formerly unregistered Scenes pane (1/1, 2.77 s) and split
+interactive Outline/editor workflow (1/1, 67.88 s); formatting and diff checks
+pass. #79 remains under migration and human acceptance is open.
+
 ## 6 December 2026 — Reference Library list/scroll state is pane-explicit
 
 Reader list selection and content scroll now use the focused registered pane
