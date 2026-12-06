@@ -15525,19 +15525,20 @@ impl AppState {
         Ok(())
     }
     fn active_scene(&self) -> Option<SceneId> {
-        if self.workspace == Workspace::Outline {
-            return match outline_rows(self).get(self.selected) {
+        let pane = self.focused_registered_pane()?;
+        if pane.workspace == Workspace::Outline {
+            return match outline_rows(self).get(pane.selected) {
                 Some(OutlineRow::Scene(id)) => Some(*id),
                 _ => None,
             };
         }
-        if self.workspace == Workspace::Cards {
-            return scene_card_ids(self).get(self.selected).copied();
+        if pane.workspace == Workspace::Cards {
+            return scene_card_ids(self).get(pane.selected).copied();
         }
-        if self.workspace == Workspace::Search {
+        if pane.workspace == Workspace::Search {
             return selected_scene_for_workspace(self);
         }
-        self.scenes.get(self.selected).map(|x| x.0)
+        self.scenes.get(pane.selected).map(|x| x.0)
     }
     fn current_writing_words(
         &self,

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — active scene lookup uses the focused pane record
+
+`active_scene()` now reads workspace and selected row from the registered
+focused pane explicitly. The search subset persistence test and independent
+search-pane context test pass (1/1 each); terminal test-target check, strict
+Clippy, formatting and diff checks pass. This is a source-ownership migration
+with unchanged selection behavior. #79 remains incomplete; human acceptance is
+open.
+
 ## 6 December 2026 — pane focus and session state read from pane records
 
 Pushed checkpoint `c7e8b80`. Focus validation and session checkpointing now
