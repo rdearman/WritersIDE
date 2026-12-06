@@ -2,6 +2,18 @@
 
 ## Current checkpoint — 6 December 2026, Alpha 97 exploratory package
 
+- The current local outlining increment generalizes the bulk scene-entity
+  chooser and adds named `Outline > Set Start Location…` and `Set End
+  Location…` actions for selected scene(s). Both use existing location records
+  and update selected scene fields transactionally; a missing scene or
+  location cannot partially apply a batch. Production PTY selects two of
+  three scenes, assigns both locations, quits/reopens, verifies both fields on
+  the selected scenes and confirms the third is unchanged (1/1, 22.49 s).
+  Storage coverage passes for both fields, clearing and invalid identities
+  (1/1). The refactored shared POV chooser also passes its production PTY
+  (1/1, 13.78 s). Format, diff, terminal test compilation and warnings-denied
+  Clippy for Storage/App/Terminal pass. These changes are not yet committed;
+  Alpha 97 predates them. Human acceptance remains open.
 - Current local increment adds `Outline > Set POV Character…` for the focused
   selected scene(s). It reuses the project character list and a navigable
   selector; Storage updates all selected scene POV references in one

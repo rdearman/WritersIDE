@@ -5200,6 +5200,20 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.update_scene_pov_characters(scenes, character)?)
     }
+    pub fn update_scene_start_locations(
+        &mut self,
+        scenes: &[SceneId],
+        location: Option<story_core::LocationId>,
+    ) -> Result<()> {
+        Ok(self.store.update_scene_start_locations(scenes, location)?)
+    }
+    pub fn update_scene_end_locations(
+        &mut self,
+        scenes: &[SceneId],
+        location: Option<story_core::LocationId>,
+    ) -> Result<()> {
+        Ok(self.store.update_scene_end_locations(scenes, location)?)
+    }
     pub fn move_scene(&mut self, scene: SceneId, destination: NodeId, position: u32) -> Result<()> {
         Ok(self.store.move_scene(scene, destination, position)?)
     }

@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — selected-scene location associations
+
+Outliner metadata increment adds `Set Start Location…` and `Set End
+Location…` for the focused selection, using a navigable chooser of existing
+project locations. Both fields update as one database transaction per batch;
+missing location or scene identities leave the batch unchanged. A production
+PTY selects two scenes, assigns both locations, quits/reopens and verifies
+both fields plus an untouched third scene (1/1, 22.49 s). Storage rollback and
+clear tests pass (1/1); after the shared chooser refactor the bulk POV PTY also
+passes (1/1, 13.78 s). Formatting, diff checks, terminal test-target compile
+and warnings-denied Clippy for Storage/App/Terminal pass. This source is after
+Alpha 97; human acceptance and wider bulk metadata remain open.
+
 ## 6 December 2026 — selected-scene POV assignment
 
 Local outlining increment adds `Outline > Set POV Character…` for one or more

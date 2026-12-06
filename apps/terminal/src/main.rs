@@ -472,10 +472,24 @@ struct PendingSceneCharacterEdit {
     roles: Vec<Option<story_core::ParticipationRole>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BulkSceneAssociationField {
+    PovCharacter,
+    StartLocation,
+    EndLocation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BulkSceneAssociationChoice {
+    Character(story_core::CharacterId),
+    Location(story_core::LocationId),
+}
+
 #[derive(Clone, Debug)]
-struct PendingBulkScenePovEdit {
+struct PendingBulkSceneAssociationEdit {
     scenes: Vec<SceneId>,
-    choices: Vec<Option<story_core::CharacterId>>,
+    field: BulkSceneAssociationField,
+    choices: Vec<Option<BulkSceneAssociationChoice>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -520,7 +534,7 @@ struct AppState {
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
-    pending_bulk_scene_pov: Option<PendingBulkScenePovEdit>,
+    pending_bulk_scene_association: Option<PendingBulkSceneAssociationEdit>,
     escape_return_context: Option<OutlineReturnContext>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
@@ -1607,6 +1621,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "scene.status",
         "scene.planned-words",
         "scene.pov",
+        "scene.start-location",
+        "scene.end-location",
         "scene.field",
         "outline.move-up",
         "outline.move-down",
@@ -2705,6 +2721,8 @@ enum CommandAction {
     FilterOutlineByQuery,
     SetSelectedScenePlannedWords,
     SetSelectedScenePovCharacter,
+    SetSelectedSceneStartLocation,
+    SetSelectedSceneEndLocation,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
     MoveOutlineDown,
@@ -3503,6 +3521,36 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::SetSelectedScenePovCharacter,
             task_group: "Outline",
             menu_priority: 17,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "scene.start-location",
+            label: "Set Start Location…",
+            description: "Choose a start location for the selected scene or scenes",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["scene start location", "set start location", "bulk start location"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SetSelectedSceneStartLocation,
+            task_group: "Outline",
+            menu_priority: 18,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "scene.end-location",
+            label: "Set End Location…",
+            description: "Choose an end location for the selected scene or scenes",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["scene end location", "set end location", "bulk end location"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SetSelectedSceneEndLocation,
+            task_group: "Outline",
+            menu_priority: 19,
             advanced: false,
         },
         CommandSpec {
@@ -10271,7 +10319,7 @@ impl AppState {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -27077,6 +27125,20 @@ impl AppState {
     }
 
     fn open_selected_scenes_pov_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.open_selected_scenes_association_picker(BulkSceneAssociationField::PovCharacter)
+    }
+
+    fn open_selected_scenes_location_picker(
+        &mut self,
+        field: BulkSceneAssociationField,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.open_selected_scenes_association_picker(field)
+    }
+
+    fn open_selected_scenes_association_picker(
+        &mut self,
+        field: BulkSceneAssociationField,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scenes = if self.selected_scenes.is_empty() {
             selected_scene_for_workspace(self)
                 .into_iter()
@@ -27088,28 +27150,77 @@ impl AppState {
             self.message = "Select one or more scenes in the Outline first".into();
             return Ok(());
         }
-        let mut characters = self
-            .app
-            .list_characters()?
-            .into_iter()
-            .map(|character| (character.id, character.name))
-            .collect::<Vec<_>>();
-        characters.sort_by(|first, second| first.1.cmp(&second.1));
+        let (title, empty_label, options, empty_guidance) = match field {
+            BulkSceneAssociationField::PovCharacter => {
+                let mut choices = self
+                    .app
+                    .list_characters()?
+                    .into_iter()
+                    .map(|character| {
+                        (
+                            BulkSceneAssociationChoice::Character(character.id),
+                            character.name,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                choices.sort_by(|first, second| first.1.cmp(&second.1));
+                (
+                    "Set POV Character",
+                    "No POV character",
+                    choices,
+                    "No characters are defined · create one in the POV inspector",
+                )
+            }
+            BulkSceneAssociationField::StartLocation | BulkSceneAssociationField::EndLocation => {
+                let mut choices = self
+                    .app
+                    .list_locations()?
+                    .into_iter()
+                    .map(|location| {
+                        (
+                            BulkSceneAssociationChoice::Location(location.id),
+                            location.name,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                choices.sort_by(|first, second| first.1.cmp(&second.1));
+                let (title, empty_label) = if field == BulkSceneAssociationField::StartLocation {
+                    ("Set Start Location", "No start location")
+                } else {
+                    ("Set End Location", "No end location")
+                };
+                (
+                    title,
+                    empty_label,
+                    choices,
+                    "No locations are defined · create one in the scene inspector",
+                )
+            }
+        };
         let mut choices = vec![None];
-        let mut lines = vec!["No POV character".into()];
-        choices.extend(characters.iter().map(|(id, _)| Some(*id)));
-        lines.extend(characters.into_iter().map(|(_, name)| name));
+        let mut lines = vec![empty_label.into()];
+        choices.extend(options.iter().map(|(id, _)| Some(*id)));
+        lines.extend(options.into_iter().map(|(_, name)| name));
         if choices.len() == 1 {
-            lines.push("No characters are defined · create one in the POV inspector".into());
+            lines.push(empty_guidance.into());
         }
-        self.pending_bulk_scene_pov = Some(PendingBulkScenePovEdit { scenes, choices });
+        self.pending_bulk_scene_association = Some(PendingBulkSceneAssociationEdit {
+            scenes,
+            field,
+            choices,
+        });
         self.help_panel = Some(HelpPanel {
-            title: "Set POV Character".into(),
+            title: title.into(),
             lines,
             scroll: 0,
         });
+        let item = match field {
+            BulkSceneAssociationField::PovCharacter => "POV character",
+            BulkSceneAssociationField::StartLocation => "start location",
+            BulkSceneAssociationField::EndLocation => "end location",
+        };
         self.message =
-            "Choose a character for the selected scene(s) · Enter applies · Esc cancels".into();
+            format!("Choose the {item} for the selected scene(s) · Enter applies · Esc cancels");
         Ok(())
     }
 
@@ -27117,28 +27228,61 @@ impl AppState {
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(pending) = self.pending_bulk_scene_pov.as_ref() else {
+        let Some(pending) = self.pending_bulk_scene_association.as_ref() else {
             self.message = "POV selection expired · no scenes changed".into();
             return Ok(());
         };
-        let Some(character) = pending.choices.get(selected).copied() else {
-            self.message = "Choose a listed POV character".into();
+        let Some(choice) = pending.choices.get(selected).copied() else {
+            self.message = "Choose a listed association".into();
             return Ok(());
         };
         let scenes = pending.scenes.clone();
-        match self.app.update_scene_pov_characters(&scenes, character) {
+        let field = pending.field;
+        let result = match (field, choice) {
+            (BulkSceneAssociationField::PovCharacter, None) => {
+                self.app.update_scene_pov_characters(&scenes, None)
+            }
+            (
+                BulkSceneAssociationField::PovCharacter,
+                Some(BulkSceneAssociationChoice::Character(id)),
+            ) => self.app.update_scene_pov_characters(&scenes, Some(id)),
+            (BulkSceneAssociationField::StartLocation, None) => {
+                self.app.update_scene_start_locations(&scenes, None)
+            }
+            (
+                BulkSceneAssociationField::StartLocation,
+                Some(BulkSceneAssociationChoice::Location(id)),
+            ) => self.app.update_scene_start_locations(&scenes, Some(id)),
+            (BulkSceneAssociationField::EndLocation, None) => {
+                self.app.update_scene_end_locations(&scenes, None)
+            }
+            (
+                BulkSceneAssociationField::EndLocation,
+                Some(BulkSceneAssociationChoice::Location(id)),
+            ) => self.app.update_scene_end_locations(&scenes, Some(id)),
+            _ => {
+                self.message = "The selected association type does not match this field".into();
+                return Ok(());
+            }
+        };
+        match result {
             Ok(()) => {
-                self.pending_bulk_scene_pov = None;
+                self.pending_bulk_scene_association = None;
                 self.help_panel = None;
                 self.refresh()?;
+                let label = match field {
+                    BulkSceneAssociationField::PovCharacter => "POV",
+                    BulkSceneAssociationField::StartLocation => "start location",
+                    BulkSceneAssociationField::EndLocation => "end location",
+                };
                 self.message = format!(
-                    "Updated POV for {} selected scene{}",
+                    "Updated {label} for {} selected scene{}",
                     scenes.len(),
                     if scenes.len() == 1 { "" } else { "s" }
                 );
             }
             Err(error) => {
-                self.message = format!("POV was not changed for the selected scenes: {error}");
+                self.message = format!("The selected scene associations were not changed: {error}");
             }
         }
         Ok(())
@@ -28766,6 +28910,12 @@ impl AppState {
             }
             CommandAction::SetSelectedScenePovCharacter => {
                 self.open_selected_scenes_pov_picker()?
+            }
+            CommandAction::SetSelectedSceneStartLocation => {
+                self.open_selected_scenes_location_picker(BulkSceneAssociationField::StartLocation)?
+            }
+            CommandAction::SetSelectedSceneEndLocation => {
+                self.open_selected_scenes_location_picker(BulkSceneAssociationField::EndLocation)?
             }
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
@@ -53305,10 +53455,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
-        if panel_title == Some("Set POV Character") {
+        if matches!(
+            panel_title,
+            Some("Set POV Character" | "Set Start Location" | "Set End Location")
+        ) {
             match k.code {
                 KeyCode::Esc => {
-                    s.pending_bulk_scene_pov = None;
+                    s.pending_bulk_scene_association = None;
                     s.help_panel = None;
                     s.message = "POV unchanged".into();
                 }
@@ -69263,7 +69416,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -80642,7 +80795,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -80786,7 +80939,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81050,7 +81203,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81198,7 +81351,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81500,7 +81653,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81648,7 +81801,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -83791,7 +83944,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -84156,7 +84309,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -86054,7 +86207,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -86212,7 +86365,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -86422,7 +86575,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
-            pending_bulk_scene_pov: None,
+            pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),

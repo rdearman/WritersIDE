@@ -2393,6 +2393,50 @@ fn selected_scenes_receive_a_shared_pov_character_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_scenes_receive_start_and_end_locations_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Locations Project");
+    let mut app = WriterApp::create_project(&project, "Bulk Locations").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    let location = app.create_location("Harbour").unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-locations")
+        .output()
+        .expect("bulk assign scene locations through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk location PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in [first, second] {
+        let metadata = reopened.get_scene(scene).unwrap().scene;
+        assert_eq!(metadata.start_location, Some(location));
+        assert_eq!(metadata.end_location, Some(location));
+    }
+    let metadata = reopened.get_scene(unchanged).unwrap().scene;
+    assert_eq!(metadata.start_location, None);
+    assert_eq!(metadata.end_location, None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_row_sort_is_shared_by_outline_and_cards_without_reordering_the_manuscript() {
     let _guard = lock_pty_test();
     use std::process::Command;

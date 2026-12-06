@@ -5447,6 +5447,67 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
+
+    pub fn update_scene_start_locations(
+        &mut self,
+        scenes: &[SceneId],
+        location: Option<LocationId>,
+    ) -> Result<()> {
+        self.update_scene_locations(scenes, location, "start_location_id")
+    }
+
+    pub fn update_scene_end_locations(
+        &mut self,
+        scenes: &[SceneId],
+        location: Option<LocationId>,
+    ) -> Result<()> {
+        self.update_scene_locations(scenes, location, "end_location_id")
+    }
+
+    fn update_scene_locations(
+        &mut self,
+        scenes: &[SceneId],
+        location: Option<LocationId>,
+        column: &str,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing locations".into(),
+            ));
+        }
+        if !matches!(column, "start_location_id" | "end_location_id") {
+            return Err(StorageError::Invalid(
+                "unsupported scene location field".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        if let Some(location) = location {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM location WHERE id=?1)",
+                [location.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(location.to_string()));
+            }
+        }
+        let mut unique = BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let sql = format!("UPDATE scene SET {column}=?2,updated_at=?3 WHERE id=?1");
+            let changed = tx.execute(
+                &sql,
+                params![scene.to_string(), location.map(|id| id.to_string()), now()],
+            )?;
+            if changed != 1 {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn move_scene(&mut self, id: SceneId, dest: NodeId, position: u32) -> Result<()> {
         self.move_scene_inner(id, dest, position, false)
     }
@@ -15186,6 +15247,52 @@ mod tests {
             .unwrap();
         assert_eq!(store.get_scene(first).unwrap().scene.pov_character, None);
         assert_eq!(store.get_scene(second).unwrap().scene.pov_character, None);
+    }
+
+    #[test]
+    fn bulk_scene_location_updates_are_transactional_for_start_and_end() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let location = LocationId::new();
+        store.add_location(location, "Harbour").unwrap();
+
+        store
+            .update_scene_start_locations(&[first, second], Some(location))
+            .unwrap();
+        store
+            .update_scene_end_locations(&[first, second], Some(location))
+            .unwrap();
+        for scene in [first, second] {
+            let metadata = store.get_scene(scene).unwrap().scene;
+            assert_eq!(metadata.start_location, Some(location));
+            assert_eq!(metadata.end_location, Some(location));
+        }
+
+        let missing_scene = SceneId::new();
+        assert!(
+            store
+                .update_scene_start_locations(&[first, missing_scene], None)
+                .is_err()
+        );
+        assert!(
+            store
+                .update_scene_end_locations(&[first], Some(LocationId::new()))
+                .is_err()
+        );
+        assert!(store.update_scene_start_locations(&[], None).is_err());
+        store
+            .update_scene_start_locations(&[first, second], None)
+            .unwrap();
+        for scene in [first, second] {
+            let metadata = store.get_scene(scene).unwrap().scene;
+            assert_eq!(metadata.start_location, None);
+            assert_eq!(metadata.end_location, Some(location));
+        }
     }
 
     #[test]
