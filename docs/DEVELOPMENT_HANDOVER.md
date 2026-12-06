@@ -1,5 +1,19 @@
 # Development handover
 
+## 6 December 2026 — #88 grouped-save conflict recovery
+
+A new failure-path regression replaces text across chapter prose and a scene,
+then externally changes the scene before Save All. The prose document (earlier
+in deterministic identity order) is saved; the externally changed scene is
+preserved and its WIDE buffer remains dirty. Session restart keeps the saved
+prose and external scene baseline intact and exposes the intended scene edit in
+a recovered-manuscript buffer with a recovery notice. This confirms partial
+Save All behavior is surfaced and recoverable; it does **not** provide atomic
+multi-file writes. The focused test and terminal strict Clippy, formatting and
+diff checks pass. Next: continue #88/#79 pane and author workflow coverage and
+keep partial-write limits visible until persistence architecture can guarantee
+stronger semantics.
+
 ## 6 December 2026 — #88 viewport-bounded continuous rendering
 
 The continuous projection now materializes styled Ratatui lines only for the

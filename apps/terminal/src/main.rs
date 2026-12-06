@@ -76537,6 +76537,85 @@ mod tests {
     }
 
     #[test]
+    fn continuous_group_save_conflict_keeps_the_other_source_and_recovers_conflicted_text() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Continuous Conflict");
+        let mut app = WriterApp::create_project(&project_path, "Continuous Conflict").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let body_hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&body_hash), "Original direct prose")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let scene_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&scene_hash), "Opening scene passage")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        state.move_editor_cursors(CursorMotion::Down, true);
+        for _ in 0..8 {
+            state.move_editor_cursors(CursorMotion::Right, true);
+        }
+        assert!(state.replace_continuous_selection("Replacement").unwrap());
+        let (_, external_hash) = state.app.load_scene_text(scene).unwrap();
+        state
+            .app
+            .save_scene_text(scene, Some(&external_hash), "External scene revision")
+            .unwrap();
+
+        let error = state.save_all_dirty_buffers().unwrap_err();
+        assert!(error.to_string().contains("conflict resolution"));
+        assert_eq!(
+            state.app.load_content_unit_text(body).unwrap().0,
+            "Replacement"
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "External scene revision"
+        );
+        let scene_key = format!("scene:{scene}");
+        let conflicted = state.editor.get_buffer(&scene_key).unwrap();
+        assert!(conflicted.dirty);
+        assert_eq!(conflicted.join("\n"), "scene passage");
+        state.save_session().unwrap();
+        drop(state);
+
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let mut restored = AppState::new(reopened, default_bindings());
+        restored.restore_session().unwrap();
+        assert_eq!(
+            restored.app.load_content_unit_text(body).unwrap().0,
+            "Replacement"
+        );
+        assert_eq!(
+            restored.app.load_scene_text(scene).unwrap().0,
+            "External scene revision"
+        );
+        assert!(restored.message.contains(RECOVERED_MANUSCRIPT_NOTICE));
+        let recovered_scene = restored
+            .editor
+            .loaded_buffer_ids()
+            .into_iter()
+            .filter(|id| id.starts_with("scratch-buffer:recovered-manuscript:scene:"))
+            .any(|id| {
+                restored
+                    .editor
+                    .get_buffer(&id)
+                    .is_some_and(|buffer| buffer.join("\n") == "scene passage")
+            });
+        assert!(recovered_scene);
+    }
+
+    #[test]
     fn assembly_draft_uses_its_own_buffer_and_preserves_unsaved_text() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();

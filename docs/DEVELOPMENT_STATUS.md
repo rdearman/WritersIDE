@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 multi-document Save All conflict/recovery
+
+A cross-source edit followed by an external scene modification exercises Save
+All: the prose source saves, the externally changed scene remains untouched,
+WIDE retains the scene edit as dirty, and session reopening exposes its
+recovered text while preserving both disk states. Focused regression,
+warnings-denied terminal Clippy, format and diff checks pass. Save All can
+partially write earlier documents before a later conflict; atomic multi-file
+save is not provided. Human acceptance remains open.
+
 ## 6 December 2026 — #88 continuous-view viewport rendering
 
 Continuous editing now generates styled rows only for the visible viewport and
