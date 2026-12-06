@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — explicit focused-pane Outline scope routing
+
+Outline restore, hoist/widen availability and widen execution now resolve the
+registered focused pane directly instead of reaching its scope through
+`AppState` dereference. The scope/search-across-peer-view and narrowed-outline
+save/reopen unit regressions pass (2/2). The production Spell Check origin
+closure PTY also passes on current source (1/1, 10.26 s). Formatting, terminal
+test compilation, strict focused Clippy and diff checks pass. The broader
+focused-pane facade remains and #79 acceptance is open.
+
 ## 6 December 2026 — production terminal latency probe
 
 Connected the existing synthetic latency harness to a repeatable Linux

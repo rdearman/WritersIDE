@@ -1,5 +1,23 @@
 # Development handover
 
+## 6 December 2026 — explicit focused-pane Outline scope access
+
+Removed implicit `AppState`-to-`PaneState` dereference from Outline narrowing
+restoration, hoist/widen command availability, and widen execution. These paths
+now resolve the registered focused pane directly, making scope state ownership
+visible at the use site without changing the `Deref` transition elsewhere.
+`outline_scopes_and_scene_search_keep_peer_views_across_restore` and
+`narrowed_outline_and_split_layout_restore_after_restart` pass (2/2). The
+production PTY
+`closing_spellcheck_origin_retires_activity_through_the_production_pty` was
+also rerun at `a8a33d7` and passes (1/1, 10.26 s), confirming
+application-owned Spell Check cleanup when its author origin closes. Formatting,
+terminal test compilation and focused strict Clippy pass. This is a bounded
+#79 state-routing increment, not removal of the remaining focused-pane façade
+or human acceptance. Next: continue replacing implicit view-state access in
+production paths, and keep checking registered-pane identity and author-facing
+workflows.
+
 ## 6 December 2026 — production PTY latency probe connected to regression suite
 
 Added a Linux production-terminal PTY test around the existing synthetic

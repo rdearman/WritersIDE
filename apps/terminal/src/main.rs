@@ -11339,8 +11339,11 @@ impl AppState {
             .collect::<BTreeSet<_>>();
         let restore_outline_root =
             |root: Option<NodeId>| root.filter(|id| structural_ids.contains(id));
-        self.outline_root = restore_outline_root(legacy_outline_root);
-        stale_reference |= self.outline_root != legacy_outline_root;
+        let restored_outline_root = restore_outline_root(legacy_outline_root);
+        if let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id) {
+            pane.outline_root = restored_outline_root;
+        }
+        stale_reference |= restored_outline_root != legacy_outline_root;
         self.selected = snapshot.selected;
         if let Some(scene_id) = snapshot
             .selected_scene
@@ -24250,7 +24253,11 @@ impl AppState {
             {
                 return Some("Return to the active manuscript first");
             }
-            if spec.id == "outline.widen" && self.outline_root.is_none() {
+            if spec.id == "outline.widen"
+                && self
+                    .focused_registered_pane()
+                    .is_none_or(|pane| pane.outline_root.is_none())
+            {
                 return Some("This pane already shows the complete outline");
             }
             if spec.id == "outline.hoist" && self.selected_outline_branch().is_none() {
@@ -33065,7 +33072,9 @@ impl AppState {
                 .ok_or("the selected outline branch no longer exists")?
                 .title;
             self.refresh_scene_catalog()?;
-            self.outline_root = Some(node);
+            self.focused_registered_pane_mut()
+                .ok_or("the focused Outline pane is unavailable")?
+                .outline_root = Some(node);
             self.collapsed_outline_nodes.remove(&node);
             self.selected = 0;
             self.selected_card_chapter = None;
@@ -33097,7 +33106,9 @@ impl AppState {
             }
             let selected_key = outliner_selection_key(self);
             let selected_scene = selected_scene_for_workspace(self);
-            self.outline_root = None;
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.outline_root = None;
+            }
             if self.workspace == Workspace::Outline {
                 self.selected = selected_key
                     .and_then(|key| {
