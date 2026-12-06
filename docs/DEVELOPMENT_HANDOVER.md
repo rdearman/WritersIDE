@@ -1,28 +1,36 @@
 # Development handover
 
-## Current checkpoint — 6 December 2026, full T4 passed; Alpha 96 packaging
+## Current checkpoint — 6 December 2026, Alpha 96 UAT failure repairs
 
-- Full T4 completed on exact pushed application revision
-  `de26e442578f7b3ba3a8e2266e45555f90917ba0` with exit code 0. The production
-  PTY target reports 128 passed, 0 failed, 1 ignored (the ignored test requires
-  the author's private arrow-making fixture); the terminal unit target reports
-  682 passed, 0 failed, 4 ignored. Workspace crates, CLI and author-workflow
-  integration targets and doc tests completed without failures. Formatting and
-  warnings-denied terminal Clippy had passed on this implementation checkpoint.
-- The first Alpha 96 staging build failed its diagnostic-sidebar PTY smoke and
-  was not published; existing bundles were untouched. The harness had routed
-  interactive pane checks through the debug input-capture relay and required
-  enhanced-key protocol input. The check now exercises the debug UI directly
-  using the approved raw Ctrl+Backslash sequence. Relay startup/clean exit
-  remains covered by bundle smoke; the separate production PTY checks exact
-  raw input capture and pane command behavior. This harness correction passed
-  locally against a fresh synthetic project. Commit it before rebuilding.
-- Current source change: `apps/terminal/tests/debug_sidebar.py` only. Preserve
-  untracked author-owned `UAT/` and Python `__pycache__/` directories.
-- Next action: commit/push this test correction, then rebuild Alpha 96 from the
-  resulting revision. The application code is unchanged from the fully T4-
-  verified `de26e44`; record both packaging revision and exact T4 revision in
-  the package evidence. Do not claim human acceptance.
+- Alpha 96 failed human outlining UAT. Treat the next package as Alpha 97 only
+  after a complete T4 regression passes on its exact committed source revision.
+  Alpha 96 remains the latest human-tested package and is rejected for sustained
+  authoring; automated evidence is not human acceptance.
+- Current uncommitted implementation fixes: terminal `Event::Paste` now edits
+  multiline Synopsis and ordinary text prompts; Goal/Outcome metadata uses
+  modes distinct from buffer-close prompts in both editing paths; Esc returns
+  from an editor to an originating Outline/Scene Cards view; association
+  dialogues can create and immediately link a POV character, participant,
+  location or plotline; custom metadata opens a custom-only picker; the empty
+  Outline renders creation bindings and menu guidance.
+- Targeted evidence on these changes: `cargo check --offline -p
+  writers-ide-terminal --tests`, warnings-denied terminal all-target Clippy,
+  formatting, Python syntax and diff checks pass. Production PTYs pass for
+  empty-project entity creation and persisted associations (1/1, 86.65 s),
+  multiline synopsis/Goal/Outcome/custom metadata and save/reopen (1/1,
+  276.97 s), real Insert/Shift+Insert/Ctrl+Shift+Insert input from empty Outline
+  and Scene Cards (1/1, 8.24 s), bracketed desktop paste and persistence (1/1,
+  2.91 s), and editor-to-origin Outline Esc return (1/1, 10.01 s). Rendered
+  empty-outline and custom-only picker unit tests pass.
+- The last full T4 attempt on `86b7281` had 3 PTY failures and 1 ignored test;
+  therefore do not package from that revision. Failures were the welcome
+  dialog setup in `production_menu_authoring_workflow`, menu navigation in
+  `removed_outline_filters_and_named_restore_actions`, and the writing
+  challenge palette journey. Reproduce and fix these without weakening
+  coverage, then run T4 on one committed revision before packaging Alpha 97.
+- Preserve untracked user-owned `UAT/` and Python `__pycache__/` directories.
+  Do not stage private manuscript or package data. Human acceptance remains
+  open for all Alpha 96 findings.
 
 ## Previous checkpoint — 6 December 2026, Alpha 95 and T4 regression repair
 

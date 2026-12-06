@@ -472,6 +472,15 @@ struct PendingSceneCharacterEdit {
     roles: Vec<Option<story_core::ParticipationRole>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SceneAssociationCreation {
+    PovCharacter(SceneId),
+    Participant(SceneId),
+    StartLocation(SceneId),
+    EndLocation(SceneId),
+    Plotline(SceneId),
+}
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
@@ -495,6 +504,7 @@ struct AppState {
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
+    pending_scene_association_creation: Option<SceneAssociationCreation>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
@@ -10209,6 +10219,7 @@ impl AppState {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
@@ -26291,6 +26302,35 @@ impl AppState {
         self.message = "Choose a metadata field · ↑/↓ select · Enter edit · Esc cancel".into();
     }
 
+    fn open_scene_custom_metadata_picker(&mut self) {
+        let Some(scene_id) = selected_scene_for_workspace(self) else {
+            self.message = "Select a scene in the Outline before editing custom metadata".into();
+            return;
+        };
+        let fields = match self.app.scene_custom_field_values(scene_id) {
+            Ok(fields) => fields,
+            Err(error) => {
+                self.message = format!("Custom metadata could not be loaded: {error}");
+                return;
+            }
+        };
+        let mut lines = fields
+            .iter()
+            .map(|(definition, _)| format!("{} · Edit value or field settings…", definition.name))
+            .collect::<Vec<_>>();
+        lines.push("Add Custom Field…".into());
+        lines.push("Restore Deleted Custom Field…".into());
+        if fields.is_empty() {
+            lines.insert(0, "No custom fields are defined for this scene.".into());
+        }
+        self.help_panel = Some(HelpPanel {
+            title: "Scene Custom Metadata".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = "Custom fields only · Enter edits · Esc closes".into();
+    }
+
     fn open_scene_plotline_association_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(scene_id) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before editing its metadata".into();
@@ -26307,7 +26347,7 @@ impl AppState {
             .iter()
             .map(|link| link.plotline_id)
             .collect::<BTreeSet<_>>();
-        let lines = if choices.is_empty() {
+        let mut lines = if choices.is_empty() {
             vec!["No plotlines are defined in this project.".into()]
         } else {
             choices
@@ -26324,6 +26364,7 @@ impl AppState {
                 })
                 .collect()
         };
+        lines.push("Create new plotline…".into());
         self.pending_scene_plotline_edit = Some(PendingScenePlotlineEdit {
             scene_id,
             choices,
@@ -26439,7 +26480,7 @@ impl AppState {
             .iter()
             .map(|(id, _)| existing.get(&id.to_string()).copied())
             .collect::<Vec<_>>();
-        let lines = if choices.is_empty() {
+        let mut lines = if choices.is_empty() {
             vec!["No characters are defined in this project.".into()]
         } else {
             choices
@@ -26448,6 +26489,7 @@ impl AppState {
                 .map(|((_, name), role)| format!("[{}] {name}", participation_role_label(*role)))
                 .collect()
         };
+        lines.push("Create new character…".into());
         self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
             scene_id,
             choices,
@@ -26881,11 +26923,11 @@ impl AppState {
                 4 => self.open_scene_metadata_entity_picker("start_location")?,
                 5 => self.start_scene_planning_edit('Y', "synopsis"),
                 6 => self.start_scene_planning_edit('A', "purpose"),
-                7 => self.start_scene_planning_edit('B', "goal"),
-                8 => self.start_scene_planning_edit('C', "outcome"),
+                7 => self.start_scene_planning_edit('G', "goal"),
+                8 => self.start_scene_planning_edit('O', "outcome"),
                 9 => self.open_scene_character_picker()?,
                 10 => self.open_scene_plotline_association_picker()?,
-                12 => self.open_scene_planning_field_picker(),
+                12 => self.open_scene_custom_metadata_picker(),
                 _ => {
                     self.message =
                         "Chronology is read-only in this panel; use Outline > Edit Metadata…".into()
@@ -26973,6 +27015,7 @@ impl AppState {
         };
         let mut lines = vec![empty_label.to_owned()];
         lines.extend(names);
+        lines.push("Create new…".into());
         self.help_panel = Some(HelpPanel {
             title: title.into(),
             lines,
@@ -26983,7 +27026,107 @@ impl AppState {
             "start_location" => "start location",
             _ => "end location",
         };
-        self.message = format!("Choose {label} · ↑/↓ select · Enter saves · Esc cancels");
+        self.message =
+            format!("Choose {label} · Create new… is last · Enter selects · Esc cancels");
+        Ok(())
+    }
+
+    fn begin_scene_association_creation(&mut self, creation: SceneAssociationCreation) {
+        self.pending_scene_association_creation = Some(creation);
+        self.help_panel = None;
+        self.mode = Some('E');
+        self.prompt.clear();
+        self.prompt_cursor = 0;
+        self.prompt_selection_anchor = None;
+        self.message = "Create and associate · enter a name · Enter creates · Esc cancels".into();
+    }
+
+    fn finish_scene_association_creation(
+        &mut self,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(creation) = self.pending_scene_association_creation.take() else {
+            self.message = "Association editor expired · no entity was created".into();
+            return Ok(());
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            self.message = "Name is required · no entity was created".into();
+            return Ok(());
+        }
+        let scene_id = match creation {
+            SceneAssociationCreation::PovCharacter(id)
+            | SceneAssociationCreation::Participant(id)
+            | SceneAssociationCreation::StartLocation(id)
+            | SceneAssociationCreation::EndLocation(id)
+            | SceneAssociationCreation::Plotline(id) => id,
+        };
+        let detail_field = match creation {
+            SceneAssociationCreation::PovCharacter(_) => 3,
+            SceneAssociationCreation::StartLocation(_)
+            | SceneAssociationCreation::EndLocation(_) => 4,
+            SceneAssociationCreation::Participant(_) => 9,
+            SceneAssociationCreation::Plotline(_) => 10,
+        };
+        match creation {
+            SceneAssociationCreation::PovCharacter(_) => {
+                let id = self.app.create_character(name)?;
+                let mut scene = self.app.get_scene(scene_id)?.scene;
+                scene.pov_character = Some(id);
+                self.app.update_scene_metadata(&scene)?;
+            }
+            SceneAssociationCreation::Participant(_) => {
+                let id = self.app.create_character(name)?;
+                let mut participants = self
+                    .app
+                    .scene_character_analytics(scene_id)?
+                    .into_iter()
+                    .map(|(id, _, role)| {
+                        Ok((
+                            story_core::CharacterId(id.parse()?),
+                            parse_participation_role(&role)?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+                participants.push((id, story_core::ParticipationRole::Major));
+                self.app.set_scene_characters(scene_id, &participants)?;
+            }
+            SceneAssociationCreation::StartLocation(_)
+            | SceneAssociationCreation::EndLocation(_) => {
+                let id = self.app.create_location(name)?;
+                let mut scene = self.app.get_scene(scene_id)?.scene;
+                if matches!(creation, SceneAssociationCreation::StartLocation(_)) {
+                    scene.start_location = Some(id);
+                } else {
+                    scene.end_location = Some(id);
+                }
+                self.app.update_scene_metadata(&scene)?;
+            }
+            SceneAssociationCreation::Plotline(_) => {
+                let id = self.app.create_plotline(name)?;
+                let mut links = self.app.scene_plotline_links(scene_id)?;
+                links.push(story_core::ScenePlotline {
+                    plotline_id: id,
+                    role: "advances".into(),
+                    share_basis_points: None,
+                });
+                self.app.set_scene_plotlines(
+                    scene_id,
+                    &links,
+                    story_core::WordAttributionPolicy::Overlap,
+                )?;
+            }
+        }
+        self.refresh()?;
+        self.select_scene_in_current_outliner(scene_id);
+        if let Some(pane) = self
+            .focused_registered_pane_mut()
+            .filter(|pane| pane.workspace == Workspace::Outline)
+        {
+            pane.outline_detail_focused = true;
+            pane.outline_detail_field = detail_field;
+        }
+        self.message = format!("Created and associated ‘{name}’ with the selected scene");
         Ok(())
     }
 
@@ -28919,6 +29062,9 @@ impl AppState {
             return self.handle_scene_custom_field_definition_input(&cmd);
         }
         if mode == Some('E') {
+            if self.pending_scene_association_creation.is_some() {
+                return self.finish_scene_association_creation(&cmd);
+            }
             let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
                 self.message = "Custom metadata editor expired · no value changed".into();
                 return Ok(());
@@ -29140,7 +29286,7 @@ impl AppState {
             self.message = format!("Renamed document to ‘{}’", cmd.trim());
             return Ok(());
         }
-        if matches!(mode, Some('T' | 'Y' | 'A' | 'B' | 'C' | 'Q')) {
+        if matches!(mode, Some('T' | 'Y' | 'A' | 'G' | 'O' | 'Q')) {
             let Some(scene_id) = selected_scene_for_workspace(self) else {
                 self.message = "Select a scene in the Outline first · no scene was changed".into();
                 return Ok(());
@@ -29170,8 +29316,8 @@ impl AppState {
                 let mut scene = self.app.get_scene(scene_id)?.scene;
                 let planning_field = match mode {
                     Some('A') => "purpose",
-                    Some('B') => "goal",
-                    Some('C') => "outcome",
+                    Some('G') => "goal",
+                    Some('O') => "outcome",
                     Some('Q') => "target_words",
                     _ => "synopsis",
                 };
@@ -39683,6 +39829,20 @@ fn run(
                         break;
                     }
                 }
+                Event::Paste(text) if s.mode == Some('Y') => {
+                    // Bracketed desktop paste is a terminal event, not a run
+                    // of key presses. Route it to the multiline Synopsis
+                    // editor as well as to manuscript buffers so paragraph
+                    // breaks and the current selection are preserved.
+                    let pasted = text.replace("\r\n", "\n").replace('\r', "\n");
+                    single_line_replace_selection(
+                        &mut s.prompt,
+                        &mut s.prompt_cursor,
+                        &mut s.prompt_selection_anchor,
+                        &pasted,
+                    );
+                    s.message = "Pasted synopsis text · Enter new paragraph · Ctrl+S saves".into();
+                }
                 Event::Paste(text) if s.workspace == Workspace::Editor => {
                     if s.focused_scene_id().is_none()
                         && s.focused_content_unit_id().is_none()
@@ -39712,9 +39872,21 @@ fn run(
                         *session_save_max_deadline.get_or_insert(now + Duration::from_secs(2));
                     session_save_deadline = Some((now + Duration::from_millis(500)).min(maximum));
                 }
+                Event::Paste(text) if s.mode.is_some() => {
+                    // Conventional terminal paste in other author text fields
+                    // is treated as text, with line breaks collapsed because
+                    // those fields are single-line values.
+                    let pasted = text.replace("\r\n", " ").replace(['\r', '\n'], " ");
+                    single_line_replace_selection(
+                        &mut s.prompt,
+                        &mut s.prompt_cursor,
+                        &mut s.prompt_selection_anchor,
+                        &pasted,
+                    );
+                    s.message = "Pasted text into the current field".into();
+                }
                 Event::Paste(_) => {
-                    // Paste events outside the manuscript editor do not alter
-                    // project content or session state.
+                    // Paste into non-editable views is intentionally ignored.
                 }
                 Event::Resize(_, _) => {
                     s.pause_challenge_inactivity();
@@ -41476,25 +41648,34 @@ fn draw_outline_preview(
             .saturating_add(1)
             .saturating_sub(visible_height);
     }
-    let lines = rows
-        .iter()
-        .enumerate()
-        .skip(scroll)
-        .map(|(index, row)| {
-            let prefix = if index == pane.selected { "▸ " } else { "  " };
-            if index == pane.selected {
-                Line::from(Span::styled(
-                    format!("{prefix}{row}"),
-                    Style::default()
-                        .fg(Color::Black)
-                        .bg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ))
-            } else {
-                Line::from(format!("{prefix}{row}"))
-            }
-        })
-        .collect::<Vec<_>>();
+    let lines = if rows.is_empty() {
+        vec![
+            Line::from("No outline items yet."),
+            Line::from("Insert · create a scene"),
+            Line::from("Shift+Insert · create a chapter"),
+            Line::from("Ctrl+Shift+Insert · create a section"),
+            Line::from("Outline menu · more structure and planning options"),
+        ]
+    } else {
+        rows.iter()
+            .enumerate()
+            .skip(scroll)
+            .map(|(index, row)| {
+                let prefix = if index == pane.selected { "▸ " } else { "  " };
+                if index == pane.selected {
+                    Line::from(Span::styled(
+                        format!("{prefix}{row}"),
+                        Style::default()
+                            .fg(Color::Black)
+                            .bg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ))
+                } else {
+                    Line::from(format!("{prefix}{row}"))
+                }
+            })
+            .collect::<Vec<_>>()
+    };
     f.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
@@ -42728,7 +42909,17 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             content_area[1],
         );
     } else {
-        let items = workspace_items(s)
+        let mut workspace_rows = workspace_items(s);
+        if s.workspace == Workspace::Outline && workspace_rows.is_empty() {
+            workspace_rows = vec![
+                "No outline items yet.".into(),
+                "Insert · create a scene".into(),
+                "Shift+Insert · create a chapter".into(),
+                "Ctrl+Shift+Insert · create a section".into(),
+                "Outline menu · more structure and planning options".into(),
+            ];
+        }
+        let items = workspace_rows
             .into_iter()
             .map(ListItem::new)
             .collect::<Vec<_>>();
@@ -46134,7 +46325,11 @@ fn outline_reference_text(app: &WriterApp) -> Result<String, Box<dyn std::error:
         }
     }
     if output.is_empty() {
-        output.push_str("No structural outline entries yet.\n");
+        output.push_str(
+            "No structural outline entries yet.\n\
+             Insert: new scene · Shift+Insert: new chapter · Ctrl+Shift+Insert: new section.\n\
+             Use the Outline menu for more structure and planning options.\n",
+        );
     }
     Ok(output)
 }
@@ -53079,6 +53274,62 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if panel_title == Some("Scene Custom Metadata") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Custom metadata unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                (panel.scroll + count - 1) % count
+                            } else {
+                                (panel.scroll + 1) % count
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let Some(scene_id) = selected_scene_for_workspace(s) else {
+                        s.help_panel = None;
+                        s.message = "Select a scene first · custom metadata unchanged".into();
+                        return Ok(false);
+                    };
+                    let fields = s.app.scene_custom_field_values(scene_id)?;
+                    let empty_offset = usize::from(fields.is_empty());
+                    if fields.is_empty() && selected == 0 {
+                        s.message = "No custom field selected · choose Add Custom Field…".into();
+                    } else if selected < fields.len() + empty_offset {
+                        let field_id = fields[selected - empty_offset].0.id;
+                        s.help_panel = None;
+                        s.open_scene_custom_field_actions(scene_id, field_id)?;
+                    } else if selected == fields.len() + empty_offset {
+                        s.help_panel = None;
+                        s.open_scene_custom_field_type_picker(scene_id);
+                    } else {
+                        let archived = s.app.list_archived_custom_field_definitions()?;
+                        if archived.is_empty() {
+                            s.message = "No deleted custom fields to restore".into();
+                        } else {
+                            s.help_panel = Some(HelpPanel {
+                                title: "Restore Deleted Custom Field".into(),
+                                lines: archived.into_iter().map(|field| field.name).collect(),
+                                scroll: 0,
+                            });
+                            s.message =
+                                "Choose a deleted field to restore · Enter restores · Esc cancels"
+                                    .into();
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if matches!(
             panel_title,
             Some("Choose Custom Metadata Type" | "Choose Custom Metadata Reference Type")
@@ -53136,6 +53387,31 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Enter => {
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
                     s.help_panel = None;
+                    let scene_id = selected_scene_for_workspace(s);
+                    let entity_count = match picker.as_str() {
+                        "Choose POV Character" => s.app.list_characters()?.len(),
+                        "Choose Start Location" | "Choose End Location" => {
+                            s.app.list_locations()?.len()
+                        }
+                        _ => 0,
+                    };
+                    if selected == entity_count + 1 {
+                        if let Some(scene_id) = scene_id {
+                            let creation = match picker.as_str() {
+                                "Choose POV Character" => {
+                                    SceneAssociationCreation::PovCharacter(scene_id)
+                                }
+                                "Choose Start Location" => {
+                                    SceneAssociationCreation::StartLocation(scene_id)
+                                }
+                                _ => SceneAssociationCreation::EndLocation(scene_id),
+                            };
+                            s.begin_scene_association_creation(creation);
+                        } else {
+                            s.message = "Select a scene before creating an association".into();
+                        }
+                        return Ok(false);
+                    }
                     s.save_scene_metadata_entity_choice(&picker, selected)?;
                 }
                 _ => {}
@@ -53165,7 +53441,27 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
                     s.toggle_pending_scene_plotline(selected);
                 }
-                KeyCode::Enter => s.save_pending_scene_plotlines()?,
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let Some(edit) = s.pending_scene_plotline_edit.as_ref() else {
+                        s.message = "Plotline editor expired · no associations changed".into();
+                        return Ok(false);
+                    };
+                    let create_index = if edit.choices.is_empty() {
+                        1
+                    } else {
+                        edit.choices.len()
+                    };
+                    let scene_id = edit.scene_id;
+                    if selected == create_index {
+                        s.pending_scene_plotline_edit = None;
+                        s.begin_scene_association_creation(SceneAssociationCreation::Plotline(
+                            scene_id,
+                        ));
+                    } else {
+                        s.save_pending_scene_plotlines()?;
+                    }
+                }
                 _ => {}
             }
             return Ok(false);
@@ -53197,7 +53493,27 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
                     s.cycle_pending_scene_character_role(selected);
                 }
-                KeyCode::Enter => s.save_pending_scene_characters()?,
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let Some(edit) = s.pending_scene_character_edit.as_ref() else {
+                        s.message = "Character editor expired · participation unchanged".into();
+                        return Ok(false);
+                    };
+                    let create_index = if edit.choices.is_empty() {
+                        1
+                    } else {
+                        edit.choices.len()
+                    };
+                    let scene_id = edit.scene_id;
+                    if selected == create_index {
+                        s.pending_scene_character_edit = None;
+                        s.begin_scene_association_creation(SceneAssociationCreation::Participant(
+                            scene_id,
+                        ));
+                    } else {
+                        s.save_pending_scene_characters()?;
+                    }
+                }
                 _ => {}
             }
             return Ok(false);
@@ -53283,8 +53599,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     let (mode, field) = match selected {
                         "Purpose" => ('A', "purpose"),
-                        "Goal" => ('B', "goal"),
-                        "Outcome" => ('C', "outcome"),
+                        // B and C are reserved by the global close-buffer
+                        // dialog. Keep these metadata modes distinct so the
+                        // standard Edit Metadata path reaches the same field
+                        // editors as the Selected Outline Item panel.
+                        "Goal" => ('G', "goal"),
+                        "Outcome" => ('O', "outcome"),
                         "Target words" => ('Q', "target_words"),
                         "POV character" => {
                             s.help_panel = None;
@@ -53981,6 +54301,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if s.mode == Some('E') && k.code == KeyCode::Esc {
             s.mode = None;
             s.prompt.clear();
+            if s.pending_scene_association_creation.take().is_some() {
+                s.message = "Entity creation cancelled · scene metadata unchanged".into();
+                return Ok(false);
+            }
             s.pending_scene_custom_field = None;
             s.message = "Custom metadata unchanged".into();
             return Ok(false);
@@ -55360,6 +55684,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if k.code == KeyCode::Char('q') && k.modifiers.is_empty() && s.workspace != Workspace::Editor {
         s.request_quit();
         return Ok(s.quit_requested);
+    }
+    if s.workspace == Workspace::Editor && k.code == KeyCode::Esc {
+        // Enter from an Outline/Scene Cards row opens the manuscript in the
+        // same pane. Esc is a reliable return for that explicit navigation
+        // path; an editor opened independently keeps the established idle-Esc
+        // behavior and does not unexpectedly replace its buffer.
+        let origin = s
+            .history
+            .get(s.history_index)
+            .copied()
+            .filter(|workspace| is_manuscript_outliner(*workspace));
+        if let Some(origin) = origin {
+            let return_index = s.history_index;
+            s.switch_view_in_focused_window(origin)?;
+            s.history_index = return_index;
+            s.save_session()?;
+            s.message = format!(
+                "Returned to {} · manuscript changes retained",
+                origin.title()
+            );
+            return Ok(false);
+        }
     }
     if s.workspace == Workspace::Editor && s.focused_external_text_pane().is_some() {
         handle_external_reference_key(s, k)?;
@@ -68675,6 +69021,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -74230,6 +74577,46 @@ mod tests {
                 && rendered.contains("Enter opens this item · Tab edits its fields"),
             "{rendered}"
         );
+    }
+
+    #[test]
+    fn empty_outline_renders_creation_shortcuts_and_menu_guidance() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Empty"), "Empty").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("No outline items yet"), "{rendered}");
+        assert!(rendered.contains("Shift+Insert"), "{rendered}");
+        assert!(rendered.contains("Ctrl+Shift+Insert"), "{rendered}");
+        assert!(rendered.contains("Outline menu"), "{rendered}");
+    }
+
+    #[test]
+    fn custom_metadata_picker_does_not_repeat_standard_scene_fields() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        state.refresh().unwrap();
+        state.select_scene_in_current_outliner(scene);
+        state.open_scene_custom_metadata_picker();
+        let panel = state.help_panel.as_ref().unwrap();
+        assert_eq!(panel.title, "Scene Custom Metadata");
+        assert!(panel.lines.iter().any(|line| line == "Add Custom Field…"));
+        assert!(!panel.lines.iter().any(|line| line.contains("Goal")));
+        assert!(!panel.lines.iter().any(|line| line.contains("Synopsis")));
     }
 
     #[test]
@@ -80011,6 +80398,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80152,6 +80540,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80413,6 +80802,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80558,6 +80948,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80857,6 +81248,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -81002,6 +81394,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -83142,6 +83535,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -83504,6 +83898,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -85399,6 +85794,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -85554,6 +85950,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -85761,6 +86158,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
+            pending_scene_association_creation: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -90786,6 +91184,18 @@ mod tests {
                 "author-facing reference text exposed chapter UUID: {rendered}"
             );
         }
+    }
+
+    #[test]
+    fn empty_outline_reference_explains_first_structural_actions() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Empty"), "Empty").unwrap();
+        let rendered = outline_reference_text(&app).unwrap();
+        assert!(rendered.contains("No structural outline entries yet."));
+        assert!(rendered.contains("Insert: new scene"));
+        assert!(rendered.contains("Shift+Insert: new chapter"));
+        assert!(rendered.contains("Ctrl+Shift+Insert: new section"));
+        assert!(rendered.contains("Outline menu"));
     }
 
     #[test]

@@ -188,6 +188,7 @@ def main():
     bulk_scene_status = modes == ["bulk-scene-status"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
+    empty_scene_associations = modes == ["empty-scene-associations"]
     outliner_columns = modes == ["outliner-columns"]
     outliner_columns_restore = modes == ["outliner-columns-restore"]
     outline_sort = modes == ["outline-sort"]
@@ -300,6 +301,7 @@ def main():
     last_scene_card_pane = modes == ["last-scene-card-pane"]
     search_outline_restore = modes == ["search-outline-restore"]
     editor_viewport = modes == ["editor-viewport"]
+    desktop_paste = modes == ["desktop-paste"]
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
     rendered_markdown_default = modes == ["rendered-markdown-default"]
@@ -392,6 +394,8 @@ def main():
         or live_counts
         or recent_confirmation
         or dirty_find_navigation
+        or desktop_paste
+        or empty_scene_associations
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3781,6 +3785,36 @@ def main():
                 raise AssertionError("application did not exit after saving the scrolled edit")
             print("PTY editor viewport passed: cursor-following, resize and saved insertion work in a long manuscript.")
             return
+
+        if desktop_paste:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("desktop-paste fixture did not open in the manuscript editor")
+            # This is the bracketed-paste protocol emitted by terminal desktop
+            # paste actions (including paste from a host clipboard over SSH).
+            os.write(master, b"\x1b[200~Desktop clipboard first line.\nSecond paragraph.\x1b[201~")
+            if not wait_for_screen_fragments(
+                (b"Desktop clipboard first line.", b"Second paragraph."), timeout=4.0
+            ):
+                raise AssertionError(
+                    "terminal desktop paste was not rendered in the active manuscript buffer: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                raise AssertionError("desktop-pasted manuscript text did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after desktop paste")
+            print("PTY desktop clipboard paste passed: bracketed multiline paste rendered and saved in the focused manuscript.")
+            return
         if rendered_newlines:
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("newline fixture did not open in the editor")
@@ -6245,16 +6279,13 @@ def main():
                 )
 
             os.write(master, b"\x1b")
-            # Let the standalone Escape pass through Crossterm's ESC/Alt
-            # disambiguation before the next Ctrl+/ chord arrives.
+            # After Enter explicitly opens a selected Outline item, Escape
+            # returns to that originating Outline and preserves selection.
             read_for(0.22)
-            if not wait_for_workspace_title("Editor", timeout=3.0):
-                raise AssertionError("Escape changed the active editor view")
-            if not wait_for_screen_fragments((b"Edited scene: Opening paragraph remains editable.",), timeout=3.0):
-                raise AssertionError("Escape changed the active manuscript buffer")
-            show_outline_tree_presentation()
-            if not wait_for_screen_fragments((b"Part I", b"Chapter 1", b"Opening"), timeout=5.0):
-                raise AssertionError("the explicit View command did not restore the Outline contents")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Escape did not return to the originating Outline")
+            if not wait_for_screen_fragments((b"Part I", b"Chapter 1", b"Opening"), timeout=3.0):
+                raise AssertionError("Escape returned to Outline without restoring the manuscript hierarchy")
             os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("idle Escape changed the active Outline")
@@ -6267,7 +6298,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Outline navigation")
-            print("PTY Outline workflow passed: Enter opens the selected manuscript, Escape preserves its view, and View explicitly restores Outline.")
+            print("PTY Outline workflow passed: Enter opens the selected item, Escape returns to the originating Outline, and idle Escape preserves it.")
             return
 
         if cross_document_clipboard:
@@ -8405,6 +8436,54 @@ def main():
             print("PTY Outline filter persistence passed: saved query projection restored without changing manuscript order.")
             return
 
+        if empty_scene_associations:
+            show_outline_tree_presentation()
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments((b"Selected Outline Item", b"Scene: Arrival"), timeout=3.0):
+                raise AssertionError("empty-project scene was not selected in Outline")
+
+            def create_from_metadata_field(index, dialog_title, name, create_row_distance=1):
+                menu_start = open_outline_menu()
+                select_visible_menu_item("Edit Metadata…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Edit Metadata",), menu_start, timeout=3.0):
+                    raise AssertionError("standard scene metadata chooser did not open")
+                for _ in range(index):
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((dialog_title.encode("utf-8"),), menu_start, timeout=3.0):
+                    raise AssertionError(
+                        f"association chooser {dialog_title!r} did not open; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                # The selection starts at the empty/explanatory row; advance
+                # through any entities created by earlier steps to the final
+                # Create new… row.
+                os.write(master, b"\x1b[B" * create_row_distance + b"\r")
+                if not wait_for_screen_fragments((b"Create and associate",), menu_start, timeout=3.0):
+                    raise AssertionError("association dialogue did not offer in-place entity creation")
+                os.write(master, name.encode("utf-8") + b"\r")
+                if not wait_for_screen_fragments((b"Created and associated", name.encode("utf-8")), menu_start, timeout=3.0):
+                    raise AssertionError(f"new entity {name!r} was not associated with the selected scene")
+
+            create_from_metadata_field(5, "Choose POV Character", "Mara Vale")
+            create_from_metadata_field(6, "Choose Start Location", "North Station")
+            create_from_metadata_field(7, "Choose End Location", "Old Harbour", 2)
+            create_from_metadata_field(8, "Edit Plotlines", "The Investigation")
+            create_from_metadata_field(9, "Edit Characters", "Mara's Companion")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("empty-project association workflow did not exit cleanly")
+            print("PTY empty-project outlining passed: created and immediately associated POV, participant, locations and plotline.")
+            return
+
         if scene_planning_fields:
             show_outline_tree_presentation()
             os.write(master, b"\x1b[B\x1b[B")  # select the scene under the chapter
@@ -8420,11 +8499,30 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Synopsis", b"Enter new paragraph", b"Ctrl+S saves"), synopsis_start, timeout=2.0):
                 raise AssertionError("Enter did not open the multiline synopsis editor")
-            os.write(master, b"Arrival at the northern harbour.\rMara recognizes the signal.")
+            # Model a desktop paste over SSH: Crossterm emits Event::Paste for
+            # bracketed paste, preserving paragraph boundaries in the modal.
+            os.write(
+                master,
+                b"\x1b[200~Arrival at the northern harbour.\nMara recognizes the signal.\x1b[201~",
+            )
             os.write(master, b"\x13")  # Ctrl+S commits the synopsis without flattening paragraphs.
             if not wait_for_screen_fragments((b"Saved synopsis", b"Arrival at the northern harbour.", b"Mara recognizes the signal."), synopsis_start, timeout=3.0):
                 raise AssertionError("multiline synopsis was not saved and reflected in the selected-item panel")
-            for _ in range(7):
+            # Goal and Outcome have distinct prompt modes; they must not be
+            # mistaken for the old Buffer close confirmations.
+            os.write(master, b"\x1b[B\x1b[B\r")  # Goal.
+            if not wait_for_screen_fragments((b"Edit goal",), synopsis_start, timeout=2.0):
+                raise AssertionError("Goal field did not open its editor")
+            os.write(master, b"Mara must decode the signal.\r")
+            if not wait_for_screen_fragments((b"Scene goal saved",), synopsis_start, timeout=3.0):
+                raise AssertionError("Goal was not saved from its field editor")
+            os.write(master, b"\x1b[B\r")  # Outcome.
+            if not wait_for_screen_fragments((b"Edit outcome",), synopsis_start, timeout=2.0):
+                raise AssertionError("Outcome field did not open its editor")
+            os.write(master, b"She finds the missing chart.\r")
+            if not wait_for_screen_fragments((b"Scene outcome saved",), synopsis_start, timeout=3.0):
+                raise AssertionError("Outcome was not saved from its field editor")
+            for _ in range(4):
                 os.write(master, b"\x1b[B")  # Move from Synopsis to Custom metadata.
                 read_for(0.12)
             if not wait_for_screen_fragments((b"Emotional beat", b"Keep the reunion joyful"), synopsis_start, timeout=2.0):
@@ -8441,6 +8539,33 @@ def main():
                     "Edit Metadata did not expose custom field creation; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            # Exercise the ordinary metadata list as well as the detail panel:
+            # Goal and Outcome must not collide with global buffer commands.
+            os.write(master, b"\x1b[B\x1b[B\r")  # Goal.
+            if not wait_for_screen_fragments((b"Edit goal",), menu_start, timeout=2.0):
+                raise AssertionError("Edit Metadata > Goal did not open its editor")
+            os.write(master, b"The reunion must be earned.\r")
+            if not wait_for_screen_fragments((b"Scene goal saved",), menu_start, timeout=3.0):
+                raise AssertionError("Edit Metadata > Goal did not save")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Metadata",), menu_start, timeout=3.0):
+                raise AssertionError("Edit Metadata could not be reopened for Outcome")
+            for _ in range(3):
+                os.write(master, b"\x1b[B")  # Outcome is the fourth field.
+                read_for(0.12)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit outcome",), menu_start, timeout=2.0):
+                raise AssertionError("Edit Metadata > Outcome did not open its editor")
+            os.write(master, b"The reunion changes their plans.\r")
+            if not wait_for_screen_fragments((b"Scene outcome saved",), menu_start, timeout=3.0):
+                raise AssertionError("Edit Metadata > Outcome did not save")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Metadata",), menu_start, timeout=3.0):
+                raise AssertionError("Edit Metadata did not reopen after editing core fields")
             for _ in range(8):
                 os.write(master, b"\x1b[B")
                 read_for(0.22)
@@ -8813,6 +8938,29 @@ def main():
             os.write(master, b"Part One\r")
             if not wait_for_screen_fragments((b"Part One", b"Outline"), timeout=3.0):
                 raise AssertionError("Ctrl+Shift+Insert did not create Part One")
+
+            # Exercise the same bindings in the hierarchical Outline of this
+            # initially empty fiction project. Menus are used only to choose
+            # the view; all three structural operations use real key input.
+            show_outline_tree_presentation()
+            os.write(master, b"\x1b[2~")  # Insert: scene.
+            if not wait_for_screen_fragments((b"New scene",), timeout=3.0):
+                raise AssertionError("Insert did not open scene creation in Outline")
+            os.write(master, b"Opening Scene\r")
+            if not wait_for_screen_fragments((b"Opening Scene",), timeout=3.0):
+                raise AssertionError("Insert did not create a scene from Outline")
+            os.write(master, b"\x1b[2;2~")  # Shift+Insert: chapter.
+            if not wait_for_screen_fragments((b"New chapter",), timeout=3.0):
+                raise AssertionError("Shift+Insert did not open chapter creation in Outline")
+            os.write(master, b"Outline Chapter\r")
+            if not wait_for_screen_fragments((b"Outline Chapter",), timeout=3.0):
+                raise AssertionError("Shift+Insert did not create a chapter in Outline")
+            os.write(master, b"\x1b[2;6~")  # Ctrl+Shift+Insert: section.
+            if not wait_for_screen_fragments((b"New section",), timeout=3.0):
+                raise AssertionError("Ctrl+Shift+Insert did not open section creation in Outline")
+            os.write(master, b"Outline Section\r")
+            if not wait_for_screen_fragments((b"Outline Section",), timeout=3.0):
+                raise AssertionError("Ctrl+Shift+Insert did not create a section in Outline")
 
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0

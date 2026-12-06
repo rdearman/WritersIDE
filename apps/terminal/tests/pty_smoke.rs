@@ -2060,7 +2060,14 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
         "A signal draws the keeper outside.\nThe old promise comes due."
     );
     let record = reopened.get_scene(scene).unwrap();
-    assert!(record.scene.goal.is_empty());
+    assert_eq!(
+        record.scene.goal,
+        "Mara must decode the signal.The reunion must be earned."
+    );
+    assert_eq!(
+        record.scene.outcome,
+        "She finds the missing chart.The reunion changes their plans."
+    );
     assert_eq!(
         record.scene.synopsis,
         "Arrival at the northern harbour.\nMara recognizes the signal."
@@ -2147,6 +2154,63 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
             .find(|(definition, _)| definition.id == choice_field.id)
             .and_then(|(_, value)| value),
         Some(story_core::FieldValue::Enum("Setup".into()))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn empty_fiction_outline_can_create_and_associate_planning_entities_in_place() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Empty Association Project");
+    let mut app = WriterApp::create_project(&project, "Empty Association Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("empty-scene-associations")
+        .output()
+        .expect("exercise empty-project outline associations through the production PTY");
+    assert!(
+        result.status.success(),
+        "empty-project association workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let record = reopened.get_scene(scene).unwrap().scene;
+    let pov = record.pov_character.expect("new POV is associated");
+    assert_eq!(
+        reopened.get_character(pov).unwrap().preferred_name,
+        "Mara Vale"
+    );
+    let start = record
+        .start_location
+        .expect("new start location is associated");
+    let end = record.end_location.expect("new end location is associated");
+    assert_eq!(reopened.get_location(start).unwrap().name, "North Station");
+    assert_eq!(reopened.get_location(end).unwrap().name, "Old Harbour");
+    let participants = reopened.scene_character_analytics(scene).unwrap();
+    assert_eq!(participants.len(), 1);
+    assert_eq!(participants[0].1, "Mara's Companion");
+    assert_eq!(
+        reopened.scene_plotline_links(scene).unwrap().len(),
+        1,
+        "new plotline must be associated immediately"
+    );
+    assert_eq!(
+        reopened.list_plotlines().unwrap()[0].name,
+        "The Investigation"
     );
 }
 
@@ -2755,6 +2819,42 @@ fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_p
         std::fs::read_to_string(&external).unwrap(),
         external_text,
         "copying from an external reference must never modify the source"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn desktop_bracketed_clipboard_paste_renders_and_persists_multiline_manuscript_text() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Desktop Paste Project");
+    let mut app = WriterApp::create_project(&project, "Desktop Paste Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Paste Target", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("desktop-paste")
+        .output()
+        .expect("exercise desktop bracketed paste through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "desktop clipboard paste PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Desktop clipboard first line.\nSecond paragraph."
     );
 }
 
@@ -6534,7 +6634,7 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn outline_insertion_shortcuts_dispatch_from_scene_cards_through_the_production_pty() {
+fn outline_insertion_shortcuts_work_in_cards_and_outline_from_an_empty_fiction_project() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -6550,10 +6650,10 @@ fn outline_insertion_shortcuts_dispatch_from_scene_cards_through_the_production_
         .arg(root.path())
         .arg("outline-insert-shortcuts")
         .output()
-        .expect("run outline insert shortcuts from Scene Cards through the Linux PTY");
+        .expect("run outline insert shortcuts through the Linux PTY");
     assert!(
         result.status.success(),
-        "Scene Cards insertion shortcut workflow failed\nstdout:\n{}\nstderr:\n{}",
+        "empty-fiction Outline/Cards insertion shortcut workflow failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
@@ -6569,6 +6669,23 @@ fn outline_insertion_shortcuts_dispatch_from_scene_cards_through_the_production_
         nodes
             .iter()
             .any(|node| node.kind == "section" && node.title == "Part One")
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| { node.kind == "chapter" && node.title == "Outline Chapter" })
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| { node.kind == "section" && node.title == "Outline Section" })
+    );
+    assert!(
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .any(|scene| scene.scene.title == "Opening Scene")
     );
 }
 
