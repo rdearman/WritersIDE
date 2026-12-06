@@ -700,7 +700,6 @@ pub(super) struct PaneState {
     pub(super) narrowed_passage: Option<(usize, usize)>,
     pub(super) extra_cursors: Vec<(usize, usize)>,
     pub(super) ownership: PaneOwnership,
-    pub(super) return_contexts: Vec<PaneReturnContext>,
     /// Reference-library document and navigation state belong to this pane,
     /// not to the application-wide focused-view facade.
     pub(super) reading_document: Option<story_core::ReadingId>,
@@ -729,14 +728,6 @@ pub(super) struct ContinuousEditSource {
     /// `scene:<uuid>` or `content-unit:<uuid>` shared-buffer identity.
     pub(super) key: String,
     pub(super) title: String,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct PaneReturnContext {
-    pub(super) workspace: Workspace,
-    pub(super) selected: usize,
-    pub(super) selection_key: Option<String>,
-    pub(super) scroll: usize,
 }
 
 /// Pane ownership controls lifecycle only. Every pane is otherwise an equal,
@@ -789,7 +780,6 @@ impl PaneState {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,

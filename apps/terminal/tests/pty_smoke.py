@@ -6026,13 +6026,16 @@ def main():
                 )
 
             os.write(master, b"\x1b")
-            if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("contextual Escape did not return to the originating Outline")
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("Escape changed the active editor view")
+            if not wait_for_screen_fragments((b"Edited scene: Opening paragraph remains editable.",), timeout=3.0):
+                raise AssertionError("Escape changed the active manuscript buffer")
+            show_outline_tree_presentation()
             if not wait_for_screen_fragments((b"Part I", b"Chapter 1", b"Opening"), timeout=5.0):
-                raise AssertionError("contextual Escape did not restore the Outline contents")
+                raise AssertionError("the explicit View command did not restore the Outline contents")
             os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("idle Escape changed the independently restored Outline")
+                raise AssertionError("idle Escape changed the active Outline")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -6042,7 +6045,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Outline navigation")
-            print("PTY Outline workflow passed: Enter opens a section descendant and restores the selected hierarchy.")
+            print("PTY Outline workflow passed: Enter opens the selected manuscript, Escape preserves its view, and View explicitly restores Outline.")
             return
 
         if cross_document_clipboard:

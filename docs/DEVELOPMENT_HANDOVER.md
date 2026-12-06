@@ -1,5 +1,22 @@
 # Development handover
 
+## 6 December 2026 — #79 removes implicit Outline return on Escape
+
+Applied the author-approved #79 amendment: opening a manuscript item from the
+Outline no longer creates a hidden return context, and Escape with no transient
+operation no longer switches the pane back to Outline. Removed the
+`PaneReturnContext` type, pane field, Escape dispatch and cleanup paths. The
+normative KEY-08 now limits “return to invoking view” to cancelled transient
+dialogues and states that idle Escape preserves pane/view/buffer state. Focused
+unit tests pass (2/2), including explicit view switching after repeated Escape;
+the production continuous-Outline PTY passes (1/1, 20.75 s) with idle Escape
+preserving the manuscript editor and the View menu explicitly restoring the
+Outline. Terminal all-target strict Clippy, formatting, Python syntax and diff
+checks pass. This is automated Linux evidence only; #79 human and Windows
+Terminal acceptance remain open. Next: continue the remaining equal-pane focus,
+view-switch and buffer-lifecycle acceptance cases. Regression policy: select
+T0–T5 by affected scope, without full-suite reruns for each bounded change.
+
 ## 6 December 2026 — #88 continuous deletion has only grouped undo history
 
 Continuous cross-document Delete Selection and Cut no longer create or pop a

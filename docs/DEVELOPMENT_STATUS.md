@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 Escape is no longer a hidden view switch
+
+Removed pane-local Outline return contexts and the Editor/WordStar Escape
+dispatch that consumed them. Escape now leaves an opened manuscript in its
+current pane; the author explicitly changes views through View. Updated
+interaction-design KEY-08 to supersede the former “return to originating view”
+interpretation for idle Escape. Evidence: focused unit tests 2/2; production
+Outline editing PTY 1/1 (20.75 s); terminal all-target strict Clippy, fmt,
+Python syntax and diff checks pass. Human UAT remains open. This does not claim
+the broader #79 pane architecture is complete.
+
 ## 6 December 2026 — #88 grouped delete/cut history
 
 Continuous multi-document deletion uses the grouped history created by the

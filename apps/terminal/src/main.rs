@@ -49,9 +49,7 @@ mod pane_registry;
 mod project_persistence_tests;
 mod session_recovery;
 
-use pane_registry::{
-    DocumentBuffer, DocumentBuffers, PaneOwnership, PaneReturnContext, PaneState, PaneStates,
-};
+use pane_registry::{DocumentBuffer, DocumentBuffers, PaneOwnership, PaneState, PaneStates};
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
 type SceneCardRow = (Option<SceneId>, Option<NodeId>, String);
@@ -12162,7 +12160,6 @@ impl AppState {
                         },
                         |pane| pane.ownership.clone(),
                     ),
-                    return_contexts: Vec::new(),
                     reading_document: saved_view
                         .and_then(|pane| pane.reading_document.as_deref())
                         .and_then(|value| value.parse::<uuid::Uuid>().ok())
@@ -16602,7 +16599,6 @@ impl AppState {
             pane.editor_selection = None;
             pane.narrowed_passage = None;
             pane.extra_cursors.clear();
-            pane.return_contexts.clear();
             pane.ownership = PaneOwnership::Author;
         }
     }
@@ -17029,7 +17025,6 @@ impl AppState {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,
@@ -17125,7 +17120,6 @@ impl AppState {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,
@@ -17379,7 +17373,6 @@ impl AppState {
             pane.selection_anchor = None;
             pane.text_selection_anchor = None;
             pane.selection_key = None;
-            pane.return_contexts.clear();
             if pane_id == focused_pane_id {
                 focused_scratch = Some(scratch_id);
             }
@@ -19535,7 +19528,6 @@ impl AppState {
                     narrowed_passage: None,
                     extra_cursors: Vec::new(),
                     ownership: ownership.clone(),
-                    return_contexts: Vec::new(),
                     reading_document: None,
                     reading_offset: 0,
                     reading_focus: false,
@@ -19631,7 +19623,6 @@ impl AppState {
                     narrowed_passage: None,
                     extra_cursors: Vec::new(),
                     ownership: ownership.clone(),
-                    return_contexts: Vec::new(),
                     reading_document: None,
                     reading_offset: 0,
                     reading_focus: false,
@@ -19683,7 +19674,6 @@ impl AppState {
                 narrowed_passage: None,
                 extra_cursors: Vec::new(),
                 ownership: ownership.clone(),
-                return_contexts: Vec::new(),
                 reading_document: None,
                 reading_offset: 0,
                 reading_focus: false,
@@ -21036,60 +21026,7 @@ impl AppState {
         Ok(())
     }
     fn open_selected_from_outline(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.workspace != Workspace::Outline {
-            return self.open_selected();
-        }
-        let pane_id = self.pane_states.focused_id;
-        let context = PaneReturnContext {
-            workspace: self.workspace,
-            selected: self.selected,
-            selection_key: outliner_selection_key(self),
-            scroll: self.scroll,
-        };
-        self.open_selected()?;
-        if self.workspace == Workspace::Editor
-            && let Some(pane) = self.pane_states.get_mut(pane_id)
-        {
-            pane.return_contexts.push(context);
-        }
-        Ok(())
-    }
-
-    fn return_to_pane_context(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let pane_id = self.pane_states.focused_id;
-        let Some(context) = self
-            .pane_states
-            .get(pane_id)
-            .and_then(|pane| pane.return_contexts.last())
-            .cloned()
-        else {
-            return Ok(());
-        };
-        if self.workspace != Workspace::Editor || context.workspace != Workspace::Outline {
-            return Ok(());
-        }
-
-        self.switch(context.workspace);
-        if self.workspace != context.workspace {
-            return Ok(());
-        }
-        let rows = outline_rows(self);
-        let selected = context
-            .selection_key
-            .as_ref()
-            .and_then(|key| {
-                rows.iter()
-                    .position(|row| outline_row_selection_key(row) == key.as_str())
-            })
-            .unwrap_or_else(|| context.selected.min(rows.len().saturating_sub(1)));
-        self.selected = selected;
-        self.scroll = context.scroll.min(rows.len().saturating_sub(1));
-        if let Some(pane) = self.pane_states.get_mut(pane_id) {
-            pane.selection_key = rows.get(selected).map(outline_row_selection_key);
-            pane.return_contexts.pop();
-        }
-        self.message = "Returned to the originating Outline position".into();
-        Ok(())
+        self.open_selected()
     }
 
     fn open_selected(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -53441,15 +53378,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.request_quit();
         return Ok(s.quit_requested);
     }
-    if k.code == KeyCode::Esc
-        && s.workspace == Workspace::Editor
-        && s.pane_states
-            .get(s.pane_states.focused_id)
-            .is_some_and(|pane| !pane.return_contexts.is_empty())
-    {
-        s.return_to_pane_context()?;
-        return Ok(false);
-    }
     if s.workspace == Workspace::Editor && s.focused_external_text_pane().is_some() {
         handle_external_reference_key(s, k)?;
         return Ok(false);
@@ -54132,7 +54060,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         KeyCode::Enter if s.workspace == Workspace::Outline => s.open_selected_from_outline()?,
         KeyCode::Enter => s.open_selected()?,
-        KeyCode::Esc => s.return_to_pane_context()?,
+        KeyCode::Esc => {}
         _ => {}
     }
     Ok(false)
@@ -65027,7 +64955,7 @@ mod tests {
     }
 
     #[test]
-    fn retired_temporary_pane_does_not_restore_an_old_outline_context() {
+    fn retired_temporary_pane_keeps_the_explicit_view_on_escape() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -88236,7 +88164,7 @@ mod tests {
     }
 
     #[test]
-    fn contextual_escape_restores_the_originating_outline_selection_and_scroll() {
+    fn escape_after_opening_from_outline_does_not_switch_views() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let section = app.create_section("Part One", 0).unwrap();
@@ -88265,22 +88193,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
-        assert_eq!(
-            state
-                .pane_states
-                .get(state.pane_states.focused_id)
-                .unwrap()
-                .return_contexts
-                .len(),
-            1
-        );
+        let focused_pane = state.pane_states.focused_id;
+        let opened_scene = state.focused_scene_id();
+        let editor_content = state.selected_scene();
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Outline);
-        assert_eq!(state.selected, selected);
-        assert_eq!(state.scroll, original_scroll);
-
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.pane_states.focused_id, focused_pane);
+        assert_eq!(state.focused_scene_id(), opened_scene);
+        assert_eq!(state.selected_scene(), editor_content);
+
+        state.switch(Workspace::Outline);
         assert_eq!(state.workspace, Workspace::Outline);
         assert_eq!(state.selected, selected);
         assert_eq!(state.scroll, original_scroll);
@@ -89393,7 +89317,6 @@ mod tests {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,
@@ -89531,7 +89454,6 @@ mod tests {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,
@@ -89630,7 +89552,6 @@ mod tests {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,
@@ -89735,7 +89656,6 @@ mod tests {
             narrowed_passage: None,
             extra_cursors: Vec::new(),
             ownership: PaneOwnership::Author,
-            return_contexts: Vec::new(),
             reading_document: None,
             reading_offset: 0,
             reading_focus: false,

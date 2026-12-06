@@ -5805,7 +5805,7 @@ fn previous_position_with_history_returns_once_and_preserves_unsaved_text_at_bou
 
 #[cfg(target_os = "linux")]
 #[test]
-fn continuous_outline_edits_ordered_source_buffers_and_returns_to_the_outline() {
+fn continuous_outline_edits_ordered_source_buffers_and_explicitly_switches_to_outline() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
