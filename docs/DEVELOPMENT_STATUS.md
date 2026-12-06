@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 outline target and peer-pane isolation
+
+The production pane-buffer PTY journey now opens the selected `Later` scene
+from Pane 2's Outline while Pane 1 displays a read-only external reference and
+Pane 3 holds dirty scratch text. It asserts the correct target identity and
+visible text, preservation of both peer panes, and safe explicit discard/close
+of the scratch pane. The first test attempt had an incorrect expected target;
+the rendered screen showed the correct selected scene had opened. The final
+journey passes (1/1, 113.01 s); terminal all-target warnings-denied Clippy,
+format and diff checks pass. This is Linux production-PTY evidence, not human
+acceptance or Windows Terminal verification. #79 remains open.
+
 ## 6 December 2026 — #88 continuous render latency follow-up
 
 Continuous-view rendering no longer builds a full text projection on each

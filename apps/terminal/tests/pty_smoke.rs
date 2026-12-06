@@ -1277,10 +1277,17 @@ fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow
     let mut app = WriterApp::create_project(&project, "Independent Pane Workflow").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let arrival = app.create_scene(chapter, "Arrival", 0).unwrap();
-    app.create_scene(chapter, "Later", 1).unwrap();
+    let later = app.create_scene(chapter, "Later", 1).unwrap();
     let (_, hash) = app.load_scene_text(arrival).unwrap();
     app.save_scene_text(arrival, Some(&hash), "Original manuscript passage.")
         .unwrap();
+    let (_, later_hash) = app.load_scene_text(later).unwrap();
+    app.save_scene_text(
+        later,
+        Some(&later_hash),
+        "Later scene remains its own buffer.",
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -1304,6 +1311,11 @@ fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow
     assert!(text.contains("Original manuscript passage."));
     assert!(text.contains("#+TITLE: Reference notes"));
     assert!(text.contains("Copied from the external reference."));
+    assert_eq!(
+        reopened.load_scene_text(later).unwrap().0,
+        "Later scene remains its own buffer.",
+        "opening the selected Outline item must not redirect edits into another scene"
+    );
     assert_eq!(
         reopened
             .list_structural_nodes()

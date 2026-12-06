@@ -2307,6 +2307,27 @@ def main():
             os.write(master, b"\rOutline\r")
             if not wait_for_screen_fragments((b"Pane 2", b"Outline"), view_menu, timeout=4.0):
                 raise AssertionError("a full interactive Outline could not be opened in pane 2")
+
+            # Opening an outline item is directed to the focused pane. It must
+            # not consult or replace the sibling pane's active buffer/view.
+            os.write(master, b"\r")
+            if not wait_for_pane_title(2, "Editor — Later", timeout=4.0) or not wait_for_pane_fragments(
+                2, ("Later scene remains its own buffer.",), timeout=1.0
+            ):
+                raise AssertionError(
+                    "Enter in focused Pane 2 Outline did not open the selected manuscript; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(1, ("Outline", "Arrival"), timeout=3.0):
+                raise AssertionError(
+                    "opening the focused outline item changed its independent Outline sibling"
+                )
+            open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
+            if not wait_for_pane_fragments(2, ("Arrival", "Outline"), timeout=3.0):
+                raise AssertionError("Pane 2 could not return to its Outline after opening the item")
+
             buffer_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Switch Buffer…")
             os.write(master, b"\r")
@@ -2404,6 +2425,55 @@ def main():
                     "Pane 1 did not retain the external buffer before close; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+
+            # Reproduce the reported three-pane outline case: an unrelated
+            # dirty scratch buffer and read-only reference coexist with an
+            # Outline. Opening the selected manuscript must target the Outline
+            # pane and must not be blocked or redirect content to either peer.
+            os.write(master, b"\x1cV")
+            if not wait_for_screen_fragments((b"Pane 3", b"Scratch buffer"), timeout=3.0):
+                raise AssertionError("splitting the reference pane did not create Pane 3 scratch")
+            os.write(master, b"\x1c3UNSAVED-PEER-SCRATCH")
+            if not wait_for_pane_fragments(3, ("UNSAVED-PEER-SCRATCH",), timeout=3.0):
+                raise AssertionError("Pane 3 did not retain independent dirty scratch text")
+            os.write(master, b"\x1c2\r")
+            if not wait_for_pane_title(2, "Editor — Later", timeout=4.0) or not wait_for_pane_fragments(
+                2, ("Later scene remains its own buffer.",), timeout=1.0
+            ):
+                raise AssertionError(
+                    "Enter in Outline was blocked or opened a different document while peer panes were active; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(1, ("Copied from the external reference",), timeout=2.0):
+                raise AssertionError("opening the Outline item changed the external reference buffer")
+            if not wait_for_pane_fragments(3, ("UNSAVED-PEER-SCRATCH",), timeout=2.0):
+                raise AssertionError("opening the Outline item lost dirty scratch in Pane 3")
+            open_global_menu_category("View")
+            select_visible_menu_item("Switch View…")
+            os.write(master, b"\rOutline\r")
+            if not wait_for_pane_title(2, "Outline", timeout=3.0):
+                raise AssertionError("Pane 2 could not return to Outline after opening its selected item")
+
+            os.write(master, b"\x1c3")
+            close_dirty_menu = open_global_menu_category("Buffer")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Discard Buffer and Close", b"Cancel (Esc)"), close_dirty_menu, timeout=3.0
+            ):
+                raise AssertionError("dirty scratch close did not request explicit discard")
+            os.write(master, b"d")
+            if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
+                raise AssertionError("explicit scratch discard did not leave a clean reusable buffer")
+            os.write(master, b"\x1cX")
+            if not wait_for_pane_title(2, "Outline", timeout=3.0):
+                raise AssertionError("closing test Pane 3 did not leave the independent Outline visible")
+
+            os.write(master, b"\x1c1")
+            if not wait_for_pane_fragments(
+                1, ("Copied from the external reference",), timeout=3.0
+            ):
+                raise AssertionError("Pane 1 did not regain focus on its external text buffer")
             view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer")
             os.write(master, b"\r")

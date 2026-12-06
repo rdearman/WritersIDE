@@ -1,5 +1,22 @@
 # Development handover
 
+## 6 December 2026 — #79 focused Outline opens in its pane with peer state intact
+
+Extended the production pane-buffer PTY journey to reproduce the reported
+multi-pane context: Pane 1 holds a read-only external reference, Pane 2 is an
+Outline, and Pane 3 holds unsaved scratch text. Enter on the selected Later
+scene opens that exact scene in Pane 2; the external buffer and dirty scratch
+remain visible and unchanged. The test then explicitly discards the scratch
+and closes Pane 3, verifying the remaining Outline survives. The first attempt
+had an incorrect assertion expecting Arrival after selecting Later; screen
+evidence showed the application had opened Later correctly. A second attempt
+exposed a harness focus assumption after Pane 3 close, fixed by explicitly
+focusing Pane 1 as the original workflow required. Final production journey
+passes (1/1, 113.01 s); all-target terminal strict Clippy, formatting and diff
+checks pass. This is Linux PTY automation; #79 human UAT and Windows Terminal
+acceptance remain open. Next: continue the shared-pane migration and exact
+UAT acceptance cases.
+
 ## 6 December 2026 — #88 continuous render latency follow-up
 
 The first viewport-only renderer reduced styled output to visible rows but still
