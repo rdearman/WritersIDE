@@ -2,14 +2,14 @@
 
 ## 6 December 2026 — Series browsing context follows its pane
 
-Current working increment moves the active Series root, reference/removed-book
-view flags, and reference rows from the `AppState` facade into `PaneState`.
+Commit `68b2c2f` moves the active Series root, reference/removed-book view
+flags, and reference rows from the `AppState` facade into `PaneState`.
 Initial and switched projects seed the focused pane's Series root. A regression
 opens two panes with different Series contexts and verifies each survives
 focus changes. The focused test and all 11 `series_` unit tests pass; terminal
 strict Clippy, formatting and diff checks pass. No dispatch or render path
 changed, so this is T0–T1 rather than a PTY change. The broader #79 migration
-and human acceptance remain open. This increment is not committed yet.
+and human acceptance remain open.
 
 ## 6 December 2026 — navigation history follows its pane
 
@@ -88,9 +88,8 @@ schema-only change, as recorded for test-tier planning.
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; latest committed implementation is `c051cf5`, pushed to
-  `origin/master`. A Series-context pane ownership increment is currently
-  uncommitted.
+- Branch `master`; latest committed implementation is `68b2c2f`, pushed to
+  `origin/master`.
 - Latest verification: all 11 `series_` terminal unit tests pass; strict
   terminal Clippy, formatting and diff checks pass. Earlier pane-state
   checkpoint tests remain as recorded below.
@@ -110,9 +109,9 @@ schema-only change, as recorded for test-tier planning.
 - Follow T0–T5 in `AGENTS.md`/`docs/DEVELOPMENT.md`; avoid repeating the
   2,446-second full PTY run after bounded changes. Leave untracked `UAT/` and
   `apps/terminal/tests/__pycache__/` untouched.
-- Next: commit this Series-state increment, inspect remaining global event/view
-  state for pane ownership, then continue an actionable Save/recovery case in
-  #38/#70. Do not package UAT from these state-only commits.
+- Next: inspect remaining global event/view state for pane ownership, then
+  continue an actionable Save/recovery case in #38/#70. Do not package UAT
+  from these state-only commits.
 
 ## 6 December 2026 — omit global selected scene from new pane sessions
 
