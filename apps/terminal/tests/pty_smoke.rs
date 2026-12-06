@@ -5828,11 +5828,11 @@ fn continuous_outline_edits_ordered_source_buffers_and_explicitly_switches_to_ou
     app.save_content_unit_text(
         prose,
         Some(&prose_hash),
-        "Direct chapter prose remains unchanged.",
+        "Direct **chapter** prose remains unchanged.",
     )
     .unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
-    let expected = "Opening paragraph remains editable.";
+    let expected = "Opening *paragraph* remains editable.";
     let expected_hash = app.load_scene_text(scene).unwrap().1;
     app.save_scene_text(scene, Some(&expected_hash), expected)
         .unwrap();
@@ -5865,7 +5865,7 @@ fn continuous_outline_edits_ordered_source_buffers_and_explicitly_switches_to_ou
     );
     assert_eq!(
         reopened.load_content_unit_text(prose).unwrap().0,
-        "Direct chapter prose remains unchanged."
+        "Direct **chapter** prose remains unchanged."
     );
 }
 

@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 continuous view preserves semantic formatting
+
+Continuous editing now renders semantic Markdown formatting in the combined
+manuscript view, maps cursor/selection positions through formatting, and keeps
+the canonical source unchanged. Source mode continues to expose Markdown.
+Evidence: focused rendering unit tests 2/2; production Outline-to-continuous
+editor PTY 1/1 (18.00 s); terminal all-target strict Clippy, formatting,
+Python harness syntax and diff checks passed. One initial PTY attempt failed
+at a workflow assertion and the rerun passed; its cause was not established.
+Human acceptance remains open. This bounded change did not trigger a full
+workspace/PTY rerun under T0–T5; see the handover for test details.
+
 ## 6 December 2026 — #79 external text idle Escape
 
 The production external-reference pane handler no longer treats idle Escape

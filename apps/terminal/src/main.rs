@@ -7082,7 +7082,7 @@ struct ContinuousEditorView {
 /// stable shared source buffer; rendered rows are never registered, edited,
 /// or persisted as a manuscript buffer.
 fn continuous_editor_view(
-    buffers: &DocumentBuffers,
+    buffers: &mut DocumentBuffers,
     pane: &PaneState,
     preferences: &EditorPreferences,
     focused: bool,
@@ -7090,6 +7090,11 @@ fn continuous_editor_view(
     viewport_rows: usize,
 ) -> Option<ContinuousEditorView> {
     let context = pane.continuous_edit.as_ref()?;
+    let render_data = context
+        .sources
+        .iter()
+        .map(|source| buffers.render_data(&source.key, pane.display.rendered_markdown))
+        .collect::<Option<Vec<_>>>()?;
     let source_buffers = context
         .sources
         .iter()
@@ -7101,6 +7106,43 @@ fn continuous_editor_view(
     let line_counts = source_buffers
         .iter()
         .map(|buffer| buffer.lines().len().max(1))
+        .collect::<Vec<_>>();
+    // Editable projections preserve authored line breaks. If a renderer ever
+    // violates that contract, fall back to source for this buffer so visual
+    // row and source cursor identities cannot diverge.
+    let projections = render_data
+        .iter()
+        .zip(&line_counts)
+        .map(|((_, projection), line_count)| {
+            projection
+                .clone()
+                .filter(|projection| projection.text.split('\n').count() == *line_count)
+        })
+        .collect::<Vec<_>>();
+    let display_texts = render_data
+        .iter()
+        .zip(&projections)
+        .map(|((source, _), projection)| {
+            projection
+                .as_ref()
+                .map_or(source.as_ref(), |projection| projection.text.as_str())
+        })
+        .collect::<Vec<_>>();
+    let display_lines = display_texts
+        .iter()
+        .map(|text| text.split('\n').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let display_line_starts = display_texts
+        .iter()
+        .map(|text| {
+            let mut starts = vec![0];
+            starts.extend(text.match_indices('\n').map(|(offset, _)| offset + 1));
+            starts
+        })
+        .collect::<Vec<_>>();
+    let source_lines = source_buffers
+        .iter()
+        .map(|buffer| buffer.lines())
         .collect::<Vec<_>>();
     let mut source_starts = Vec::with_capacity(context.sources.len());
     let mut projected_row_count = 0usize;
@@ -7115,7 +7157,7 @@ fn continuous_editor_view(
         .sources
         .iter()
         .position(|source| source.key == pane.source_key)?;
-    let cursor_lines = source_buffers[cursor_source].lines();
+    let cursor_lines = source_lines[cursor_source];
     let cursor = (
         pane.cursor.0.min(cursor_lines.len().saturating_sub(1)),
         pane.cursor.1.min(grapheme_count(
@@ -7125,7 +7167,19 @@ fn continuous_editor_view(
                 .unwrap_or(""),
         )),
     );
-    let cursor_row = source_starts[cursor_source].saturating_add(cursor.0);
+    let cursor_source_byte = editor_position_byte(cursor_lines, cursor.0, cursor.1);
+    let cursor_display_byte =
+        projections[cursor_source]
+            .as_ref()
+            .map_or(cursor_source_byte, |projection| {
+                projection
+                    .source_to_display(cursor_source_byte, story_document::ProjectionBias::After)
+                    .unwrap_or(display_texts[cursor_source].len())
+            });
+    let cursor_display =
+        editor_position_from_byte(display_texts[cursor_source], cursor_display_byte)
+            .unwrap_or((0, 0));
+    let cursor_row = source_starts[cursor_source].saturating_add(cursor_display.0);
     let continuous_selection = context.selection_anchor.as_ref().and_then(|anchor| {
         let anchor_source = context
             .sources
@@ -7187,47 +7241,88 @@ fn continuous_editor_view(
             )));
             continue;
         }
-        let text = source_buffers[source_index]
-            .lines()
+        let text = display_lines[source_index]
             .get(source_row)
-            .map(String::as_str)
+            .copied()
             .unwrap_or("");
-        let cursor_here = source_index == cursor_source && source_row == cursor.0;
+        let cursor_here = source_index == cursor_source && source_row == cursor_display.0;
         let line_selection = selection.and_then(|(start, end)| {
             if source_index < start.0 || source_index > end.0 {
                 return None;
             }
-            let last_row = line_counts[source_index].saturating_sub(1);
-            let start_position = if source_index == start.0 {
+            let source_start = if source_index == start.0 {
                 (start.1, start.2)
             } else {
                 (0, 0)
             };
-            let end_position = if source_index == end.0 {
+            let source_end = if source_index == end.0 {
                 (end.1, end.2)
             } else {
-                (last_row, grapheme_count(text))
+                (
+                    source_lines[source_index].len().saturating_sub(1),
+                    source_lines[source_index]
+                        .last()
+                        .map_or(0, |line| grapheme_count(line)),
+                )
             };
-            if source_row < start_position.0 || source_row > end_position.0 {
+            let source_start_byte =
+                editor_position_byte(source_lines[source_index], source_start.0, source_start.1);
+            let source_end_byte =
+                editor_position_byte(source_lines[source_index], source_end.0, source_end.1);
+            let display_start_byte =
+                projections[source_index]
+                    .as_ref()
+                    .map_or(source_start_byte, |projection| {
+                        projection
+                            .source_to_display(
+                                source_start_byte,
+                                story_document::ProjectionBias::Before,
+                            )
+                            .unwrap_or(0)
+                    });
+            let display_end_byte =
+                projections[source_index]
+                    .as_ref()
+                    .map_or(source_end_byte, |projection| {
+                        projection
+                            .source_to_display(
+                                source_end_byte,
+                                story_document::ProjectionBias::After,
+                            )
+                            .unwrap_or(display_texts[source_index].len())
+                    });
+            let display_start =
+                editor_position_from_byte(display_texts[source_index], display_start_byte)?;
+            let display_end =
+                editor_position_from_byte(display_texts[source_index], display_end_byte)?;
+            if source_row < display_start.0 || source_row > display_end.0 {
                 return None;
             }
-            let start_column = if source_row == start_position.0 {
-                start_position.1
+            let start_column = if source_row == display_start.0 {
+                display_start.1
             } else {
                 0
             };
-            let end_column = if source_row == end_position.0 {
-                end_position.1
+            let end_column = if source_row == display_end.0 {
+                display_end.1
             } else {
                 grapheme_count(text)
             };
             (start_column < end_column).then_some(((0, start_column), (0, end_column)))
         });
+        let line_start = display_line_starts[source_index]
+            .get(source_row)
+            .copied()
+            .unwrap_or(0);
         lines.extend(render_editor_lines(EditorRenderOptions {
             text,
-            start: 0,
-            projection: None,
-            cursor: if cursor_here { (0, cursor.1) } else { (0, 0) },
+            start: line_start,
+            projection: projections[source_index].as_deref(),
+            cursor: if cursor_here {
+                (0, cursor_display.1)
+            } else {
+                (0, 0)
+            },
             selection: line_selection,
             spelling: None,
             mentions: &[],
@@ -40572,7 +40667,7 @@ fn draw_manual_pane_layout(
                 state.editor_preferences.indent_width.clamp(1, 8),
             )
         } else if let Some(view) = continuous_editor_view(
-            &state.editor,
+            &mut state.editor,
             pane,
             &state.editor_preferences,
             false,
@@ -41072,7 +41167,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             )
         } else if let Some(pane) = s.pane_states.get(s.pane_states.focused_id)
             && let Some(view) = continuous_editor_view(
-                &s.editor,
+                &mut s.editor,
                 pane,
                 &s.editor_preferences,
                 true,
@@ -76112,7 +76207,7 @@ mod tests {
         assert_eq!(continuous.root, chapter);
         assert_eq!(continuous.sources.len(), 2);
         let rendered = continuous_editor_view(
-            &state.editor,
+            &mut state.editor,
             state.pane_states.get(pane_id).unwrap(),
             &state.editor_preferences,
             true,
@@ -76176,7 +76271,7 @@ mod tests {
         assert_eq!(state.clipboard, "Chapter prose\n\nUn");
         state.pane_states.get_mut(pane_id).unwrap().cursor = state.cursor;
         let rendered = continuous_editor_view(
-            &state.editor,
+            &mut state.editor,
             state.pane_states.get(pane_id).unwrap(),
             &state.editor_preferences,
             true,
@@ -76257,7 +76352,7 @@ mod tests {
         assert_eq!(continuous.root, chapter);
         assert_eq!(continuous.sources.len(), 2);
         let rendered = continuous_editor_view(
-            &restored.editor,
+            &mut restored.editor,
             pane,
             &restored.editor_preferences,
             true,
@@ -89673,11 +89768,11 @@ mod tests {
         let first = "scene:00000000-0000-0000-0000-000000000001";
         let second = "content-unit:00000000-0000-0000-0000-000000000002";
         let mut buffers = DocumentBuffers::default();
-        buffers.seed_loaded_buffer(first, vec!["First scene text".into()]);
-        buffers.seed_loaded_buffer(second, vec!["Direct chapter prose".into()]);
+        buffers.seed_loaded_buffer(first, vec!["First **scene** text".into()]);
+        buffers.seed_loaded_buffer(second, vec!["Direct *chapter* prose".into()]);
         let mut pane = PaneState::new(7);
         pane.source_key = second.into();
-        pane.cursor = (0, 6);
+        pane.cursor = (0, 9);
         pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
             root: story_core::NodeId(uuid::Uuid::new_v4()),
             selection_anchor: None,
@@ -89693,9 +89788,15 @@ mod tests {
             ],
         });
 
-        let view =
-            continuous_editor_view(&buffers, &pane, &EditorPreferences::default(), true, 0, 100)
-                .unwrap();
+        let view = continuous_editor_view(
+            &mut buffers,
+            &pane,
+            &EditorPreferences::default(),
+            true,
+            0,
+            100,
+        )
+        .unwrap();
         let visible = view
             .lines
             .iter()
@@ -89710,16 +89811,62 @@ mod tests {
 
         assert!(searchable.contains("First scene text"));
         assert!(searchable.contains("Direct chapter prose"));
+        assert!(
+            !searchable.contains("**"),
+            "rendered continuous view leaked bold delimiters"
+        );
+        assert!(
+            !searchable.contains('*'),
+            "rendered continuous view leaked italic delimiters"
+        );
+        assert!(view.lines.iter().flat_map(|line| &line.spans).any(|span| {
+            span.content.as_ref() == "scene" && span.style.add_modifier.contains(Modifier::BOLD)
+        }));
+        let italic_content = view
+            .lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .filter(|span| span.style.add_modifier.contains(Modifier::ITALIC))
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(
+            italic_content.contains("chapter"),
+            "italic content: {italic_content:?}"
+        );
+        assert!(
+            view.lines.iter().flat_map(|line| &line.spans).any(|span| {
+                span.content.as_ref() == "h" && span.style.add_modifier.contains(Modifier::REVERSED)
+            }),
+            "the source cursor inside italic markup did not map to its rendered character"
+        );
         assert!(searchable.contains("The Arrival"));
         assert_eq!(
             buffers.get_buffer(first).unwrap().join("\n"),
-            "First scene text"
+            "First **scene** text"
         );
         assert_eq!(
             buffers.get_buffer(second).unwrap().join("\n"),
-            "Direct chapter prose",
+            "Direct *chapter* prose",
             "rendering a continuous view must not rewrite or flatten its source buffers"
         );
+
+        pane.display.rendered_markdown = false;
+        let source_view = continuous_editor_view(
+            &mut buffers,
+            &pane,
+            &EditorPreferences::default(),
+            true,
+            0,
+            100,
+        )
+        .unwrap();
+        let source = source_view
+            .lines
+            .iter()
+            .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
+            .collect::<String>();
+        assert!(source.contains("**scene**"));
+        assert!(source.contains("*chapter*"));
     }
 
     #[test]
@@ -89855,9 +90002,15 @@ mod tests {
         });
 
         let started = Instant::now();
-        let view =
-            continuous_editor_view(&buffers, &pane, &EditorPreferences::default(), true, 0, 10)
-                .unwrap();
+        let view = continuous_editor_view(
+            &mut buffers,
+            &pane,
+            &EditorPreferences::default(),
+            true,
+            0,
+            10,
+        )
+        .unwrap();
         let elapsed = started.elapsed();
         let visible = view
             .lines

@@ -1,5 +1,24 @@
 # Development handover
 
+## 6 December 2026 — #88 continuous editing renders semantic formatting
+
+The continuous manuscript editor now uses each source buffer's cached semantic
+render projection, so bold/italic delimiters are hidden in rendered mode and
+formatting is styled without changing canonical Markdown. Cursor and selection
+ranges are mapped through each projection. Source mode still displays the
+authored delimiters. A row-count guard falls back to source text if a future
+projection changes line boundaries, preserving source-row identity.
+
+Evidence: focused continuous-view unit tests 2/2 passed (including a 100,000-row
+viewport case); the production Outline-to-continuous-editor PTY passed 1/1 in
+18.00 s and verified formatted scene/direct prose, editing and persisted
+canonical Markdown after reopening. The first PTY attempt failed at the
+workflow-level assertion; the rerun passed, and no cause is claimed for the
+first failure. Terminal all-target Clippy with warnings denied, formatting,
+Python harness syntax and diff checks passed. This is Linux automation only;
+human acceptance remains open. The full workspace and complete PTY suite were
+not rerun under the tiered regression policy.
+
 ## 6 December 2026 — #79 external-text Escape preserves pane focus
 
 The production pane-buffer PTY reproduced a remaining idle-Escape violation:
