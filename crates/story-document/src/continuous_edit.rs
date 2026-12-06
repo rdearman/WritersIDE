@@ -297,20 +297,31 @@ pub fn replace_selection(
     end: DocumentPosition<'_>,
     replacement: &str,
 ) -> Result<Vec<String>, ContinuousEditError> {
-    let sources = documents
-        .iter()
-        .map(DocumentSource::from)
-        .collect::<Vec<_>>();
-    let projection = ContinuousProjection::new(&sources)?;
-    let ranges = projection
-        .selection_ranges(start, end)?
-        .into_iter()
-        .map(|range| Ok((projection.document_index(range.document_id)?, range.bytes)))
-        .collect::<Result<Vec<_>, ContinuousEditError>>()?;
-    let start_index = projection.document_index(start.document_id)?;
-    let end_index = projection.document_index(end.document_id)?;
-    drop(projection);
-    drop(sources);
+    let mut seen = std::collections::BTreeSet::new();
+    for document in documents.iter() {
+        if !seen.insert(document.id.as_str()) {
+            return Err(ContinuousEditError::DuplicateDocumentId(
+                document.id.clone(),
+            ));
+        }
+    }
+    let document_index = |id: &str| {
+        documents
+            .iter()
+            .position(|document| document.id == id)
+            .ok_or_else(|| ContinuousEditError::UnknownDocument(id.to_owned()))
+    };
+    let start_index = document_index(start.document_id)?;
+    let end_index = document_index(end.document_id)?;
+    validate_position(
+        DocumentSource::from(&documents[start_index]),
+        start.byte_offset,
+    )?;
+    validate_position(DocumentSource::from(&documents[end_index]), end.byte_offset)?;
+    if start_index > end_index || (start_index == end_index && start.byte_offset > end.byte_offset)
+    {
+        return Err(ContinuousEditError::ReversedRange);
+    }
 
     if start_index == end_index {
         let document = &mut documents[start_index];
@@ -322,17 +333,22 @@ pub fn replace_selection(
 
     // Build all replacement values before mutating any document so invalid
     // ranges and allocation failures cannot leave a partially edited set.
-    let mut updated = Vec::with_capacity(ranges.len());
-    for (document_index, range) in ranges {
-        let source = &documents[document_index].text;
-        let text = if document_index == start_index {
-            format!("{}{}", &source[..range.start], replacement)
-        } else if document_index == end_index {
-            source[range.end..].to_owned()
+    let mut updated = Vec::with_capacity(end_index - start_index + 1);
+    for (index, document) in documents
+        .iter()
+        .enumerate()
+        .take(end_index + 1)
+        .skip(start_index)
+    {
+        let source = &document.text;
+        let text = if index == start_index {
+            format!("{}{}", &source[..start.byte_offset], replacement)
+        } else if index == end_index {
+            source[end.byte_offset..].to_owned()
         } else {
             String::new()
         };
-        updated.push((document_index, text));
+        updated.push((index, text));
     }
 
     let changed = updated
@@ -577,14 +593,31 @@ mod tests {
 
     #[test]
     fn duplicate_document_identity_rejects_projection_before_editing() {
-        let documents = vec![
+        let original = vec![
             document("same", "One", "one"),
             document("same", "Two", "two"),
         ];
-        let source_documents = sources(&documents);
+        let source_documents = sources(&original);
         assert_eq!(
             ContinuousProjection::new(&source_documents).unwrap_err(),
             ContinuousEditError::DuplicateDocumentId("same".into())
         );
+        let mut documents = original.clone();
+        assert_eq!(
+            replace_selection(
+                &mut documents,
+                DocumentPosition {
+                    document_id: "same",
+                    byte_offset: 0,
+                },
+                DocumentPosition {
+                    document_id: "same",
+                    byte_offset: 1,
+                },
+                "x",
+            ),
+            Err(ContinuousEditError::DuplicateDocumentId("same".into()))
+        );
+        assert_eq!(documents, original);
     }
 }

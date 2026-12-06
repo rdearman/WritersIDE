@@ -37494,7 +37494,12 @@ impl AppState {
         if start == end {
             return Ok(false);
         }
-        let mut documents = sources
+        // Only documents crossed by this range participate in the edit. A
+        // short selection near the start of a long chapter must not clone
+        // every later source buffer just to resolve its two endpoints.
+        let first_source = anchor_index.min(active_index);
+        let last_source = anchor_index.max(active_index);
+        let mut documents = sources[first_source..=last_source]
             .iter()
             .map(|source| {
                 let buffer = self
@@ -76377,11 +76382,31 @@ mod tests {
         let scene_hash = app.load_scene_text(scene).unwrap().1;
         app.save_scene_text(scene, Some(&scene_hash), "Opening scene text")
             .unwrap();
+        let later_scene = app.create_scene(chapter, "Later", 1).unwrap();
+        let later_hash = app.load_scene_text(later_scene).unwrap().1;
+        app.save_scene_text(later_scene, Some(&later_hash), "Unrelated later source")
+            .unwrap();
 
         let mut state = AppState::new(app, default_bindings());
         state.open_outline_container(chapter).unwrap();
         let body_key = format!("content-unit:{body}");
         let scene_key = format!("scene:{scene}");
+        let later_key = format!("scene:{later_scene}");
+        assert_eq!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .continuous_edit
+                .as_ref()
+                .unwrap()
+                .sources
+                .len(),
+            3
+        );
+        // A source after the selected range need not be loaded or copied to
+        // replace prose between the chapter body and its first scene.
+        state.editor.activate(body_key.clone());
+        state.editor.remove_buffer(&later_key).unwrap();
         state.move_editor_cursors(CursorMotion::Down, true);
         assert_eq!(
             state.pane_buffer_identity(state.focused_pane_id()),

@@ -1,5 +1,20 @@
 # Development handover
 
+## 6 December 2026 — #88 replacement touches only selected source documents
+
+Continuous selection replacement now stages text only for the ordered source
+documents between the selection endpoints; an unrelated later source need not
+be loaded. The renderer-neutral replacement service validates document IDs,
+UTF-8 offsets and order directly instead of building a complete projection
+before editing. A terminal regression unloads an unrelated later source and
+still verifies grouped replacement, undo and redo. All 42 `story-document`
+tests passed; the terminal grouped-replacement unit test and production
+continuous-edit PTY passed (1/1, 6.63 s); strict warnings-denied Clippy for
+both affected crates, formatting and diff checks pass. This is allocation
+avoidance by scope; no end-to-end performance claim is made. Save All remains
+sequential and non-atomic. Next: continue #79/#88 using T0–T5 and preserve the
+human acceptance gates.
+
 ## 6 December 2026 — Find navigation preserves a dirty source buffer
 
 Removed the block that prevented Find from opening a result in another scene

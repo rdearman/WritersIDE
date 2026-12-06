@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 replacement work is limited to selected documents
+
+Continuous cross-document replacement no longer copies every document in a
+chapter view. It stages only the endpoint-to-endpoint source range and the
+document service validates/applies the range directly without constructing a
+display projection. A terminal unit case removes a later unrelated buffer and
+verifies grouped replace/undo/redo still succeeds. All 42 `story-document`
+tests, the focused terminal unit, and the production continuous-edit PTY pass;
+the PTY took 6.63 s. Strict warnings-denied Clippy for both affected crates,
+formatting and diff checks pass. No end-to-end typing or latency claim is
+made. The full workspace/PTy gate and #88/#79 human acceptance remain open.
+
 ## 6 December 2026 — #79 Find navigates away from unsaved text safely
 
 Find no longer blocks navigation to another matching scene just because the
