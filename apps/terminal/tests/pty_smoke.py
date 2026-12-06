@@ -193,6 +193,8 @@ def main():
     bulk_scene_character_create = modes == ["bulk-scene-character-create"]
     bulk_scene_synopsis = modes == ["bulk-scene-synopsis"]
     bulk_scene_planning_text = modes == ["bulk-scene-planning-text"]
+    bulk_scene_plotlines = modes == ["bulk-scene-plotlines"]
+    bulk_scene_plotline_create = modes == ["bulk-scene-plotline-create"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
@@ -9166,6 +9168,56 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk planning-text edits")
             print("PTY bulk planning text passed: Purpose, Goal and Outcome were edited from the Outline metadata menu.")
+            return
+
+        if bulk_scene_plotlines or bulk_scene_plotline_create:
+            show_outline_tree_presentation()
+            for title in ("Opening", "Arrival"):
+                if not move_outline_selection_until_in_pane(
+                    1, lambda row, title=title: title in row, "down", attempts=8
+                ):
+                    raise AssertionError(f"could not select {title} for plotline editing")
+                os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not retain both plotline targets")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r" + b"\x1b[B" * 8 + b"\r")
+            expected_plotline_state = (
+                (b"Edit Plotlines", b"No plotlines are defined")
+                if bulk_scene_plotline_create
+                else (b"Edit Plotlines", b"[~] Main Plot", b"mixed")
+            )
+            if not wait_for_screen_fragments(expected_plotline_state, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "plotline chooser did not display the expected selected-scene membership: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if bulk_scene_plotline_create:
+                os.write(master, b"\x1b[B\r")  # Create new plotline.
+                if not wait_for_screen_fragments((b"Create and associate",), menu_start, timeout=2.0):
+                    raise AssertionError("Create new plotline did not open the inline name prompt")
+                os.write(master, b"Main Plot\r")
+                if not wait_for_screen_fragments(
+                    (b"Created and associated", b"2 selected scenes"), menu_start, timeout=3.0
+                ):
+                    raise AssertionError("new plotline was not associated with all selected scenes")
+            else:
+                os.write(master, b" \r")  # Include the plotline in all selected scenes.
+                if not wait_for_screen_fragments(
+                    (b"Saved 1 plotline association for 2 scenes",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError("the shared plotline membership was not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after bulk plotline editing")
+            print("PTY bulk plotline workflow passed: selected scenes received shared membership.")
             return
 
         if manuscript_status_settings:

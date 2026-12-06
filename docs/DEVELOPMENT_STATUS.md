@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — bulk plotline membership
+
+Plotline membership can now be edited for selected scenes from the existing
+metadata dialogue, with a mixed-state marker. Existing link roles and shares
+are preserved; new links use `advances`. Inline plotline creation applies to
+the selected scenes. Storage rollback/preservation tests and two production
+PTY journeys pass, including reopen and an unchanged third scene. Strict
+affected-crate Clippy, compile, format, PTY harness syntax and diff checks pass.
+No T4 run or human acceptance is claimed.
+
 ## 6 December 2026 — bulk Purpose, Goal and Outcome
 
 The Edit Metadata fields Purpose, Goal and Outcome now apply to the selected

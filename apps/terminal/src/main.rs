@@ -459,10 +459,10 @@ struct PendingCustomFieldDefinition {
 
 #[derive(Clone, Debug)]
 struct PendingScenePlotlineEdit {
-    scene_id: SceneId,
+    scenes: Vec<SceneId>,
     choices: Vec<(story_core::PlotlineId, String)>,
-    original_links: Vec<story_core::ScenePlotline>,
     selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
+    mixed_plotline_ids: BTreeSet<story_core::PlotlineId>,
 }
 
 #[derive(Clone, Debug)]
@@ -499,7 +499,7 @@ enum SceneAssociationCreation {
     Participant(Vec<SceneId>),
     StartLocation(SceneId),
     EndLocation(SceneId),
-    Plotline(SceneId),
+    Plotline(Vec<SceneId>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -26469,21 +26469,40 @@ impl AppState {
     }
 
     fn open_scene_plotline_association_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(scene_id) = selected_scene_for_workspace(self) else {
+        let scenes = if self.selected_scenes.is_empty() {
+            selected_scene_for_workspace(self)
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.selected_scenes.iter().copied().collect::<Vec<_>>()
+        };
+        if scenes.is_empty() {
             self.message = "Select a scene in the Outline before editing its metadata".into();
             return Ok(());
-        };
+        }
         let choices = self
             .app
             .list_plotlines()?
             .into_iter()
             .map(|plotline| (plotline.id, plotline.name))
             .collect::<Vec<_>>();
-        let original_links = self.app.scene_plotline_links(scene_id)?;
-        let selected_plotline_ids = original_links
-            .iter()
-            .map(|link| link.plotline_id)
-            .collect::<BTreeSet<_>>();
+        let mut links_by_scene = Vec::with_capacity(scenes.len());
+        for scene in &scenes {
+            links_by_scene.push(self.app.scene_plotline_links(*scene)?);
+        }
+        let mut selected_plotline_ids = BTreeSet::new();
+        let mut mixed_plotline_ids = BTreeSet::new();
+        for (plotline, _) in &choices {
+            let count = links_by_scene
+                .iter()
+                .filter(|links| links.iter().any(|link| link.plotline_id == *plotline))
+                .count();
+            if count == scenes.len() {
+                selected_plotline_ids.insert(*plotline);
+            } else if count > 0 {
+                mixed_plotline_ids.insert(*plotline);
+            }
+        }
         let mut lines = if choices.is_empty() {
             vec!["No plotlines are defined in this project.".into()]
         } else {
@@ -26492,7 +26511,9 @@ impl AppState {
                 .map(|(id, name)| {
                     format!(
                         "[{}] {name}",
-                        if selected_plotline_ids.contains(id) {
+                        if mixed_plotline_ids.contains(id) {
+                            "~"
+                        } else if selected_plotline_ids.contains(id) {
                             "x"
                         } else {
                             " "
@@ -26503,10 +26524,10 @@ impl AppState {
         };
         lines.push("Create new plotline…".into());
         self.pending_scene_plotline_edit = Some(PendingScenePlotlineEdit {
-            scene_id,
+            scenes: scenes.clone(),
             choices,
-            original_links,
             selected_plotline_ids,
+            mixed_plotline_ids,
         });
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Plotlines".into(),
@@ -26518,7 +26539,14 @@ impl AppState {
             .as_ref()
             .is_some_and(|edit| !edit.choices.is_empty())
         {
-            "Space toggles a plotline · Enter saves all associations · Esc cancels".into()
+            if scenes.len() > 1 {
+                format!(
+                    "{} selected scenes · ~ means mixed · Space applies the displayed membership to all · Enter saves · Esc cancels",
+                    scenes.len()
+                )
+            } else {
+                "Space toggles a plotline · Enter saves all associations · Esc cancels".into()
+            }
         } else {
             "No plotline associations to edit · Esc returns to metadata".into()
         };
@@ -26537,6 +26565,7 @@ impl AppState {
         if !edit.selected_plotline_ids.remove(plotline_id) {
             edit.selected_plotline_ids.insert(*plotline_id);
         }
+        edit.mixed_plotline_ids.remove(plotline_id);
         let is_selected = edit.selected_plotline_ids.contains(plotline_id);
         if let Some(panel) = self.help_panel.as_mut()
             && let Some((_, name)) = edit.choices.get(selected)
@@ -26551,47 +26580,29 @@ impl AppState {
             self.message = "Plotline editor expired · no associations changed".into();
             return Ok(());
         };
-        let links = edit
+        let plotlines = edit
             .choices
             .iter()
             .filter(|(id, _)| edit.selected_plotline_ids.contains(id))
-            .map(|(id, _)| {
-                edit.original_links
-                    .iter()
-                    .find(|link| link.plotline_id == *id)
-                    .cloned()
-                    .unwrap_or_else(|| story_core::ScenePlotline {
-                        plotline_id: *id,
-                        role: "advances".into(),
-                        share_basis_points: None,
-                    })
-            })
+            .map(|(id, _)| *id)
             .collect::<Vec<_>>();
-        let scene_id = edit.scene_id;
-        let attribution_policy = if edit
-            .original_links
-            .iter()
-            .any(|link| link.share_basis_points.is_some())
-        {
-            story_core::WordAttributionPolicy::AuthorShares
-        } else {
-            story_core::WordAttributionPolicy::Overlap
-        };
-        if let Err(error) = self
-            .app
-            .set_scene_plotlines(scene_id, &links, attribution_policy)
-        {
+        let scenes = edit.scenes.clone();
+        if let Err(error) = self.app.set_scene_plotline_membership(&scenes, &plotlines) {
             self.message = format!("Plotline associations were not saved: {error}");
             return Ok(());
         }
         self.pending_scene_plotline_edit = None;
         self.help_panel = None;
         self.refresh()?;
-        self.select_scene_in_current_outliner(scene_id);
+        if let Some(scene_id) = scenes.first().copied() {
+            self.select_scene_in_current_outliner(scene_id);
+        }
         self.message = format!(
-            "Saved {} plotline association{}",
-            links.len(),
-            if links.len() == 1 { "" } else { "s" }
+            "Saved {} plotline association{} for {} scene{}",
+            plotlines.len(),
+            if plotlines.len() == 1 { "" } else { "s" },
+            scenes.len(),
+            if scenes.len() == 1 { "" } else { "s" },
         );
         Ok(())
     }
@@ -27498,11 +27509,11 @@ impl AppState {
             return Ok(());
         }
         let scene_ids = match &creation {
-            SceneAssociationCreation::Participant(ids) => ids.clone(),
+            SceneAssociationCreation::Participant(ids)
+            | SceneAssociationCreation::Plotline(ids) => ids.clone(),
             SceneAssociationCreation::PovCharacter(id)
             | SceneAssociationCreation::StartLocation(id)
-            | SceneAssociationCreation::EndLocation(id)
-            | SceneAssociationCreation::Plotline(id) => vec![*id],
+            | SceneAssociationCreation::EndLocation(id) => vec![*id],
         };
         let Some(scene_id) = scene_ids.first().copied() else {
             self.message = "No scene is selected · no entity was created".into();
@@ -27542,19 +27553,9 @@ impl AppState {
                 }
                 self.app.update_scene_metadata(&scene)?;
             }
-            SceneAssociationCreation::Plotline(_) => {
+            SceneAssociationCreation::Plotline(scenes) => {
                 let id = self.app.create_plotline(name)?;
-                let mut links = self.app.scene_plotline_links(scene_id)?;
-                links.push(story_core::ScenePlotline {
-                    plotline_id: id,
-                    role: "advances".into(),
-                    share_basis_points: None,
-                });
-                self.app.set_scene_plotlines(
-                    scene_id,
-                    &links,
-                    story_core::WordAttributionPolicy::Overlap,
-                )?;
+                self.app.link_plotline_to_scenes(&scenes, id)?;
             }
         }
         self.refresh()?;
@@ -54020,11 +54021,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     } else {
                         edit.choices.len()
                     };
-                    let scene_id = edit.scene_id;
+                    let scenes = edit.scenes.clone();
                     if selected == create_index {
                         s.pending_scene_plotline_edit = None;
                         s.begin_scene_association_creation(SceneAssociationCreation::Plotline(
-                            scene_id,
+                            scenes,
                         ));
                     } else {
                         s.save_pending_scene_plotlines()?;

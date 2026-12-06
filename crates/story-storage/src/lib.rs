@@ -9395,6 +9395,117 @@ impl ProjectStore {
         self.conn.execute("INSERT INTO scene_plotline(scene_id,plotline_id,role,share_basis_points) VALUES(?1,?2,?3,?4)",params![scene.to_string(),plot.to_string(),role,share])?;
         Ok(())
     }
+    pub fn link_plotline_to_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        plotline: PlotlineId,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before associating a plotline".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let plotline_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM plotline WHERE id=?1)",
+            [plotline.to_string()],
+            |row| row.get(0),
+        )?;
+        if !plotline_exists {
+            return Err(StorageError::NotFound(plotline.to_string()));
+        }
+        let mut unique = BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [scene.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+            tx.execute(
+                "INSERT INTO scene_plotline(scene_id,plotline_id,role,share_basis_points) VALUES(?1,?2,'advances',NULL)",
+                params![scene.to_string(), plotline.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    /// Make plotline membership identical across selected scenes while retaining
+    /// each scene's role/share metadata for plotlines it already contains.
+    pub fn set_scene_plotline_membership(
+        &mut self,
+        scenes: &[SceneId],
+        plotlines: &[PlotlineId],
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing plotline membership".into(),
+            ));
+        }
+        let requested = plotlines.iter().copied().collect::<BTreeSet<_>>();
+        if requested.len() != plotlines.len() {
+            return Err(StorageError::Invalid(
+                "a plotline can be associated with a scene only once".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        for plotline in &requested {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM plotline WHERE id=?1)",
+                [plotline.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(plotline.to_string()));
+            }
+        }
+        let mut unique_scenes = BTreeSet::new();
+        for scene in scenes {
+            if !unique_scenes.insert(*scene) {
+                continue;
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [scene.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+            let existing = {
+                let mut statement =
+                    tx.prepare("SELECT plotline_id FROM scene_plotline WHERE scene_id=?1")?;
+                statement
+                    .query_map([scene.to_string()], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<BTreeSet<_>, _>>()?
+            };
+            for existing_id in existing {
+                let id = PlotlineId(
+                    Uuid::parse_str(&existing_id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                );
+                if !requested.contains(&id) {
+                    tx.execute(
+                        "DELETE FROM scene_plotline WHERE scene_id=?1 AND plotline_id=?2",
+                        params![scene.to_string(), existing_id],
+                    )?;
+                }
+            }
+            for plotline in &requested {
+                tx.execute(
+                    "INSERT OR IGNORE INTO scene_plotline(scene_id,plotline_id,role,share_basis_points) VALUES(?1,?2,'advances',NULL)",
+                    params![scene.to_string(), plotline.to_string()],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn set_scene_plotlines(
         &mut self,
         scene: SceneId,
@@ -15365,6 +15476,67 @@ mod tests {
         );
         assert_eq!(store.get_scene(first).unwrap().scene.synopsis, synopsis);
         assert!(store.update_scene_synopses(&[], "unused").is_err());
+    }
+
+    #[test]
+    fn bulk_plotline_membership_preserves_existing_roles_and_rolls_back() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let untouched = store.create_scene(chapter, 2, "Untouched").unwrap();
+        let investigation = PlotlineId::new();
+        let subplot = PlotlineId::new();
+        store.add_plotline(investigation, "Investigation").unwrap();
+        store.add_plotline(subplot, "Subplot").unwrap();
+        store
+            .link_plotline(first, investigation, "turning_point", Some(6000))
+            .unwrap();
+
+        store
+            .set_scene_plotline_membership(&[first, second], &[investigation, subplot])
+            .unwrap();
+        let first_links = store.scene_plotline_links(first).unwrap();
+        let retained = first_links
+            .iter()
+            .find(|link| link.plotline_id == investigation)
+            .unwrap();
+        assert_eq!(retained.role, "turning_point");
+        assert_eq!(retained.share_basis_points, Some(6000));
+        assert!(first_links.iter().any(|link| link.plotline_id == subplot));
+        assert_eq!(store.scene_plotline_links(second).unwrap().len(), 2);
+        assert!(store.scene_plotline_links(untouched).unwrap().is_empty());
+
+        let missing = SceneId::new();
+        assert!(
+            store
+                .set_scene_plotline_membership(&[first, missing], &[subplot])
+                .is_err()
+        );
+        assert_eq!(store.scene_plotline_links(first).unwrap().len(), 2);
+        store
+            .set_scene_plotline_membership(&[first, second], &[subplot])
+            .unwrap();
+        assert_eq!(
+            store.scene_plotline_links(first).unwrap()[0].plotline_id,
+            subplot
+        );
+        let new_plotline = PlotlineId::new();
+        store.add_plotline(new_plotline, "New Plotline").unwrap();
+        assert!(
+            store
+                .link_plotline_to_scenes(&[first, missing], new_plotline)
+                .is_err()
+        );
+        assert_eq!(store.scene_plotline_links(first).unwrap().len(), 1);
+        store
+            .link_plotline_to_scenes(&[first, second], new_plotline)
+            .unwrap();
+        assert_eq!(store.scene_plotline_links(first).unwrap().len(), 2);
+        assert_eq!(store.scene_plotline_links(second).unwrap().len(), 2);
     }
 
     #[test]

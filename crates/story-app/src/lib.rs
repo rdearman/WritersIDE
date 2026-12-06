@@ -5359,6 +5359,22 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.set_scene_plotlines(scene, links, policy)?)
     }
+    pub fn link_plotline_to_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        plotline: story_core::PlotlineId,
+    ) -> Result<()> {
+        Ok(self.store.link_plotline_to_scenes(scenes, plotline)?)
+    }
+    pub fn set_scene_plotline_membership(
+        &mut self,
+        scenes: &[SceneId],
+        plotlines: &[story_core::PlotlineId],
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .set_scene_plotline_membership(scenes, plotlines)?)
+    }
     pub fn scene_plotline_links(&self, scene: SceneId) -> Result<Vec<ScenePlotline>> {
         Ok(self.store.scene_plotline_links(scene)?)
     }

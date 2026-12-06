@@ -2713,3 +2713,17 @@ The bulk synopsis PTY also passed after this extension. Strict affected-crate
 Clippy, formatting, compilation, Python harness syntax and diff checks passed.
 No full T4 run was performed; human acceptance and broader metadata scope remain
 open.
+
+## 6 December 2026 — bulk plotline membership
+
+Local follow-up after `b89a5b2`: the Edit Metadata plotline chooser now applies
+membership across selected scenes. It shows mixed membership and Space applies
+the displayed state to the complete selection. Storage changes membership
+transactionally, preserves each existing link's role and share allocation, and
+uses `advances` for newly added links. Creating a plotline from the chooser
+associates it with every selected scene. Storage tests cover rollback,
+preservation and new-link behavior. Production PTY tests passed for mixed
+membership normalization and inline create/associate, verifying close/reopen and
+an unchanged third scene. Strict affected-crate Clippy, compilation, formatting,
+Python harness syntax and diff checks passed. No T4 run; human acceptance and
+remaining outlining requirements remain open.

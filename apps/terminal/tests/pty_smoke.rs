@@ -2637,6 +2637,112 @@ fn selected_scenes_share_purpose_goal_and_outcome_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_scenes_share_plotline_membership_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{ScenePlotline, WordAttributionPolicy};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Plotline Project");
+    let mut app = WriterApp::create_project(&project, "Bulk Plotlines").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    let plotline = app.create_plotline("Main Plot").unwrap();
+    app.set_scene_plotlines(
+        first,
+        &[ScenePlotline {
+            plotline_id: plotline,
+            role: "turning_point".into(),
+            share_basis_points: Some(6000),
+        }],
+        WordAttributionPolicy::Overlap,
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-plotlines")
+        .output()
+        .expect("edit scene plotline membership through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk plotline PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let first_link = reopened.scene_plotline_links(first).unwrap();
+    assert_eq!(first_link.len(), 1);
+    assert_eq!(first_link[0].plotline_id, plotline);
+    assert_eq!(first_link[0].role, "turning_point");
+    assert_eq!(first_link[0].share_basis_points, Some(6000));
+    let second_link = reopened.scene_plotline_links(second).unwrap();
+    assert_eq!(second_link.len(), 1);
+    assert_eq!(second_link[0].plotline_id, plotline);
+    assert_eq!(second_link[0].role, "advances");
+    assert_eq!(second_link[0].share_basis_points, None);
+    assert!(reopened.scene_plotline_links(unchanged).unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn new_plotline_can_be_created_for_selected_scenes_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk New Plotline Project");
+    let mut app = WriterApp::create_project(&project, "Bulk New Plotlines").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-plotline-create")
+        .output()
+        .expect("create and associate a plotline through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk plotline creation PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let plotline = reopened
+        .list_plotlines()
+        .unwrap()
+        .into_iter()
+        .find(|plotline| plotline.name == "Main Plot")
+        .unwrap();
+    for scene in [first, second] {
+        let links = reopened.scene_plotline_links(scene).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].plotline_id, plotline.id);
+        assert_eq!(links[0].role, "advances");
+    }
+    assert!(reopened.scene_plotline_links(unchanged).unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_row_sort_is_shared_by_outline_and_cards_without_reordering_the_manuscript() {
     let _guard = lock_pty_test();
     use std::process::Command;
