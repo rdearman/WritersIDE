@@ -1,5 +1,25 @@
 # Development handover
 
+## 6 December 2026 — #88 cross-source selection projection
+
+The continuous pane now represents a selection anchor as stable document ID
+plus source byte offset. Shift+Arrow crossing a source boundary preserves that
+anchor; selection rendering and the local clipboard map the range over each
+source buffer while excluding synthetic boundary labels. A populated synthetic
+chapter regression checks copied text and highlighted spans in both documents.
+Production PTY coverage sends Shift+Down and Ctrl+C, then edits/saves/reopens
+and confirms the scene changed while source prose did not. Focused case passed;
+the 3-test continuous-filtered unit subset passed; PTY journey 1/1 passed;
+terminal strict Clippy, formatting and diff checks passed. A first test run
+revealed that its prose fixture had a title but empty body, which was corrected
+and retested. Cross-source cut/delete, replace/paste and transactional
+multi-buffer undo/redo remain unsafe/unimplemented because history is currently
+per document; implement that group semantics before editing multiple sources
+with one selection. Scroll/large-book performance, semantic Markdown and human
+acceptance also remain open. Next step: implement a document-group edit history
+for cross-source replace and prove atomic undo/redo, Save All, crash recovery
+and session restoration across the affected buffers.
+
 ## 6 December 2026 — #88 cross-document selection and copy
 
 Continuous panes now retain a source-identity/byte-offset selection anchor when

@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 cross-source selection, partial
+
+Continuous-editor selection now keeps a document ID and byte-offset anchor as
+the caret crosses source boundaries. Rendering highlights each source-local
+range, and Ctrl+C copies prose while omitting synthetic boundaries. Production
+PTY verifies Shift+Down across chapter prose into a scene, Ctrl+C, then typing,
+Save, return to Outline, reopen, and content integrity by document identity.
+Focused test passed; continuous unit subset 3/3; PTY 1/1; terminal warnings-
+denied Clippy, formatting and diff checks passed. A fixture initially had an
+empty prose body and gave a misleading failure; the fixture was populated and
+the test passed. Cross-source cut/delete/paste/replace is not implemented;
+per-document undo cannot safely represent one multi-document edit yet. Human
+acceptance remains open.
+
 ## 6 December 2026 — #88 cross-document selection and clipboard, partial
 
 The continuous manuscript pane can now extend a selection across ordered source
