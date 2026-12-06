@@ -2,22 +2,22 @@
 
 ## Latest implementation checkpoint — 6 December 2026
 
-Commit `3075853` is pushed. The existing Outline custom-value editor applies
-one validated typed value to the selected scene set; value clearing and
+Commits `3075853` and `07813f7` are pushed. The existing Outline custom-value
+editor applies one validated typed value to the selected scene set; value clearing and
 explicit empty values use the same batch scope. The Storage operations are
 transactional, retain entity-reference validation and roll back if a selected
 scene identity is missing. A targeted Storage test passes for multiline text
 persistence, no change to an unselected scene, and all-or-nothing assignment
-and clear rollback. A production PTY test passed in 47.78 s for selecting
-two of three scenes, editing Purpose/Goal/Outcome and a custom Long Text field,
-then reopening and verifying both selected scenes changed while the third did
-not. The first PTY attempt failed only because the reopen assertion expected a
+and clear rollback. Production PTY passed for typed assignment (47.78 s) and
+clearing (15.77 s): each selected two of three scenes and checked reopened
+values while the unselected scene remained unchanged. The assignment journey
+edited Purpose/Goal/Outcome and a custom Long Text field. Its first attempt
+failed only because the reopen assertion expected a
 second paragraph the test did not enter; the assertion was corrected. Strict
 Clippy for Storage/App/Terminal, relevant terminal compilation, format check,
 Python harness syntax and `git diff --check` pass. No full T4 run was performed,
-per the current Alpha development policy. Alpha 97 predates this increment.
-The focused terminal clear-selection route has not yet been separately
-exercised by PTY. Human acceptance remains open.
+per the current Alpha development policy. Alpha 97 predates these increments.
+Human acceptance remains open.
 
 Next: continue the remaining approved
 #55/#68 outlining metadata workflow (bulk status/inclusion consistency and

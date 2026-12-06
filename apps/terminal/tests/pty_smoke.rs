@@ -2668,6 +2668,82 @@ fn selected_scenes_share_purpose_goal_and_outcome_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_scenes_clear_custom_metadata_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Custom Clear Project");
+    let mut app = WriterApp::create_project(&project, "Bulk Custom Clear").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    let field = story_core::FieldId::new();
+    app.define_custom_field(&story_core::CustomFieldDefinition {
+        id: field,
+        name: "Research note".into(),
+        field_type: story_core::FieldType::LongText,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    })
+    .unwrap();
+    for scene in [first, second, unchanged] {
+        app.set_custom_field(
+            scene,
+            field,
+            &story_core::FieldValue::Text("Existing note".into()),
+        )
+        .unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-custom-clear")
+        .output()
+        .expect("clear selected custom metadata through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk custom-field clear PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in [first, second] {
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1,
+            None
+        );
+    }
+    assert_eq!(
+        reopened
+            .scene_custom_field_values(unchanged)
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == field)
+            .unwrap()
+            .1,
+        Some(story_core::FieldValue::Text("Existing note".into()))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn selected_scenes_share_plotline_membership_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

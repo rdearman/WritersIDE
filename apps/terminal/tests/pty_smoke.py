@@ -193,6 +193,7 @@ def main():
     bulk_scene_character_create = modes == ["bulk-scene-character-create"]
     bulk_scene_synopsis = modes == ["bulk-scene-synopsis"]
     bulk_scene_planning_text = modes == ["bulk-scene-planning-text"]
+    bulk_scene_custom_clear = modes == ["bulk-scene-custom-clear"]
     bulk_scene_plotlines = modes == ["bulk-scene-plotlines"]
     bulk_scene_plotline_create = modes == ["bulk-scene-plotline-create"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
@@ -9179,6 +9180,36 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk planning-text edits")
             print("PTY bulk planning metadata passed: Purpose, Goal, Outcome and a typed custom field were saved from the Outline.")
+            return
+
+        if bulk_scene_custom_clear:
+            show_outline_tree_presentation()
+            for title in ("Opening", "Arrival"):
+                if not move_outline_selection_until_in_pane(
+                    1, lambda row, title=title: title in row, "down", attempts=8
+                ):
+                    raise AssertionError(f"could not select {title} for custom metadata clearing")
+                os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not retain both custom metadata targets")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r" + b"\x1b[B" * 10 + b"\r")
+            if not wait_for_screen_fragments((b"Edit Custom Metadata Value", b"Research note"), menu_start, timeout=3.0):
+                raise AssertionError("the selected custom field action menu did not open")
+            os.write(master, b"\x1b[B" * 2 + b"\r")  # Clear value.
+            if not wait_for_screen_fragments((b"Research note value cleared for 2 selected scenes",), menu_start, timeout=3.0):
+                raise AssertionError("custom metadata clear did not apply to the selected scenes")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after bulk custom-field clearing")
+            print("PTY bulk custom metadata clear passed: selected values were cleared through the Outline and saved.")
             return
 
         if bulk_scene_plotlines or bulk_scene_plotline_create:

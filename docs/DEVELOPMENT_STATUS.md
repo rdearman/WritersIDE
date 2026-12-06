@@ -18,8 +18,9 @@ Clippy for Storage/App/Terminal, relevant compilation, formatting, PTY harness
 syntax and diff checks pass. No full T4 regression was run. Human outlining
 acceptance remains open; this does not establish bulk editing of every
 applicable metadata field or human acceptance of the overall workflow. The
-follow-up clear operation passes the focused Storage rollback/persistence test;
-its separate terminal selection path has not yet been exercised by PTY.
+follow-up clear operation has a production PTY workflow: it cleared the custom
+field for two selected scenes, then quit/reopened and confirmed the third scene
+retained its value (1/1, 15.77 s).
 
 ## 6 December 2026 — bulk plotline membership
 
