@@ -1,5 +1,29 @@
 # Development handover
 
+## 6 December 2026 — #88 preserve the plain-text syntax hint on ordinary edits
+
+Continuous rendering now updates its syntax hint conservatively for common
+line edits: a known plain buffer stays known-plain through edits that add no
+Markdown trigger bytes, while typing a trigger switches the hint to true.
+Bulk or unknown mutations continue to invalidate the hint. Production typing,
+Backspace, Delete, line joins and Enter use this bounded edit path. When
+narrowing is off, those operations also avoid joining the entire document just
+to update passage offsets; narrowed-passage edits retain their existing
+full-text offset calculation.
+
+Focused unit evidence covers hint preservation and Markdown activation,
+100,000-row visible rendering, invalidation, narrowed-passage edit/reopen, and
+rendered-editor navigation. An AppState regression exercises ordinary
+Insert/Backspace/Delete/Enter handlers on a 10,000-line source and verifies the
+plain hint survives. The production Outline-to-continuous-editor PTY passes
+(1/1, 18.34 s), including editing and save/reopen. Debug-profile helper
+timings: initial scan 31.56 ms, cached ten-row rendering 0.62 ms, and three
+ordinary edit redraws 0.15–0.17 ms (previously 27.55–28.07 ms after each
+edit). This is not a release build or end-to-end typing benchmark. T0–T2
+passed: terminal crate check, warnings-denied all-target Clippy, formatting,
+and diff checks. Full workspace/PTY regression was not repeated under the
+tiered policy; human acceptance remains open.
+
 ## 6 December 2026 — #79 stop serializing legacy visibility state
 
 New session snapshots no longer serialize `secondary_panes_hidden`, which is

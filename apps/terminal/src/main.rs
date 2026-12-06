@@ -35495,13 +35495,17 @@ impl AppState {
         let (row, col) = self.cursor;
         let (next_cursor_column, updated_text) =
             if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
-                let line = buffer
-                    .lines_mut()
-                    .get_mut(row)
-                    .expect("focused editor cursor row must be in range");
-                let byte = grapheme_byte(line, col);
-                line.insert(byte, ch);
-                let next_cursor_column = grapheme_count(&line[..byte + ch.len_utf8()]);
+                let next_cursor_column = buffer.edit_lines(
+                    ch.is_ascii() && pane_registry::rendered_markdown_trigger(ch as u8),
+                    |lines| {
+                        let line = lines
+                            .get_mut(row)
+                            .expect("focused editor cursor row must be in range");
+                        let byte = grapheme_byte(line, col);
+                        line.insert(byte, ch);
+                        grapheme_count(&line[..byte + ch.len_utf8()])
+                    },
+                );
                 buffer.dirty = true;
                 let updated_text = original.as_ref().map(|_| buffer.lines().join("\n"));
                 (next_cursor_column, updated_text)
@@ -35541,7 +35545,11 @@ impl AppState {
                 self.message = "Focused document buffer is unavailable".into();
                 return;
             };
-            let original = buffer.lines().join("\n");
+            let original = self
+                .narrowed_passage
+                .is_some()
+                .then(|| buffer.lines().join("\n"));
+            let maintain_narrowed = original.is_some();
             let at = editor_position_byte(buffer.lines(), row, col);
             if self.narrowed_passage.is_some_and(|(start, _)| at <= start) {
                 return;
@@ -35551,21 +35559,29 @@ impl AppState {
                     .editor
                     .get_buffer_mut(&buffer_id)
                     .expect("focused document buffer must remain loaded");
-                let line = &mut buffer.lines_mut()[row];
-                let end = grapheme_byte(line, col);
-                let start = grapheme_byte(line, col - 1);
-                line.replace_range(start..end, "");
+                buffer.edit_lines(false, |lines| {
+                    let line = &mut lines[row];
+                    let end = grapheme_byte(line, col);
+                    let start = grapheme_byte(line, col - 1);
+                    line.replace_range(start..end, "");
+                });
                 buffer.dirty = true;
-                buffer.lines().join("\n")
+                maintain_narrowed.then(|| buffer.lines().join("\n"))
             };
             self.cursor.1 -= 1;
-            self.update_narrowed_passage_with_text(&original, &new_text);
+            if let (Some(original), Some(new_text)) = (original.as_deref(), new_text) {
+                self.update_narrowed_passage_with_text(original, &new_text);
+            }
         } else if row > 0 {
             let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
                 self.message = "Focused document buffer is unavailable".into();
                 return;
             };
-            let original = buffer.lines().join("\n");
+            let original = self
+                .narrowed_passage
+                .is_some()
+                .then(|| buffer.lines().join("\n"));
+            let maintain_narrowed = original.is_some();
             let at = editor_position_byte(buffer.lines(), row, col);
             if self.narrowed_passage.is_some_and(|(start, _)| at <= start) {
                 return;
@@ -35575,20 +35591,23 @@ impl AppState {
                     .editor
                     .get_buffer_mut(&buffer_id)
                     .expect("focused document buffer must remain loaded");
-                let lines = buffer.lines_mut();
-                let tail = lines.remove(row);
-                let destination_row = row - 1;
-                lines[destination_row].push_str(&tail);
-                let destination_column = grapheme_count(&lines[destination_row]);
+                let (destination_row, destination_column) = buffer.edit_lines(false, |lines| {
+                    let tail = lines.remove(row);
+                    let destination_row = row - 1;
+                    lines[destination_row].push_str(&tail);
+                    (destination_row, grapheme_count(&lines[destination_row]))
+                });
                 buffer.dirty = true;
                 (
                     destination_row,
                     destination_column,
-                    buffer.lines().join("\n"),
+                    maintain_narrowed.then(|| buffer.lines().join("\n")),
                 )
             };
             self.cursor = (destination_row, destination_column);
-            self.update_narrowed_passage_with_text(&original, &new_text);
+            if let (Some(original), Some(new_text)) = (original.as_deref(), new_text) {
+                self.update_narrowed_passage_with_text(original, &new_text);
+            }
         }
     }
     fn delete_forward(&mut self) {
@@ -35617,7 +35636,11 @@ impl AppState {
         };
         let count = grapheme_count(&buffer.lines()[row]);
         if col < count {
-            let original = buffer.lines().join("\n");
+            let original = self
+                .narrowed_passage
+                .is_some()
+                .then(|| buffer.lines().join("\n"));
+            let maintain_narrowed = original.is_some();
             let at = editor_position_byte(buffer.lines(), row, col);
             if self.narrowed_passage.is_some_and(|(_, end)| at >= end) {
                 return;
@@ -35627,16 +35650,24 @@ impl AppState {
                     .editor
                     .get_buffer_mut(&buffer_id)
                     .expect("focused document buffer must remain loaded");
-                let line = &mut buffer.lines_mut()[row];
-                let start = grapheme_byte(line, col);
-                let end = grapheme_byte(line, col + 1);
-                line.replace_range(start..end, "");
+                buffer.edit_lines(false, |lines| {
+                    let line = &mut lines[row];
+                    let start = grapheme_byte(line, col);
+                    let end = grapheme_byte(line, col + 1);
+                    line.replace_range(start..end, "");
+                });
                 buffer.dirty = true;
-                buffer.lines().join("\n")
+                maintain_narrowed.then(|| buffer.lines().join("\n"))
             };
-            self.update_narrowed_passage_with_text(&original, &new_text);
+            if let (Some(original), Some(new_text)) = (original.as_deref(), new_text) {
+                self.update_narrowed_passage_with_text(original, &new_text);
+            }
         } else if row + 1 < buffer.lines().len() {
-            let original = buffer.lines().join("\n");
+            let original = self
+                .narrowed_passage
+                .is_some()
+                .then(|| buffer.lines().join("\n"));
+            let maintain_narrowed = original.is_some();
             let at = editor_position_byte(buffer.lines(), row, col);
             if self.narrowed_passage.is_some_and(|(_, end)| at >= end) {
                 return;
@@ -35646,13 +35677,16 @@ impl AppState {
                     .editor
                     .get_buffer_mut(&buffer_id)
                     .expect("focused document buffer must remain loaded");
-                let lines = buffer.lines_mut();
-                let tail = lines.remove(row + 1);
-                lines[row].push_str(&tail);
+                buffer.edit_lines(false, |lines| {
+                    let tail = lines.remove(row + 1);
+                    lines[row].push_str(&tail);
+                });
                 buffer.dirty = true;
-                buffer.lines().join("\n")
+                maintain_narrowed.then(|| buffer.lines().join("\n"))
             };
-            self.update_narrowed_passage_with_text(&original, &new_text);
+            if let (Some(original), Some(new_text)) = (original.as_deref(), new_text) {
+                self.update_narrowed_passage_with_text(original, &new_text);
+            }
         }
     }
     fn paste_text(&mut self, text: &str) {
@@ -35748,7 +35782,11 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return;
         };
-        let original = buffer.lines().join("\n");
+        let original = self
+            .narrowed_passage
+            .is_some()
+            .then(|| buffer.lines().join("\n"));
+        let maintain_narrowed = original.is_some();
         let (row, col) = self.cursor;
         let at = editor_position_byte(buffer.lines(), row, col);
         if self
@@ -35757,25 +35795,23 @@ impl AppState {
         {
             return;
         }
-        {
+        let updated_text = {
             let buffer = self
                 .editor
                 .get_buffer_mut(&buffer_id)
                 .expect("focused document buffer must remain loaded");
-            let lines = buffer.lines_mut();
-            let byte = grapheme_byte(&lines[row], col);
-            let tail = lines[row].split_off(byte);
-            lines.insert(row + 1, tail);
+            buffer.edit_lines(false, |lines| {
+                let byte = grapheme_byte(&lines[row], col);
+                let tail = lines[row].split_off(byte);
+                lines.insert(row + 1, tail);
+            });
             buffer.dirty = true;
-        }
+            maintain_narrowed.then(|| buffer.lines().join("\n"))
+        };
         self.cursor = (row + 1, 0);
-        let new_text = self
-            .editor
-            .get_buffer(&buffer_id)
-            .expect("focused document buffer must remain loaded")
-            .lines()
-            .join("\n");
-        self.update_narrowed_passage_with_text(&original, &new_text);
+        if let (Some(original), Some(updated_text)) = (original.as_deref(), updated_text) {
+            self.update_narrowed_passage_with_text(original, &updated_text);
+        }
     }
     fn selection_bounds(&self) -> Option<((usize, usize), (usize, usize))> {
         let anchor = self.editor_selection?;
@@ -90036,10 +90072,7 @@ mod tests {
             buffers
                 .get_buffer_mut(source)
                 .unwrap()
-                .lines_mut()
-                .last_mut()
-                .unwrap()
-                .push(character);
+                .edit_lines(false, |lines| lines.last_mut().unwrap().push(character));
             let edit_started = Instant::now();
             let edited_view = continuous_editor_view(
                 &mut buffers,
@@ -90057,5 +90090,50 @@ mod tests {
         eprintln!(
             "100,000-row continuous view: syntax scan {detection_elapsed:?}; cached 10-row render {elapsed:?}; edit redraws {edit_redraws:?}"
         );
+    }
+
+    #[test]
+    fn ordinary_editor_edits_keep_large_plain_buffer_hint_without_rejoining_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut project = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = project.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = project.create_scene(chapter, "Scene", 0).unwrap();
+        let key = format!("scene:{scene}");
+        let mut state = AppState::new(project, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .editor
+            .get_buffer_mut(&key)
+            .unwrap()
+            .replace_lines(vec!["Plain prose".into(); 10_000]);
+        assert_eq!(
+            state.editor.may_contain_rendered_markdown(&key),
+            Some(false)
+        );
+
+        state.cursor = (9_999, 11);
+        state.insert_text_char('x');
+        assert_eq!(
+            state.editor.may_contain_rendered_markdown(&key),
+            Some(false)
+        );
+        state.backspace();
+        assert_eq!(
+            state.editor.may_contain_rendered_markdown(&key),
+            Some(false)
+        );
+
+        state.cursor = (9_999, 0);
+        state.delete_forward();
+        assert_eq!(
+            state.editor.may_contain_rendered_markdown(&key),
+            Some(false)
+        );
+        state.split_line();
+        assert_eq!(
+            state.editor.may_contain_rendered_markdown(&key),
+            Some(false)
+        );
+        assert_eq!(state.editor.get_buffer(&key).unwrap().lines().len(), 10_001);
     }
 }

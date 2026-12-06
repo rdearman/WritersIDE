@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 keep plain-text redraws incremental while typing
+
+The measured 100,000-row redraw scan after every edit is removed for ordinary
+single-line typing, Backspace/Delete, line joins and Enter. A known plain-text
+syntax hint remains cached when an edit cannot introduce Markdown triggers;
+typing a trigger conservatively activates semantic projection. Ordinary
+non-narrowed edits also avoid joining the full document solely to update
+passage bounds. Debug-profile synthetic timings: 31.56 ms initial scan,
+0.62 ms cached visible render, then 0.15–0.17 ms for three redraws after
+ordinary edits, versus 27.55–28.07 ms before. Focused rendering, hint,
+narrowed-passage and cursor tests pass, including Insert/Backspace/Delete/Enter
+handlers on 10,000 lines; the production continuous-edit PTY passes too.
+Terminal check, strict all-target Clippy, formatting and diff checks pass. This
+is not packaged-release typing latency; human acceptance remains open.
+
 ## 6 December 2026 — #79 session serialization boundary
 
 New session JSON omits the obsolete `secondary_panes_hidden` migration field;

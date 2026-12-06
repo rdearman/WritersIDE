@@ -150,32 +150,35 @@ impl DocumentBuffer {
         &self.lines
     }
 
+    /// Apply an edit that cannot introduce Markdown syntax triggers unless
+    /// `may_add_markdown` is true. This lets ordinary one-character edits keep
+    /// a known plain-text hint instead of rescanning every row at the next
+    /// continuous-view redraw. Bulk or unknown edits should use `lines_mut` or
+    /// `replace_lines`, which conservatively invalidate the hint.
+    pub(super) fn edit_lines<R>(
+        &mut self,
+        may_add_markdown: bool,
+        edit: impl FnOnce(&mut Vec<String>) -> R,
+    ) -> R {
+        let previous_hint = self.markdown_hint;
+        let result = edit(&mut self.lines);
+        self.invalidate_text_caches();
+        self.markdown_hint = match (previous_hint, may_add_markdown) {
+            (Some(true), _) | (Some(false), true) => Some(true),
+            (Some(false), false) => Some(false),
+            _ => None,
+        };
+        result
+    }
+
     fn may_contain_rendered_markdown(&mut self) -> bool {
         if let Some(hint) = self.markdown_hint {
             return hint;
         }
-        let hint = self.lines.iter().any(|line| {
-            line.bytes().any(|byte| {
-                matches!(
-                    byte,
-                    b'*' | b'_'
-                        | b'~'
-                        | b'`'
-                        | b'['
-                        | b']'
-                        | b'('
-                        | b')'
-                        | b'!'
-                        | b'<'
-                        | b'>'
-                        | b'#'
-                        | b'|'
-                        | b'\\'
-                        | b'-'
-                        | b'+'
-                )
-            })
-        });
+        let hint = self
+            .lines
+            .iter()
+            .any(|line| line.bytes().any(rendered_markdown_trigger));
         self.markdown_hint = Some(hint);
         hint
     }
@@ -277,6 +280,27 @@ impl DocumentBuffer {
             .cloned();
         (Arc::clone(&cache.source), projection)
     }
+}
+
+pub(super) fn rendered_markdown_trigger(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'*' | b'_'
+            | b'~'
+            | b'`'
+            | b'['
+            | b']'
+            | b'('
+            | b')'
+            | b'!'
+            | b'<'
+            | b'>'
+            | b'#'
+            | b'|'
+            | b'\\'
+            | b'-'
+            | b'+'
+    )
 }
 
 impl std::ops::Deref for DocumentBuffer {
@@ -1069,6 +1093,33 @@ mod tests {
         assert_eq!(buffers.may_contain_rendered_markdown(id), Some(true));
         let (_, projection) = buffers.render_data(id, true).unwrap();
         assert_eq!(projection.unwrap().text, "This bold passage is formatted.");
+    }
+
+    #[test]
+    fn ordinary_line_edits_preserve_plain_hint_and_markdown_triggers_enable_projection() {
+        let mut buffers = DocumentBuffers::default();
+        let id = "scene:incremental-markdown-hint";
+        buffers.seed_loaded_buffer(id, vec!["Plain prose".into(); 10_000]);
+        assert_eq!(buffers.may_contain_rendered_markdown(id), Some(false));
+
+        for suffix in [" a", "b", "c"] {
+            buffers
+                .get_buffer_mut(id)
+                .unwrap()
+                .edit_lines(false, |lines| lines[9_999].push_str(suffix));
+            assert_eq!(buffers.may_contain_rendered_markdown(id), Some(false));
+        }
+
+        buffers
+            .get_buffer_mut(id)
+            .unwrap()
+            .edit_lines(true, |lines| lines[9_999].push_str(" **bold**"));
+        assert_eq!(buffers.may_contain_rendered_markdown(id), Some(true));
+        let (_, projection) = buffers.render_data(id, true).unwrap();
+        assert_eq!(
+            projection.unwrap().text.lines().last(),
+            Some("Plain prose abc bold")
+        );
     }
 
     #[test]
