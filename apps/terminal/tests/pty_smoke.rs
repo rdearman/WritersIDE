@@ -4842,6 +4842,63 @@ fn ordinary_authoring_workflow_needs_no_function_keys() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_find_navigates_away_from_dirty_focused_manuscript_without_data_loss() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Find From Dirty Manuscript");
+    let mut app = WriterApp::create_project(&project, "Find From Dirty Manuscript").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let source = app.create_scene(chapter, "Source Scene", 0).unwrap();
+    let target = app.create_scene(chapter, "Target Scene", 1).unwrap();
+    let (_, source_hash) = app.load_scene_text(source).unwrap();
+    app.save_scene_text(source, Some(&source_hash), "Original source prose.")
+        .unwrap();
+    let (_, target_hash) = app.load_scene_text(target).unwrap();
+    app.save_scene_text(
+        target,
+        Some(&target_hash),
+        "The target phrase appears here.",
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("dirty-find-navigation")
+        .output()
+        .expect("exercise Find navigation from a dirty manuscript in the production PTY");
+    assert!(
+        result.status.success(),
+        "dirty Find navigation PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        reopened
+            .load_scene_text(source)
+            .unwrap()
+            .0
+            .contains("Unsaved source edit"),
+        "the dirty source must remain available and be saved after navigating away"
+    );
+    assert_eq!(
+        reopened.load_scene_text(target).unwrap().0,
+        "The target phrase appears here.",
+        "Find must open the matching scene without editing it"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn failed_autosave_survives_crash_as_a_recoverable_copy_in_a_real_pty() {
     let _guard = lock_pty_test();
     let root = tempfile::tempdir().unwrap();

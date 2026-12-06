@@ -160,6 +160,7 @@ def main():
     continue_fiction = modes == ["continue-fiction"]
     tutorial_navigation = modes == ["tutorial-navigation"]
     no_function_authoring = modes == ["no-function-authoring"]
+    dirty_find_navigation = modes == ["dirty-find-navigation"]
     scene_rename = modes == ["scene-rename"]
     heading_rename = modes == ["heading-rename"]
     card_chapter_rename = modes == ["card-chapter-rename"]
@@ -375,6 +376,7 @@ def main():
         or outline_scope_panes
         or live_counts
         or recent_confirmation
+        or dirty_find_navigation
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -3486,6 +3488,52 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("Ctrl+Q did not exit from Outline cleanly; screen: " + repr(terminal_snapshot(output, 24, 80)))
             print("PTY no-function-key author workflow passed: Enter opens, Ctrl+S saves, Ctrl+F finds, Esc closes Find, idle Esc preserves the editor, View opens Outline, Ctrl+Q exits.")
+            return
+        if dirty_find_navigation:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("the initial manuscript did not open in the Editor")
+            os.write(master, b"Unsaved source edit")
+            if not wait_for_screen_fragments((b"Unsaved source edit",), timeout=3.0):
+                raise AssertionError("the focused source manuscript did not accept the unsaved edit")
+            find_start = len(output)
+            os.write(master, b"\x06")
+            if not wait_for_screen_fragments((b"Enter: Find",), find_start, timeout=3.0):
+                raise AssertionError("Ctrl+F did not open Find while the source was dirty")
+            navigation_start = len(output)
+            # Scope is changed with its author-facing cycle command. The
+            # initial source scene and target are in the same chapter, so the
+            # second press selects chapter scope and the third selects all.
+            os.write(master, b"target phrase\x1bs\x1bs\x1bs\r")
+            if not wait_for_pane_title(1, "Target Scene", timeout=5.0):
+                raise AssertionError(
+                    "Find did not open the matching scene in the focused pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_fragments((b"The target phrase appears here.",), navigation_start, timeout=3.0):
+                raise AssertionError("the matching scene body was not displayed after navigation")
+            close_find_start = len(output)
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Find panel closed",), close_find_start, timeout=3.0):
+                raise AssertionError("Find did not close after opening the target scene")
+            save_start = len(output)
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]", b"SAVED"), save_start, timeout=5.0):
+                raise AssertionError(
+                    "Save did not persist the dirty source and target workflow; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after dirty Find navigation")
+            print("PTY dirty Find navigation passed: a dirty focused manuscript remained cached while the target scene opened, and both documents saved cleanly.")
             return
         if editor_viewport:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):

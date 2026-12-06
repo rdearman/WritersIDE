@@ -15619,20 +15619,17 @@ impl AppState {
         }
         self.record_tutorial_action("search");
         self.search_location_index = self.search_locations.len().saturating_sub(1);
-        let (scene, title) = &found[0];
-        if self.focused_pane_buffer_is_dirty() && self.focused_scene_id() != Some(*scene) {
-            self.message = format!(
-                "{} matches found; save the current scene before navigating to {title}",
-                self.search_locations.len()
-            );
-        } else {
-            self.navigate_search_match(true)?;
-            self.message = format!(
-                "{} match(es) in {} scene(s); F3/Shift-F3 navigates · first in {title}",
-                self.search_locations.len(),
-                found.len()
-            );
-        }
+        let (_scene, title) = &found[0];
+        // Search navigation opens the matching source buffer without writing
+        // the currently focused document. Dirty buffers remain registered and
+        // are saved by the ordinary Save All/autosave path, so blocking here
+        // would strand a valid result merely because the author is mid-edit.
+        self.navigate_search_match(true)?;
+        self.message = format!(
+            "{} match(es) in {} scene(s); F3/Shift-F3 navigates · first in {title}",
+            self.search_locations.len(),
+            found.len()
+        );
         Ok(())
     }
     fn run_named_text_search(
@@ -74578,7 +74575,7 @@ mod tests {
     }
 
     #[test]
-    fn find_navigation_keeps_dirty_source_buffer_cached() {
+    fn find_navigation_from_dirty_focused_scene_opens_target_without_saving_source() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
@@ -74596,16 +74593,13 @@ mod tests {
         let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
         first_buffer.replace_lines(vec!["Unsaved source".into()]);
         first_buffer.dirty = true;
-        state
-            .editor
-            .seed_loaded_buffer("scratch-buffer:search", vec!["Unrelated".into()]);
-        state.editor.activate("scratch-buffer:search");
         state.mode = Some(':');
         state.prompt = "find normal all Target".into();
 
         state.command().unwrap();
 
         assert_eq!(state.focused_scene_id(), Some(second));
+        assert_eq!(state.selected_text().as_deref(), Some("Target"));
         assert_eq!(
             state.app.load_scene_text(first).unwrap().0,
             "Original source"
@@ -74615,6 +74609,7 @@ mod tests {
             ["Unsaved source"]
         );
         assert!(state.editor.get_buffer(&first_buffer_id).unwrap().dirty);
+        assert_eq!(state.editor.join("\n"), "Target phrase");
         assert_eq!(state.search_locations.len(), 1);
     }
 

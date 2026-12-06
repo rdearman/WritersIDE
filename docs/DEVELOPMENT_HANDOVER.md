@@ -1,5 +1,18 @@
 # Development handover
 
+## 6 December 2026 — Find navigation preserves a dirty source buffer
+
+Removed the block that prevented Find from opening a result in another scene
+while the focused scene was dirty. The registered source buffer remains dirty
+and intact; ordinary Save persists it after navigation. A focused unit test
+and a production PTY journey verify opening the correct target, preserving the
+source edit, saving both documents, and reopening them without content loss.
+The PTY passes (1/1, 4.83 s); the focused unit test passes. The first PTY
+fixture used a case-sensitive query against lowercase text, and the corrected
+author journey explicitly closes Find before Save. #79 remains open; human
+acceptance is pending. Next: continue the remaining pane and editing acceptance
+criteria using the T0–T5 policy.
+
 ## 6 December 2026 — #88 selection copy stays source-local
 
 Cross-document copy no longer joins every participating source buffer and

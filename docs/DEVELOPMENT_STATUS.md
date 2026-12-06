@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 Find navigates away from unsaved text safely
+
+Find no longer blocks navigation to another matching scene just because the
+focused scene has unsaved edits. The source remains in its registered dirty
+buffer; Save after navigation writes both documents. The focused unit test and
+production PTY journey pass. PTY verifies the target pane heading and prose,
+then Save/reopen verifies source and target contents. One initial test attempt
+used case-sensitive input against lowercase prose; the fixture query was
+corrected. Final PTY: 1 passed, 0 failed, 4.83 s. Human acceptance remains
+open.
+
 ## 6 December 2026 — #88 source-local continuous selection copy
 
 Ctrl+C for a continuous selection now extracts byte ranges directly from the
