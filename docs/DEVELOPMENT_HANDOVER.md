@@ -8,11 +8,12 @@ approved pane/layout commands; generic `window.maximize` remains the supported
 maximise/restore interaction. The session restoration regression now exercises
 that generic command, and registry/menu assertions keep the obsolete route
 absent. Targeted tests pass (3/3): maximised layout/session restore, View-menu
-applicability, and curated menu/registry inventory. Formatting, terminal crate
-check, warnings-denied all-target terminal Clippy and diff checks pass. This
-bounded command/menu correction does not close #79 human acceptance. Continue
-the pane acceptance and v1.0 backlog under the repository T0–T5 policy; do not
-repeat the 2,446-second complete PTY suite for this change.
+applicability, and curated menu/registry inventory. The production split
+Outline/editor View-menu journey passes (1/1, 73.56 s). Formatting, terminal
+crate check, warnings-denied all-target terminal Clippy and diff checks pass.
+This bounded command/menu correction does not close #79 human acceptance.
+Continue the pane acceptance and v1.0 backlog under the repository T0–T5
+policy; do not repeat the 2,446-second complete PTY suite for this change.
 
 ## 6 December 2026 — #79 retire the inert reference-layout preference
 
