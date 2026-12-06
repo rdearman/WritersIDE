@@ -1,5 +1,23 @@
 # Development handover
 
+## 6 December 2026 — #79 retire the inert reference-layout preference
+
+Removed the registered `view.reference-layout` palette command and its
+`ReferenceLayout` application/session state. Source tracing showed it only
+updated a saved preference and render-context key; no pane geometry code read
+the value. Recursive `PaneLayout` remains authoritative. Old session JSON
+containing `reference_layout` is accepted as an unknown legacy field and
+ignored; current session JSON does not write it. The existing swap/maximise/
+restore migration regression now includes the old field, and registry checks
+assert the obsolete command is absent while both approved split commands
+remain registered.
+
+Focused session and menu-registry tests pass (2/2); the production
+View-menu Outline/editor split PTY passes (1/1, 55.45 s), confirming the
+interactive Outline and split workflow remains. Terminal crate check,
+warnings-denied all-target Clippy, formatting and diff checks pass. T0–T2 only;
+full workspace/PTY and human #79/#83 acceptance remain open.
+
 ## 6 December 2026 — #88 preserve the plain-text syntax hint on ordinary edits
 
 Continuous rendering now updates its syntax hint conservatively for common

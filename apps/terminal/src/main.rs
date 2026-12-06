@@ -612,7 +612,6 @@ struct AppState {
     pane_states: PaneStates,
     window_prefix_active: bool,
     window_layout_picker: Option<WindowLayoutPickerState>,
-    reference_layout: ReferenceLayout,
     pane_layout: Option<pane_layout::PaneLayout>,
     restore_pane_layout: Option<pane_layout::PaneLayout>,
     pane_bounds: pane_layout::PaneRect,
@@ -727,7 +726,6 @@ struct RenderContextKey {
     unicode_policy_dialog: bool,
     focused_pane_id: u64,
     editor_focus_mode: bool,
-    reference_layout: ReferenceLayout,
     pane_count: usize,
 }
 
@@ -751,7 +749,6 @@ fn render_context_key(state: &AppState) -> RenderContextKey {
         unicode_policy_dialog: state.unicode_policy_dialog.is_some(),
         focused_pane_id: state.focused_pane_id(),
         editor_focus_mode: state.editor_focus_mode,
-        reference_layout: state.reference_layout,
         pane_count: state.pane_states.panes.len(),
     }
 }
@@ -1057,14 +1054,6 @@ struct FileBrowserState {
     path_input: String,
     path_cursor: usize,
     path_selection_anchor: Option<usize>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-enum ReferenceLayout {
-    #[default]
-    Auto,
-    SideBySide,
-    Stacked,
 }
 
 #[derive(Clone, Debug)]
@@ -1906,8 +1895,6 @@ struct SessionSnapshot {
     reference_shared_scenes: Vec<bool>,
     #[serde(default, skip_serializing)]
     reference_cursors: Vec<(usize, usize)>,
-    #[serde(default)]
-    reference_layout: ReferenceLayout,
     #[serde(default, skip_serializing)]
     secondary_panes_hidden: bool,
     #[serde(default)]
@@ -5272,14 +5259,6 @@ fn command_registry() -> Vec<CommandSpec> {
             "View",
             "reference-toggle",
             false,
-        ),
-        legacy_command(
-            "view.reference-layout",
-            "Set Reference Split Layout",
-            "Choose automatic, side-by-side, or stacked editor/reference panes",
-            "View",
-            "reference-layout",
-            true,
         ),
         legacy_command(
             "view.reference-outline",
@@ -10287,7 +10266,6 @@ impl AppState {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states,
-            reference_layout: ReferenceLayout::Auto,
             // A newly opened or created project begins with one ordinary
             // registered pane. Splitting extends this tree; it is not created
             // lazily by an editor/reference compatibility path.
@@ -11189,7 +11167,6 @@ impl AppState {
             focused_secondary_index: 0,
             selected_additional_pane_id: None,
             focused_pane_is_secondary: false,
-            reference_layout: self.reference_layout,
             secondary_panes_hidden: false,
             pane_layout: self.pane_layout.clone(),
             restore_pane_layout: self.restore_pane_layout.clone(),
@@ -11707,7 +11684,6 @@ impl AppState {
         };
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
-        self.reference_layout = snapshot.reference_layout;
         self.writing_stats_enabled =
             snapshot.writing_stats_enabled && self.writing_session.is_some();
         self.typed_characters = snapshot.typed_characters;
@@ -32684,15 +32660,6 @@ impl AppState {
                 self.focus_editor_pane();
             }
             self.toggle_focused_window_maximize()?;
-        } else if let Some(value) = cmd.strip_prefix("reference-layout ") {
-            self.reference_layout = match value.trim() {
-                "auto" => ReferenceLayout::Auto,
-                "horizontal" | "side-by-side" => ReferenceLayout::SideBySide,
-                "vertical" | "stacked" => ReferenceLayout::Stacked,
-                _ => return Err("layout must be auto, horizontal, or vertical".into()),
-            };
-            self.message = format!("Reference layout: {}", value.trim());
-            self.save_session()?;
         } else if cmd == "reference-return" {
             let editor_pane = self
                 .pane_states
@@ -66821,7 +66788,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -70898,7 +70864,7 @@ mod tests {
     }
 
     #[test]
-    fn maximize_and_legacy_reference_visibility_restore_from_session() {
+    fn maximized_layout_and_legacy_hidden_reference_state_restore_from_session() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -70909,12 +70875,8 @@ mod tests {
         state
             .execute_legacy_palette_command(&format!("reference-scene {scene}"))
             .unwrap();
-        state
-            .execute_legacy_palette_command("reference-layout vertical")
-            .unwrap();
         let pane_order_before_swap = state.pane_layout.as_ref().unwrap().panes();
         state.execute_legacy_palette_command("window-swap").unwrap();
-        assert_eq!(state.reference_layout, ReferenceLayout::Stacked);
         let pane_order_after_swap = state.pane_layout.as_ref().unwrap().panes();
         assert_eq!(
             pane_order_after_swap,
@@ -70924,6 +70886,9 @@ mod tests {
             .execute_legacy_palette_command("reference-toggle")
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
+        let saved_session: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert!(saved_session.get("reference_layout").is_none());
         assert_eq!(state.restore_pane_layout.as_ref().unwrap().pane_count(), 2);
         let complete_layout = state.restore_pane_layout.clone().unwrap();
 
@@ -70932,7 +70897,6 @@ mod tests {
             default_bindings(),
         );
         reopened.restore_session().unwrap();
-        assert_eq!(reopened.reference_layout, ReferenceLayout::Stacked);
         assert_eq!(reopened.pane_states.additional().len(), 1);
         assert_eq!(reopened.pane_layout.as_ref().unwrap().pane_count(), 1);
         assert_eq!(
@@ -70972,6 +70936,9 @@ mod tests {
         let session_path = reopened.session_path();
         let mut legacy: serde_json::Value =
             serde_json::from_slice(&fs::read(&session_path).unwrap()).unwrap();
+        // The old preference no longer describes recursive geometry; legacy
+        // sessions safely ignore it while retaining their saved pane tree.
+        legacy["reference_layout"] = serde_json::json!("Stacked");
         legacy["secondary_panes_hidden"] = serde_json::json!(true);
         legacy["pane_layout"] = serde_json::to_value(&complete_layout).unwrap();
         legacy["restore_pane_layout"] = serde_json::Value::Null;
@@ -77795,7 +77762,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -77966,7 +77932,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -78257,7 +78222,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Editor),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -78432,7 +78396,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -78762,7 +78725,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Dashboard),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -78937,7 +78899,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -79799,6 +79760,9 @@ mod tests {
             registered_ids.len(),
             "command registry IDs must remain unique for a complete menu inventory"
         );
+        assert!(!registered_ids.contains("view.reference-layout"));
+        assert!(registered_ids.contains("window.split-side-by-side"));
+        assert!(registered_ids.contains("window.split-top-bottom"));
 
         for (top, category) in MENU_CATEGORIES.iter().enumerate() {
             for id in MENU_COMMON_COMMANDS[top] {
@@ -81095,7 +81059,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Revisions),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -81487,7 +81450,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Reading),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -83412,7 +83374,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Search),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -83597,7 +83558,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Search),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {
@@ -83834,7 +83794,6 @@ mod tests {
             window_prefix_active: false,
             window_layout_picker: None,
             pane_states: PaneStates::for_workspace(Workspace::Outline),
-            reference_layout: ReferenceLayout::Auto,
             pane_layout: None,
             restore_pane_layout: None,
             pane_bounds: pane_layout::PaneRect {

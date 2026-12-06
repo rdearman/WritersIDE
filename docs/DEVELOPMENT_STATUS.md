@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 remove inert reference layout state
+
+Removed the no-op “Set Reference Split Layout” command and its app/session
+preference; the actual recursive pane tree is the sole layout authority. Old
+session JSON containing `reference_layout` still opens, and current sessions
+omit it. Both approved split commands remain registered and their production
+View-menu Outline/editor workflow passes. Focused session/menu tests 2/2,
+production PTY 1/1 (55.45 s), terminal check, strict Clippy, formatting and
+diff checks pass. Human acceptance and broader #79 migration remain open.
+
 ## 6 December 2026 — #88 keep plain-text redraws incremental while typing
 
 The measured 100,000-row redraw scan after every edit is removed for ordinary
