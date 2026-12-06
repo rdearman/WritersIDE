@@ -641,6 +641,17 @@ def main():
             and rows[heading_row][end] == "╗"
         )
 
+    def click_pane(number, screen_y=2):
+        """Focus a pane by clicking its title area without changing its selection."""
+        heading_row, start, end = pane_frame_bounds(
+            number, terminal_snapshot(output, screen_rows, screen_columns)
+        )
+        if heading_row is None or end <= start + 2:
+            raise AssertionError(f"Pane {number} has no usable rendered rectangle")
+        screen_x = start + (end - start) // 2 + 1  # SGR mouse columns are one-based.
+        os.write(master, f"\x1b[<0;{screen_x};{screen_y}M".encode("ascii"))
+        read_for(0.2)
+
     def wait_for_focused_pane(number, markers=(), timeout=5.0):
         """Check monochrome focus framing and content within the same pane."""
         deadline = time.monotonic() + timeout
@@ -2681,6 +2692,50 @@ def main():
             os.write(master, b"\x1c3")
             if not wait_for_pane_title(3, "Scene Two", timeout=3.0):
                 raise AssertionError("Pane 3 did not regain focus before the independent edit checks")
+
+            # A view switch belongs to the pane, not to transient focus
+            # routing. Reproduce the UAT case by changing Pane 3 to Outline,
+            # clicking away, and returning to verify both its view and its
+            # independent selected row survive.
+            choose_pane_view(3, "Outline")
+            if not move_outline_selection_until_in_pane(
+                3, lambda row: "Chapter Six" in row, "down"
+            ):
+                raise AssertionError("Pane 3 could not select Chapter Six in its Outline")
+            click_pane(1)
+            if not wait_for_pane_title(1, "Outline", timeout=3.0) or not wait_for_pane_title(
+                3, "Outline", timeout=3.0
+            ):
+                raise AssertionError(
+                    "focusing Pane 1 changed Pane 3's explicitly selected Outline view; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            click_pane(3)
+            if not wait_for_focused_pane(3, ("Outline",), timeout=3.0):
+                raise AssertionError("mouse focus did not return to Pane 3's Outline")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            heading_row, pane_start, pane_end = pane_frame_bounds(3, rows)
+            selected_outline_row = ""
+            if heading_row is not None:
+                selected_outline_row = next(
+                    (
+                        row[pane_start + 1 : pane_end].strip()
+                        for row in rows[heading_row + 1 :]
+                        if len(row) > pane_end
+                        and row[pane_start] in "│║"
+                        and row[pane_start + 1 :].startswith("▸ ")
+                    ),
+                    "",
+                )
+            if "Chapter Six" not in selected_outline_row:
+                raise AssertionError(
+                    "Pane 3 lost its independent Outline selection after a focus round-trip; "
+                    f"selected={selected_outline_row!r}; pane={current_pane_text(3)!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            choose_pane_view(3, "Editor")
+            if not wait_for_pane_title(3, "Scene Two", timeout=3.0):
+                raise AssertionError("explicit Editor switch did not restore Pane 3's Scene Two buffer")
 
             # Idle Escape is cancellation only; repeating it must not replace
             # any pane's view or restore a stale workspace association.

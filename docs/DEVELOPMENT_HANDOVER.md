@@ -1,5 +1,23 @@
 # Development handover
 
+## 6 December 2026 — #79 production mouse-focus view and outline selection round-trip
+
+Extended the three-pane production PTY to reproduce the reported case directly:
+Pane 3 switches from Scene Two to Outline, selects Chapter Six, a focus-only
+mouse click moves to Pane 1 and back, then the test verifies Pane 3 is still an
+Outline with Chapter Six selected before explicitly returning it to Editor.
+The journey passes (1/1, 140.31 s), including the existing edit/autosave,
+clipboard, save and session-reopen checks. Two earlier attempts exposed test
+harness mistakes rather than application defects: one assumed equal pane
+widths, and another clicked on an outline row, legitimately selecting that
+row. The final helper derives the pane rectangle and clicks its title area so
+the test isolates focus from selection. No app behavior changed in this
+checkpoint. This is automated Linux evidence only; #79 human UAT and Windows
+Terminal acceptance remain open. Next: continue remaining #79 focus/input and
+state ownership acceptance, then return to other v1.0 workstreams. Regression
+execution follows T0–T5; the full PTY suite is not repeated for this bounded
+journey change.
+
 ## 6 December 2026 — #79 removes implicit Outline return on Escape
 
 Applied the author-approved #79 amendment: opening a manuscript item from the

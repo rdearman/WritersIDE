@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 mouse-focus preserves another pane's Outline selection
+
+The production three-pane PTY now exercises Pane 3 changing from Scene Two to
+Outline, selecting Chapter Six, then losing and regaining mouse focus without
+changing its view or selected item. It explicitly switches Pane 3 back to
+Editor and continues the existing editing/autosave/clipboard/session workflow.
+Final PTY: 1 passed (140.31 s). The initial attempts were harness issues (fixed
+equal-width click assumption; one click was on a selectable outline row), not
+application failures. No application behavior changed. Linux automation only;
+human and Windows Terminal acceptance remain open.
+
 ## 6 December 2026 — #79 Escape is no longer a hidden view switch
 
 Removed pane-local Outline return contexts and the Editor/WordStar Escape
