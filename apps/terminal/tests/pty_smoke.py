@@ -8617,6 +8617,11 @@ def main():
             os.write(master, b"\x1b[B" * 3 + b"\r")
             if not wait_for_screen_fragments((b"2 selected scenes status set to First Draft",), menu_start, timeout=3.0):
                 raise AssertionError("the selected-scene status change did not complete")
+            os.write(master, b" ")  # Space toggles inclusion for the pane selection.
+            if not wait_for_screen_fragments((b"Excluded 2 selected scenes", b"Opening", b"Arrival"), timeout=3.0):
+                raise AssertionError("bulk Include/Exclude did not act on the selected scenes")
+            if not wait_for_screen_fragments((b"Opening \xc3\x97 [excluded]", b"Arrival \xc3\x97 [excluded]"), timeout=3.0):
+                raise AssertionError("the outline did not show both scenes as excluded")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

@@ -2225,6 +2225,10 @@ fn selected_scenes_receive_one_transactional_status_through_the_production_pty()
             reopened.get_scene(scene).unwrap().scene.status,
             SceneStatus::Drafting
         );
+        assert!(
+            !reopened.scene_is_included(scene).unwrap(),
+            "bulk inclusion state must persist for selected scene {scene}"
+        );
     }
 }
 

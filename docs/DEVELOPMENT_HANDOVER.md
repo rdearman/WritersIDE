@@ -13,19 +13,21 @@
   after verified writable-data preservation. Missing Alpha 88/90 registry paths
   and incomplete Alpha 89 were left untouched and deferred; Alpha 89 is
   unmanaged/preserved.
-- Current uncommitted implementation adds transactional bulk status assignment
-  for selected scenes using the existing project-configured status picker. The
-  selection is pane-local; storage applies the whole status change in one
-  transaction and rolls back if an identity is missing. Storage atomicity test
-  passes (1/1); production PTY tests for bulk selection/status and the existing
-  single-scene status workflow pass (1/1 each, approximately 22 s and 25 s).
-  Targeted crate checks and warnings-denied Clippy pass. This checkpoint still
-  needs commit/push; no full T4 or human acceptance is claimed.
+- Current uncommitted implementation extends bulk editing to status and
+  publication inclusion for the pane-local selected scenes. Status and
+  inclusion writes are transactional and roll back on a missing identity. The
+  production PTY selects two scenes, applies First Draft, excludes both,
+  quits/reopens, and verifies persisted status and inclusion (1/1, ~22 s).
+  Storage atomicity tests for both operations pass (1/1 each); existing
+  single-scene status PTY passes (1/1, ~25 s). Targeted crate checks are
+  complete; strict Clippy is pending. This checkpoint needs commit/push; no
+  full T4 or human acceptance is claimed.
 - Current outlining coverage: structural multiline synopses and planned-word
   targets; persisted Compact/Planning/Progress columns; saved typed-query
   filters; Scene Cards metadata display; individual status, character, plot,
   location, chronology and custom metadata editing. Remaining approved work
-  includes presentation-only sorting, broader bulk metadata editing, and
+  includes presentation-only sorting and broader bulk metadata editing beyond
+  status/inclusion, and
   further complete novel-planning journeys. Human UAT remains open.
 - Continue with targeted T0–T2 checks per change, T3 at a coherent outlining
   checkpoint, then T4 before a substantive UAT package. Preserve untracked

@@ -5099,25 +5099,41 @@ impl ProjectStore {
         Ok(!excluded)
     }
     pub fn set_scene_included(&mut self, id: SceneId, included: bool) -> Result<()> {
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
-            [id.to_string()],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            return Err(StorageError::NotFound(id.to_string()));
+        self.set_scene_inclusions(&[id], included)
+    }
+    /// Set publication inclusion for several scenes in one transaction.
+    /// Missing scenes roll back the whole operation.
+    pub fn set_scene_inclusions(&mut self, ids: &[SceneId], included: bool) -> Result<()> {
+        if ids.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing publication inclusion".into(),
+            ));
         }
-        if included {
-            tx.execute(
-                "DELETE FROM scene_exclusion WHERE scene_id=?1",
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let mut unique = BTreeSet::new();
+        for id in ids {
+            if !unique.insert(*id) {
+                continue;
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
                 [id.to_string()],
+                |row| row.get(0),
             )?;
-        } else {
-            tx.execute(
-                "INSERT INTO scene_exclusion(scene_id,excluded_at) VALUES(?1,?2) ON CONFLICT(scene_id) DO NOTHING",
-                params![id.to_string(), now()],
-            )?;
+            if !exists {
+                return Err(StorageError::NotFound(id.to_string()));
+            }
+            if included {
+                tx.execute(
+                    "DELETE FROM scene_exclusion WHERE scene_id=?1",
+                    [id.to_string()],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO scene_exclusion(scene_id,excluded_at) VALUES(?1,?2) ON CONFLICT(scene_id) DO NOTHING",
+                    params![id.to_string(), now()],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -18745,6 +18761,30 @@ mod tests {
         assert_eq!(reopened.get_scene(scene).unwrap().scene.title, "Draft");
         assert!(reopened.load_text(scene).unwrap().0.is_empty());
         assert!(reopened.set_scene_included(SceneId::new(), false).is_err());
+    }
+
+    #[test]
+    fn bulk_scene_inclusion_is_atomic_when_any_selected_scene_is_missing() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let missing = SceneId::new();
+        assert!(
+            store
+                .set_scene_inclusions(&[first, missing], false)
+                .is_err()
+        );
+        assert!(store.scene_is_included(first).unwrap());
+        assert!(store.scene_is_included(second).unwrap());
+
+        store.set_scene_inclusions(&[first, second], false).unwrap();
+        assert!(!store.scene_is_included(first).unwrap());
+        assert!(!store.scene_is_included(second).unwrap());
+        assert!(store.set_scene_inclusions(&[], true).is_err());
     }
 
     #[test]

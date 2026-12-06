@@ -2688,6 +2688,9 @@ impl WriterApp {
     pub fn set_scene_included(&mut self, id: SceneId, included: bool) -> Result<()> {
         Ok(self.store.set_scene_included(id, included)?)
     }
+    pub fn set_scene_inclusions(&mut self, ids: &[SceneId], included: bool) -> Result<()> {
+        Ok(self.store.set_scene_inclusions(ids, included)?)
+    }
     pub fn list_excluded_scene_ids(&self) -> Result<Vec<SceneId>> {
         Ok(self.store.list_excluded_scene_ids()?)
     }

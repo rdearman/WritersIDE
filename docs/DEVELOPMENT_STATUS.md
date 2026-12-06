@@ -11,14 +11,14 @@ packaged prefix/sidebar smokes passed. This is not a full T4 run or human
 acceptance. The package contains saved-query filtering, configurable Outliner
 columns and Scene Cards planning values from the exact manifest revision.
 
-The current local outlining increment extends the existing project-status
-picker to apply a status to pane-selected scenes atomically. Storage rollback
-coverage passes (1/1). Production PTY journeys for multi-scene assignment and
-single-scene status selection pass (1/1 each); reopening verified persisted
-statuses. Targeted crate checks and warnings-denied Clippy pass. This increment
-is being committed separately. Remaining near-term outlining work includes
-presentation-only sorting and broader bulk metadata operations. Human
-acceptance remains open.
+The current local outlining increment applies both project status and
+publication inclusion to pane-selected scenes atomically. Storage rollback
+coverage passes for both fields. A production PTY selects two scenes, assigns
+First Draft, excludes them, quits/reopens, and verifies persisted status and
+inclusion (1/1); the existing single-scene status workflow also passes (1/1).
+Targeted crate checks pass; strict Clippy is pending. Remaining near-term work
+includes presentation-only sorting and bulk metadata beyond status/inclusion.
+Human acceptance remains open.
 
 Managed retention now keeps Alpha 92, 93 and 94. Missing or incomplete legacy
 entries were deferred without deletion; Alpha 89 remains unmanaged/preserved.

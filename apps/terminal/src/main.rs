@@ -23609,6 +23609,23 @@ impl AppState {
         Ok(())
     }
     fn toggle_outline_inclusion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if !self.selected_scenes.is_empty() {
+            let scenes = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+            let states = scenes
+                .iter()
+                .map(|scene| self.app.scene_is_included(*scene))
+                .collect::<Result<Vec<_>, _>>()?;
+            let include = !states.iter().all(|included| *included);
+            self.app.set_scene_inclusions(&scenes, include)?;
+            self.refresh()?;
+            self.message = format!(
+                "{} {} selected scene{} · text and planning metadata retained",
+                if include { "Included" } else { "Excluded" },
+                scenes.len(),
+                if scenes.len() == 1 { "" } else { "s" }
+            );
+            return Ok(());
+        }
         let Some(row) = outline_rows(self).get(self.selected).cloned() else {
             self.message = "Select manuscript content to change publication inclusion".into();
             return Ok(());
