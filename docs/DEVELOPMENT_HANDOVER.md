@@ -2,6 +2,17 @@
 
 ## Current checkpoint — 6 December 2026, Alpha 97 exploratory package
 
+- Current local increment adds `Outline > Set POV Character…` for the focused
+  selected scene(s). It reuses the project character list and a navigable
+  selector; Storage updates all selected scene POV references in one
+  transaction after validating the character and every scene identity. The
+  production PTY selects two of three scenes, chooses Mara Vale, quits/reopens,
+  and verifies both references while the third remains unset (1/1, 13.72 s).
+  Storage transaction tests cover assignment, clear, empty input, missing
+  scene rollback and missing character rejection (1/1). Terminal test-target
+  compilation, formatting, diff checks and warnings-denied Clippy for the
+  affected crates pass. This code is not yet committed; broader multi-field
+  bulk metadata editing and human acceptance remain open.
 - After the frozen Alpha 97 package, local source adds bulk assignment/clearing
   of a planned-word target to the scenes selected in the focused Outline.
   The new named `Outline > Set Planned Words…` action uses the existing scene

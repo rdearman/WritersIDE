@@ -472,6 +472,12 @@ struct PendingSceneCharacterEdit {
     roles: Vec<Option<story_core::ParticipationRole>>,
 }
 
+#[derive(Clone, Debug)]
+struct PendingBulkScenePovEdit {
+    scenes: Vec<SceneId>,
+    choices: Vec<Option<story_core::CharacterId>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SceneAssociationCreation {
     PovCharacter(SceneId),
@@ -514,6 +520,7 @@ struct AppState {
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
+    pending_bulk_scene_pov: Option<PendingBulkScenePovEdit>,
     escape_return_context: Option<OutlineReturnContext>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
@@ -1599,6 +1606,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "scene.toggle-inclusion",
         "scene.status",
         "scene.planned-words",
+        "scene.pov",
         "scene.field",
         "outline.move-up",
         "outline.move-down",
@@ -2696,6 +2704,7 @@ enum CommandAction {
     SortOutlineSceneRows,
     FilterOutlineByQuery,
     SetSelectedScenePlannedWords,
+    SetSelectedScenePovCharacter,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
     MoveOutlineDown,
@@ -3479,6 +3488,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::SetSelectedScenePlannedWords,
             task_group: "Outline",
             menu_priority: 16,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "scene.pov",
+            label: "Set POV Character…",
+            description: "Choose a POV character for the selected scene or scenes",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["scene POV", "set POV character", "bulk POV"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SetSelectedScenePovCharacter,
+            task_group: "Outline",
+            menu_priority: 17,
             advanced: false,
         },
         CommandSpec {
@@ -10247,6 +10271,7 @@ impl AppState {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -27051,6 +27076,74 @@ impl AppState {
         Ok(())
     }
 
+    fn open_selected_scenes_pov_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let scenes = if self.selected_scenes.is_empty() {
+            selected_scene_for_workspace(self)
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.selected_scenes.iter().copied().collect::<Vec<_>>()
+        };
+        if scenes.is_empty() {
+            self.message = "Select one or more scenes in the Outline first".into();
+            return Ok(());
+        }
+        let mut characters = self
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|character| (character.id, character.name))
+            .collect::<Vec<_>>();
+        characters.sort_by(|first, second| first.1.cmp(&second.1));
+        let mut choices = vec![None];
+        let mut lines = vec!["No POV character".into()];
+        choices.extend(characters.iter().map(|(id, _)| Some(*id)));
+        lines.extend(characters.into_iter().map(|(_, name)| name));
+        if choices.len() == 1 {
+            lines.push("No characters are defined · create one in the POV inspector".into());
+        }
+        self.pending_bulk_scene_pov = Some(PendingBulkScenePovEdit { scenes, choices });
+        self.help_panel = Some(HelpPanel {
+            title: "Set POV Character".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message =
+            "Choose a character for the selected scene(s) · Enter applies · Esc cancels".into();
+        Ok(())
+    }
+
+    fn apply_selected_scenes_pov(
+        &mut self,
+        selected: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pending) = self.pending_bulk_scene_pov.as_ref() else {
+            self.message = "POV selection expired · no scenes changed".into();
+            return Ok(());
+        };
+        let Some(character) = pending.choices.get(selected).copied() else {
+            self.message = "Choose a listed POV character".into();
+            return Ok(());
+        };
+        let scenes = pending.scenes.clone();
+        match self.app.update_scene_pov_characters(&scenes, character) {
+            Ok(()) => {
+                self.pending_bulk_scene_pov = None;
+                self.help_panel = None;
+                self.refresh()?;
+                self.message = format!(
+                    "Updated POV for {} selected scene{}",
+                    scenes.len(),
+                    if scenes.len() == 1 { "" } else { "s" }
+                );
+            }
+            Err(error) => {
+                self.message = format!("POV was not changed for the selected scenes: {error}");
+            }
+        }
+        Ok(())
+    }
+
     fn open_scene_metadata_entity_picker(
         &mut self,
         field: &str,
@@ -28670,6 +28763,9 @@ impl AppState {
             CommandAction::FilterOutlineByQuery => self.open_outline_filter_dialog(),
             CommandAction::SetSelectedScenePlannedWords => {
                 self.start_selected_outline_target_words_edit()?
+            }
+            CommandAction::SetSelectedScenePovCharacter => {
+                self.open_selected_scenes_pov_picker()?
             }
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
@@ -53209,6 +53305,33 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if panel_title == Some("Set POV Character") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.pending_bulk_scene_pov = None;
+                    s.help_panel = None;
+                    s.message = "POV unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    let selected = s.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                    s.apply_selected_scenes_pov(selected)?;
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Sort Scene Rows") {
             match k.code {
                 KeyCode::Esc => {
@@ -69140,6 +69263,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -80518,6 +80642,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -80661,6 +80786,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -80924,6 +81050,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81071,6 +81198,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81372,6 +81500,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -81519,6 +81648,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -83661,6 +83791,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -84025,6 +84156,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -85922,6 +86054,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -86079,6 +86212,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
@@ -86288,6 +86422,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            pending_bulk_scene_pov: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),

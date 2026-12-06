@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — selected-scene POV assignment
+
+Local outlining increment adds `Outline > Set POV Character…` for one or more
+selected scenes, using existing project characters and a keyboard-navigable
+chooser. Storage applies the references transactionally and rejects missing
+scene/character identities without partial updates. Production PTY selects two
+scenes, chooses Mara Vale, quits/reopens and confirms both assignments while
+an unselected scene remains unset (1/1, 13.72 s). Storage transactional
+coverage passes (1/1); terminal test-target compilation, formatting, diff
+checks and warnings-denied Clippy for Storage/App/Terminal pass. This is
+implementation plus automated evidence only; human acceptance and broader
+bulk editing remain open. This source increment follows Alpha 97.
+
 ## 6 December 2026 — selected-scene planning target batch
 
 The active source increment adds `Outline > Set Planned Words…` for one or

@@ -5193,6 +5193,13 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.update_scene_target_words(scenes, target_words)?)
     }
+    pub fn update_scene_pov_characters(
+        &mut self,
+        scenes: &[SceneId],
+        character: Option<story_core::CharacterId>,
+    ) -> Result<()> {
+        Ok(self.store.update_scene_pov_characters(scenes, character)?)
+    }
     pub fn move_scene(&mut self, scene: SceneId, destination: NodeId, position: u32) -> Result<()> {
         Ok(self.store.move_scene(scene, destination, position)?)
     }

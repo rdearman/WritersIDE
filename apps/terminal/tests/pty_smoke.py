@@ -187,6 +187,7 @@ def main():
     scene_status_picker = modes == ["scene-status-picker"]
     bulk_scene_status = modes == ["bulk-scene-status"]
     bulk_scene_planned_words = modes == ["bulk-scene-planned-words"]
+    bulk_scene_pov = modes == ["bulk-scene-pov"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
@@ -8932,6 +8933,46 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after bulk planned-word edit")
             print("PTY bulk planned-word workflow passed: selected scenes were updated through the Outline menu and saved.")
+            return
+
+        if bulk_scene_pov:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Opening for bulk POV")
+            os.write(master, b"\x00")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Arrival for bulk POV")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not retain two selected scenes for POV")
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Set POV Character…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Set POV Character", b"No POV character", b"Mara Vale"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("bulk POV character chooser did not render its choices")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments(
+                (b"Updated POV for 2 selected scenes",), menu_start, timeout=3.0
+            ):
+                raise AssertionError("bulk POV assignment did not complete")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after bulk POV assignment")
+            print("PTY bulk POV workflow passed: selected scenes shared the chosen character and were saved.")
             return
 
         if manuscript_status_settings:

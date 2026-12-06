@@ -5407,6 +5407,46 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
+
+    /// Assign or clear one POV character for selected scenes as a batch.
+    /// Missing scene or character identities roll the complete update back.
+    pub fn update_scene_pov_characters(
+        &mut self,
+        scenes: &[SceneId],
+        character: Option<CharacterId>,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing its POV character".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        if let Some(character) = character {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character WHERE id=?1)",
+                [character.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(character.to_string()));
+            }
+        }
+        let mut unique = BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let changed = tx.execute(
+                "UPDATE scene SET pov_character_id=?2,updated_at=?3 WHERE id=?1",
+                params![scene.to_string(), character.map(|id| id.to_string()), now()],
+            )?;
+            if changed != 1 {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn move_scene(&mut self, id: SceneId, dest: NodeId, position: u32) -> Result<()> {
         self.move_scene_inner(id, dest, position, false)
     }
@@ -15099,6 +15139,53 @@ mod tests {
             .unwrap();
         assert_eq!(store.get_scene(first).unwrap().scene.target_words, None);
         assert_eq!(store.get_scene(second).unwrap().scene.target_words, None);
+    }
+
+    #[test]
+    fn bulk_scene_pov_update_is_transactional_and_rejects_missing_items() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let character = CharacterId::new();
+        store.add_character(character, "Mara Vale").unwrap();
+
+        store
+            .update_scene_pov_characters(&[first, second], Some(character))
+            .unwrap();
+        assert_eq!(
+            store.get_scene(first).unwrap().scene.pov_character,
+            Some(character)
+        );
+        assert_eq!(
+            store.get_scene(second).unwrap().scene.pov_character,
+            Some(character)
+        );
+
+        let missing_scene = SceneId::new();
+        assert!(
+            store
+                .update_scene_pov_characters(&[first, missing_scene], None)
+                .is_err()
+        );
+        assert_eq!(
+            store.get_scene(first).unwrap().scene.pov_character,
+            Some(character)
+        );
+        assert!(
+            store
+                .update_scene_pov_characters(&[first], Some(CharacterId::new()))
+                .is_err()
+        );
+        assert!(store.update_scene_pov_characters(&[], None).is_err());
+        store
+            .update_scene_pov_characters(&[first, second], None)
+            .unwrap();
+        assert_eq!(store.get_scene(first).unwrap().scene.pov_character, None);
+        assert_eq!(store.get_scene(second).unwrap().scene.pov_character, None);
     }
 
     #[test]
