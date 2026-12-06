@@ -1,5 +1,21 @@
 # Development handover
 
+## 6 December 2026 — #88 viewport-bounded continuous rendering
+
+The continuous projection now materializes styled Ratatui lines only for the
+visible row window and automatically positions that window to keep its source
+cursor visible. Active and inactive panes use their own viewport height and
+scroll; ordinary Paragraph scrolling is disabled for these already-windowed
+rows. A synthetic 10,000-row measurement emitted ten visible rows in 9.64 ms
+in the local test environment. The focused rendering/selection, cross-source
+replace/recovery unit tests and production edit/undo/save/reopen PTY pass;
+terminal strict Clippy, format and diff checks pass. This does not make
+projection construction viewport-lazy: row metadata is still rebuilt by
+scanning the full source text each draw, so repeat the measurement with larger
+multi-document manuscripts and optimize if measured latency warrants it.
+Next: test independent scroll restoration and long-document editor navigation,
+then continue remaining #79/#88 acceptance criteria.
+
 ## 6 December 2026 — #88 unsaved multi-source recovery verified
 
 A focused recovery regression now performs an unsaved cross-source replacement,

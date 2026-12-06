@@ -7078,6 +7078,8 @@ fn continuous_editor_view(
     pane: &PaneState,
     preferences: &EditorPreferences,
     focused: bool,
+    requested_scroll: usize,
+    viewport_rows: usize,
 ) -> Option<ContinuousEditorView> {
     let context = pane.continuous_edit.as_ref()?;
     let source_texts = context
@@ -7148,6 +7150,16 @@ fn continuous_editor_view(
             byte_offset: editor_position_byte(buffer.lines(), pane.cursor.0, pane.cursor.1),
         })
     });
+    let viewport_rows = viewport_rows.max(1);
+    let scroll = cursor.map_or(requested_scroll, |(cursor_row, _)| {
+        if cursor_row < requested_scroll {
+            cursor_row
+        } else if cursor_row >= requested_scroll.saturating_add(viewport_rows) {
+            cursor_row.saturating_add(1).saturating_sub(viewport_rows)
+        } else {
+            requested_scroll
+        }
+    });
     let selection = pane.editor_selection.and_then(|anchor| {
         let (start, end) = ordered_editor_positions(pane.cursor, anchor);
         let buffer = buffers.get_buffer(&pane.source_key)?;
@@ -7166,6 +7178,8 @@ fn continuous_editor_view(
         .rows()
         .iter()
         .enumerate()
+        .skip(scroll)
+        .take(viewport_rows)
         .flat_map(|(row_index, row)| match row {
             story_document::continuous_edit::ProjectionRow::Text {
                 document_id,
@@ -40606,9 +40620,14 @@ fn draw_manual_pane_layout(
                 pane.scroll,
                 state.editor_preferences.indent_width.clamp(1, 8),
             )
-        } else if let Some(view) =
-            continuous_editor_view(&mut state.editor, pane, &state.editor_preferences, false)
-        {
+        } else if let Some(view) = continuous_editor_view(
+            &mut state.editor,
+            pane,
+            &state.editor_preferences,
+            false,
+            pane.scroll,
+            area.height.saturating_sub(2) as usize,
+        ) {
             view.lines
         } else if pane_workspace == Workspace::Editor
             && let Some(lines) =
@@ -40673,6 +40692,7 @@ fn draw_manual_pane_layout(
                 .wrap(Wrap { trim: false })
                 .scroll((
                     if pane_workspace == Workspace::Editor
+                        && pane.continuous_edit.is_none()
                         && !pane.source_key.starts_with("external-text:")
                         && state.editor.get_buffer(&pane.source_key).is_some()
                     {
@@ -40786,6 +40806,7 @@ fn draw_inactive_workspace_panes(
         let visual_scroll = pane_state
             .filter(|pane| {
                 pane.workspace == Workspace::Editor
+                    && pane.continuous_edit.is_none()
                     && !pane.source_key.starts_with("external-text:")
                     && state.editor.get_buffer(&pane.source_key).is_some()
             })
@@ -41024,6 +41045,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && !pane.source_key.starts_with("content-unit:")
                 && !pane.source_key.starts_with("assembly-draft:")
         });
+        let continuous_render_scroll = s.scroll;
+        let continuous_render_rows = s.editor_viewport_height;
         let (content, editor_title) = if let Some(pane) = active_editor_view {
             let title = pane.title.clone();
             if pane.source_key.starts_with("external-text:") {
@@ -41097,8 +41120,14 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "Start Writing".into(),
             )
         } else if let Some(pane) = s.pane_states.get(s.pane_states.focused_id)
-            && let Some(view) =
-                continuous_editor_view(&mut s.editor, pane, &s.editor_preferences, true)
+            && let Some(view) = continuous_editor_view(
+                &mut s.editor,
+                pane,
+                &s.editor_preferences,
+                true,
+                continuous_render_scroll,
+                continuous_render_rows,
+            )
         {
             let title = format!("Editor — {} · continuous", pane.title);
             (view.lines, title)
@@ -41316,7 +41345,16 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .and_then(|layout| layout.number(s.pane_states.focused_id))
             .unwrap_or(1);
         let editor = Paragraph::new(content)
-            .scroll((s.scroll.min(u16::MAX as usize) as u16, 0))
+            .scroll((
+                if s.focused_registered_pane()
+                    .is_some_and(|pane| pane.continuous_edit.is_some())
+                {
+                    0
+                } else {
+                    s.scroll.min(u16::MAX as usize) as u16
+                },
+                0,
+            ))
             .wrap(Wrap { trim: false })
             .block(pane_frame(pane_number, &focused_title, true));
         if let Some(layout) = s.pane_layout.clone() {
@@ -76146,6 +76184,8 @@ mod tests {
             state.pane_states.get(pane_id).unwrap(),
             &state.editor_preferences,
             true,
+            0,
+            100,
         )
         .unwrap();
         let rendered_text = rendered
@@ -76208,6 +76248,8 @@ mod tests {
             state.pane_states.get(pane_id).unwrap(),
             &state.editor_preferences,
             true,
+            0,
+            100,
         )
         .unwrap();
         let selected_fragments = rendered
@@ -76287,6 +76329,8 @@ mod tests {
             pane,
             &restored.editor_preferences,
             true,
+            0,
+            100,
         )
         .unwrap();
         let visible = rendered
@@ -89531,8 +89575,15 @@ mod tests {
             ],
         });
 
-        let view = continuous_editor_view(&mut buffers, &pane, &EditorPreferences::default(), true)
-            .unwrap();
+        let view = continuous_editor_view(
+            &mut buffers,
+            &pane,
+            &EditorPreferences::default(),
+            true,
+            0,
+            100,
+        )
+        .unwrap();
         let visible = view
             .lines
             .iter()
@@ -89557,5 +89608,47 @@ mod tests {
             "Direct chapter prose",
             "rendering a continuous view must not rewrite or flatten its source buffers"
         );
+    }
+
+    #[test]
+    fn continuous_editor_view_renders_only_the_visible_large_manuscript_rows() {
+        let source = "scene:00000000-0000-0000-0000-000000000099";
+        let lines = (0..10_000)
+            .map(|index| format!("Paragraph {index:05}"))
+            .collect::<Vec<_>>();
+        let mut buffers = DocumentBuffers::default();
+        buffers.seed_loaded_buffer(source, lines);
+        let mut pane = PaneState::new(9);
+        pane.source_key = source.into();
+        pane.cursor = (9_999, 0);
+        pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
+            root: story_core::NodeId(uuid::Uuid::new_v4()),
+            sources: vec![pane_registry::ContinuousEditSource {
+                key: source.into(),
+                title: "Long chapter".into(),
+            }],
+            selection_anchor: None,
+        });
+
+        let started = Instant::now();
+        let view = continuous_editor_view(
+            &mut buffers,
+            &pane,
+            &EditorPreferences::default(),
+            true,
+            0,
+            10,
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        let visible = view
+            .lines
+            .iter()
+            .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
+            .collect::<String>();
+        assert_eq!(view.lines.len(), 10);
+        assert!(visible.contains("Paragraph 09999"));
+        assert!(!visible.contains("Paragraph 00000"));
+        eprintln!("10,000-row continuous projection rendered 10 visible rows in {elapsed:?}");
     }
 }

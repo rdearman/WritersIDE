@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 continuous-view viewport rendering
+
+Continuous editing now generates styled rows only for the visible viewport and
+keeps the source cursor visible as the projection scrolls. Both focused and
+inactive panes use local scroll and viewport state. A synthetic 10,000-row
+render emitted ten visible rows in 9.64 ms in this environment. Focused render,
+cross-document edit/recovery unit tests, production PTY journey, strict
+warnings-denied terminal Clippy, formatting and diff checks pass. Projection
+metadata still scans full source text on each draw; this is not a claim of
+constant-time redraw or benchmarked author typing latency. Human acceptance
+remains open.
+
 ## 6 December 2026 — #88 recovery of unsaved grouped edits
 
 Verified session recovery after an unsaved cross-source replacement: the
