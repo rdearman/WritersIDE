@@ -7074,7 +7074,7 @@ struct ContinuousEditorView {
 /// stable shared source buffer; rendered rows are never registered, edited,
 /// or persisted as a manuscript buffer.
 fn continuous_editor_view(
-    buffers: &mut DocumentBuffers,
+    buffers: &DocumentBuffers,
     pane: &PaneState,
     preferences: &EditorPreferences,
     focused: bool,
@@ -7082,185 +7082,151 @@ fn continuous_editor_view(
     viewport_rows: usize,
 ) -> Option<ContinuousEditorView> {
     let context = pane.continuous_edit.as_ref()?;
-    let source_texts = context
+    let source_buffers = context
         .sources
         .iter()
-        .map(|source| {
-            buffers
-                .get_buffer_mut(&source.key)
-                .map(|buffer| buffer.render_data(false).0)
-        })
+        .map(|source| buffers.get_buffer(&source.key))
         .collect::<Option<Vec<_>>>()?;
-    let sources = context
+    if context.sources.is_empty() {
+        return None;
+    }
+    let line_counts = source_buffers
+        .iter()
+        .map(|buffer| buffer.lines().len().max(1))
+        .collect::<Vec<_>>();
+    let mut source_starts = Vec::with_capacity(context.sources.len());
+    let mut projected_row_count = 0usize;
+    for (index, count) in line_counts.iter().copied().enumerate() {
+        source_starts.push(projected_row_count);
+        projected_row_count = projected_row_count.saturating_add(count);
+        if index + 1 < line_counts.len() {
+            projected_row_count = projected_row_count.saturating_add(1);
+        }
+    }
+    let cursor_source = context
         .sources
         .iter()
-        .zip(&source_texts)
-        .map(
-            |(source, text)| story_document::continuous_edit::DocumentSource {
-                id: &source.key,
-                title: &source.title,
-                text,
-            },
-        )
-        .collect::<Vec<_>>();
-    let projection = story_document::continuous_edit::ContinuousProjection::new(&sources).ok()?;
+        .position(|source| source.key == pane.source_key)?;
+    let cursor_lines = source_buffers[cursor_source].lines();
+    let cursor = (
+        pane.cursor.0.min(cursor_lines.len().saturating_sub(1)),
+        pane.cursor.1.min(grapheme_count(
+            &cursor_lines[pane.cursor.0.min(cursor_lines.len() - 1)],
+        )),
+    );
+    let cursor_row = source_starts[cursor_source].saturating_add(cursor.0);
     let continuous_selection = context.selection_anchor.as_ref().and_then(|anchor| {
-        let anchor_index = context
+        let anchor_source = context
             .sources
             .iter()
             .position(|source| source.key == anchor.source_key)?;
-        let current_index = context
-            .sources
-            .iter()
-            .position(|source| source.key == pane.source_key)?;
-        let current_buffer = buffers.get_buffer(&pane.source_key)?;
-        let current_offset =
-            editor_position_byte(current_buffer.lines(), pane.cursor.0, pane.cursor.1);
-        let (start, end) = if (anchor_index, anchor.byte_offset) <= (current_index, current_offset)
-        {
-            (
-                story_document::continuous_edit::DocumentPosition {
-                    document_id: anchor.source_key.as_str(),
-                    byte_offset: anchor.byte_offset,
-                },
-                story_document::continuous_edit::DocumentPosition {
-                    document_id: pane.source_key.as_str(),
-                    byte_offset: current_offset,
-                },
-            )
+        let anchor_text = source_buffers[anchor_source].lines().join("\n");
+        let anchor_position = editor_position_from_byte(&anchor_text, anchor.byte_offset)?;
+        let anchor = (anchor_source, anchor_position.0, anchor_position.1);
+        let current = (cursor_source, cursor.0, cursor.1);
+        (anchor != current).then_some(if anchor < current {
+            (anchor, current)
         } else {
-            (
-                story_document::continuous_edit::DocumentPosition {
-                    document_id: pane.source_key.as_str(),
-                    byte_offset: current_offset,
-                },
-                story_document::continuous_edit::DocumentPosition {
-                    document_id: anchor.source_key.as_str(),
-                    byte_offset: anchor.byte_offset,
-                },
-            )
-        };
-        (start != end)
-            .then(|| projection.selection_ranges(start, end).ok())
-            .flatten()
-    });
-    let cursor = buffers.get_buffer(&pane.source_key).and_then(|buffer| {
-        projection.view_position(story_document::continuous_edit::DocumentPosition {
-            document_id: &pane.source_key,
-            byte_offset: editor_position_byte(buffer.lines(), pane.cursor.0, pane.cursor.1),
+            (current, anchor)
         })
     });
+    let local_selection = context
+        .selection_anchor
+        .is_none()
+        .then(|| {
+            pane.editor_selection
+                .map(|anchor| ordered_editor_positions(cursor, anchor))
+        })
+        .flatten()
+        .filter(|(start, end)| start != end)
+        .map(|(start, end)| {
+            (
+                (cursor_source, start.0, start.1),
+                (cursor_source, end.0, end.1),
+            )
+        });
+    let selection = continuous_selection.or(local_selection);
     let viewport_rows = viewport_rows.max(1);
-    let scroll = cursor.map_or(requested_scroll, |(cursor_row, _)| {
-        if cursor_row < requested_scroll {
-            cursor_row
-        } else if cursor_row >= requested_scroll.saturating_add(viewport_rows) {
-            cursor_row.saturating_add(1).saturating_sub(viewport_rows)
-        } else {
-            requested_scroll
+    let scroll = if cursor_row < requested_scroll {
+        cursor_row
+    } else if cursor_row >= requested_scroll.saturating_add(viewport_rows) {
+        cursor_row.saturating_add(1).saturating_sub(viewport_rows)
+    } else {
+        requested_scroll
+    };
+    let visible_end = scroll
+        .saturating_add(viewport_rows)
+        .min(projected_row_count);
+    let mut lines = Vec::with_capacity(visible_end.saturating_sub(scroll));
+    for projected_row in scroll..visible_end {
+        let source_index = source_starts
+            .partition_point(|start| *start <= projected_row)
+            .saturating_sub(1);
+        let source_row = projected_row.saturating_sub(source_starts[source_index]);
+        if source_row >= line_counts[source_index] {
+            let Some(next) = context.sources.get(source_index + 1) else {
+                continue;
+            };
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "── {} · {} ──",
+                    context.sources[source_index].title, next.title
+                ),
+                Style::default().add_modifier(Modifier::DIM),
+            )));
+            continue;
         }
-    });
-    let selection = pane.editor_selection.and_then(|anchor| {
-        let (start, end) = ordered_editor_positions(pane.cursor, anchor);
-        let buffer = buffers.get_buffer(&pane.source_key)?;
-        let start =
-            projection.view_position(story_document::continuous_edit::DocumentPosition {
-                document_id: &pane.source_key,
-                byte_offset: editor_position_byte(buffer.lines(), start.0, start.1),
-            })?;
-        let end = projection.view_position(story_document::continuous_edit::DocumentPosition {
-            document_id: &pane.source_key,
-            byte_offset: editor_position_byte(buffer.lines(), end.0, end.1),
-        })?;
-        Some((start, end))
-    });
-    let lines = projection
-        .rows()
-        .iter()
-        .enumerate()
-        .skip(scroll)
-        .take(viewport_rows)
-        .flat_map(|(row_index, row)| match row {
-            story_document::continuous_edit::ProjectionRow::Text {
-                document_id,
-                line_index,
-                source_range,
-                text,
-            } => {
-                let line_cursor = cursor
-                    .filter(|(cursor_row, _)| *cursor_row == row_index)
-                    .map(|(_, column)| (0, column))
-                    .unwrap_or((0, 0));
-                let line_selection = continuous_selection
-                    .as_ref()
-                    .and_then(|ranges| {
-                        ranges
-                            .iter()
-                            .find(|range| range.document_id == *document_id)
-                    })
-                    .and_then(|range| {
-                        let start = range.bytes.start.max(source_range.start);
-                        let end = range.bytes.end.min(source_range.end);
-                        if start >= end {
-                            return None;
-                        }
-                        let start_column = text
-                            .get(..start - source_range.start)?
-                            .graphemes(true)
-                            .count();
-                        let end_column = text
-                            .get(..end - source_range.start)?
-                            .graphemes(true)
-                            .count();
-                        Some(((0, start_column), (0, end_column)))
-                    })
-                    .or_else(|| {
-                        selection.and_then(|(start, end)| {
-                            if *document_id != pane.source_key {
-                                return None;
-                            }
-                            let start_column = if *line_index == start.0 {
-                                start.1
-                            } else if *line_index > start.0 && *line_index <= end.0 {
-                                0
-                            } else {
-                                return None;
-                            };
-                            let end_column = if *line_index == end.0 {
-                                end.1
-                            } else if *line_index >= start.0 && *line_index < end.0 {
-                                text.graphemes(true).count()
-                            } else {
-                                return None;
-                            };
-                            (start_column < end_column)
-                                .then_some(((0, start_column), (0, end_column)))
-                        })
-                    });
-                render_editor_lines(EditorRenderOptions {
-                    text,
-                    start: 0,
-                    projection: None,
-                    cursor: line_cursor,
-                    selection: line_selection,
-                    spelling: None,
-                    mentions: &[],
-                    preferences,
-                    display: pane.display,
-                    focused: focused
-                        && cursor.is_some_and(|(cursor_row, _)| cursor_row == row_index),
-                    line_marker: true,
-                    scroll: 0,
-                })
+        let text = source_buffers[source_index]
+            .lines()
+            .get(source_row)
+            .map(String::as_str)
+            .unwrap_or("");
+        let cursor_here = source_index == cursor_source && source_row == cursor.0;
+        let line_selection = selection.and_then(|(start, end)| {
+            if source_index < start.0 || source_index > end.0 {
+                return None;
             }
-            story_document::continuous_edit::ProjectionRow::Boundary { label, .. } => {
-                vec![Line::from(Span::styled(
-                    label.clone(),
-                    Style::default().add_modifier(Modifier::DIM),
-                ))]
+            let last_row = line_counts[source_index].saturating_sub(1);
+            let start_position = if source_index == start.0 {
+                (start.1, start.2)
+            } else {
+                (0, 0)
+            };
+            let end_position = if source_index == end.0 {
+                (end.1, end.2)
+            } else {
+                (last_row, grapheme_count(text))
+            };
+            if source_row < start_position.0 || source_row > end_position.0 {
+                return None;
             }
-        })
-        .collect();
+            let start_column = if source_row == start_position.0 {
+                start_position.1
+            } else {
+                0
+            };
+            let end_column = if source_row == end_position.0 {
+                end_position.1
+            } else {
+                grapheme_count(text)
+            };
+            (start_column < end_column).then_some(((0, start_column), (0, end_column)))
+        });
+        lines.extend(render_editor_lines(EditorRenderOptions {
+            text,
+            start: 0,
+            projection: None,
+            cursor: if cursor_here { (0, cursor.1) } else { (0, 0) },
+            selection: line_selection,
+            spelling: None,
+            mentions: &[],
+            preferences,
+            display: pane.display,
+            focused: focused && cursor_here,
+            line_marker: cursor_here,
+            scroll: 0,
+        }));
+    }
     Some(ContinuousEditorView { lines })
 }
 
@@ -40621,7 +40587,7 @@ fn draw_manual_pane_layout(
                 state.editor_preferences.indent_width.clamp(1, 8),
             )
         } else if let Some(view) = continuous_editor_view(
-            &mut state.editor,
+            &state.editor,
             pane,
             &state.editor_preferences,
             false,
@@ -41121,7 +41087,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             )
         } else if let Some(pane) = s.pane_states.get(s.pane_states.focused_id)
             && let Some(view) = continuous_editor_view(
-                &mut s.editor,
+                &s.editor,
                 pane,
                 &s.editor_preferences,
                 true,
@@ -70371,7 +70337,7 @@ mod tests {
         let first = state.pane_states.get_mut(1).unwrap();
         first.scroll = 1;
         let lines = inactive_editor_render_lines(
-            &mut state.editor,
+            &state.editor,
             &state.editor_preferences,
             state.pane_states.get(1).unwrap(),
         )
@@ -76180,7 +76146,7 @@ mod tests {
         assert_eq!(continuous.root, chapter);
         assert_eq!(continuous.sources.len(), 2);
         let rendered = continuous_editor_view(
-            &mut state.editor,
+            &state.editor,
             state.pane_states.get(pane_id).unwrap(),
             &state.editor_preferences,
             true,
@@ -76325,7 +76291,7 @@ mod tests {
         assert_eq!(continuous.root, chapter);
         assert_eq!(continuous.sources.len(), 2);
         let rendered = continuous_editor_view(
-            &mut restored.editor,
+            &restored.editor,
             pane,
             &restored.editor_preferences,
             true,
@@ -89654,15 +89620,9 @@ mod tests {
             ],
         });
 
-        let view = continuous_editor_view(
-            &mut buffers,
-            &pane,
-            &EditorPreferences::default(),
-            true,
-            0,
-            100,
-        )
-        .unwrap();
+        let view =
+            continuous_editor_view(&buffers, &pane, &EditorPreferences::default(), true, 0, 100)
+                .unwrap();
         let visible = view
             .lines
             .iter()
@@ -89692,14 +89652,14 @@ mod tests {
     #[test]
     fn continuous_editor_view_renders_only_the_visible_large_manuscript_rows() {
         let source = "scene:00000000-0000-0000-0000-000000000099";
-        let lines = (0..10_000)
+        let lines = (0..100_000)
             .map(|index| format!("Paragraph {index:05}"))
             .collect::<Vec<_>>();
         let mut buffers = DocumentBuffers::default();
         buffers.seed_loaded_buffer(source, lines);
         let mut pane = PaneState::new(9);
         pane.source_key = source.into();
-        pane.cursor = (9_999, 0);
+        pane.cursor = (99_999, 0);
         pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
             root: story_core::NodeId(uuid::Uuid::new_v4()),
             sources: vec![pane_registry::ContinuousEditSource {
@@ -89710,15 +89670,9 @@ mod tests {
         });
 
         let started = Instant::now();
-        let view = continuous_editor_view(
-            &mut buffers,
-            &pane,
-            &EditorPreferences::default(),
-            true,
-            0,
-            10,
-        )
-        .unwrap();
+        let view =
+            continuous_editor_view(&buffers, &pane, &EditorPreferences::default(), true, 0, 10)
+                .unwrap();
         let elapsed = started.elapsed();
         let visible = view
             .lines
@@ -89726,8 +89680,8 @@ mod tests {
             .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
             .collect::<String>();
         assert_eq!(view.lines.len(), 10);
-        assert!(visible.contains("Paragraph 09999"));
+        assert!(visible.contains("Paragraph 99999"));
         assert!(!visible.contains("Paragraph 00000"));
-        eprintln!("10,000-row continuous projection rendered 10 visible rows in {elapsed:?}");
+        eprintln!("100,000-row continuous projection rendered 10 visible rows in {elapsed:?}");
     }
 }
