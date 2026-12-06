@@ -4806,7 +4806,16 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             if review_spellcheck_suggestions and not wait_for_screen_fragments(
-                (b"Suggested corrections", b"bad", b"bead"), menu_start, timeout=3.0
+                (
+                    b"Suggested corrections",
+                    b"bad",
+                    b"bead",
+                    b"Ignore once",
+                    b"Add to dictionary",
+                    b"Previous/Next finding",
+                ),
+                menu_start,
+                timeout=3.0,
             ):
                 raise AssertionError(
                     "ranked spelling suggestions were not shown with the selected finding; screen: "

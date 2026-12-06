@@ -1933,3 +1933,22 @@ human acceptance open, then continue the next actionable v1.0 authoring defect.
 Do not stage the user-owned untracked `UAT/` directory or Python cache. Preserve
 all existing UAT bundles. Latest pushed source before this increment was
 `6b6e7de`; latest focused local changes are currently uncommitted.
+
+## 6 December 2026 — spell-review update after e9da9f2
+
+Commit `e9da9f2` is pushed. The selected finding displays cached ranked
+suggestions inline. This follow-up also replaces the cryptic one-letter status
+string with a named action guide in the Spell Check pane: Replace, Ignore once,
+Ignore all, Add to dictionary, Previous/Next finding, Follow text, Close and
+Scope. The result-list offset is updated. The focused spelling review unit,
+production PTY non-first suggestion journey, terminal check, strict Clippy,
+formatting, PTY harness syntax and diff checks pass. This remains a partial
+#33 implementation: it is still keyboard-routed rather than the complete
+Word-style action-control workflow; human acceptance remains open. The full
+workspace and full production PTY regression were not rerun under T0–T5.
+
+The untracked `UAT/` and `apps/terminal/tests/__pycache__/` remain untouched.
+The next implementation checkpoint remains #79/#88 author workflow work; use
+current source and acceptance comments to select a bounded defect and preserve
+all existing pane, continuous editing and recovery behaviour. No new UAT bundle
+was created for these focused spelling changes.

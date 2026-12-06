@@ -42167,7 +42167,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
-                    "Spell {} · Esc Close · I ignore once · A ignore all · D add · R replace · S suggestions · C first suggestion · B scope · N/P document",
+                    "Spell Check · {} finding(s) · review actions listed in pane · Esc closes",
                     review.occurrences.len(),
                 )
             } else if let Some(pane) = s.focused_registered_pane()
@@ -43814,7 +43814,7 @@ fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
         .join("\n")
 }
 
-const SPELLING_REVIEW_RESULT_LINE_OFFSET: usize = 4;
+const SPELLING_REVIEW_RESULT_LINE_OFFSET: usize = 6;
 
 fn spelling_review_pane_text(
     document_title: &str,
@@ -43860,7 +43860,7 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
         format!("Suggested corrections: {}", suggestions.join(" · "))
     };
     format!(
-        "Source document: {}\nLanguage: {}\n{}\n{}\n{}",
+        "Source document: {}\nLanguage: {}\n{}\n{}\nReplace (R) · Ignore once (I) · Ignore all (A) · Add to dictionary (D)\nPrevious/Next finding (↑/↓) · Follow text (Enter) · Close (Esc) · Scope (B)\n{}",
         review.document_title,
         review.language,
         summary,
@@ -63479,6 +63479,10 @@ mod tests {
         assert!(review_pane.content.contains("Error 1 of 3"));
         assert!(review_pane.content.contains("3 remaining"));
         assert!(review_pane.content.contains("Not in dictionary: spellling"));
+        assert!(review_pane.content.contains("Replace (R)"));
+        assert!(review_pane.content.contains("Ignore once (I)"));
+        assert!(review_pane.content.contains("Add to dictionary (D)"));
+        assert!(review_pane.content.contains("Previous/Next finding"));
         let review = state
             .focused_registered_pane_mut()
             .unwrap()

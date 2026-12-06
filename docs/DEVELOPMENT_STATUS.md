@@ -9698,3 +9698,16 @@ writers-ide-terminal`, terminal all-target Clippy with warnings denied, workspac
 format check, PTY Python syntax check and `git diff --check` passed. This is
 focused verification, not a full terminal/workspace regression. The complete
 Word-style review controls and human acceptance for #33 remain outstanding.
+
+## 6 December 2026 — spelling review controls are labelled in the pane
+
+The Spell Check pane now lists the ordinary review actions by name alongside
+their keyboard routes: Replace, Ignore once, Ignore all, Add to dictionary,
+Previous/Next finding, Follow text, Close and Scope. The footer no longer
+presents the actions as a cryptic string of letters. Regression coverage checks
+the rendered labels and the selected-finding correction flow. The result-list
+scroll offset accounts for the added guidance. Focused review and production
+PTY suggestion workflows pass, as do terminal check, strict Clippy, formatting,
+Python PTY harness syntax and diff checks. This improves discoverability but
+still does not provide the complete Word-style interactive controls requested
+in #33; human acceptance remains open.
