@@ -1,5 +1,38 @@
 # Development handover
 
+## 6 December 2026 — #88 grouped replacement interleaving verification
+
+Verification now includes a later independent edit in one source while a
+cross-document replacement group remains pending. Undo refuses the group
+without mutating either source until the later edit is undone; the next group
+undo/redo then restores/applies both sources together. The same production PTY
+journey verifies Shift+Arrow selection, internal copy, replacement, one-step
+Undo of both documents, and subsequent edit/Save/reopen. Focused unit and PTY
+tests pass, along with strict terminal Clippy, formatting and diff checks.
+Group history remains in-memory and Save All remains a sequence of journalled
+document writes rather than an atomic multi-file transaction. Next: verify
+recovery after restart/save conflict and measure/optimize large continuous-view
+rendering. #88 human acceptance remains open.
+
+## 6 December 2026 — #88 cross-source replacement with grouped undo
+
+Cross-source selection can now be replaced, cut, pasted over, or replaced by
+ordinary typing. The operation prepares source-local text changes first, marks
+each affected shared buffer dirty, and records one shared history group. Undo
+and redo apply the group only when it is at the top of every participating
+document's history; if another edit prevents a safe all-document step, WIDE
+refuses without changing buffers. A regression checks source content, one-step
+undo/redo and Save All persistence. Production PTY now sends the full
+Shift+Down/Shift+Right selection, Ctrl+C, replacement, one Ctrl+Z restoring
+both source documents, then continues editing/saving/reopening with content
+integrity. Focused unit and PTY tests pass, as do terminal all-target strict
+Clippy, formatting and diff checks. This establishes in-memory grouped undo,
+not atomic filesystem writes: a Save All failure can still require recovery of
+individually journalled files, and group history is session-local. The next
+entry verifies later-edit interleaving refusal; recovery and reopening and
+large continuous-view profiling remain outstanding. #88 human acceptance
+remains open.
+
 ## 6 December 2026 — #88 cross-source selection projection
 
 The continuous pane now represents a selection anchor as stable document ID

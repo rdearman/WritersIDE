@@ -5833,9 +5833,10 @@ def main():
 
             # Shift+Down crosses the direct-prose boundary while retaining a
             # source-aware selection. Copy is handled by WIDE's internal
-            # clipboard; clearing the selection then leaves the scene cursor
-            # at its first character for the edit below.
+            # clipboard. Extend into the scene, replace the cross-document
+            # range, and verify one Undo restores both source documents.
             os.write(master, b"\x1b[1;2B")
+            os.write(master, b"\x1b[1;2C\x1b[1;2C")
             read_for(0.15)
             os.write(master, b"\x03")  # Ctrl+C copies the cross-source selection
             if not wait_for_screen_fragments(
@@ -5845,7 +5846,19 @@ def main():
                     "cross-source selection did not copy through the internal clipboard; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b[B")  # clear selection without leaving the source
+            os.write(master, b"X")  # replace the range across both source buffers
+            read_for(0.15)
+            os.write(master, b"\x1a")  # one Undo restores both affected buffers
+            if not wait_for_screen_fragments(
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "undo did not restore both source documents after a cross-document replacement; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[B")  # move to the scene and clear any remaining selection
+            os.write(master, b"\x1b[D")  # return to the scene's first character
             read_for(0.15)
 
             # The continuous view follows manuscript order. Moving below the

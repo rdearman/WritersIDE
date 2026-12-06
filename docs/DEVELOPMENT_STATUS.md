@@ -1,5 +1,32 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 grouped replacement interleaving check
+
+An independent edit on one source prevents a pending cross-document Undo until
+that later edit is undone; neither source is partially changed. The grouped
+replacement then undoes/redoes both documents as one operation. Production PTY
+verifies Shift+Arrow selection, clipboard copy, cross-source replacement,
+single-step undo, then edit/Save/Outline/reopen. Focused unit and PTY pass;
+terminal warnings-denied Clippy, formatting and diff checks pass. Group history
+is not persisted across restart and multi-file Save All is not atomic; crash,
+recovery and conflict paths remain to verify. Large continuous-view performance
+and semantic Markdown remain outstanding; human acceptance is open.
+
+## 6 December 2026 — #88 grouped multi-document replacement, partial
+
+Continuous selections can now be replaced by typing/paste, deleted, or cut
+without creating a flattened manuscript buffer. A single grouped undo/redo
+updates every affected source buffer when that group is topmost in each
+document history; unsafe interleaving is refused. Focused regression verifies
+two-source replacement, group Undo/Redo and Save All persistence. Production
+PTY exercises Shift+Arrow across prose/scene, internal copy, cross-source
+replacement, one-step undo restoring both documents, then scene edit, Save,
+Outline return and reopen. Focused unit and PTY tests pass; strict terminal
+Clippy, formatting and diff checks pass. Limits: file Save All is not atomic,
+group history is not persisted over restart, crash/recovery paths need
+verification, large continuous-view rendering is unprofiled, and semantic
+Markdown presentation is incomplete. Human UAT remains open.
+
 ## 6 December 2026 — #88 cross-source selection, partial
 
 Continuous-editor selection now keeps a document ID and byte-offset anchor as

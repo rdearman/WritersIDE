@@ -1072,6 +1072,8 @@ enum ReferenceLayout {
 #[derive(Clone, Debug)]
 struct EditorSnapshot {
     lines: Vec<String>,
+    group_id: Option<uuid::Uuid>,
+    group_size: Option<usize>,
 }
 
 /// Maps grapheme boundaries through a document revision without storing pane
@@ -34832,6 +34834,9 @@ impl AppState {
         true
     }
     fn insert_text_at_cursor(&mut self, insertion: &str) -> Result<(), Box<dyn std::error::Error>> {
+        if self.replace_continuous_selection(insertion)? {
+            return Ok(());
+        }
         let buffer_id = self
             .focused_registered_buffer_identity()
             .ok_or("focused document buffer is unavailable")?
@@ -35343,6 +35348,20 @@ impl AppState {
         }
     }
     fn insert_text_char(&mut self, ch: char) {
+        let continuous_selection = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some());
+        if continuous_selection {
+            match self.replace_continuous_selection(&ch.to_string()) {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => {
+                    self.message = format!("Could not replace the continuous selection: {error}");
+                    return;
+                }
+            }
+        }
         let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
             self.message = "Focused document buffer is unavailable".into();
             return;
@@ -35585,6 +35604,20 @@ impl AppState {
         }
     }
     fn paste_text(&mut self, text: &str) {
+        let continuous_selection = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some());
+        if continuous_selection {
+            match self.replace_continuous_selection(text) {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => {
+                    self.message = format!("Could not replace the continuous selection: {error}");
+                    return;
+                }
+            }
+        }
         let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
             self.message = "Focused document buffer is unavailable".into();
             return;
@@ -35748,9 +35781,15 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return Ok(());
         };
+        let continuous_selection = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some());
         self.remember_kill(text.clone())?;
         self.clipboard = text;
-        self.push_undo();
+        if !continuous_selection {
+            self.push_undo();
+        }
         if self.delete_selection() {
             self.message = "Selection cut · Undo restores it".into();
         } else {
@@ -35908,6 +35947,20 @@ impl AppState {
         self.insert_text_direct_undoably(text, success)
     }
     fn insert_text_direct_undoably(&mut self, text: &str, success: &str) -> bool {
+        let continuous_selection = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some());
+        if continuous_selection {
+            return match self.replace_continuous_selection(text) {
+                Ok(true) => true,
+                Ok(false) => false,
+                Err(error) => {
+                    self.message = format!("Could not replace the continuous selection: {error}");
+                    false
+                }
+            };
+        }
         let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
             self.message = "Focused document buffer is unavailable".into();
             return false;
@@ -36647,6 +36700,19 @@ impl AppState {
         self.scroll = scroll;
     }
     fn delete_selection(&mut self) -> bool {
+        let continuous_selection = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some());
+        if continuous_selection {
+            return match self.replace_continuous_selection("") {
+                Ok(changed) => changed,
+                Err(error) => {
+                    self.message = format!("Could not delete the continuous selection: {error}");
+                    false
+                }
+            };
+        }
         let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() else {
             return false;
         };
@@ -37156,6 +37222,8 @@ impl AppState {
             .expect("undo requires a loaded document buffer");
         let snapshot = EditorSnapshot {
             lines: buffer.lines().to_vec(),
+            group_id: None,
+            group_size: None,
         };
         let buffer = self
             .editor
@@ -37211,6 +37279,88 @@ impl AppState {
                 !cursor_is_selection_start,
             ));
         }
+    }
+    /// Apply one undo/redo step across every source buffer changed by a single
+    /// continuous-selection replacement. The operation is accepted only when
+    /// the group is at the top of every participating document history.
+    fn apply_buffer_history_group(&mut self, buffer_id: &str, redo: bool) -> bool {
+        fn history(buffer: &DocumentBuffer, redo: bool) -> &[EditorSnapshot] {
+            if redo {
+                &buffer.redo_stack
+            } else {
+                &buffer.undo_stack
+            }
+        }
+        let Some(top) = self
+            .editor
+            .get_buffer(buffer_id)
+            .and_then(|buffer| history(buffer, redo).last())
+        else {
+            return false;
+        };
+        let (Some(group_id), Some(expected)) = (top.group_id, top.group_size) else {
+            return false;
+        };
+        let ids = self
+            .editor
+            .loaded_buffer_ids()
+            .into_iter()
+            .filter(|id| {
+                self.editor
+                    .get_buffer(id)
+                    .and_then(|buffer| history(buffer, redo).last())
+                    .is_some_and(|snapshot| snapshot.group_id == Some(group_id))
+            })
+            .collect::<Vec<_>>();
+        if ids.len() != expected {
+            self.message = format!(
+                "Cannot {} this multi-document edit yet: participating documents have later edits",
+                if redo { "redo" } else { "undo" }
+            );
+            return true;
+        }
+
+        for id in ids {
+            let (previous_text, restored_text) = {
+                let buffer = self
+                    .editor
+                    .get_buffer_mut(&id)
+                    .expect("grouped history buffer remains registered");
+                let history = if redo {
+                    &mut buffer.redo_stack
+                } else {
+                    &mut buffer.undo_stack
+                };
+                let snapshot = history
+                    .pop()
+                    .expect("grouped history was checked before applying");
+                let previous_text = buffer.lines().join("\n");
+                let restored_text = snapshot.lines.join("\n");
+                let counterpart = EditorSnapshot {
+                    lines: buffer.lines().to_vec(),
+                    group_id: Some(group_id),
+                    group_size: Some(expected),
+                };
+                if redo {
+                    buffer.undo_stack.push(counterpart);
+                } else {
+                    buffer.redo_stack.push(counterpart);
+                }
+                buffer.replace_lines(snapshot.lines);
+                buffer.dirty = true;
+                (previous_text, restored_text)
+            };
+            if id == buffer_id {
+                self.remap_pane_views_after_shared_text_change(&id, &previous_text, &restored_text);
+                self.clamp_focused_editor_view_after_text_change(&id);
+            }
+        }
+        self.message = if redo {
+            "Multi-document edit redone".into()
+        } else {
+            "Multi-document edit undone".into()
+        };
+        true
     }
     /// Keep the focused pane's presentation coordinates valid after a shared
     /// document edit changes shape. Undo/redo never restores view state from a
@@ -37271,8 +37421,172 @@ impl AppState {
             pane.extra_cursors = extra_cursors;
         }
     }
+    fn replace_continuous_selection(
+        &mut self,
+        replacement: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let pane_id = self.pane_states.focused_id;
+        let Some(pane) = self.pane_states.get(pane_id) else {
+            return Ok(false);
+        };
+        let Some(context) = pane.continuous_edit.as_ref() else {
+            return Ok(false);
+        };
+        let Some(anchor) = context.selection_anchor.clone() else {
+            return Ok(false);
+        };
+        let sources = context.sources.clone();
+        let active_key = pane.source_key.clone();
+        let active_buffer = self
+            .editor
+            .get_buffer(&active_key)
+            .ok_or("continuous editor source buffer is unavailable")?;
+        let active_offset =
+            editor_position_byte(active_buffer.lines(), self.cursor.0, self.cursor.1);
+        let anchor_index = sources
+            .iter()
+            .position(|source| source.key == anchor.source_key)
+            .ok_or("continuous selection anchor is no longer in the manuscript view")?;
+        let active_index = sources
+            .iter()
+            .position(|source| source.key == active_key)
+            .ok_or("continuous editor cursor is no longer in the manuscript view")?;
+        let (start, end) = if (anchor_index, anchor.byte_offset) <= (active_index, active_offset) {
+            (
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: anchor.source_key.as_str(),
+                    byte_offset: anchor.byte_offset,
+                },
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: active_key.as_str(),
+                    byte_offset: active_offset,
+                },
+            )
+        } else {
+            (
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: active_key.as_str(),
+                    byte_offset: active_offset,
+                },
+                story_document::continuous_edit::DocumentPosition {
+                    document_id: anchor.source_key.as_str(),
+                    byte_offset: anchor.byte_offset,
+                },
+            )
+        };
+        if start == end {
+            return Ok(false);
+        }
+        let mut documents = sources
+            .iter()
+            .map(|source| {
+                let buffer = self
+                    .editor
+                    .get_buffer(&source.key)
+                    .ok_or_else(|| format!("continuous source {} is not loaded", source.key))?;
+                Ok(story_document::continuous_edit::EditableDocument {
+                    id: source.key.clone(),
+                    title: source.title.clone(),
+                    text: buffer.lines().join("\n"),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let original = documents
+            .iter()
+            .map(|document| (document.id.clone(), document.text.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let changed_ids = story_document::continuous_edit::replace_selection(
+            &mut documents,
+            start,
+            end,
+            replacement,
+        )
+        .map_err(|error| {
+            std::io::Error::other(format!("invalid continuous selection: {error:?}"))
+        })?;
+        let changed = documents
+            .into_iter()
+            .filter(|document| {
+                changed_ids.contains(&document.id)
+                    && original.get(&document.id) != Some(&document.text)
+            })
+            .collect::<Vec<_>>();
+        if changed.is_empty() {
+            if let Some(context) = self
+                .pane_states
+                .get_mut(pane_id)
+                .and_then(|pane| pane.continuous_edit.as_mut())
+            {
+                context.selection_anchor = None;
+            }
+            self.editor_selection = None;
+            return Ok(true);
+        }
+        let history_group = uuid::Uuid::new_v4();
+        let group_size = changed.len();
+        for document in &changed {
+            let buffer = self
+                .editor
+                .get_buffer_mut(&document.id)
+                .ok_or_else(|| format!("continuous source {} is no longer loaded", document.id))?;
+            buffer.undo_stack.push(EditorSnapshot {
+                lines: buffer.lines().to_vec(),
+                group_id: Some(history_group),
+                group_size: Some(group_size),
+            });
+            if buffer.undo_stack.len() > 100 {
+                buffer.undo_stack.remove(0);
+            }
+            buffer.redo_stack.clear();
+            let mut lines = document
+                .text
+                .split('\n')
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            if lines.is_empty() {
+                lines.push(String::new());
+            }
+            buffer.replace_lines(lines);
+            buffer.dirty = true;
+        }
+        let cursor_text = changed
+            .iter()
+            .find(|document| document.id == start.document_id)
+            .map(|document| document.text.as_str())
+            .or_else(|| original.get(start.document_id).map(String::as_str))
+            .ok_or("continuous selection start document is unavailable")?;
+        let cursor_byte = start.byte_offset.saturating_add(replacement.len());
+        let cursor = editor_position_from_byte(cursor_text, cursor_byte)
+            .ok_or("replacement cursor is not a valid document position")?;
+        let scene_id = start
+            .document_id
+            .strip_prefix("scene:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(SceneId);
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.source_key = start.document_id.to_owned();
+            pane.scene_id = scene_id;
+            pane.shared_scene = scene_id.is_some();
+            pane.cursor = cursor;
+            pane.editor_selection = None;
+            if let Some(context) = pane.continuous_edit.as_mut() {
+                context.selection_anchor = None;
+            }
+        }
+        self.cursor = cursor;
+        self.editor_selection = None;
+        self.narrowed_passage = None;
+        self.message =
+            format!("Updated {group_size} manuscript documents · Undo restores them together");
+        Ok(true)
+    }
     fn undo_edit(&mut self) {
         let buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        if let Some(buffer_id) = buffer_id.as_deref()
+            && self.apply_buffer_history_group(buffer_id, false)
+        {
+            return;
+        }
         let previous = buffer_id.as_ref().and_then(|buffer_id| {
             self.editor
                 .get_buffer_mut(buffer_id)
@@ -37287,6 +37601,8 @@ impl AppState {
             let restored_text = previous.lines.join("\n");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
+                group_id: previous.group_id,
+                group_size: previous.group_size,
             };
             let buffer = self
                 .editor
@@ -37318,6 +37634,11 @@ impl AppState {
     }
     fn redo_edit(&mut self) {
         let buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        if let Some(buffer_id) = buffer_id.as_deref()
+            && self.apply_buffer_history_group(buffer_id, true)
+        {
+            return;
+        }
         let next = buffer_id.as_ref().and_then(|buffer_id| {
             self.editor
                 .get_buffer_mut(buffer_id)
@@ -37332,6 +37653,8 @@ impl AppState {
             let restored_text = next.lines.join("\n");
             let snapshot = EditorSnapshot {
                 lines: buffer.lines().to_vec(),
+                group_id: next.group_id,
+                group_size: next.group_size,
             };
             let buffer = self
                 .editor
@@ -75986,6 +76309,113 @@ mod tests {
                 .get_buffer(&format!("content-unit:{prose}"))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn continuous_cross_document_replacement_undoes_and_redoes_as_one_edit() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let body_hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&body_hash), "Direct chapter prose")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let scene_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&scene_hash), "Opening scene text")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        let body_key = format!("content-unit:{body}");
+        let scene_key = format!("scene:{scene}");
+        state.move_editor_cursors(CursorMotion::Down, true);
+        assert_eq!(
+            state.pane_buffer_identity(state.focused_pane_id()),
+            Some(scene_key.as_str())
+        );
+        for _ in 0..7 {
+            state.move_editor_cursors(CursorMotion::Right, true);
+        }
+        assert_eq!(
+            state.selected_text().as_deref(),
+            Some("Direct chapter prose\n\nOpening")
+        );
+        assert!(state.replace_continuous_selection("Replacement").unwrap());
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Replacement"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            " scene text"
+        );
+
+        state.push_undo_for_buffer(&scene_key);
+        let scene_buffer = state.editor.get_buffer_mut(&scene_key).unwrap();
+        scene_buffer.lines_mut()[0].push_str(" later edit");
+        scene_buffer.dirty = true;
+        state.undo_edit();
+        assert!(state.message.contains("later edits"));
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Replacement"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            " scene text later edit"
+        );
+        {
+            let pane = state.pane_states.get_mut(state.focused_pane_id()).unwrap();
+            pane.source_key = scene_key.clone();
+            pane.scene_id = Some(scene);
+            pane.shared_scene = true;
+        }
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            " scene text"
+        );
+        {
+            let pane = state.pane_states.get_mut(state.focused_pane_id()).unwrap();
+            pane.source_key = body_key.clone();
+            pane.scene_id = None;
+            pane.shared_scene = false;
+        }
+
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "Opening scene text"
+        );
+        state.redo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Replacement"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            " scene text"
+        );
+
+        state.save_all_dirty_buffers().unwrap();
+        assert_eq!(
+            state.app.load_content_unit_text(body).unwrap().0,
+            "Replacement"
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, " scene text");
     }
 
     #[test]
