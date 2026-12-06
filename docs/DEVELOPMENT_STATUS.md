@@ -1,5 +1,29 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Alpha 92 and outlining workflow in progress
+
+Alpha UAT 92 is an immutable package from pushed revision
+`1e4071ce0c8d3bf151454177b2529d51e8d6a310` at
+`test-builds/alpha-uat-92-1e4071c`; launch with
+`./test-builds/alpha-uat-92-1e4071c/run.sh`. It passed package build, startup,
+sample-open, pane/session, sidebar-navigation, checksum and integrity checks.
+Its evidence is an exploratory snapshot, not a complete workspace/PTy
+regression or author acceptance.
+
+Pushed implementation checkpoint `9ff013d` adds persisted synopsis and
+planned-word fields to structural nodes; a multiline, WIDE-clipboard-capable
+synopsis editor for scenes, chapters and sections; and a keyboard-focusable,
+scrolling Selected Outline Item panel shared by active and inactive Outline
+panes. Duplicating a structural branch now copies chapter/section synopses.
+Verification: targeted storage structural tests (12/12), schema tests (5/5),
+storage/app/terminal test-target `cargo check`, strict Clippy for those crates,
+and the production scene-planning PTY journey (1/1, 241.68 s), which edits and
+reopens multiline scene and chapter synopses and exercises character, plot and
+custom-metadata workflows. Formatting and diff checks pass. Configurable
+Outliner columns/presets and metadata-driven filters remain incomplete; Alpha
+92 predates this checkpoint and no new UAT package is claimed. Human
+acceptance remains open.
+
 ## 6 December 2026 — independent UAT packaging and retention
 
 Added a one-command latest-pushed-revision UAT builder, detached packaging

@@ -2,23 +2,35 @@
 
 ## Current checkpoint — 6 December 2026
 
-- Working branch: `master`; prior pushed checkpoint: `2a237cb`.
-- Packaging delivery in progress: `tools/build_latest_uat.sh` fetches pushed
-  `origin/master`, creates a detached worktree and calls that revision's own
-  packaging procedure. `tools/package_uat.sh` uses durable numbering, staged
-  verification, atomic publication, evidence recording, and safe retention of
-  three successful packages. Writable data are preserved and verified before
-  pruning. Synthetic package-safety tests pass (5/5).
-- Next: commit and push this capability, then run the one-command
-  latest-origin builder. It should produce Alpha 91 and verify clean launch,
-  sample opening, panes, checksum integrity and retention.
-- The #79 scene-target and tutorial test corrections remain uncommitted in
-  `apps/terminal/src/main.rs`; focused tests previously passed. Recheck
-  formatting, Clippy and targeted regressions before committing.
-- Preserve user-owned untracked `UAT/`, `apps/terminal/tests/__pycache__/`
-  and `tools/__pycache__/`; do not stage them.
-- #79 and human acceptance remain open. After package verification, resume the
-  pane/buffer migration and approved v1.0 backlog.
+- Latest pushed source: `9ff013d` (`feat(outline): edit and persist structural synopses`).
+- Alpha UAT 92 is immutable at `test-builds/alpha-uat-92-1e4071c/`; launch:
+  `./test-builds/alpha-uat-92-1e4071c/run.sh`. It passed isolated release
+  build, startup/sample-open/clean-exit smoke, pane/session checks, integrity
+  and checksums. It does not contain the current outlining edits and is not a
+  full regression result or human acceptance.
+- The pushed outline increment stores synopses and planned word targets on
+  structural nodes, provides multiline synopsis editing
+  for scenes/chapters/sections, gives the selected-item panel keyboard focus
+  and vertical scroll in both active and reference Outlines, and preserves
+  structural synopses when duplicating branches.
+- Verification on `9ff013d`: `cargo check --offline -p story-storage -p story-app
+  -p writers-ide-terminal --tests`; strict targeted Clippy passed after two
+  style corrections; storage `structural_` filter passed 12/12; production
+  PTY `scene_custom_metadata_is_visible_in_the_production_outline_pty` passed
+  1/1 in 241.68 s, including multiline scene/chapter synopsis edits, metadata
+  workflows, Save/Quit and reopen assertions; formatting and diff checks pass.
+- Outliner configurable columns/presets and metadata filters remain known
+  incomplete requirements (#55/#68/#77). The synopsis field is currently
+  persisted through schema migration 57. Human acceptance remains open.
+- Next: continue completing the Outliner/Scene Cards workflow, prioritizing
+  configurable columns/presets, metadata filters and sorting before the next
+  outlining checkpoint;
+  do not stage user-owned untracked `UAT/`, Python `__pycache__/` directories,
+  or any private manuscript data. After a coherent verified outline increment,
+  commit/push and package the next Alpha from the committed revision.
+- UAT packaging is available independently through
+  `tools/build_latest_uat.sh`; its durable counter is at 92 and retains the
+  three latest managed packages. Never remove user data from unmanaged dirs.
 
 - Branch `master`; `86d7a9c` is the latest pushed implementation checkpoint.
 - This checkpoint changes focus validation and session checkpointing to read
