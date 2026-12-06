@@ -1,5 +1,17 @@
 # Development handover
 
+## 6 December 2026 — viewport geometry is pane-owned
+
+Moved the editor viewport width, height and last rendered rectangle from the
+application facade into `PaneState`, alongside each pane's cursor, selection
+and scroll. This removes another focused-view presentation singleton without
+changing the recursive layout or its coordinate calculation. The focused-pane
+unit regression verifies two views retain different viewport dimensions and
+rectangles across focus changes. The long-document resize PTY passes (1/1,
+11.24 s); the split-pane independent-scroll PTY passes (1/1, 20.70 s).
+Terminal compilation and the focused unit test pass. Strict Clippy, formatting
+and diff checks remain before commit. Human #79 acceptance remains open.
+
 ## 6 December 2026 — production PTY coverage for diagnostics focus changes
 
 Added a production terminal journey for Compile Diagnostics → Next → Next →

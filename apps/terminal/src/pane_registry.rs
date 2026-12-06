@@ -750,6 +750,10 @@ pub(super) struct PaneState {
     pub(super) scene_id: Option<SceneId>,
     pub(super) title: String,
     pub(super) content: String,
+    /// Last rendered manuscript viewport and hit-test rectangle for this pane.
+    pub(super) editor_viewport_width: usize,
+    pub(super) editor_viewport_height: usize,
+    pub(super) editor_screen_area: ratatui::layout::Rect,
     /// Vertical position within this pane's buffer or view.
     pub(super) scroll: usize,
     pub(super) follow_context: bool,
@@ -872,6 +876,9 @@ impl PaneState {
             scene_id: None,
             title: "Manuscript".into(),
             content: String::new(),
+            editor_viewport_width: 78,
+            editor_viewport_height: 18,
+            editor_screen_area: ratatui::layout::Rect::default(),
             scroll: 0,
             follow_context: false,
             shared_scene: false,

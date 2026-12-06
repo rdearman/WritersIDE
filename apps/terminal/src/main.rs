@@ -524,9 +524,6 @@ struct AppState {
     tutorial_progress_label: Option<String>,
     command_palette: Option<CommandPaletteState>,
     width: usize,
-    editor_viewport_width: usize,
-    editor_viewport_height: usize,
-    editor_screen_area: Rect,
     editor_focus_mode: bool,
     horizontal_split_ratio: u16,
     vertical_split_ratio: u16,
@@ -10150,9 +10147,6 @@ impl AppState {
                 }),
             command_palette: None,
             width: 80,
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
             editor_focus_mode: true,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
@@ -12118,6 +12112,9 @@ impl AppState {
                     } else {
                         content
                     },
+                    editor_viewport_width: 78,
+                    editor_viewport_height: 18,
+                    editor_screen_area: Rect::default(),
                     scroll,
                     follow_context: saved_view.map_or_else(
                         || {
@@ -17146,6 +17143,9 @@ impl AppState {
             scene_id: None,
             title: "Manuscript Outline".into(),
             content: String::new(),
+            editor_viewport_width: 78,
+            editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
             scroll: 0,
             follow_context: false,
             shared_scene: false,
@@ -17267,6 +17267,9 @@ impl AppState {
             scene_id: None,
             title: "Scratch buffer".into(),
             content: String::new(),
+            editor_viewport_width: 78,
+            editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
             scroll: 0,
             follow_context: false,
             shared_scene: false,
@@ -19741,6 +19744,9 @@ impl AppState {
                     scene_id,
                     title,
                     content,
+                    editor_viewport_width: 78,
+                    editor_viewport_height: 18,
+                    editor_screen_area: Rect::default(),
                     scroll: 0,
                     follow_context: false,
                     shared_scene,
@@ -19862,6 +19868,9 @@ impl AppState {
                     scene_id,
                     title,
                     content,
+                    editor_viewport_width: 78,
+                    editor_viewport_height: 18,
+                    editor_screen_area: Rect::default(),
                     scroll,
                     follow_context: false,
                     shared_scene,
@@ -19939,6 +19948,9 @@ impl AppState {
                 scene_id,
                 title,
                 content,
+                editor_viewport_width: 78,
+                editor_viewport_height: 18,
+                editor_screen_area: Rect::default(),
                 scroll: 0,
                 follow_context: false,
                 shared_scene,
@@ -67121,9 +67133,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.selected = 1;
         state.set_focused_scene_identity(scene);
@@ -78386,9 +78395,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.set_focused_scene_identity(scene);
         state.editor.saved_hash = saved_hash;
@@ -78530,9 +78536,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
@@ -78794,9 +78797,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.set_focused_scene_identity(scene);
         state.editor.saved_hash = saved_hash;
@@ -78942,9 +78942,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.selected = 1;
         state.editor.saved_hash = String::new();
@@ -79245,9 +79242,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
@@ -79393,9 +79387,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.selected = 1;
         state.editor.saved_hash = String::new();
@@ -81528,9 +81519,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.selected = 1;
         state.editor.saved_hash = String::new();
@@ -81893,9 +81881,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
@@ -83791,9 +83776,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
@@ -83949,9 +83931,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
@@ -84159,9 +84138,6 @@ mod tests {
                 width: 80,
                 height: 18,
             },
-            editor_viewport_width: 78,
-            editor_viewport_height: 18,
-            editor_screen_area: Rect::default(),
         };
         state.editor.saved_hash = String::new();
         state.editor.dirty = false;
@@ -89747,6 +89723,9 @@ mod tests {
             scene_id: None,
             title: "Field Notes".into(),
             content: "A persistent reference view.".into(),
+            editor_viewport_width: 78,
+            editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
             scroll: 3,
             follow_context: false,
             shared_scene: false,
@@ -89910,6 +89889,9 @@ mod tests {
             scene_id: None,
             title: "Outline".into(),
             content: String::new(),
+            editor_viewport_width: 78,
+            editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
             scroll: 0,
             follow_context: false,
             shared_scene: false,
@@ -90034,6 +90016,9 @@ mod tests {
             scene_id: None,
             title: "Reference".into(),
             content: "Reference text.".into(),
+            editor_viewport_width: 78,
+            editor_viewport_height: 18,
+            editor_screen_area: Rect::default(),
             scroll: 0,
             follow_context: false,
             shared_scene: false,
@@ -90132,6 +90117,9 @@ mod tests {
         state.cursor = (0, 2);
         state.scroll = 0;
         state.editor_selection = Some((0, 1));
+        state.editor_viewport_width = 70;
+        state.editor_viewport_height = 12;
+        state.editor_screen_area = Rect::new(1, 2, 77, 15);
 
         let mut layout = pane_layout::PaneLayout::default();
         let peer_id = layout
@@ -90164,6 +90152,9 @@ mod tests {
             scene_id: Some(scene),
             title: "Scene".into(),
             content: String::new(),
+            editor_viewport_width: 42,
+            editor_viewport_height: 5,
+            editor_screen_area: Rect::new(2, 4, 50, 8),
             scroll: 9,
             follow_context: false,
             shared_scene: true,
@@ -90216,10 +90207,16 @@ mod tests {
         assert_eq!(state.cursor, (9, 6));
         assert_eq!(state.scroll, 9);
         assert_eq!(state.editor_selection, Some((0, 4)));
+        assert_eq!(state.editor_viewport_width, 42);
+        assert_eq!(state.editor_viewport_height, 5);
+        assert_eq!(state.editor_screen_area, Rect::new(2, 4, 50, 8));
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.cursor, (0, 2));
         assert_eq!(state.scroll, 0);
         assert_eq!(state.editor_selection, Some((0, 1)));
+        assert_eq!(state.editor_viewport_width, 70);
+        assert_eq!(state.editor_viewport_height, 12);
+        assert_eq!(state.editor_screen_area, Rect::new(1, 2, 77, 15));
         assert_eq!(state.editor.join("\n"), text);
         assert_eq!(state.pane_states.get(peer_id).unwrap().cursor, (9, 6));
     }
