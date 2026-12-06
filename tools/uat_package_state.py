@@ -248,6 +248,9 @@ def cmd_retain(args: argparse.Namespace) -> int:
         if not match:
             raise ValueError(f"Invalid managed package entry in state: {name!r}")
         path = root / name
+        if not os.path.lexists(path):
+            deferred.append(f"{name} (registered path is missing; state left unchanged)")
+            continue
         if path.is_symlink():
             deferred.append(f"{name} (unsafe symbolic link; left untouched)")
             continue
@@ -265,7 +268,7 @@ def cmd_retain(args: argparse.Namespace) -> int:
         shutil.rmtree(package)
         print(f"Removed old managed package after verified data preservation: {package.name}")
     if deferred:
-        print("Deferred UAT cleanup; unsafe or active paths were left untouched: " + ", ".join(deferred), file=sys.stderr)
+        print("Deferred UAT cleanup; missing, unsafe, or active paths were left untouched: " + ", ".join(deferred), file=sys.stderr)
     return 0
 
 

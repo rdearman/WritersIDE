@@ -17,9 +17,9 @@ remain incomplete; Alpha 92 predates this work.
 Alpha UAT 93 is at `test-builds/alpha-uat-93-4410f78/`; launch with
 `./test-builds/alpha-uat-93-4410f78/run.sh`. Its bundle verifies and package
 smokes passed. Retention reported deferred cleanup because a historical Alpha
-88 managed path is a symlink. The path and target were left untouched; a
-report-only-safe retention fix is under verification. This is not full T4 or
-human acceptance.
+88 managed entry has no package path on disk. Other packages were left
+untouched; safe stale-entry reporting is under verification. This is not full
+T4 or human acceptance.
 
 ## 6 December 2026 — Alpha 92 and outlining workflow in progress
 

@@ -130,6 +130,22 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertEqual((outside / "manuscript.md").read_text(encoding="utf-8"), "author manuscript")
         self.assertTrue(all(package.is_dir() for package in packages))
 
+    def test_retention_defers_stale_missing_registry_entry(self):
+        packages = [make_package(self.root, number, f"data {number}")
+                    for number in range(1, 5)]
+        for package in packages:
+            self.record(package)
+        missing_name = f"alpha-uat-5-{COMMIT[:7]}"
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        state["outputs"][str(self.root)]["managed_packages"].append(missing_name)
+        self.state.write_text(json.dumps(state), encoding="utf-8")
+
+        result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+        self.assertIn("registered path is missing", result.stderr)
+        self.assertFalse(packages[0].exists())
+        self.assertTrue(all(package.is_dir() for package in packages[1:]))
+        self.assertIn(missing_name, json.loads(self.state.read_text(encoding="utf-8"))["outputs"][str(self.root)]["managed_packages"])
+
     def test_corrupt_package_aborts_retention_without_deleting_any_bundle(self):
         packages = [make_package(self.root, number, f"data {number}")
                     for number in range(1, 5)]

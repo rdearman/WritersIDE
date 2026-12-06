@@ -20,8 +20,9 @@
   `test-builds/alpha-uat-93-4410f78/`. Its checksums and bundle verify, and
   build, synthetic sample, startup/sample-open/clean-exit, sidebar, and prefix
   smoke checks passed. The packager published it but retention was blocked by a
-  historical Alpha 88 symlink registered as managed; it left that path and its
-  target untouched. A safe retention reporting fix is being verified. This is
+  historical Alpha 88 entry registered as managed but missing on disk. Other
+  packages were left untouched. A safe stale-entry reporting fix is being
+  verified. This is
   not full T4 or human acceptance.
 - Latest pushed outlining source is `4410f78` (`feat(outline): add persisted
   planning column presets`). The synopsis/target implementation began at
