@@ -8,6 +8,10 @@ text workflow (1/1, 114.15 s), including cross-pane internal clipboard transfer,
 outline switching and persisted manuscript content. The exact former Scenes
 pane and split interactive Outline/editor journeys also passed. This is targeted
 T2 verification; full T4 regression and human acceptance remain outstanding.
+The populated-project startup/open workflow also passed (1/1, 4.11 s): the PTY
+checks for a selected outline item, absence of the old Included/Excluded layout,
+opening the selected scene, and persistence of chapter/text. This is automated
+evidence for the #79 P0 report, not human acceptance.
 
 ## 6 December 2026 — Split stops copying focused view state back into its pane
 

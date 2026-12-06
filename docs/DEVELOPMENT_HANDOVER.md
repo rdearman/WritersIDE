@@ -1,6 +1,6 @@
 # Development handover
 
-## 6 December 2026 — targeted pane acceptance journeys on `d430d04`
+## 6 December 2026 — targeted pane and project-open journeys on `d430d04`
 
 After pushing the split state-checkpoint cleanup, ran additional production
 terminal journeys on that exact revision: `production_pty_secondary_research_workspace_keeps_independent_editor_contexts`
@@ -11,8 +11,16 @@ pane, internal clipboard copy/paste into a manuscript, focus cycling, switching
 that pane to Outline without reverting to the old buffer, and persisted
 manuscript content. The legacy Scenes/Outline focus test and split interactive
 Outline/editor journey also passed (2.77 s and 67.88 s). These are targeted
-T2 observations, not a T4 full regression or human acceptance. Continue with
-the next bounded #79 state-ownership correction and keep UAT acceptance open.
+T2 observations, not a T4 full regression or human acceptance. Also ran the
+P0 project-open acceptance case
+`clean_startup_open_activates_the_selected_manuscript_without_redundant_confirmation`
+(1/1, 4.11 s): it opens a populated synthetic project through the startup
+chooser and file browser, checks that the rendered outline has a selected item
+and does not show the superseded Included/Excluded layout, opens the selected
+scene, then verifies source text and chapter identity persist. This is
+automated evidence for the specific UAT ambiguity only; human retest remains
+needed. Continue with the next bounded #79 state-ownership correction and keep
+UAT acceptance open.
 
 ## 6 December 2026 — Split no longer checkpoints view state into its focused pane
 
