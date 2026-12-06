@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — exploratory Alpha 97 delivery policy
+
+Author policy now permits Alpha UAT after isolated compilation, package
+integrity and basic launch/sample-open/clean-exit verification; a passing T4
+suite is not required for exploratory packages. Do not run routine full T4.
+The latest full regression on `e1d4606` recorded 4 intermittent PTY failures
+(each passed individually on that same revision); see `tools/UAT_KNOWN_LIMITATIONS.md`
+and the ignored local report `test-reports/alpha97-t4-e1d4606-20261206.txt`.
+No root cause has been established, and no test failure is being represented
+as a pass. Full T4 remains a Beta-preparation gate.
+
+Alpha 97 is built from the latest pushed revision by the safe isolated
+packaging script. Its manifest carries known failures and unverified items;
+human acceptance remains pending. Continue functional v1.0 development while
+awaiting UAT. Next implementation focus remains completing the practical
+novel outlining workflow; use focused tests and avoid another full T4 run.
+
 ## 6 December 2026 — Alpha 96 human UAT failed; Alpha 97 repairs in progress
 
 Alpha 96 is rejected for sustained authoring. The current corrections cover

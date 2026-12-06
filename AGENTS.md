@@ -15,8 +15,9 @@ entire workspace or production PTY suite after each bounded correction.
 - **T3:** complete regression for affected crates at coherent workstream
   checkpoints.
 - **T4:** full workspace and production PTY regression at substantial
-  integration checkpoints, before UAT packaging, and when cross-cutting changes
-  justify it.
+  integration checkpoints when cross-cutting changes justify it, and during
+  Beta release preparation. T4 is not a routine prerequisite for exploratory
+  Alpha packaging.
 - **T5:** human acceptance against an immutable UAT package. Automated tests do
   not close a human acceptance gate.
 
@@ -67,3 +68,24 @@ The durable Alpha counter and last-package timestamp/revision live in the
 output root but outside numbered bundles. A failed build must not advance the counter. Package
 manifests must distinguish targeted package smoke evidence from a complete T4
 regression and must not imply human acceptance.
+
+Exploratory Alpha packages may be built from the latest coherent pushed
+revision after successful compilation, package integrity checks and basic
+launch/sample-open/clean-exit smoke tests. Every package must record the exact
+revision, timestamp, targeted verification performed, full-suite status
+(including failures and ignored tests), known defects, unverified
+functionality and pending human acceptance. Continue functional development
+while UAT is pending. At a coherent pushed checkpoint approximately every two
+hours, package the latest revision unless that exact revision already has a
+verified bundle. Preserve safe staging, atomic publication, monotonic
+numbering, three-package retention, data-preservation, symlink and in-use
+safeguards.
+
+Reserve full T4 regression, intermittent harness stabilization and final
+automated acceptance for Beta release preparation or a cross-cutting change
+that warrants it. During ordinary Alpha work, run formatting, compilation,
+relevant Clippy, focused unit/integration tests and production PTY journeys
+for terminal changes. Do not spend disproportionate effort on intermittent
+PTY failures without a reproduced application defect or credible
+data-integrity risk. Keep commands, diagnostics and classifications for later
+investigation; do not weaken tests.

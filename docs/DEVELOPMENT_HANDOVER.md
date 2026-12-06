@@ -1,11 +1,39 @@
 # Development handover
 
-## Current checkpoint — 6 December 2026, Alpha 96 UAT failure repairs
+## Current checkpoint — 6 December 2026, Alpha 97 exploratory package
 
-- Alpha 96 failed human outlining UAT. Treat the next package as Alpha 97 only
-  after a complete T4 regression passes on its exact committed source revision.
-  Alpha 96 remains the latest human-tested package and is rejected for sustained
-  authoring; automated evidence is not human acceptance.
+- User policy now explicitly permits exploratory Alpha packages without a
+  passing T4 suite. Routine development must not rerun full T4; retain T4 for
+  Beta preparation and justified cross-cutting integration checkpoints. Alpha
+  manifests must identify exact known failures and unverified functionality.
+- Latest coherent pushed application revision before the packaging-policy
+  increment: `e1d460676f1d9ae42b206bf1bb802e5c9f9fe4c3`. The working tree has
+  uncommitted PTY harness synchronization edits; they are excluded from the
+  package unless separately committed. Do not discard them.
+- Two T4 runs on `e1d4606` did not pass. Run 2 completed with 126 PTYs passing,
+  4 failing, 1 ignored; terminal units 685 passing, 0 failing, 4 ignored.
+  Failures: `insert_date_time_and_file_work_through_the_real_insert_menu`,
+  `outline_scope_and_scene_search_are_independent_through_a_real_pty_restart`,
+  `production_pty_secondary_research_workspace_keeps_independent_editor_contexts`,
+  and `scene_rename_from_the_context_menu_is_editable_and_persistent_in_a_real_pty`.
+  Each passed individually on the same revision. Evidence suggests PTY timing
+  or input synchronization, but no root cause is proven. Do not label T4 as
+  passed. User has asked to stop investigating intermittent failures absent a
+  reproduced application defect or credible data-integrity risk.
+- First-run and menu timing synchronization improvements remain uncommitted in
+  `apps/terminal/tests/pty_smoke.py`; Python syntax and `git diff --check` pass.
+  Focused retests passed for the insert-menu workflow, outline scope, secondary
+  research pane and scene rename before the most recent interrupted targeted
+  rerun. No Rust implementation change is in that working diff.
+- Alpha 96's human outlining rejection remains unresolved at the acceptance
+  level. The targeted repairs in `754d40a`/`a612be5` plus issue-test correction
+  `e1d4606` have focused evidence, but require human retest. Do not wait for
+  that retest before functional development.
+- Next: package Alpha 97 from the latest pushed revision with compile, package
+  integrity and package smoke only; do not run T4. Then continue approved
+  outlining functionality (metadata filtering, presentation sorting and bulk
+  editing) with focused T0–T2 checks. Preserve user-owned `UAT/`, `__pycache__`
+  and all private fixture content.
 - Commit `754d40a` is pushed with the initial corrections: terminal
   `Event::Paste` edits multiline Synopsis and text prompts; Goal/Outcome fields
   use modes distinct from buffer-close prompts; association dialogues create

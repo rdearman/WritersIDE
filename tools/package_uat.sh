@@ -109,6 +109,8 @@ install -m 0755 "$WORK/cargo-target/release/writers-ide-terminal" "$BUNDLE_STAGE
 install -m 0755 "$WORK/cargo-target/release/writers-ide" "$BUNDLE_STAGE/bin/writers-ide"
 install -m 0755 "$WORK/source/tools/pane_navigation_diagnostic.py" \
   "$BUNDLE_STAGE/tools/pane_navigation_diagnostic.py"
+install -m 0644 "$WORK/source/tools/UAT_KNOWN_LIMITATIONS.md" \
+  "$BUNDLE_STAGE/KNOWN-LIMITATIONS.md"
 
 # Build disposable samples from text-only committed inputs using the same
 # production CLI shipped in this bundle. Never copy from a used UAT project.
@@ -209,7 +211,8 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
 - Verification: release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
 - Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
-- Known limitations: human acceptance pending; see UAT-CHECKLIST.md and repository docs/KNOWN_ISSUES.md
+- Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
+- Human acceptance: pending; see UAT-CHECKLIST.md
 - Launcher: ./run.sh (then choose Resume Last Project)
 - Keyboard navigation acceptance:
 EOF
@@ -286,6 +289,7 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 - Passed: \`tools/regress_uat_panes.py\` before and after relocation.
 - Passed: production diagnostic sidebar PTY workflow.
 - Full T4 workspace and complete production PTY suite: not run by this packaging command; this package is an exploratory development snapshot.
+- Known defects, previous full-suite failures, targeted rerun evidence, and unverified functionality: see \`KNOWN-LIMITATIONS.md\`.
 - Human acceptance: pending.
 EOF
 (
