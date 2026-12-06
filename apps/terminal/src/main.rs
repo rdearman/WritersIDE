@@ -40608,7 +40608,10 @@ fn scene_card_rows_result(
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     let visible_nodes = filter_matches.as_ref().map(|matches| {
         let mut visible = BTreeSet::new();
-        for id in matches {
+        for id in matches
+            .iter()
+            .filter(|id| excluded.contains(id) != included)
+        {
             let mut parent = placements.get(id).copied().flatten();
             while let Some(node) = parent {
                 if !visible.insert(node) {
@@ -40632,11 +40635,27 @@ fn scene_card_rows_result(
         rows.push((None, None, "── Unplaced ──".to_owned()));
         for (id, _, title, status, words, synopsis) in unplaced {
             card_number += 1;
-            rows.push((
-                Some(*id),
-                None,
-                scene_card_text(card_number, title, status, *words, synopsis, included),
-            ));
+            let optional_columns = pane
+                .outliner_columns
+                .iter()
+                .copied()
+                .filter(|column| {
+                    !matches!(
+                        column,
+                        OutlinerColumn::Inclusion
+                            | OutlinerColumn::Status
+                            | OutlinerColumn::ActualWords
+                            | OutlinerColumn::Synopsis
+                    )
+                })
+                .collect::<Vec<_>>();
+            let extra = outline_scene_column_suffix(s, *id, &optional_columns);
+            let mut card = scene_card_text(card_number, title, status, *words, synopsis, included);
+            if !extra.is_empty() {
+                card.push_str("\n│ ");
+                card.push_str(extra.trim_start_matches(" · "));
+            }
+            rows.push((Some(*id), None, card));
         }
     }
     for node in &nodes {
@@ -40656,7 +40675,15 @@ fn scene_card_rows_result(
                 .is_none_or(|visible| visible.contains(&node.id))
                 && (included || section_has_scenes)
             {
-                rows.push((None, None, format!("── Section: {} ──", node.title)));
+                rows.push((
+                    None,
+                    None,
+                    format!(
+                        "── Section: {} ──{}",
+                        node.title,
+                        outline_structural_column_suffix(node, &pane.outliner_columns)
+                    ),
+                ));
             }
             continue;
         }
@@ -40688,17 +40715,37 @@ fn scene_card_rows_result(
             rows.push((
                 None,
                 Some(chapter.id),
-                format!("{indentation}── {} ──", chapter.title),
+                format!(
+                    "{indentation}── {} ──{}",
+                    chapter.title,
+                    outline_structural_column_suffix(chapter, &pane.outliner_columns)
+                ),
             ));
         }
         card_number = 0;
         for (id, _, title, status, words, synopsis) in chapter_scenes {
             card_number += 1;
-            rows.push((
-                Some(*id),
-                None,
-                scene_card_text(card_number, title, status, *words, synopsis, included),
-            ));
+            let optional_columns = pane
+                .outliner_columns
+                .iter()
+                .copied()
+                .filter(|column| {
+                    !matches!(
+                        column,
+                        OutlinerColumn::Inclusion
+                            | OutlinerColumn::Status
+                            | OutlinerColumn::ActualWords
+                            | OutlinerColumn::Synopsis
+                    )
+                })
+                .collect::<Vec<_>>();
+            let extra = outline_scene_column_suffix(s, *id, &optional_columns);
+            let mut card = scene_card_text(card_number, title, status, *words, synopsis, included);
+            if !extra.is_empty() {
+                card.push_str("\n│ ");
+                card.push_str(extra.trim_start_matches(" · "));
+            }
+            rows.push((Some(*id), None, card));
         }
     }
     Ok(rows)

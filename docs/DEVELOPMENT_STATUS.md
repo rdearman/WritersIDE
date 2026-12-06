@@ -9,8 +9,10 @@ ancestor headings without changing stored manuscript ordering. A production
 PTY journey verified menu selection, filtered rows, Scene Cards parity,
 close/reopen, and unchanged stored placements (1/1, 33.35 s). Focused Outline
 tests pass 45/45; terminal test-target compilation, strict Clippy, formatting
-and diff checks pass. The filter is not yet committed. Sorting and bulk metadata
-editing remain incomplete; human acceptance remains open.
+and diff checks pass. Configured planning columns also appear in Scene Cards;
+the PTY verifies synopsis and POV values there (1/1, 32.82 s). These changes
+are not yet committed. Sorting and bulk metadata editing remain incomplete;
+human acceptance remains open.
 
 ## 6 December 2026 — configurable Outliner columns; Alpha 93 available
 

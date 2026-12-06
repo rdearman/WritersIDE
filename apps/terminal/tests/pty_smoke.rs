@@ -1880,6 +1880,9 @@ fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_
     metadata.synopsis = "Mara discovers the missing chart.".into();
     metadata.target_words = Some(850);
     app.update_scene_metadata(&metadata).unwrap();
+    let pov = app.create_character("Mara Vale").unwrap();
+    metadata.pov_character = Some(pov);
+    app.update_scene_metadata(&metadata).unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");

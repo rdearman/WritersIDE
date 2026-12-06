@@ -10,7 +10,10 @@
   selection, filtering, Scene Cards parity, close/reopen persistence and
   unchanged storage relationships (1/1, 33.35 s). Focused Outline units pass
   45/45, terminal test-target check, strict Clippy, formatting and diff checks
-  pass. No full T4 run. This filter increment is not committed yet.
+  pass. Planning metadata columns also render in Scene Cards, including
+  structural synopsis/target and scene POV, plot, location, chronology and
+  custom fields; its PTY passes (1/1, 32.82 s). No full T4 run. These follow-up
+  changes are not committed yet.
 - Current local outlining increment adds per-pane Compact, Planning and
   Progress Outliner column presets plus optional synopsis, planned words,
   character, POV, plot, location, chronology and custom-metadata values.

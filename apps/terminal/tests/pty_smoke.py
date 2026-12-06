@@ -8213,6 +8213,11 @@ def main():
             read_for(0.3)
             if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis: Mara discovers the missing chart."), menu_start, timeout=3.0):
                 raise AssertionError("Planning columns did not show persisted hierarchy metadata in the rendered Outline; screen: " + repr(terminal_snapshot(output, 60, 180)))
+            view_start = open_global_menu_category("View")
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene Cards", b"POV Mara Vale", b"Mara discovers the missing chart."), view_start, timeout=3.0):
+                raise AssertionError("Scene Cards did not render the same configured planning metadata as the Outliner; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
