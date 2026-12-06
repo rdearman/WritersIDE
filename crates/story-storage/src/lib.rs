@@ -13016,6 +13016,24 @@ impl ProjectStore {
         field: FieldId,
         value: &FieldValue,
     ) -> Result<()> {
+        self.set_custom_field_for_scenes(&[scene], field, value)
+    }
+
+    /// Set one typed custom metadata value for several scenes atomically.
+    /// Every target is validated before the transaction commits, so a stale
+    /// identity or invalid reference cannot leave only part of a selection
+    /// updated.
+    pub fn set_custom_field_for_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        field: FieldId,
+        value: &FieldValue,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before editing custom metadata".into(),
+            ));
+        }
         self.require_active_custom_field(field)?;
         let (ty,enum_blob,ref_kind):(String,String,Option<String>)=self.conn.query_row("SELECT field_type,enum_values,reference_kind FROM custom_field_definition WHERE id=?1",[field.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_|StorageError::NotFound(field.to_string()))?;
         let ft = parse_field_type(&ty)?;
@@ -13036,48 +13054,65 @@ impl ProjectStore {
         def.validate(value)
             .map_err(|e| StorageError::Invalid(e.to_string()))?;
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "DELETE FROM custom_field_value WHERE scene_id=?1 AND field_id=?2",
-            params![scene.to_string(), field.to_string()],
-        )?;
-        match value {
-            FieldValue::Text(v) => {
-                tx.execute(
-                    "INSERT INTO custom_field_value(scene_id,field_id,text_value) VALUES(?1,?2,?3)",
-                    params![scene.to_string(), field.to_string(), v],
-                )?;
+        for scene in scenes {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [scene.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(scene.to_string()));
             }
-            FieldValue::Integer(v) => {
-                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,integer_value) VALUES(?1,?2,?3)",params![scene.to_string(),field.to_string(),v])?;
-            }
-            FieldValue::Decimal(v) => {
-                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,decimal_value) VALUES(?1,?2,?3)",params![scene.to_string(),field.to_string(),v])?;
-            }
-            FieldValue::Boolean(v) => {
-                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,boolean_value) VALUES(?1,?2,?3)",params![scene.to_string(),field.to_string(),v])?;
-            }
-            FieldValue::DateTime(v) | FieldValue::Enum(v) => {
-                tx.execute(
-                    "INSERT INTO custom_field_value(scene_id,field_id,text_value) VALUES(?1,?2,?3)",
-                    params![scene.to_string(), field.to_string(), v],
-                )?;
-            }
-            FieldValue::EntityRef(v) => {
-                validate_entity_ref(&tx, ref_kind.as_deref(), v)?;
-                tx.execute(
-                    "INSERT INTO custom_field_value(scene_id,field_id,entity_ref) VALUES(?1,?2,?3)",
-                    params![scene.to_string(), field.to_string(), v],
-                )?;
-                insert_ref(&tx, scene, field, 0, ref_kind.as_deref().unwrap(), v)?;
-            }
-            FieldValue::EntityRefs(vs) => {
-                tx.execute(
-                    "INSERT INTO custom_field_value(scene_id,field_id) VALUES(?1,?2)",
-                    params![scene.to_string(), field.to_string()],
-                )?;
-                for (i, v) in vs.iter().enumerate() {
+            tx.execute(
+                "DELETE FROM custom_field_value WHERE scene_id=?1 AND field_id=?2",
+                params![scene.to_string(), field.to_string()],
+            )?;
+            match value {
+                FieldValue::Text(v) => {
+                    tx.execute(
+                        "INSERT INTO custom_field_value(scene_id,field_id,text_value) VALUES(?1,?2,?3)",
+                        params![scene.to_string(), field.to_string(), v],
+                    )?;
+                }
+                FieldValue::Integer(v) => {
+                    tx.execute("INSERT INTO custom_field_value(scene_id,field_id,integer_value) VALUES(?1,?2,?3)",params![scene.to_string(),field.to_string(),v])?;
+                }
+                FieldValue::Decimal(v) => {
+                    tx.execute("INSERT INTO custom_field_value(scene_id,field_id,decimal_value) VALUES(?1,?2,?3)",params![scene.to_string(),field.to_string(),v])?;
+                }
+                FieldValue::Boolean(v) => {
+                    tx.execute("INSERT INTO custom_field_value(scene_id,field_id,boolean_value) VALUES(?1,?2,?3)",params![scene.to_string(),field.to_string(),v])?;
+                }
+                FieldValue::DateTime(v) | FieldValue::Enum(v) => {
+                    tx.execute(
+                        "INSERT INTO custom_field_value(scene_id,field_id,text_value) VALUES(?1,?2,?3)",
+                        params![scene.to_string(), field.to_string(), v],
+                    )?;
+                }
+                FieldValue::EntityRef(v) => {
                     validate_entity_ref(&tx, ref_kind.as_deref(), v)?;
-                    insert_ref(&tx, scene, field, i as i64, ref_kind.as_deref().unwrap(), v)?;
+                    tx.execute(
+                        "INSERT INTO custom_field_value(scene_id,field_id,entity_ref) VALUES(?1,?2,?3)",
+                        params![scene.to_string(), field.to_string(), v],
+                    )?;
+                    insert_ref(&tx, *scene, field, 0, ref_kind.as_deref().unwrap(), v)?;
+                }
+                FieldValue::EntityRefs(vs) => {
+                    tx.execute(
+                        "INSERT INTO custom_field_value(scene_id,field_id) VALUES(?1,?2)",
+                        params![scene.to_string(), field.to_string()],
+                    )?;
+                    for (i, v) in vs.iter().enumerate() {
+                        validate_entity_ref(&tx, ref_kind.as_deref(), v)?;
+                        insert_ref(
+                            &tx,
+                            *scene,
+                            field,
+                            i as i64,
+                            ref_kind.as_deref().unwrap(),
+                            v,
+                        )?;
+                    }
                 }
             }
         }
@@ -17525,6 +17560,61 @@ mod tests {
                 .1,
             None
         );
+    }
+
+    #[test]
+    fn bulk_custom_field_write_is_typed_persistent_and_atomic() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Bulk Custom Metadata");
+        let mut store = ProjectStore::create(&project, "Bulk Custom Metadata").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let third = store.create_scene(chapter, 2, "Third").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Research note".into(),
+                field_type: FieldType::LongText,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            })
+            .unwrap();
+        let value = FieldValue::Text("First paragraph.\n\nSecond paragraph.".into());
+        store
+            .set_custom_field_for_scenes(&[first, second], field, &value)
+            .unwrap();
+        assert!(
+            store
+                .set_custom_field_for_scenes(
+                    &[first, SceneId::new()],
+                    field,
+                    &FieldValue::Text("partial".into())
+                )
+                .is_err()
+        );
+        let read_value = |store: &ProjectStore, scene| {
+            store
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field)
+                .unwrap()
+                .1
+        };
+        assert_eq!(read_value(&store, first), Some(value.clone()));
+        assert_eq!(read_value(&store, second), Some(value.clone()));
+        assert_eq!(read_value(&store, third), None);
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(read_value(&reopened, first), Some(value.clone()));
+        assert_eq!(read_value(&reopened, second), Some(value));
+        assert_eq!(read_value(&reopened, third), None);
     }
 
     #[test]

@@ -532,6 +532,7 @@ struct AppState {
     message: String,
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
+    pending_scene_custom_field_targets: Vec<SceneId>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
@@ -10334,6 +10335,7 @@ impl AppState {
             message,
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -27648,6 +27650,12 @@ impl AppState {
             .find(|(definition, _)| definition.id == field)
             .ok_or("selected custom metadata field is no longer available")?;
         self.pending_scene_custom_field = Some((scene_id, field));
+        let mut targets = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+        if !targets.contains(&scene_id) {
+            targets.clear();
+            targets.push(scene_id);
+        }
+        self.pending_scene_custom_field_targets = targets;
         let mut lines = vec!["Edit value".into()];
         let is_empty_value = !definition.required
             && matches!(
@@ -29637,7 +29645,15 @@ impl AppState {
                     return Ok(());
                 }
             };
-            if let Err(error) = self.app.set_custom_field(scene_id, field_id, &value) {
+            let targets = if self.pending_scene_custom_field_targets.is_empty() {
+                vec![scene_id]
+            } else {
+                self.pending_scene_custom_field_targets.clone()
+            };
+            if let Err(error) = self
+                .app
+                .set_custom_field_for_scenes(&targets, field_id, &value)
+            {
                 self.pending_scene_custom_field = Some((scene_id, field_id));
                 self.mode = Some('E');
                 self.prompt = cmd;
@@ -29645,9 +29661,18 @@ impl AppState {
                 return Ok(());
             }
             self.pending_scene_custom_field = None;
+            self.pending_scene_custom_field_targets.clear();
             self.refresh()?;
             self.select_scene_in_current_outliner(scene_id);
-            self.message = format!("{} saved", definition.name);
+            self.message = if targets.len() == 1 {
+                format!("{} saved", definition.name)
+            } else {
+                format!(
+                    "{} saved for {} selected scenes",
+                    definition.name,
+                    targets.len()
+                )
+            };
             return Ok(());
         }
         if mode == Some('H') {
@@ -69592,6 +69617,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -80971,6 +80997,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -81115,6 +81142,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -81379,6 +81407,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -81527,6 +81556,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -81829,6 +81859,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -81977,6 +82008,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -84120,6 +84152,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -84485,6 +84518,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -86383,6 +86417,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -86541,6 +86576,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -86751,6 +86787,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_custom_field_targets: Vec::new(),
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,

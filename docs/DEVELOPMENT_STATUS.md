@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — bulk typed custom scene metadata
+
+The Outline's existing custom-field value editor now applies a typed value to
+the selected scene set, while retaining single-scene behavior when there is no
+multi-selection. Storage validates the declared field type and all referenced
+entities inside one immediate transaction; a stale scene identity rolls back
+the complete batch. The production PTY journey edited Purpose, Goal, Outcome
+and a custom Long Text field for two selected scenes, then reopened the project
+and verified both scenes changed while a third remained untouched. The test
+completed in 47.78 s. A storage regression verifies multiline value persistence,
+selection isolation and rollback. The first PTY attempt failed because its
+reopen assertion expected a second paragraph that the test had not entered; the
+assertion was corrected, and the actual visible author workflow passed. Strict
+Clippy for Storage/App/Terminal, relevant compilation, formatting, PTY harness
+syntax and diff checks pass. No full T4 regression was run. Human outlining
+acceptance remains open; this does not establish bulk editing of every
+applicable metadata field or human acceptance of the overall workflow.
+
 ## 6 December 2026 — bulk plotline membership
 
 Plotline membership can now be edited for selected scenes from the existing

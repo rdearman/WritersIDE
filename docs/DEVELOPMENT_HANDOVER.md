@@ -1,5 +1,30 @@
 # Development handover
 
+## Latest implementation checkpoint — 6 December 2026
+
+Latest pushed revision before this local increment: `f2abb25` (bulk scene
+plotline membership). Local changes extend the existing Outline custom-value
+editor to apply one validated typed value to the selected scene set. The
+Storage operation is transactional, retains entity-reference validation and
+rolls back if a selected scene identity is missing. A targeted Storage test
+passes for multiline text persistence, no change to an unselected scene and
+all-or-nothing rollback. A production PTY test passed in 47.78 s for selecting
+two of three scenes, editing Purpose/Goal/Outcome and a custom Long Text field,
+then reopening and verifying both selected scenes changed while the third did
+not. The first PTY attempt failed only because the reopen assertion expected a
+second paragraph the test did not enter; the assertion was corrected. Strict
+Clippy for Storage/App/Terminal, relevant terminal compilation, format check,
+Python harness syntax and `git diff --check` pass. No full T4 run was performed,
+per the current Alpha development policy. This increment is not yet committed
+or pushed and Alpha 97 predates it. Human acceptance remains open.
+
+Next: commit and push this increment; then continue the remaining approved
+#55/#68 outlining metadata workflow (bulk status/inclusion consistency and
+remaining applicable scene associations/metadata), using targeted persistence
+tests and PTY journeys. Preserve user-owned untracked `UAT/` and Python cache
+directories; do not stage them. Do not run full T4 routinely or generate a new
+Alpha package until a coherent checkpoint is reached.
+
 ## Current checkpoint — 6 December 2026, Alpha 97 exploratory package
 
 - The current local outlining increment generalizes the bulk scene-entity

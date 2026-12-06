@@ -2604,6 +2604,17 @@ fn selected_scenes_share_purpose_goal_and_outcome_through_the_production_pty() {
     let first = app.create_scene(chapter, "Opening", 0).unwrap();
     let second = app.create_scene(chapter, "Arrival", 1).unwrap();
     let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    let custom_field = story_core::FieldId::new();
+    app.define_custom_field(&story_core::CustomFieldDefinition {
+        id: custom_field,
+        name: "Research note".into(),
+        field_type: story_core::FieldType::LongText,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    })
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -2628,11 +2639,31 @@ fn selected_scenes_share_purpose_goal_and_outcome_through_the_production_pty() {
         assert_eq!(planning.purpose, "Reveal the coded message");
         assert_eq!(planning.goal, "Decode the signal");
         assert_eq!(planning.outcome, "Mara finds the chart");
+        assert_eq!(
+            reopened
+                .scene_custom_field_values(scene)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == custom_field)
+                .unwrap()
+                .1,
+            Some(story_core::FieldValue::Text("A source to verify.".into()))
+        );
     }
     let planning = reopened.get_scene(unchanged).unwrap().scene;
     assert!(planning.purpose.is_empty());
     assert!(planning.goal.is_empty());
     assert!(planning.outcome.is_empty());
+    assert_eq!(
+        reopened
+            .scene_custom_field_values(unchanged)
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == custom_field)
+            .unwrap()
+            .1,
+        None
+    );
 }
 
 #[cfg(target_os = "linux")]

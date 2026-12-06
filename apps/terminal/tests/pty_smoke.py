@@ -9158,6 +9158,17 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError(f"the {field} was not saved across the selected scenes")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r" + b"\x1b[B" * 10 + b"\r")  # First custom field.
+            if not wait_for_screen_fragments((b"Edit Custom Metadata Value", b"Research note"), menu_start, timeout=3.0):
+                raise AssertionError("custom metadata actions did not open for the selected scene set")
+            os.write(master, b"\r")  # Edit value.
+            if not wait_for_screen_fragments((b"Edit Research note",), menu_start, timeout=2.0):
+                raise AssertionError("typed custom metadata editor did not open")
+            os.write(master, b"A source to verify.\r")
+            if not wait_for_screen_fragments((b"Research note saved for 2 selected scenes",), menu_start, timeout=3.0):
+                raise AssertionError("typed custom metadata was not applied to the selected scenes")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -9167,7 +9178,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk planning-text edits")
-            print("PTY bulk planning text passed: Purpose, Goal and Outcome were edited from the Outline metadata menu.")
+            print("PTY bulk planning metadata passed: Purpose, Goal, Outcome and a typed custom field were saved from the Outline.")
             return
 
         if bulk_scene_plotlines or bulk_scene_plotline_create:

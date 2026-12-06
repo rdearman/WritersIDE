@@ -6910,6 +6910,16 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.set_custom_field(scene, field, value)?)
     }
+    pub fn set_custom_field_for_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        field: FieldId,
+        value: &FieldValue,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .set_custom_field_for_scenes(scenes, field, value)?)
+    }
     pub fn clear_custom_field(&mut self, scene: SceneId, field: FieldId) -> Result<()> {
         Ok(self.store.clear_custom_field(scene, field)?)
     }
