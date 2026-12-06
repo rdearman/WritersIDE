@@ -15538,6 +15538,14 @@ impl AppState {
         if pane.workspace == Workspace::Search {
             return selected_scene_for_workspace(self);
         }
+        if pane.workspace == Workspace::Editor
+            && let Some(id) = pane
+                .source_key
+                .strip_prefix("scene:")
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+        {
+            return Some(SceneId(id));
+        }
         self.scenes.get(pane.selected).map(|x| x.0)
     }
     fn current_writing_words(
@@ -74407,6 +74415,33 @@ mod tests {
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.editor.active_id(), format!("scene:{first}"));
+    }
+
+    #[test]
+    fn active_scene_uses_focused_editor_buffer_when_outline_index_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let panes = state.pane_layout.as_ref().unwrap().panes();
+        let first_pane = panes[0];
+        let second_pane = panes[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+
+        let second_index = state.scenes.iter().position(|row| row.0 == second).unwrap();
+        state.pane_states.get_mut(first_pane).unwrap().selected = second_index;
+        assert!(state.focus_manual_pane(first_pane));
+
+        assert_eq!(state.focused_scene_id(), Some(first));
+        assert_eq!(state.active_scene(), Some(first));
     }
 
     #[test]

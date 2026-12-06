@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — editor action target follows the stable buffer identity
+
+For Editor panes, `active_scene()` now resolves the scene from the pane's
+`scene:<id>` buffer identity before consulting a selection index. This avoids
+targeting the wrong scene if outline rows have changed since the editor opened.
+The focused-buffer/stale-index regression and cached-document focus unit pass
+(1/1 each); the production three-pane author workflow passes (1/1, 142.65 s).
+Terminal test-target check, strict Clippy, formatting and diff checks pass.
+This is a targeted #79 correction; overall pane migration and human acceptance
+remain open.
+
 ## 6 December 2026 — latest pushed pane resolver checkpoint
 
 Checkpoint `7abd1d6` is pushed. `active_scene()` reads workspace and selected
