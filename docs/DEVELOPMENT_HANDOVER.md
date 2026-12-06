@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`, pushed `HEAD=e392d42` (`refactor(panes): persist scene selection per pane`).
+- Branch `master`, pushed `HEAD=fbbbfdf` (`docs: refresh current development checkpoint`); latest implementation commit is `e392d42` (`refactor(panes): persist scene selection per pane`).
 - Recent implementation commits: cross-platform storage lock `028d074`; pane
   session compatibility-field migrations `689c547`, `48bf72f`, `e392d42`.
 - Verification: storage crate 145/145; Windows GNU storage cross-compile;
