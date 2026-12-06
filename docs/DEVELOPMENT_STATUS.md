@@ -5,9 +5,9 @@
 Editor viewport width, height and last rendered rectangle now live in
 `PaneState`, not as application-wide focused-view fields. The focus-state unit
 regression, long-document/resize production PTY (11.24 s), and independent
-split-scroll PTY (20.70 s) pass. Compilation passed. This is an incremental
-#79 state-ownership change; strict Clippy, formatting and diff checks remain
-before commit. Human acceptance remains open.
+split-scroll PTY (20.70 s) pass. Compilation, strict Clippy, formatting and
+diff checks pass. Commit `7822905` is pushed. This is an incremental #79
+state-ownership change; human acceptance remains open.
 
 ## 6 December 2026 — production Compile navigation journey
 

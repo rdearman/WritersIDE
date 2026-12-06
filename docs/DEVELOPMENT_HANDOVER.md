@@ -9,8 +9,9 @@ changing the recursive layout or its coordinate calculation. The focused-pane
 unit regression verifies two views retain different viewport dimensions and
 rectangles across focus changes. The long-document resize PTY passes (1/1,
 11.24 s); the split-pane independent-scroll PTY passes (1/1, 20.70 s).
-Terminal compilation and the focused unit test pass. Strict Clippy, formatting
-and diff checks remain before commit. Human #79 acceptance remains open.
+Terminal compilation, focused unit, strict all-target Clippy, formatting and
+diff checks pass. Commit `7822905` is pushed. Human #79 acceptance remains
+open; the wider pane migration is incomplete.
 
 ## 6 December 2026 — production PTY coverage for diagnostics focus changes
 
