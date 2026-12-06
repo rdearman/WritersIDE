@@ -225,7 +225,7 @@ EOF
   echo
   echo "## Changes since previous packaged revision"
   if [[ -n "$PREVIOUS_COMMIT" ]] && git cat-file -e "$PREVIOUS_COMMIT^{commit}" 2>/dev/null; then
-    CHANGE_SUMMARY=$(git log --oneline --no-decorate "$PREVIOUS_COMMIT..$RESOLVED_COMMIT" | head -30)
+    CHANGE_SUMMARY=$(git log -n 30 --oneline --no-decorate "$PREVIOUS_COMMIT..$RESOLVED_COMMIT")
     if [[ -n "$CHANGE_SUMMARY" ]]; then
       printf '%s\n' "$CHANGE_SUMMARY" | sed 's/^/- /'
     else
