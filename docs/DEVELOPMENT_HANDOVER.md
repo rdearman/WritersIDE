@@ -19,14 +19,18 @@
   `4410f7858f3d788ca1db9c12efeb07db07af9434` at
   `test-builds/alpha-uat-93-4410f78/`. Its checksums and bundle verify, and
   build, synthetic sample, startup/sample-open/clean-exit, sidebar, and prefix
-  smoke checks passed. The packager published it but retention was blocked by a
-  historical Alpha 88 entry registered as managed but missing on disk. Other
-  packages were left untouched. A safe stale-entry reporting fix is being
-  verified. This is
-  not full T4 or human acceptance.
+  smoke checks passed. Its automatic retention initially encountered a stale
+  missing Alpha 88 registry entry and incomplete Alpha 89 bundle. The fix is
+  pushed as `8e27bac`; retention now safely keeps verified Alphas 91–93,
+  preserves Alpha 90 writable data before pruning its bundle, and defers the
+  missing/incomplete paths. Alpha 89 remains untouched and is listed as
+  unmanaged/preserved. Alpha 93 remains checksum-verified. This is not full T4
+  or human acceptance.
 - Latest pushed outlining source is `4410f78` (`feat(outline): add persisted
   planning column presets`). The synopsis/target implementation began at
   `9ff013d` (`feat(outline): edit and persist structural synopses`).
+- Latest pushed source is `8e27bac` (`fix(release): defer stale UAT registry paths safely`);
+  source changes after Alpha 93 have not been packaged.
 - Alpha UAT 92 is immutable at `test-builds/alpha-uat-92-1e4071c/`; launch:
   `./test-builds/alpha-uat-92-1e4071c/run.sh`. It passed isolated release
   build, startup/sample-open/clean-exit smoke, pane/session checks, integrity

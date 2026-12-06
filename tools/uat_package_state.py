@@ -254,7 +254,13 @@ def cmd_retain(args: argparse.Namespace) -> int:
         if path.is_symlink():
             deferred.append(f"{name} (unsafe symbolic link; left untouched)")
             continue
-        path, number, _ = verified_bundle(root, name)
+        try:
+            path, number, _ = verified_bundle(root, name)
+        except ValueError as error:
+            if "Package is incomplete and not eligible for management" in str(error):
+                deferred.append(f"{name} (incomplete bundle; left untouched)")
+                continue
+            raise
         managed.append((number, path))
     managed.sort(key=lambda pair: pair[0], reverse=True)
     for _, package in managed[max(0, args.keep):]:
@@ -268,7 +274,7 @@ def cmd_retain(args: argparse.Namespace) -> int:
         shutil.rmtree(package)
         print(f"Removed old managed package after verified data preservation: {package.name}")
     if deferred:
-        print("Deferred UAT cleanup; missing, unsafe, or active paths were left untouched: " + ", ".join(deferred), file=sys.stderr)
+        print("Deferred UAT cleanup; missing, unsafe, incomplete, or active paths were left untouched: " + ", ".join(deferred), file=sys.stderr)
     return 0
 
 
@@ -281,7 +287,13 @@ def cmd_list(args: argparse.Namespace) -> int:
     for child in root.iterdir():
         match = NAME.fullmatch(child.name)
         if match and child.is_dir() and not child.is_symlink():
-            packages.append((int(match.group(1)), child, child.name in managed))
+            is_managed = child.name in managed
+            if is_managed:
+                try:
+                    verified_bundle(root, child.name)
+                except (OSError, ValueError):
+                    is_managed = False
+            packages.append((int(match.group(1)), child, is_managed))
     for number, path, is_managed in sorted(packages, reverse=True):
         suffix = "managed" if is_managed else "unmanaged/preserved"
         print(f"Alpha {number}: {path} [{suffix}]")

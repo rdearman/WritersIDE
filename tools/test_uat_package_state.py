@@ -146,6 +146,27 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertTrue(all(package.is_dir() for package in packages[1:]))
         self.assertIn(missing_name, json.loads(self.state.read_text(encoding="utf-8"))["outputs"][str(self.root)]["managed_packages"])
 
+    def test_retention_defers_registered_incomplete_bundle(self):
+        packages = [make_package(self.root, number, f"data {number}")
+                    for number in range(1, 5)]
+        for package in packages:
+            self.record(package)
+        incomplete = self.root / f"alpha-uat-5-{COMMIT[:7]}"
+        incomplete.mkdir()
+        (incomplete / "author-data.txt").write_text("preserve", encoding="utf-8")
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        state["outputs"][str(self.root)]["managed_packages"].append(incomplete.name)
+        self.state.write_text(json.dumps(state), encoding="utf-8")
+
+        result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+        self.assertIn("incomplete bundle; left untouched", result.stderr)
+        self.assertTrue(incomplete.is_dir())
+        self.assertEqual((incomplete / "author-data.txt").read_text(encoding="utf-8"), "preserve")
+        self.assertFalse(packages[0].exists())
+        self.assertTrue(all(package.is_dir() for package in packages[1:]))
+        listing = self.run_tool("list", "--root", str(self.root))
+        self.assertIn(f"{incomplete.name} [unmanaged/preserved]", listing.stdout)
+
     def test_corrupt_package_aborts_retention_without_deleting_any_bundle(self):
         packages = [make_package(self.root, number, f"data {number}")
                     for number in range(1, 5)]

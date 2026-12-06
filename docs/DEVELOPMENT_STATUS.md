@@ -16,10 +16,13 @@ remain incomplete; Alpha 92 predates this work.
 
 Alpha UAT 93 is at `test-builds/alpha-uat-93-4410f78/`; launch with
 `./test-builds/alpha-uat-93-4410f78/run.sh`. Its bundle verifies and package
-smokes passed. Retention reported deferred cleanup because a historical Alpha
-88 managed entry has no package path on disk. Other packages were left
-untouched; safe stale-entry reporting is under verification. This is not full
-T4 or human acceptance.
+smokes passed. Retention initially reported stale Alpha 88 and incomplete
+Alpha 89 managed entries. Pushed retention correction `8e27bac` now keeps
+verified Alphas 91–93, preserves Alpha 90 writable data before pruning that
+bundle, and defers stale/incomplete paths. Alpha 89 remains untouched and is
+classified unmanaged/preserved. Alpha 93 remains verified; source changes
+after its revision are not in that package. This is not full T4 or human
+acceptance.
 
 ## 6 December 2026 — Alpha 92 and outlining workflow in progress
 
