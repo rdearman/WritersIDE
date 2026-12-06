@@ -1,5 +1,23 @@
 # Development handover
 
+## 6 December 2026 — Reference Library navigation state uses explicit pane access
+
+Continued the bounded #79 focused-view migration: Reference Library reading
+offset, reading/list focus, passage-selection anchor and active/removed-list
+state are now accessed through the registered focused pane rather than
+`AppState`'s implicit `Deref` field routing. Session persistence already stores
+these values per pane and remains unchanged. Focused regression results:
+`reading_panes_restore_independent_document_and_navigation_state` (1/1),
+`reading_render_styles_notes_and_ignores_stale_annotations` (1/1), and
+`production_pty_contextual_research_menu_creates_a_persistent_note` (1/1,
+12.19 s). Terminal `cargo check --tests`, warnings-denied all-target Clippy,
+formatting and diff checks pass. The first filtered test command used
+`--exact` without the module-qualified name and selected zero tests; it was
+correctly rerun without `--exact`. This is not removal of the focused-pane
+compatibility facade or human acceptance. Next: continue the pane-state
+migration and inspect reader lifecycle across view replacement and restored
+peer panes.
+
 ## 6 December 2026 — Reference Library identity resolved from its pane
 
 Removed implicit `AppState`-to-focused-`PaneState` access for the current

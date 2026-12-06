@@ -11101,7 +11101,7 @@ impl AppState {
                 .focused_registered_pane()
                 .and_then(|pane| pane.reading_document)
                 .map(|id| id.to_string()),
-            reading_offset: self.reading_offset,
+            reading_offset: self.reading_offset(),
             editor_focus_mode: self.editor_focus_mode,
             horizontal_split_ratio: self.horizontal_split_ratio,
             vertical_split_ratio: self.vertical_split_ratio,
@@ -20338,6 +20338,58 @@ impl AppState {
             .and_then(|pane| pane.reading_document)
     }
 
+    fn focused_reading_view(&self) -> Option<&PaneState> {
+        self.focused_registered_pane()
+    }
+
+    fn focused_reading_view_mut(&mut self) -> Option<&mut PaneState> {
+        self.focused_registered_pane_mut()
+    }
+
+    fn reading_offset(&self) -> u64 {
+        self.focused_reading_view()
+            .map_or(0, |pane| pane.reading_offset)
+    }
+
+    fn set_reading_offset(&mut self, offset: u64) {
+        if let Some(pane) = self.focused_reading_view_mut() {
+            pane.reading_offset = offset;
+        }
+    }
+
+    fn reading_has_focus(&self) -> bool {
+        self.focused_reading_view()
+            .is_some_and(|pane| pane.reading_focus)
+    }
+
+    fn set_reading_focus(&mut self, focused: bool) {
+        if let Some(pane) = self.focused_reading_view_mut() {
+            pane.reading_focus = focused;
+        }
+    }
+
+    fn reading_selection_start(&self) -> Option<u64> {
+        self.focused_reading_view()
+            .and_then(|pane| pane.reading_selection_start)
+    }
+
+    fn set_reading_selection_start(&mut self, start: Option<u64>) {
+        if let Some(pane) = self.focused_reading_view_mut() {
+            pane.reading_selection_start = start;
+        }
+    }
+
+    fn reading_removed_list(&self) -> bool {
+        self.focused_reading_view()
+            .is_some_and(|pane| pane.reading_removed_list)
+    }
+
+    fn set_reading_removed_list(&mut self, removed: bool) {
+        if let Some(pane) = self.focused_reading_view_mut() {
+            pane.reading_removed_list = removed;
+        }
+    }
+
     fn set_focused_reading_document(
         &mut self,
         reading_document: Option<story_core::ReadingId>,
@@ -20365,14 +20417,15 @@ impl AppState {
     fn open_reading_selected(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let docs = self.listed_reading_documents()?;
         if let Some(doc) = docs.get(self.selected) {
-            if doc.archived != self.reading_removed_list {
+            if doc.archived != self.reading_removed_list() {
                 self.message = "Reference list changed; choose an item again".into();
                 return Ok(());
             }
             self.set_focused_reading_document(Some(doc.id))?;
             self.set_reading_text(doc.extracted_text.clone());
-            self.reading_offset = self.app.reading_checkpoint(doc.id)?.unwrap_or(0);
-            let offset = usize::try_from(self.reading_offset)?;
+            let offset = self.app.reading_checkpoint(doc.id)?.unwrap_or(0);
+            self.set_reading_offset(offset);
+            let offset = usize::try_from(offset)?;
             let text = self.reading_text();
             self.scroll = text
                 .get(..offset)
@@ -20386,7 +20439,7 @@ impl AppState {
     fn listed_reading_documents(
         &self,
     ) -> Result<Vec<story_storage::ReadingDocumentRecord>, Box<dyn std::error::Error>> {
-        Ok(if self.reading_removed_list {
+        Ok(if self.reading_removed_list() {
             self.app.list_removed_reading_documents()?
         } else {
             self.app.list_reading_documents()?
@@ -20396,14 +20449,15 @@ impl AppState {
         if self.workspace != Workspace::Reading {
             self.switch(Workspace::Reading);
         }
-        self.reading_removed_list = !self.reading_removed_list;
+        let removed = !self.reading_removed_list();
+        self.set_reading_removed_list(removed);
         self.selected = 0;
         self.set_focused_reading_document(None)?;
         self.set_reading_text(String::new());
-        self.reading_offset = 0;
+        self.set_reading_offset(0);
         self.scroll = 0;
-        self.reading_focus = false;
-        self.message = if self.reading_removed_list {
+        self.set_reading_focus(false);
+        self.message = if self.reading_removed_list() {
             "Removed References · select an item and choose Restore Selected Reference".into()
         } else {
             "Reference Library · active references".into()
@@ -20415,7 +20469,7 @@ impl AppState {
             self.message = "Open the Reference Library and select a reference first".into();
             return Ok(());
         }
-        if restoring != self.reading_removed_list {
+        if restoring != self.reading_removed_list() {
             self.message = if restoring {
                 "Show Removed References and select an item to restore".into()
             } else {
@@ -20449,7 +20503,7 @@ impl AppState {
             if self.focused_reading_document() == Some(dialog.id) {
                 self.set_focused_reading_document(None)?;
                 self.set_reading_text(String::new());
-                self.reading_offset = 0;
+                self.set_reading_offset(0);
                 self.scroll = 0;
             }
         }
@@ -24441,7 +24495,7 @@ impl AppState {
         if spec.id == "research.remove-reference" {
             return if self.workspace != Workspace::Reading {
                 Some("Open the Reference Library first")
-            } else if self.reading_removed_list {
+            } else if self.reading_removed_list() {
                 Some("Select an active reference from the Reference Library")
             } else if self
                 .app
@@ -24482,7 +24536,7 @@ impl AppState {
             _ => {}
         }
         if spec.id == "research.restore-reference" {
-            return if self.workspace != Workspace::Reading || !self.reading_removed_list {
+            return if self.workspace != Workspace::Reading || !self.reading_removed_list() {
                 Some("Show Removed References first")
             } else if self
                 .app
@@ -32032,7 +32086,7 @@ impl AppState {
             let doc = self.app.get_reading_document(id)?;
             self.set_focused_reading_document(Some(id))?;
             self.set_reading_text(doc.extracted_text);
-            self.reading_offset = 0;
+            self.set_reading_offset(0);
             self.workspace = Workspace::Reading;
         } else if let Some(rest) = cmd.strip_prefix("highlight ") {
             let (range, quote) = rest
@@ -32085,13 +32139,13 @@ impl AppState {
                 .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app
-                .create_reading_bookmark(id, title, self.reading_offset)?;
+                .create_reading_bookmark(id, title, self.reading_offset())?;
             self.message = "Bookmark saved".into();
         } else if cmd == "checkpoint" {
             let id = self
                 .focused_reading_document()
                 .ok_or("open a reading document first")?;
-            self.app.set_reading_checkpoint(id, self.reading_offset)?;
+            self.app.set_reading_checkpoint(id, self.reading_offset())?;
             self.message = "Reading checkpoint saved".into();
         } else if let Some(rest) = cmd.strip_prefix("term ") {
             let (kind, name) = rest
@@ -34922,9 +34976,9 @@ impl AppState {
             .ok_or("reading position is outside the text or splits a UTF-8 character")?
             .matches('\n')
             .count();
-        self.reading_offset = offset;
+        self.set_reading_offset(offset);
         self.scroll = scroll;
-        self.reading_focus = true;
+        self.set_reading_focus(true);
         self.switch(Workspace::Reading);
         Ok(())
     }
@@ -38099,10 +38153,11 @@ impl AppState {
             .focused_reading_document()
             .ok_or("open a reading document first")?;
         let start = self
-            .reading_selection_start
+            .reading_selection_start()
             .ok_or("press v at the passage start first")?;
-        let a = start.min(self.reading_offset) as usize;
-        let b = start.max(self.reading_offset) as usize;
+        let reading_offset = self.reading_offset();
+        let a = start.min(reading_offset) as usize;
+        let b = start.max(reading_offset) as usize;
         if a == b {
             return Err("move the reading cursor to select a non-empty passage".into());
         }
@@ -38123,7 +38178,7 @@ impl AppState {
                 suffix_context: String::new(),
             },
         )?;
-        self.reading_selection_start = None;
+        self.set_reading_selection_start(None);
         self.message = format!("{kind} saved for selected passage");
         Ok(())
     }
@@ -41780,7 +41835,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         f.render_stateful_widget(
             List::new(items).highlight_symbol("▸ ").block(
                 Block::default()
-                    .title(if s.reading_removed_list {
+                    .title(if s.reading_removed_list() {
                         "Removed References · Enter restores selection · h/l changes pane"
                     } else {
                         "Reference Library · Delete removes selection · Tools shows removed · h/l changes pane"
@@ -41792,7 +41847,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         );
         let reading_text = s.reading_text();
         let text = if reading_text.is_empty() {
-            if s.reading_removed_list {
+            if s.reading_removed_list() {
                 "Choose a removed reference and press Enter to inspect it. Restore Selected Reference returns it to the library."
             } else {
                 "Choose a reference and press Enter. Delete moves it to Removed References; the original source is unchanged."
@@ -53119,7 +53174,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Reading && matches!(k.code, KeyCode::Delete | KeyCode::Backspace) {
-        if s.reading_focus {
+        if s.reading_has_focus() {
             s.message =
                 "Reference text is read-only · focus the list with h before removing an item"
                     .into();
@@ -53222,16 +53277,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 // the author explicitly switches this pane's view.
                 s.message = "Use View > Switch View… to leave the Reference Library".into();
             }
-            KeyCode::Char('h') => s.reading_focus = false,
-            KeyCode::Char('l') => s.reading_focus = true,
-            KeyCode::Up | KeyCode::Char('k') if s.reading_focus => {
+            KeyCode::Char('h') => s.set_reading_focus(false),
+            KeyCode::Char('l') => s.set_reading_focus(true),
+            KeyCode::Up | KeyCode::Char('k') if s.reading_has_focus() => {
                 s.scroll = s.scroll.saturating_sub(1)
             }
-            KeyCode::Down | KeyCode::Char('j') if s.reading_focus => {
+            KeyCode::Down | KeyCode::Char('j') if s.reading_has_focus() => {
                 s.scroll = s.scroll.saturating_add(1)
             }
-            KeyCode::PageUp if s.reading_focus => s.scroll = s.scroll.saturating_sub(20),
-            KeyCode::PageDown if s.reading_focus => s.scroll = s.scroll.saturating_add(20),
+            KeyCode::PageUp if s.reading_has_focus() => s.scroll = s.scroll.saturating_sub(20),
+            KeyCode::PageDown if s.reading_has_focus() => s.scroll = s.scroll.saturating_add(20),
             KeyCode::Up | KeyCode::Char('k') => s.selected = s.selected.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 let n = s.listed_reading_documents()?.len();
@@ -53239,55 +53294,55 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.selected = (s.selected + 1).min(n - 1);
                 }
             }
-            KeyCode::Delete | KeyCode::Backspace if !s.reading_focus => {
+            KeyCode::Delete | KeyCode::Backspace if !s.reading_has_focus() => {
                 s.begin_reading_removal(false)?;
             }
-            KeyCode::Enter if !s.reading_focus => s.open_reading_selected()?,
-            KeyCode::Enter if s.reading_focus => {
+            KeyCode::Enter if !s.reading_has_focus() => s.open_reading_selected()?,
+            KeyCode::Enter if s.reading_has_focus() => {
                 if let Some(id) = s.focused_reading_document() {
-                    s.app.set_reading_checkpoint(id, s.reading_offset)?;
+                    s.app.set_reading_checkpoint(id, s.reading_offset())?;
                     s.message = "Checkpoint saved".into();
                 }
             }
-            KeyCode::Char('v') if s.reading_focus => {
-                s.reading_selection_start = Some(s.reading_offset);
-                s.message = format!("Selection start marked at byte {}", s.reading_offset);
+            KeyCode::Char('v') if s.reading_has_focus() => {
+                let offset = s.reading_offset();
+                s.set_reading_selection_start(Some(offset));
+                s.message = format!("Selection start marked at byte {offset}");
             }
-            KeyCode::Char('a') if s.reading_focus => {
+            KeyCode::Char('a') if s.reading_has_focus() => {
                 if let Err(error) = s.create_reading_selection("highlight", "") {
                     s.message = error.to_string();
                 }
             }
-            KeyCode::Char('n') if s.reading_focus => {
+            KeyCode::Char('n') if s.reading_has_focus() => {
                 s.mode = Some('n');
                 s.prompt.clear();
             }
-            KeyCode::Char('b') if s.reading_focus => {
+            KeyCode::Char('b') if s.reading_has_focus() => {
                 if let Some(id) = s.focused_reading_document() {
-                    s.app.create_reading_bookmark(
-                        id,
-                        &format!("At byte {}", s.reading_offset),
-                        s.reading_offset,
-                    )?;
+                    let offset = s.reading_offset();
+                    s.app
+                        .create_reading_bookmark(id, &format!("At byte {offset}"), offset)?;
                     s.message = "Bookmark saved".into();
                 }
             }
-            KeyCode::Char('c') if s.reading_focus => {
+            KeyCode::Char('c') if s.reading_has_focus() => {
                 if let Some(id) = s.focused_reading_document() {
-                    s.app.set_reading_checkpoint(id, s.reading_offset)?;
+                    s.app.set_reading_checkpoint(id, s.reading_offset())?;
                     s.message = "Reading checkpoint saved".into();
                 }
             }
             _ => {}
         }
         if !matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
-            if s.reading_focus {
+            if s.reading_has_focus() {
                 let reading_text = s.reading_text();
-                s.reading_offset = reading_text
+                let offset = reading_text
                     .split_inclusive('\n')
                     .take(s.scroll)
                     .map(str::len)
                     .sum::<usize>() as u64;
+                s.set_reading_offset(offset);
             }
             return Ok(false);
         }

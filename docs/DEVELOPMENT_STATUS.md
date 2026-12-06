@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Reference Library navigation state is pane-explicit
+
+Reference offset, reader/list focus, passage-selection anchor and active versus
+removed-list state now use explicit focused registered-pane access rather than
+implicit `AppState` dereference. The independent Reference Library pane
+restoration test and reading-render unit test pass; the production Research
+menu/note PTY passes (1/1, 12.19 s). Terminal check, warnings-denied all-target
+Clippy, formatting and diff checks pass. This is one bounded #79 migration
+step; the compatibility facade remains and human acceptance is still open.
+
 ## 6 December 2026 — Reference Library document identity is pane-explicit
 
 Reference Library open/read/annotation/bookmark/removal/rendering paths now
