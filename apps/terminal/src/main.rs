@@ -481,6 +481,15 @@ enum SceneAssociationCreation {
     Plotline(SceneId),
 }
 
+#[derive(Clone, Copy, Debug)]
+struct OutlineReturnContext {
+    workspace: Workspace,
+    pane_id: u64,
+    selected: usize,
+    scroll: usize,
+    selected_card_chapter: Option<(NodeId, bool)>,
+}
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
@@ -505,6 +514,7 @@ struct AppState {
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
+    escape_return_context: Option<OutlineReturnContext>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
@@ -10220,6 +10230,7 @@ impl AppState {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: onboarding::load(&user_tutorial_preferences_path())
@@ -21662,7 +21673,22 @@ impl AppState {
         Ok(())
     }
     fn open_selected_from_outline(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.open_selected()
+        let origin = self
+            .focused_registered_pane()
+            .filter(|pane| is_manuscript_outliner(pane.workspace))
+            .map(|pane| OutlineReturnContext {
+                workspace: pane.workspace,
+                pane_id: pane.pane_id,
+                selected: pane.selected,
+                scroll: pane.scroll,
+                selected_card_chapter: pane.selected_card_chapter,
+            });
+        self.escape_return_context = None;
+        self.open_selected()?;
+        if self.workspace == Workspace::Editor {
+            self.escape_return_context = origin;
+        }
+        Ok(())
     }
 
     fn open_selected(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -23352,6 +23378,9 @@ impl AppState {
         Ok(())
     }
     fn switch(&mut self, w: Workspace) {
+        if self.workspace != w {
+            self.escape_return_context = None;
+        }
         if self.active_challenge.is_some() && w != Workspace::Editor {
             self.message = "Finish the active writing challenge before changing workspace".into();
             return;
@@ -55686,23 +55715,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(s.quit_requested);
     }
     if s.workspace == Workspace::Editor && k.code == KeyCode::Esc {
-        // Enter from an Outline/Scene Cards row opens the manuscript in the
-        // same pane. Esc is a reliable return for that explicit navigation
-        // path; an editor opened independently keeps the established idle-Esc
-        // behavior and does not unexpectedly replace its buffer.
-        let origin = s
-            .history
-            .get(s.history_index)
-            .copied()
-            .filter(|workspace| is_manuscript_outliner(*workspace));
-        if let Some(origin) = origin {
-            let return_index = s.history_index;
-            s.switch_view_in_focused_window(origin)?;
-            s.history_index = return_index;
+        // Only Enter on an Outline/Scene Cards item sets this one-shot return.
+        // Directly opening a prose document keeps the established idle-Esc
+        // behavior and cannot infer a return target from generic history.
+        if let Some(origin) = s.escape_return_context.take() {
+            s.switch_view_in_focused_window(origin.workspace)?;
+            if let Some(pane) = s.pane_states.get_mut(origin.pane_id) {
+                pane.selected = origin.selected;
+                pane.scroll = origin.scroll;
+                pane.selected_card_chapter = origin.selected_card_chapter;
+            }
+            s.selected = origin.selected;
+            s.scroll = origin.scroll;
+            s.selected_card_chapter = origin.selected_card_chapter;
             s.save_session()?;
             s.message = format!(
                 "Returned to {} · manuscript changes retained",
-                origin.title()
+                origin.workspace.title()
             );
             return Ok(false);
         }
@@ -69022,6 +69051,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80399,6 +80429,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80541,6 +80572,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80803,6 +80835,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -80949,6 +80982,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -81249,6 +81283,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -81395,6 +81430,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -83536,6 +83572,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -83899,6 +83936,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -85795,6 +85833,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -85951,6 +85990,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -86159,6 +86199,7 @@ mod tests {
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
+            escape_return_context: None,
             pending_custom_field_definition: None,
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
@@ -90698,7 +90739,7 @@ mod tests {
     }
 
     #[test]
-    fn escape_after_opening_from_outline_does_not_switch_views() {
+    fn escape_from_outline_open_returns_to_origin_and_idle_escape_stays_there() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let section = app.create_section("Part One", 0).unwrap();
@@ -90732,16 +90773,21 @@ mod tests {
         let editor_content = state.selected_scene();
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Editor);
-        assert_eq!(state.pane_states.focused_id, focused_pane);
-        assert_eq!(state.focused_scene_id(), opened_scene);
-        assert_eq!(state.selected_scene(), editor_content);
-
-        state.switch(Workspace::Outline);
         assert_eq!(state.workspace, Workspace::Outline);
-        assert_eq!(state.selected, selected);
-        assert_eq!(state.scroll, original_scroll);
+        assert_eq!(state.pane_states.focused_id, focused_pane);
+        let outline_pane = state.focused_registered_pane().unwrap();
+        assert_eq!(outline_pane.selected, selected);
+        assert_eq!(outline_pane.scroll, original_scroll);
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{}", opened_scene.unwrap()))
+                .is_some()
+        );
+        assert!(!editor_content.is_empty());
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(state.focused_registered_pane().unwrap().selected, selected);
     }
 
     #[test]

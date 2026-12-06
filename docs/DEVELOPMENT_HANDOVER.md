@@ -6,14 +6,14 @@
   after a complete T4 regression passes on its exact committed source revision.
   Alpha 96 remains the latest human-tested package and is rejected for sustained
   authoring; automated evidence is not human acceptance.
-- Current uncommitted implementation fixes: terminal `Event::Paste` now edits
-  multiline Synopsis and ordinary text prompts; Goal/Outcome metadata uses
-  modes distinct from buffer-close prompts in both editing paths; Esc returns
-  from an editor to an originating Outline/Scene Cards view; association
-  dialogues can create and immediately link a POV character, participant,
-  location or plotline; custom metadata opens a custom-only picker; the empty
-  Outline renders creation bindings and menu guidance.
-- Targeted evidence on these changes: `cargo check --offline -p
+- Commit `754d40a` is pushed with the initial corrections: terminal
+  `Event::Paste` edits multiline Synopsis and text prompts; Goal/Outcome fields
+  use modes distinct from buffer-close prompts; association dialogues create
+  and immediately link a POV character, participant, location or plotline;
+  custom metadata opens a custom-only picker; and the empty Outline renders
+  creation bindings and menu guidance. It also changes Esc after opening an
+  item from Outline/Scene Cards to return to that view.
+- Targeted evidence on `754d40a`: `cargo check --offline -p
   writers-ide-terminal --tests`, warnings-denied terminal all-target Clippy,
   formatting, Python syntax and diff checks pass. Production PTYs pass for
   empty-project entity creation and persisted associations (1/1, 86.65 s),
@@ -28,6 +28,13 @@
   `removed_outline_filters_and_named_restore_actions`, and the writing
   challenge palette journey. Reproduce and fix these without weakening
   coverage, then run T4 on one committed revision before packaging Alpha 97.
+- A T4 attempt on `754d40a` exposed a deterministic terminal-unit regression:
+  generic history inference also returned from directly opened chapter prose.
+  That run stopped at the failing test. The local correction now ties return to
+  Enter from an Outline and restores the originating pane's selection and
+  scroll. The targeted return and direct-open idle-Escape unit tests plus the
+  production Outline PTY pass. This correction is uncommitted; run T4 on its
+  pushed revision before Alpha 97.
 - Preserve untracked user-owned `UAT/` and Python `__pycache__/` directories.
   Do not stage private manuscript or package data. Human acceptance remains
   open for all Alpha 96 findings.

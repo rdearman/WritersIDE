@@ -11,13 +11,16 @@ Focused production PTY workflows and unit/render tests pass; see
 `DEVELOPMENT_HANDOVER.md` for exact commands and results. Human retest remains
 required.
 
-The latest full T4 attempt (on `86b7281`) did **not** pass: 3 production PTY
-failures, 1 ignored private-fixture test. Do not package Alpha 97 until these
-failures are repaired and T4 passes on the exact committed source revision.
-The failures are the welcome-dialog setup in the menu authoring journey, menu
-navigation in the outline-filter restore journey, and the writing-challenge
-palette journey. Formatting and warnings-denied terminal Clippy pass for the
-current local implementation. The active changes are not yet committed.
+The latest full T4 attempt on `86b7281` did **not** pass: 3 production PTY
+failures and 1 ignored private-fixture test. Each of the three previously
+failing PTY journeys passed individually on `754d40a`. A new T4 run on
+`754d40a` then found that history-based Esc return also left a directly opened
+chapter-prose editor. That deterministic failure was corrected locally by
+making return an explicit Enter-from-Outline action and restoring the exact
+origin pane selection/scroll. Focused unit tests for both the return and
+direct-open idle-Escape behavior and the production Outline PTY pass. The
+correction is uncommitted; Alpha 97 remains blocked on committing it and a full
+T4 pass on its exact revision.
 
 ## 6 December 2026 — Alpha 95 regression failures reproduced and corrected locally
 
