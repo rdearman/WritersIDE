@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — additional pane journeys verified on `d430d04`
+
+On exact commit `d430d04`, production PTY journeys passed for independent
+Research context (1/1, 38.82 s) and the complete independent editor/external
+text workflow (1/1, 114.15 s), including cross-pane internal clipboard transfer,
+outline switching and persisted manuscript content. The exact former Scenes
+pane and split interactive Outline/editor journeys also passed. This is targeted
+T2 verification; full T4 regression and human acceptance remain outstanding.
+
 ## 6 December 2026 — Split stops copying focused view state back into its pane
 
 Removed redundant cursor, scroll, selection, narrowing, extra-cursor, workspace

@@ -1,5 +1,19 @@
 # Development handover
 
+## 6 December 2026 — targeted pane acceptance journeys on `d430d04`
+
+After pushing the split state-checkpoint cleanup, ran additional production
+terminal journeys on that exact revision: `production_pty_secondary_research_workspace_keeps_independent_editor_contexts`
+(1/1, 38.82 s) and
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+(1/1, 114.15 s). The latter exercises external read-only text in an existing
+pane, internal clipboard copy/paste into a manuscript, focus cycling, switching
+that pane to Outline without reverting to the old buffer, and persisted
+manuscript content. The legacy Scenes/Outline focus test and split interactive
+Outline/editor journey also passed (2.77 s and 67.88 s). These are targeted
+T2 observations, not a T4 full regression or human acceptance. Continue with
+the next bounded #79 state-ownership correction and keep UAT acceptance open.
+
 ## 6 December 2026 — Split no longer checkpoints view state into its focused pane
 
 Removed the split path's redundant copy-back of cursor, scroll, text selection,
