@@ -741,6 +741,35 @@ pub(super) enum OutlinerColumn {
     CustomMetadata,
 }
 
+/// Presentation-only scene ordering for Outliner and Scene Cards. This never
+/// changes the canonical manuscript positions stored by the project.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+pub(super) enum ScenePresentationSort {
+    #[default]
+    ManuscriptOrder,
+    Title,
+    Status,
+    ActualWords,
+}
+
+impl ScenePresentationSort {
+    pub(super) const ALL: [Self; 4] = [
+        Self::ManuscriptOrder,
+        Self::Title,
+        Self::Status,
+        Self::ActualWords,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::ManuscriptOrder => "Manuscript order",
+            Self::Title => "Scene title (A–Z)",
+            Self::Status => "Status",
+            Self::ActualWords => "Actual words",
+        }
+    }
+}
+
 impl OutlinerColumn {
     pub(super) const ALL: [Self; 11] = [
         Self::Inclusion,
@@ -820,6 +849,7 @@ pub(super) struct PaneState {
     pub(super) outline_detail_focused: bool,
     pub(super) outline_detail_field: usize,
     pub(super) outliner_columns: Vec<OutlinerColumn>,
+    pub(super) scene_presentation_sort: ScenePresentationSort,
     pub(super) outline_filter_query: Option<story_core::QueryId>,
     pub(super) selection_key: Option<String>,
     pub(super) source_key: String,
@@ -953,6 +983,7 @@ impl PaneState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             selection_key: None,
             source_key: "manuscript-editor".into(),

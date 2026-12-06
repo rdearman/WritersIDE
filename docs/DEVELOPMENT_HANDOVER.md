@@ -1,38 +1,38 @@
 # Development handover
 
-## Current checkpoint — 6 December 2026, Alpha 94 and outlining increment
+## Current checkpoint — 6 December 2026, Alpha 95 and outlining increment
 
-- Latest pushed source before this local change: `2b811b83a9f539899bab96a40b789e65341a77be`.
-- Alpha 94 is verified at `test-builds/alpha-uat-94-2b811b8/`; launch with
-  `./test-builds/alpha-uat-94-2b811b8/run.sh`. Manifest/package verification
-  and all bundle checksums pass. It is an exploratory snapshot, not full T4 or
-  human acceptance. Its source includes persisted column presets, saved-query
-  filtering shared by Outline/Scene Cards, and configured planning metadata in
-  Scene Cards.
-- Managed packages now retain verified Alphas 92–94. Alpha 91 was pruned only
-  after verified writable-data preservation. Missing Alpha 88/90 registry paths
-  and incomplete Alpha 89 were left untouched and deferred; Alpha 89 is
-  unmanaged/preserved.
-- Current uncommitted implementation extends bulk editing to status and
-  publication inclusion for the pane-local selected scenes. Status and
-  inclusion writes are transactional and roll back on a missing identity. The
-  production PTY selects two scenes, applies First Draft, excludes both,
-  quits/reopens, and verifies persisted status and inclusion (1/1, ~22 s).
-  Storage atomicity tests for both operations pass (1/1 each); existing
-  single-scene status PTY passes (1/1, ~25 s). Targeted crate checks are
-  complete; strict Clippy is pending. This checkpoint needs commit/push; no
-  full T4 or human acceptance is claimed.
-- Current outlining coverage: structural multiline synopses and planned-word
-  targets; persisted Compact/Planning/Progress columns; saved typed-query
-  filters; Scene Cards metadata display; individual status, character, plot,
-  location, chronology and custom metadata editing. Remaining approved work
-  includes presentation-only sorting and broader bulk metadata editing beyond
-  status/inclusion, and
-  further complete novel-planning journeys. Human UAT remains open.
-- Continue with targeted T0–T2 checks per change, T3 at a coherent outlining
-  checkpoint, then T4 before a substantive UAT package. Preserve untracked
-  `UAT/` and Python `__pycache__/` directories. Do not stage private manuscript
-  material.
+- Latest pushed source before the local sort change: `6bbf035` (bulk status and
+  inclusion editing). Alpha 95 is at `test-builds/alpha-uat-95-6bbf035/`; launch
+  with `./test-builds/alpha-uat-95-6bbf035/run.sh`. It passed package build,
+  smoke and checksum verification, but is an exploratory snapshot, not full T4
+  or human acceptance. Alpha 94 is likewise exploratory; previously working
+  functionality has not all been reverified against that exact revision.
+- The author requires the next UAT package to follow a full T4 workspace and
+  production PTY regression on its exact source revision. Do not label Alpha 94
+  or 95 fully regression-verified releases.
+- Managed packages now retain verified Alphas 93–95. Alpha 92 was pruned only
+  after verified writable-data preservation. Missing Alpha 88/90 registry
+  paths and incomplete Alpha 89 remain deferred and preserved.
+- Current uncommitted implementation adds pane-local scene row sorting by
+  title, configured status or actual word count, available by a named Outline
+  menu action and shared by Outline/Scene Cards. Saved hierarchy/order is
+  unchanged and sort choice is session-persisted. Production PTY verifies the
+  visible chooser, both presentations, close/reopen and persisted original
+  scene positions (1/1, ~36 s). Focused Outline units pass 47/47, related
+  Outliner column/filter PTYs pass 3/3, strict terminal Clippy passes. The first
+  PTY run exposed a missing explicit menu projection; a later assertion was
+  corrected to verify actual positions rather than creation-timestamp ordering.
+  This increment requires exact-revision T4 before the next UAT package.
+- Current outlining coverage includes structural multiline synopses and
+  planned-word targets; persisted Compact/Planning/Progress columns; saved
+  typed-query filters; presentation sorting; Scene Cards metadata; individual
+  and bulk status/inclusion; character, plot, location, chronology and custom
+  metadata editing. Remaining approved work includes broader bulk metadata
+  editing and complete novel-planning journeys. Human UAT remains open.
+- Continue with targeted T0–T2 checks, T3 at an outlining checkpoint, then run
+  T4 before packaging. Preserve untracked `UAT/` and Python `__pycache__/`
+  directories. Do not stage private manuscript material.
 
 ## Historical checkpoint notes (superseded by the current checkpoint below)
 

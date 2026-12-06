@@ -190,6 +190,8 @@ def main():
     scene_planning_fields = modes == ["scene-planning-fields"]
     outliner_columns = modes == ["outliner-columns"]
     outliner_columns_restore = modes == ["outliner-columns-restore"]
+    outline_sort = modes == ["outline-sort"]
+    outline_sort_restore = modes == ["outline-sort-restore"]
     outline_filter = modes == ["outline-filter"]
     outline_filter_restore = modes == ["outline-filter-restore"]
     scene_card_pov = modes == ["scene-card-pov"]
@@ -351,6 +353,8 @@ def main():
         or scene_planning_fields
         or outliner_columns
         or outliner_columns_restore
+        or outline_sort
+        or outline_sort_restore
         or outline_filter
         or outline_filter_restore
         or scene_card_pov
@@ -8248,6 +8252,57 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after restoring Outliner columns")
             print("PTY Outliner persistence passed: column preset and synopsis remained visible after reopening the project.")
+            return
+
+        if outline_sort or outline_sort_restore:
+            show_outline_tree_presentation()
+            screen_rows, screen_columns = 40, 140
+            set_size(master, screen_rows, screen_columns)
+
+            def assert_scene_rows_are_sorted(label):
+                rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                positions = [rendered.find(title) for title in ("Alpha", "Middle", "Zebra")]
+                if min(positions) < 0 or positions != sorted(positions):
+                    raise AssertionError(
+                        f"{label} did not apply the pane's scene presentation sort: "
+                        + repr(rendered)
+                    )
+
+            if outline_sort:
+                menu_start = open_named_menu("Outline")
+                select_visible_menu_item("Sort Scene Rows…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Sort Scene Rows", b"Manuscript order", b"Scene title"),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("the scene presentation sort chooser did not open")
+                os.write(master, b"\x1b[B\r")  # Scene title (A–Z)
+                if not wait_for_screen_fragments(
+                    (b"Scene rows sorted by", b"saved manuscript order unchanged"),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("title sort did not report a presentation-only change")
+            assert_scene_rows_are_sorted("Outline")
+
+            view_start = open_global_menu_category("View")
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene Cards", b"Alpha", b"Zebra"), view_start, timeout=3.0):
+                raise AssertionError("Scene Cards did not open with the sorted scene hierarchy")
+            assert_scene_rows_are_sorted("Scene Cards")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after scene sorting")
+            print("PTY scene presentation sort passed: Outline and Scene Cards show alphabetic scene rows without changing manuscript order.")
             return
 
         if outline_filter:

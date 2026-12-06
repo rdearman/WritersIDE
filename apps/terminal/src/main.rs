@@ -51,6 +51,7 @@ mod session_recovery;
 
 use pane_registry::{
     DocumentBuffer, DocumentBuffers, OutlinerColumn, PaneOwnership, PaneState, PaneStates,
+    ScenePresentationSort,
 };
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
@@ -1588,6 +1589,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "document.restore-content-unit",
         "document.insert-multiple",
         "outline.columns",
+        "outline.sort-scenes",
         "outline.filter",
         "document.removed-nodes",
         "document.restore-node",
@@ -1707,6 +1709,8 @@ struct PaneViewSnapshot {
     collapsed_outline_nodes: Option<Vec<String>>,
     #[serde(default)]
     outliner_columns: Vec<OutlinerColumn>,
+    #[serde(default)]
+    scene_presentation_sort: ScenePresentationSort,
     #[serde(default)]
     outline_filter_query: Option<story_core::QueryId>,
     #[serde(default)]
@@ -2668,6 +2672,7 @@ enum CommandAction {
     CreateSection,
     CreateChapter,
     ConfigureOutlinerColumns,
+    SortOutlineSceneRows,
     FilterOutlineByQuery,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
@@ -4347,6 +4352,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::ConfigureOutlinerColumns,
             task_group: "Manuscript Structure",
             menu_priority: 14,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.sort-scenes",
+            label: "Sort Scene Rows…",
+            description: "Sort scene presentation within chapters without changing manuscript order",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["sort outline scenes", "sort scene rows", "scene order presentation"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SortOutlineSceneRows,
+            task_group: "Manuscript Structure",
+            menu_priority: 15,
             advanced: false,
         },
         CommandSpec {
@@ -11247,6 +11267,7 @@ impl AppState {
                                 .collect(),
                         ),
                         outliner_columns: pane.outliner_columns.clone(),
+                        scene_presentation_sort: pane.scene_presentation_sort,
                         outline_filter_query: pane.outline_filter_query,
                         selected_scenes: pane
                             .selected_scenes
@@ -12137,6 +12158,9 @@ impl AppState {
                         .map(|pane| pane.outliner_columns.clone())
                         .filter(|columns| !columns.is_empty())
                         .unwrap_or_else(OutlinerColumn::default_columns),
+                    scene_presentation_sort: saved_view
+                        .map(|pane| pane.scene_presentation_sort)
+                        .unwrap_or_default(),
                     outline_filter_query: saved_view
                         .and_then(|pane| pane.outline_filter_query)
                         .filter(|query| valid_query_ids.contains(query)),
@@ -17225,6 +17249,7 @@ impl AppState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: format!("author-manuscript-outline:{pane_id}"),
             continuous_edit: None,
@@ -17340,6 +17365,7 @@ impl AppState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: self.editor.create_scratch_buffer(),
             continuous_edit: None,
@@ -19836,6 +19862,7 @@ impl AppState {
                     outline_detail_focused: false,
                     outline_detail_field: 0,
                     outliner_columns: OutlinerColumn::default_columns(),
+                    scene_presentation_sort: ScenePresentationSort::default(),
                     outline_filter_query: None,
                     source_key: source_key.clone(),
                     continuous_edit: None,
@@ -19964,6 +19991,7 @@ impl AppState {
                     outline_detail_focused: false,
                     outline_detail_field: 0,
                     outliner_columns: OutlinerColumn::default_columns(),
+                    scene_presentation_sort: ScenePresentationSort::default(),
                     outline_filter_query: None,
                     source_key: source_key.clone(),
                     continuous_edit: None,
@@ -20048,6 +20076,7 @@ impl AppState {
                 outline_detail_focused: false,
                 outline_detail_field: 0,
                 outliner_columns: OutlinerColumn::default_columns(),
+                scene_presentation_sort: ScenePresentationSort::default(),
                 outline_filter_query: None,
                 source_key: source_key.clone(),
                 continuous_edit: None,
@@ -26610,6 +26639,62 @@ impl AppState {
         }
     }
 
+    fn open_scene_presentation_sort_dialog(&mut self) {
+        if !self
+            .focused_registered_pane()
+            .is_some_and(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+        {
+            self.message = "Open Outline or Scene Cards to sort its scene rows".into();
+            return;
+        }
+        let active = self
+            .focused_registered_pane()
+            .map(|pane| pane.scene_presentation_sort)
+            .unwrap_or_default();
+        let mut lines = vec![
+            "Scene rows are sorted within each chapter; saved manuscript order never changes"
+                .into(),
+        ];
+        lines.extend(ScenePresentationSort::ALL.into_iter().map(|sort| {
+            format!(
+                "{} {}",
+                if sort == active { "›" } else { " " },
+                sort.label()
+            )
+        }));
+        self.help_panel = Some(HelpPanel {
+            title: "Sort Scene Rows".into(),
+            lines,
+            scroll: ScenePresentationSort::ALL
+                .iter()
+                .position(|sort| *sort == active)
+                .unwrap_or(0)
+                + 1,
+        });
+        self.message = "↑/↓ choose presentation order · Enter applies · Esc cancels · saved order is unchanged".into();
+    }
+
+    fn apply_scene_presentation_sort(&mut self, row: usize) {
+        let Some(sort) = row
+            .checked_sub(1)
+            .and_then(|index| ScenePresentationSort::ALL.get(index))
+            .copied()
+        else {
+            self.message = "Choose a scene row ordering".into();
+            return;
+        };
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
+        {
+            pane.scene_presentation_sort = sort;
+        }
+        self.help_panel = None;
+        self.message = format!(
+            "Scene rows sorted by {} · saved manuscript order unchanged",
+            sort.label()
+        );
+    }
+
     fn outline_filter_picker_lines(&self) -> Vec<String> {
         let active = self
             .focused_registered_pane()
@@ -28367,6 +28452,7 @@ impl AppState {
                 self.create_empty_chapter_at_selection(title)?;
             }
             CommandAction::ConfigureOutlinerColumns => self.open_outliner_columns_dialog(),
+            CommandAction::SortOutlineSceneRows => self.open_scene_presentation_sort_dialog(),
             CommandAction::FilterOutlineByQuery => self.open_outline_filter_dialog(),
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
@@ -49173,6 +49259,12 @@ fn outline_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     outline_cache::rows(s, pane, || outline_rows_uncached(s, pane))
 }
 
+#[derive(Clone, Copy)]
+struct ScenePresentationContext<'a> {
+    state: &'a AppState,
+    sort: ScenePresentationSort,
+}
+
 fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     if pane.removed_structural_nodes_list {
         return s
@@ -49252,6 +49344,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     }
     let mut rows = Vec::new();
     fn append_node(
+        presentation: ScenePresentationContext<'_>,
         node: &story_storage::StructuralNodeSummary,
         nodes: &[story_storage::StructuralNodeSummary],
         scenes: &[(SceneId, Option<NodeId>)],
@@ -49281,12 +49374,13 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             return;
         }
         if node.kind == "chapter" {
-            rows.extend(
-                scenes
-                    .iter()
-                    .filter(|(_, chapter)| *chapter == Some(node.id))
-                    .map(|(id, _)| OutlineRow::Scene(*id)),
-            );
+            let mut scene_ids = scenes
+                .iter()
+                .filter(|(_, chapter)| *chapter == Some(node.id))
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>();
+            sort_scene_ids_for_presentation(presentation.state, presentation.sort, &mut scene_ids);
+            rows.extend(scene_ids.into_iter().map(OutlineRow::Scene));
         } else {
             rows.extend(
                 content_units
@@ -49303,7 +49397,15 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
                 .collect::<Vec<_>>();
             children.sort_by_key(|child| child.position);
             for child in children {
-                append_node(child, nodes, scenes, content_units, collapsed_nodes, rows);
+                append_node(
+                    presentation,
+                    child,
+                    nodes,
+                    scenes,
+                    content_units,
+                    collapsed_nodes,
+                    rows,
+                );
             }
         }
     }
@@ -49317,6 +49419,10 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     roots.sort_by_key(|node| node.position);
     for node in roots {
         append_node(
+            ScenePresentationContext {
+                state: s,
+                sort: pane.scene_presentation_sort,
+            },
             node,
             &nodes,
             &scenes,
@@ -49332,14 +49438,84 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
                 .filter(|unit| unit.parent_id.is_none())
                 .map(|unit| OutlineRow::ContentUnit(unit.id)),
         );
-        rows.extend(
-            scenes
-                .iter()
-                .filter(|(_, chapter)| chapter.is_none())
-                .map(|(id, _)| OutlineRow::Scene(*id)),
-        );
+        let mut unplaced = scenes
+            .iter()
+            .filter(|(_, chapter)| chapter.is_none())
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        sort_scene_ids_for_presentation(s, pane.scene_presentation_sort, &mut unplaced);
+        rows.extend(unplaced.into_iter().map(OutlineRow::Scene));
     }
     rows
+}
+
+fn sort_scene_ids_for_presentation(
+    state: &AppState,
+    sort: ScenePresentationSort,
+    scene_ids: &mut [SceneId],
+) {
+    if sort != ScenePresentationSort::ManuscriptOrder {
+        let keys = state
+            .scenes
+            .iter()
+            .map(|(id, title, status, stored_words)| {
+                (
+                    *id,
+                    (
+                        title.to_lowercase(),
+                        status.as_str().to_owned(),
+                        state.displayed_scene_words(*id, *stored_words),
+                    ),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        scene_ids.sort_by(|first, second| {
+            let first_key = keys.get(first);
+            let second_key = keys.get(second);
+            match (first_key, second_key) {
+                (Some(first_key), Some(second_key)) => match sort {
+                    ScenePresentationSort::ManuscriptOrder => std::cmp::Ordering::Equal,
+                    ScenePresentationSort::Title => first_key.0.cmp(&second_key.0),
+                    ScenePresentationSort::Status => first_key.1.cmp(&second_key.1),
+                    ScenePresentationSort::ActualWords => first_key.2.cmp(&second_key.2),
+                },
+                _ => std::cmp::Ordering::Equal,
+            }
+        });
+    }
+}
+
+fn sort_scene_ids_within_chapters(
+    state: &AppState,
+    pane: &PaneState,
+    scene_ids: &mut Vec<SceneId>,
+) {
+    if pane.scene_presentation_sort == ScenePresentationSort::ManuscriptOrder {
+        return;
+    }
+    let placements = state
+        .app
+        .list_scene_placements(false)
+        .unwrap_or_default()
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let mut groups = Vec::<(Option<NodeId>, Vec<SceneId>)>::new();
+    for scene in scene_ids.iter().copied() {
+        let parent = placements.get(&scene).copied().flatten();
+        if let Some((_, group)) = groups
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == parent)
+        {
+            group.push(scene);
+        } else {
+            groups.push((parent, vec![scene]));
+        }
+    }
+    scene_ids.clear();
+    for (_, mut group) in groups {
+        sort_scene_ids_for_presentation(state, pane.scene_presentation_sort, &mut group);
+        scene_ids.extend(group);
+    }
 }
 
 fn scene_card_ids(s: &AppState) -> Vec<SceneId> {
@@ -49405,10 +49581,24 @@ fn scene_card_ids_for_pane(s: &AppState, pane: &PaneState) -> Vec<SceneId> {
                 && scope.as_ref().is_none_or(|ids| ids.contains(&scene.0))
         })
         .collect::<Vec<_>>();
-    scenes
+    let rows_by_id = scenes
+        .iter()
+        .map(|scene| (scene.0, *scene))
+        .collect::<BTreeMap<_, _>>();
+    let mut ordered_ids = scenes.iter().map(|scene| scene.0).collect::<Vec<_>>();
+    sort_scene_ids_within_chapters(s, pane, &mut ordered_ids);
+    let ordered_scenes = ordered_ids
+        .iter()
+        .filter_map(|scene| rows_by_id.get(scene).copied())
+        .collect::<Vec<_>>();
+    ordered_scenes
         .iter()
         .filter(|(id, _, _, _)| !excluded.contains(id))
-        .chain(scenes.iter().filter(|(id, _, _, _)| excluded.contains(id)))
+        .chain(
+            ordered_scenes
+                .iter()
+                .filter(|(id, _, _, _)| excluded.contains(id)),
+        )
         .map(|(id, _, _, _)| *id)
         .collect()
 }
@@ -52711,6 +52901,32 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if panel_title == Some("Sort Scene Rows") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Scene ordering unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 1 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1).max(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                    s.apply_scene_presentation_sort(selected);
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Filter Outline") {
             match k.code {
                 KeyCode::Esc => {
@@ -91223,6 +91439,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: "outline:project".into(),
             continuous_edit: None,
@@ -91393,6 +91610,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: "outline:project".into(),
             continuous_edit: None,
@@ -91524,6 +91742,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: "research:missing-later".into(),
             continuous_edit: None,
@@ -91664,6 +91883,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: format!("scene:{scene}"),
             continuous_edit: None,

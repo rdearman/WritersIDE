@@ -1,27 +1,32 @@
 # Writer's IDE Development Status
 
-## 6 December 2026 — Alpha 94 packaged; bulk outlining status in progress
+## 6 December 2026 — Alpha 95 packaged; scene-row sorting verified
 
-Alpha 94 is an immutable package from pushed revision
-`2b811b83a9f539899bab96a40b789e65341a77be` at
-`test-builds/alpha-uat-94-2b811b8/`; launch with
-`./test-builds/alpha-uat-94-2b811b8/run.sh`. Package manifest verification,
-SHA-256 checks, synthetic sample creation, startup/sample-open/clean-exit and
-packaged prefix/sidebar smokes passed. This is not a full T4 run or human
-acceptance. The package contains saved-query filtering, configurable Outliner
-columns and Scene Cards planning values from the exact manifest revision.
+Alpha 95 is an immutable package from pushed revision `6bbf035` at
+`test-builds/alpha-uat-95-6bbf035/`; launch with
+`./test-builds/alpha-uat-95-6bbf035/run.sh`. Build, package smoke and checksum
+verification passed. Alpha 95 is exploratory, not a full T4 regression or
+human acceptance. Alpha 94 has the same exploratory-only caveat; it has not
+reverified all previously working functionality against that exact revision.
+The next UAT candidate must pass a full workspace and production PTY regression
+on its exact source revision before packaging.
 
-The current local outlining increment applies both project status and
-publication inclusion to pane-selected scenes atomically. Storage rollback
-coverage passes for both fields. A production PTY selects two scenes, assigns
-First Draft, excludes them, quits/reopens, and verifies persisted status and
-inclusion (1/1); the existing single-scene status workflow also passes (1/1).
-Targeted crate checks pass; strict Clippy is pending. Remaining near-term work
-includes presentation-only sorting and bulk metadata beyond status/inclusion.
-Human acceptance remains open.
+The current uncommitted outlining increment adds named `Outline > Sort Scene
+Rows…` selection (Manuscript order, Scene title, Status, Actual words), applies
+sorting within sibling scene rows in both Outline and Scene Cards, persists the
+choice per pane, and leaves saved manuscript positions unchanged. Production
+PTY verifies menu access, rendered sorting in both views, close/reopen and each
+scene's original persisted chapter and position (1/1, 35.87 s). Focused
+Outline unit tests pass 47/47 and related column/filter PTY workflows pass
+3/3. Warnings-denied terminal Clippy passes. The initial PTY exposed that
+command registration alone did not add an action to the explicit Outline menu;
+the menu projection is fixed. Its next failing assertion used a creation-time
+database listing as a proxy for manuscript order; it now checks actual stored
+positions. Full T4 regression remains required before Alpha 96 or any next UAT.
 
-Managed retention now keeps Alpha 92, 93 and 94. Missing or incomplete legacy
-entries were deferred without deletion; Alpha 89 remains unmanaged/preserved.
+Managed retention currently keeps Alphas 93–95. Missing/incomplete legacy
+entries are deferred without deletion; Alpha 89 remains unmanaged/preserved.
+Outlining implementation and automated verification are not human acceptance.
 
 ## Historical status entries
 
