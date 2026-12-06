@@ -1,6 +1,6 @@
 # Writer's IDE Development Status
 
-## 6 December 2026 — Alpha 95 packaged; scene-row sorting verified
+## 6 December 2026 — scene-row sorting committed; full T4 rerun pending
 
 Alpha 95 is an immutable package from pushed revision `6bbf035` at
 `test-builds/alpha-uat-95-6bbf035/`; launch with
@@ -11,8 +11,8 @@ reverified all previously working functionality against that exact revision.
 The next UAT candidate must pass a full workspace and production PTY regression
 on its exact source revision before packaging.
 
-The current uncommitted outlining increment adds named `Outline > Sort Scene
-Rows…` selection (Manuscript order, Scene title, Status, Actual words), applies
+Commit `69e768d` adds named `Outline > Sort Scene Rows…` selection (Manuscript
+order, Scene title, Status, Actual words), applies
 sorting within sibling scene rows in both Outline and Scene Cards, persists the
 choice per pane, and leaves saved manuscript positions unchanged. Production
 PTY verifies menu access, rendered sorting in both views, close/reopen and each
@@ -22,7 +22,12 @@ Outline unit tests pass 47/47 and related column/filter PTY workflows pass
 command registration alone did not add an action to the explicit Outline menu;
 the menu projection is fixed. Its next failing assertion used a creation-time
 database listing as a proxy for manuscript order; it now checks actual stored
-positions. Full T4 regression remains required before Alpha 96 or any next UAT.
+positions. Its first full T4 attempt passed workspace formatting/Clippy and
+most workspace targets but failed the generated keymap-reference consistency
+test before integration/PTy targets. The review-only keymap reference and
+registry disposition inventory have now been regenerated; their targeted
+consistency test passes. No proposed keymap was activated. A complete T4 rerun
+on the updated committed revision is required before Alpha 96 or any next UAT.
 
 Managed retention currently keeps Alphas 93–95. Missing/incomplete legacy
 entries are deferred without deletion; Alpha 89 remains unmanaged/preserved.

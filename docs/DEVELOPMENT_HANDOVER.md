@@ -2,8 +2,14 @@
 
 ## Current checkpoint — 6 December 2026, Alpha 95 and outlining increment
 
-- Latest pushed source before the local sort change: `6bbf035` (bulk status and
-  inclusion editing). Alpha 95 is at `test-builds/alpha-uat-95-6bbf035/`; launch
+- Latest implementation commit: `69e768d` (presentation-only scene sorting),
+  pushed to `origin/master`. Its first T4 attempt passed formatting and
+  workspace Clippy and ran workspace unit targets, but stopped before
+  integration/PTy targets because the keymap proposal reference drifted after
+  adding the new command. The review-only reference and registry inventory are
+  regenerated and their consistency test now passes. Full T4 must be rerun on
+  the updated commit before the next UAT package.
+- Alpha 95 is at `test-builds/alpha-uat-95-6bbf035/`; launch
   with `./test-builds/alpha-uat-95-6bbf035/run.sh`. It passed package build,
   smoke and checksum verification, but is an exploratory snapshot, not full T4
   or human acceptance. Alpha 94 is likewise exploratory; previously working
@@ -14,7 +20,7 @@
 - Managed packages now retain verified Alphas 93–95. Alpha 92 was pruned only
   after verified writable-data preservation. Missing Alpha 88/90 registry
   paths and incomplete Alpha 89 remain deferred and preserved.
-- Current uncommitted implementation adds pane-local scene row sorting by
+- Commit `69e768d` adds pane-local scene row sorting by
   title, configured status or actual word count, available by a named Outline
   menu action and shared by Outline/Scene Cards. Saved hierarchy/order is
   unchanged and sort choice is session-persisted. Production PTY verifies the
@@ -23,7 +29,9 @@
   Outliner column/filter PTYs pass 3/3, strict terminal Clippy passes. The first
   PTY run exposed a missing explicit menu projection; a later assertion was
   corrected to verify actual positions rather than creation-timestamp ordering.
-  This increment requires exact-revision T4 before the next UAT package.
+  The full T4 rerun is pending. The only current generated-reference changes
+  update the review-only keymap inventory for the new unbound menu command;
+  no proposed keymap was activated.
 - Current outlining coverage includes structural multiline synopses and
   planned-word targets; persisted Compact/Planning/Progress columns; saved
   typed-query filters; presentation sorting; Scene Cards metadata; individual

@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **416 IDs**, **413 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **419 IDs**, **416 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **416 IDs**, **413 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/413 (25.2%)** distinct registry actions have a proposed route, of which **46/413 (11.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/416 (25.0%)** distinct registry actions have a proposed route, of which **46/416 (11.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -577,8 +577,10 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Characters | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.characters` — Open an advanced workspace |
 | Check Query Assertions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-assert-check` — Evaluate saved count assertions against refreshed results |
 | Clear Query View | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.clear-query` — Leave the current virtual collection |
+| Configure Outliner Columns… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.columns` — Choose a named outline presentation and its visible metadata columns |
 | Dashboard | **UNBOUND — no explicit proposal; author allocation needed** | `F1` | `view.dashboard` — Open an advanced workspace |
 | Export Emacs TAGS Index | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.tags-export` — Build an etags-compatible index of stable project symbols |
+| Filter Outline by Saved Query… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.filter` — Show matching scenes and their containing outline hierarchy |
 | Find References | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.refs` — Find raw prose occurrences of a story name or alias |
 | Find in All Open Files | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.find-open` — Open the Find panel scoped to open manuscripts and buffers |
 | Find in Project | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.find-project` — Open the Find panel scoped to all manuscript scenes |
@@ -606,6 +608,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Search Project | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.project` — Search all indexed project content |
 | Series Books | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.series` — Open an advanced workspace |
 | Set Nested Query Expression | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-expression` — Set a JSON AND/OR/NOT expression on a saved query |
+| Sort Scene Rows… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.sort-scenes` — Sort scene presentation within chapters without changing manuscript order |
 | Story Bible | **UNBOUND — no explicit proposal; author allocation needed** | `F7` | `view.story-bible` — Open an advanced workspace |
 | Timeline | **UNBOUND — no explicit proposal; author allocation needed** | `F8` | `view.timeline` — Open an advanced workspace |
 | Undo Last Scoped Replacement | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.replace-undo` — Restore all scenes from the last confirmed replacement operation |
@@ -955,7 +958,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |
 | New Section | `Alt+U, s` (menu); `Ctrl+Shift+Insert` (navigation) | `Ctrl+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section in the manuscript outline |
 | Rename | `Alt+U, r` (menu); `Ctrl+R` (navigation) | `Ctrl+R (Outline/Cards)` | `document.rename-heading` — Change the title of the selected section, chapter, scene or prose document |
-| Set Status… | `Alt+U, v` (menu) |  | `scene.status` — Choose a project manuscript status for the selected scene |
+| Set Status… | `Alt+U, v` (menu) |  | `scene.status` — Set a project manuscript status for the current or selected scenes |
 | Widen Outline | `Alt+U, w` (menu) |  | `outline.widen` — Show the complete manuscript outline in this pane |
 
 #### unbound
