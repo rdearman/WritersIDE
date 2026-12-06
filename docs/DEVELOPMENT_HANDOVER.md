@@ -2699,3 +2699,17 @@ only an incorrect expected dialogue title; the UI correctly rendered “Edit
 Metadata,” and the assertion was corrected. Strict Clippy, affected crate/test
 compilation, formatting, harness syntax and diff checks passed. No T4 run was
 performed. Human acceptance remains open.
+
+## 6 December 2026 — bulk standard planning text
+
+Local follow-up after `4c5a6c5`: Purpose, Goal and Outcome can now be edited
+from the existing Edit Metadata dialogue for multiple selected scenes. Shared
+values are prefilled; differing values start blank. Their writes use the same
+transactional storage helper as Synopsis, with only a fixed allowlist of SQL
+columns. The storage transaction test passed, as did a production PTY journey
+that edits all three fields through the visible menu/dialogue, quits/reopens,
+checks both selected scenes, and confirms an unselected scene is unchanged.
+The bulk synopsis PTY also passed after this extension. Strict affected-crate
+Clippy, formatting, compilation, Python harness syntax and diff checks passed.
+No full T4 run was performed; human acceptance and broader metadata scope remain
+open.

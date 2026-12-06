@@ -5410,21 +5410,50 @@ impl ProjectStore {
 
     /// Apply one synopsis to a selected scene set as a single transaction.
     pub fn update_scene_synopses(&mut self, scenes: &[SceneId], synopsis: &str) -> Result<()> {
+        self.update_scene_planning_texts(scenes, "synopsis", synopsis)
+    }
+
+    pub fn update_scene_purposes(&mut self, scenes: &[SceneId], purpose: &str) -> Result<()> {
+        self.update_scene_planning_texts(scenes, "purpose", purpose)
+    }
+
+    pub fn update_scene_goals(&mut self, scenes: &[SceneId], goal: &str) -> Result<()> {
+        self.update_scene_planning_texts(scenes, "goal", goal)
+    }
+
+    pub fn update_scene_outcomes(&mut self, scenes: &[SceneId], outcome: &str) -> Result<()> {
+        self.update_scene_planning_texts(scenes, "outcome", outcome)
+    }
+
+    fn update_scene_planning_texts(
+        &mut self,
+        scenes: &[SceneId],
+        column: &str,
+        value: &str,
+    ) -> Result<()> {
         if scenes.is_empty() {
             return Err(StorageError::Invalid(
-                "select at least one scene before changing synopsis".into(),
+                "select at least one scene before changing planning text".into(),
             ));
         }
+        let sql = match column {
+            "synopsis" => "UPDATE scene SET synopsis=?2,updated_at=?3 WHERE id=?1",
+            "purpose" => "UPDATE scene SET purpose=?2,updated_at=?3 WHERE id=?1",
+            "goal" => "UPDATE scene SET goal=?2,updated_at=?3 WHERE id=?1",
+            "outcome" => "UPDATE scene SET outcome=?2,updated_at=?3 WHERE id=?1",
+            _ => {
+                return Err(StorageError::Invalid(
+                    "unsupported planning text field".into(),
+                ));
+            }
+        };
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let mut unique = BTreeSet::new();
         for scene in scenes {
             if !unique.insert(*scene) {
                 continue;
             }
-            let changed = tx.execute(
-                "UPDATE scene SET synopsis=?2,updated_at=?3 WHERE id=?1",
-                params![scene.to_string(), synopsis, now()],
-            )?;
+            let changed = tx.execute(sql, params![scene.to_string(), value, now()])?;
             if changed != 1 {
                 return Err(StorageError::NotFound(scene.to_string()));
             }
@@ -15310,8 +15339,23 @@ mod tests {
         store
             .update_scene_synopses(&[first, second], synopsis)
             .unwrap();
+        store
+            .update_scene_purposes(&[first, second], "Reveal the coded message")
+            .unwrap();
+        store
+            .update_scene_goals(&[first, second], "Decode the signal")
+            .unwrap();
+        store
+            .update_scene_outcomes(&[first, second], "Mara finds the chart")
+            .unwrap();
         assert_eq!(store.get_scene(first).unwrap().scene.synopsis, synopsis);
         assert_eq!(store.get_scene(second).unwrap().scene.synopsis, synopsis);
+        for scene in [first, second] {
+            let record = store.get_scene(scene).unwrap();
+            assert_eq!(record.scene.purpose, "Reveal the coded message");
+            assert_eq!(record.scene.goal, "Decode the signal");
+            assert_eq!(record.scene.outcome, "Mara finds the chart");
+        }
 
         let missing = SceneId::new();
         assert!(

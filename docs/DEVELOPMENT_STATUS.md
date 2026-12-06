@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — bulk Purpose, Goal and Outcome
+
+The Edit Metadata fields Purpose, Goal and Outcome now apply to the selected
+scene set. Common values are prefilled and mixed values start blank. A
+production PTY edited all three via the visible dialogue, then verified both
+selected scenes after reopen and an untouched third scene. The storage
+transaction regression and bulk synopsis PTY also pass. Strict affected-crate
+Clippy, compile, format, Python harness syntax and diff checks pass. No full
+regression or human acceptance is claimed.
+
 ## 6 December 2026 — bulk multiline synopsis
 
 The existing Synopsis editor now applies a multiline synopsis to all selected

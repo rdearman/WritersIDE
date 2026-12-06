@@ -192,6 +192,7 @@ def main():
     bulk_scene_characters = modes == ["bulk-scene-characters"]
     bulk_scene_character_create = modes == ["bulk-scene-character-create"]
     bulk_scene_synopsis = modes == ["bulk-scene-synopsis"]
+    bulk_scene_planning_text = modes == ["bulk-scene-planning-text"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
@@ -9126,6 +9127,45 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk synopsis editing")
             print("PTY bulk synopsis workflow passed: multiline synopsis applied and saved for the selected scenes.")
+            return
+
+        if bulk_scene_planning_text:
+            show_outline_tree_presentation()
+            for title in ("Opening", "Arrival"):
+                if not move_outline_selection_until_in_pane(
+                    1, lambda row, title=title: title in row, "down", attempts=8
+                ):
+                    raise AssertionError(f"could not select {title} for planning text")
+                os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not retain both planning-text targets")
+            for field, index, value in (
+                ("Purpose", 1, "Reveal the coded message"),
+                ("Goal", 2, "Decode the signal"),
+                ("Outcome", 3, "Mara finds the chart"),
+            ):
+                menu_start = open_outline_menu()
+                select_visible_menu_item("Edit Metadata…")
+                os.write(master, b"\r" + b"\x1b[B" * index + b"\r")
+                if not wait_for_screen_fragments((f"Edit {field.lower()}".encode(),), menu_start, timeout=2.0):
+                    raise AssertionError(f"the {field} editor did not open for selected scenes")
+                os.write(master, value.encode("utf-8") + b"\r")
+                if not wait_for_screen_fragments(
+                    (f"Saved {field.lower()} for 2 selected scenes".encode(),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(f"the {field} was not saved across the selected scenes")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after bulk planning-text edits")
+            print("PTY bulk planning text passed: Purpose, Goal and Outcome were edited from the Outline metadata menu.")
             return
 
         if manuscript_status_settings:

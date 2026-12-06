@@ -27026,7 +27026,7 @@ impl AppState {
     }
 
     fn start_scene_planning_edit(&mut self, mode: char, field: &str) {
-        if field == "synopsis"
+        if matches!(field, "synopsis" | "purpose" | "goal" | "outcome")
             && self.workspace == Workspace::Outline
             && !self.selected_scenes.is_empty()
         {
@@ -27042,19 +27042,43 @@ impl AppState {
                     return;
                 }
             };
-            let synopsis = records
+            let common_value = records
                 .first()
-                .map(|record| record.scene.synopsis.clone())
-                .filter(|value| records.iter().all(|record| record.scene.synopsis == *value))
+                .map(|record| match field {
+                    "synopsis" => record.scene.synopsis.clone(),
+                    "purpose" => record.scene.purpose.clone(),
+                    "goal" => record.scene.goal.clone(),
+                    "outcome" => record.scene.outcome.clone(),
+                    _ => String::new(),
+                })
+                .filter(|value| {
+                    records.iter().all(|record| {
+                        let record_value = match field {
+                            "synopsis" => &record.scene.synopsis,
+                            "purpose" => &record.scene.purpose,
+                            "goal" => &record.scene.goal,
+                            "outcome" => &record.scene.outcome,
+                            _ => unreachable!(),
+                        };
+                        record_value == value
+                    })
+                })
                 .unwrap_or_default();
             self.mode = Some(mode);
-            self.prompt = synopsis;
+            self.prompt = common_value;
             self.prompt_cursor = grapheme_count(&self.prompt);
             self.prompt_selection_anchor = None;
-            self.message = format!(
-                "Synopsis for {} selected scenes · differing values start blank · Enter adds a paragraph · Ctrl+S saves all · Esc cancels",
-                selected.len()
-            );
+            self.message = if field == "synopsis" {
+                format!(
+                    "Synopsis for {} selected scenes · differing values start blank · Enter adds a paragraph · Ctrl+S saves all · Esc cancels",
+                    selected.len()
+                )
+            } else {
+                format!(
+                    "Edit {field} for {} selected scenes · differing values start blank · Enter saves all · Esc cancels",
+                    selected.len()
+                )
+            };
             return;
         }
         let Some(scene_id) = selected_scene_for_workspace(self) else {
@@ -29444,6 +29468,34 @@ impl AppState {
                     "Synopsis was not saved because its outline item is unavailable".into();
             }
             self.prompt_selection_anchor = None;
+            return Ok(());
+        }
+        if matches!(mode, Some('A' | 'G' | 'O'))
+            && self.workspace == Workspace::Outline
+            && !self.selected_scenes.is_empty()
+        {
+            let scenes = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+            let field = match mode {
+                Some('A') => "purpose",
+                Some('G') => "goal",
+                Some('O') => "outcome",
+                _ => unreachable!(),
+            };
+            let result = match field {
+                "purpose" => self.app.update_scene_purposes(&scenes, &cmd),
+                "goal" => self.app.update_scene_goals(&scenes, &cmd),
+                "outcome" => self.app.update_scene_outcomes(&scenes, &cmd),
+                _ => unreachable!(),
+            };
+            match result {
+                Ok(()) => {
+                    self.refresh()?;
+                    self.message = format!("Saved {field} for {} selected scenes", scenes.len());
+                }
+                Err(error) => {
+                    self.message = format!("{field} was not changed for selected scenes: {error}");
+                }
+            }
             return Ok(());
         }
         if mode == Some('Q')
