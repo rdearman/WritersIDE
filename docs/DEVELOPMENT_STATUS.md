@@ -16,9 +16,10 @@ cross-platform file-lock implementation. Projects remain non-blocking,
 exclusive-write locked, and multiple same-process storage services share the
 existing lock guard. The focused process-lock tests pass (3/3), including
 contention and release/reopen. Strict story-storage Clippy, formatting and
-diff checks pass. The storage crate also cross-compiles for
-`x86_64-pc-windows-gnu`; native Windows/macOS execution remains outstanding.
-This does not complete persistence safety or human acceptance.
+diff checks pass. All 145 `story-storage` tests pass, and the crate
+cross-compiles for `x86_64-pc-windows-gnu`; native Windows/macOS execution
+remains outstanding. This does not complete persistence safety or human
+acceptance.
 
 ## 6 December 2026 — selected spelling context and count
 
