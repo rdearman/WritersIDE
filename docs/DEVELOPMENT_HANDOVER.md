@@ -13,9 +13,11 @@ cached; the combined first pass is about 28.55–30.05 ms. The plain-text case
 asserts that no full semantic projection is built. The hint is invalidated with
 text edits, and a regression verifies a plain buffer switches to semantic
 rendering when edited to contain Markdown. This avoids the 1.84 s
-full-projection regression; the full-document syntax scan after an edit remains
-a performance limitation for very large buffers and repeated-edit latency
-remains unbenchmarked.
+full-projection regression. The test also measures three redraws after editing
+the last row: 27.55–28.07 ms each in the Cargo test profile, because the
+invalidated hint scans all 100,000 rows again. The release profile has not been
+benchmarked; repeated large-buffer edit cost in a packaged build remains an
+open performance check.
 
 Verification: the cache/invalidation unit 1/1, continuous-view units 2/2, and
 production Outline-to-continuous-editor PTY 1/1 (18.31 s) pass. The PTY verifies

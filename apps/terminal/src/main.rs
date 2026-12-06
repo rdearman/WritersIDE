@@ -90030,8 +90030,31 @@ mod tests {
         assert_eq!(view.lines.len(), 10);
         assert!(visible.contains("Paragraph 99999"));
         assert!(!visible.contains("Paragraph 00000"));
+        let mut edit_redraws = Vec::new();
+        for character in ['a', 'b', 'c'] {
+            buffers
+                .get_buffer_mut(source)
+                .unwrap()
+                .lines_mut()
+                .last_mut()
+                .unwrap()
+                .push(character);
+            let edit_started = Instant::now();
+            let edited_view = continuous_editor_view(
+                &mut buffers,
+                &pane,
+                &EditorPreferences::default(),
+                true,
+                0,
+                10,
+            )
+            .unwrap();
+            edit_redraws.push(edit_started.elapsed());
+            assert_eq!(edited_view.lines.len(), 10);
+            assert!(!buffers.has_rendered_projection(source));
+        }
         eprintln!(
-            "100,000-row continuous view: syntax scan {detection_elapsed:?}; 10-row render {elapsed:?}"
+            "100,000-row continuous view: syntax scan {detection_elapsed:?}; cached 10-row render {elapsed:?}; edit redraws {edit_redraws:?}"
         );
     }
 }

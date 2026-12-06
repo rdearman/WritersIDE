@@ -10,9 +10,11 @@ editing PTY pass. Two PTY attempts exposed a harness sequencing ambiguity:
 Ctrl+/ was sent immediately after Escape, before a distinct Escape event had
 completed. The harness now waits one input/render interval, after which the
 exact production journey passes (18.31 s). All-target strict terminal Clippy,
-formatting, Python syntax and diff checks pass. Repeated-edit latency after
-invalidating the syntax hint remains unmeasured; no full workspace/PTY rerun
-was made under T0–T5. See the handover for details.
+formatting, Python syntax and diff checks pass. Three repeated redraws after
+editing in the 100,000-row test each took 27.55–28.07 ms in the Cargo test
+profile because the syntax hint must rescan the full buffer. Release-profile
+typing performance remains unmeasured. No full workspace/PTY rerun was made
+under T0–T5. See the handover for details.
 
 ## 6 December 2026 — #88 continuous rendering fast path for plain prose
 
