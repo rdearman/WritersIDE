@@ -1,5 +1,15 @@
 # Development handover
 
+## 6 December 2026 — revision and result navigation is pane-owned
+
+Commit `c7945c6` moves snapshot/revision context, selected hunk, proposal
+review rows/index/active flag and compile-diagnostic navigation index into
+`PaneState`. Two panes retain independent review cursors through focus
+changes. The focused pane-state regression plus revision hunk, proposal-row
+and compile-diagnostic regressions pass (4/4); terminal check, strict
+all-target Clippy, formatting and diff checks pass. No PTY suite was run for
+this in-memory ownership migration.
+
 ## 6 December 2026 — search results and query context are pane-owned
 
 Commit `31313ec` moves project-search hits, manuscript match locations, visible
@@ -58,28 +68,29 @@ schema-only change, as recorded for test-tier planning.
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; latest implementation commit is `31313ec` (`refactor(panes): isolate search view contexts`), pushed to `origin/master`.
-- Verification at `31313ec`: 12 matching terminal unit tests and 5 production
-  PTY journeys passed (61.8 s); terminal crate check, warnings-denied
-  all-target Clippy, formatting and diff checks pass. The prior pane-local
-  planning board migration is in `805158a` and its 5 planning-board tests pass.
-- Latest broader evidence remains: story-storage suite 147/147 at `e4c3508`;
-  no full workspace/PTy regression since `f753c0d`; latest package remains the
-  older Alpha UAT 90 at `test-builds/alpha-uat-90-59d47b3`.
-- #79 remains in progress. Planning-board and search interaction contexts now
-  reside on panes, but shared-buffer/equal-pane migration and full author UAT
-  remain incomplete. Search results remain transient and are not restored after
-  project restart. #38/#70 persistence and recovery workflows remain active.
-- #103 is deferred post-v1.0. Current presentation coupling and scattered
-  literal colours are documented as future integration costs; no v1.1 refactor
-  or dependency was introduced.
-- Tiered T0–T5 policy is in `AGENTS.md` and `docs/DEVELOPMENT.md`; do not run
-  the 2,446-second full PTY suite after bounded changes.
-- Untracked user data `UAT/` and generated
-  `apps/terminal/tests/__pycache__/` remain untouched.
-- Next: continue moving interaction/view state off the AppState facade where
-  it belongs to a registered pane, then work the next applicable Save/recovery
-  test under #38/#70. Human acceptance remains open.
+- Branch `master`; latest implementation commit is `c7945c6` (`refactor(panes): isolate revision review navigation state`), pushed to `origin/master`.
+- Latest verification at `c7945c6`: four targeted pane/revision/proposal/
+  diagnostic unit tests pass; terminal check, warnings-denied all-target
+  Clippy, fmt and diff checks pass. Search-pane checkpoint `31313ec` passed
+  12 matching unit tests and 5 matching production PTY journeys (61.8 s);
+  planning-pane checkpoint `805158a` passed 5 planning-board tests.
+- Latest broader evidence: story-storage suite 147/147 at `e4c3508`; no full
+  workspace/PTy regression since `f753c0d`. Alpha UAT 90 remains the latest
+  package, based on `59d47b3`.
+- #79 remains in progress. Planning-board, Search, revision/proposal and
+  compile-diagnostic navigation state now lives per pane, but further shared
+  buffer/focus architecture and complete author UAT remain. Search/review state
+  is transient across project restart, matching previous behavior.
+- #38/#70 persistence and recovery workflows remain active. #103 remains
+  post-v1.0; forward-compatibility boundaries are recorded above and on #103.
+- Tiered T0–T5 policy is in `AGENTS.md` and `docs/DEVELOPMENT.md`; avoid
+  repeating the 2,446-second full PTY suite after bounded edits.
+- Untracked `UAT/` and generated `apps/terminal/tests/__pycache__/` remain
+  untouched.
+- Next: audit the remaining application-global navigation context for
+  workspace/view history that should follow the active pane; then continue the
+  next #38/#70 Save/recovery journey. Human acceptance is open and no new UAT
+  package is justified by these state migrations alone.
 
 ## 6 December 2026 — omit global selected scene from new pane sessions
 

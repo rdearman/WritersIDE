@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — revision and diagnostics navigation by pane
+
+Commit `c7945c6` moves revision identity/hunk position, proposal-review
+selection and compile-diagnostic navigation into each pane. The focus-switch
+regression and three relevant revision/proposal/diagnostic tests pass (4/4),
+with terminal check, strict Clippy, fmt and diff checks. No PTY rerun for this
+in-memory state change; #79 human acceptance remains open.
+
 ## 6 December 2026 — independent search pane state
 
 Commit `31313ec` moves search hits, match locations, result rows, navigation
