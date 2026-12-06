@@ -350,7 +350,7 @@ struct BulkNodeInsertDialog {
 
 #[derive(Clone, Debug)]
 struct SceneStatusPicker {
-    scene: SceneId,
+    scenes: Vec<SceneId>,
     title: String,
     choices: Vec<story_core::ManuscriptStatusDefinition>,
     selected: usize,
@@ -3427,7 +3427,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "scene.status",
             label: "Set Status…",
-            description: "Choose a project manuscript status for the selected scene",
+            description: "Set a project manuscript status for the current or selected scenes",
             category: "Edit",
             default_shortcuts: &[],
             mnemonic: None,
@@ -21340,20 +21340,44 @@ impl AppState {
     }
 
     fn open_scene_status_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(scene) = selected_scene_for_workspace(self) else {
-            self.message = "Select a scene in the manuscript Outline first".into();
-            return Ok(());
+        let scenes = if self.selected_scenes.is_empty() {
+            selected_scene_for_workspace(self)
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.selected_scenes.iter().copied().collect::<Vec<_>>()
         };
-        let record = self.app.get_scene(scene)?;
+        if scenes.is_empty() {
+            self.message = "Select one or more scenes in the manuscript Outline first".into();
+            return Ok(());
+        }
+        let records = scenes
+            .iter()
+            .map(|scene| self.app.get_scene(*scene))
+            .collect::<Result<Vec<_>, _>>()?;
+        let current_statuses = records
+            .iter()
+            .map(|record| record.scene.status)
+            .collect::<BTreeSet<_>>();
         let mut choices = self.app.list_manuscript_statuses()?;
-        choices.retain(|definition| definition.enabled || definition.status == record.scene.status);
+        choices.retain(|definition| {
+            definition.enabled || current_statuses.contains(&definition.status)
+        });
+        let common_status = (current_statuses.len() == 1)
+            .then(|| current_statuses.iter().next().copied())
+            .flatten();
         let selected = choices
             .iter()
-            .position(|definition| definition.status == record.scene.status)
+            .position(|definition| Some(definition.status) == common_status)
             .unwrap_or(0);
+        let title = if records.len() == 1 {
+            records[0].scene.title.clone()
+        } else {
+            format!("{} selected scenes", records.len())
+        };
         self.scene_status_picker = Some(SceneStatusPicker {
-            scene,
-            title: record.scene.title,
+            scenes,
+            title,
             choices,
             selected,
         });
@@ -21368,14 +21392,12 @@ impl AppState {
             self.message = "No manuscript statuses are available".into();
             return Ok(());
         };
-        let scene = picker.scene;
+        let scenes = picker.scenes.clone();
         let title = picker.title.clone();
-        let mut record = self.app.get_scene(scene)?;
-        record.scene.status = choice.status;
-        self.app.update_scene_metadata(&record.scene)?;
+        self.app.update_scene_statuses(&scenes, choice.status)?;
         self.scene_status_picker = None;
         self.refresh()?;
-        self.message = format!("‘{title}’ status set to {}", choice.label);
+        self.message = format!("{title} status set to {}", choice.label);
         Ok(())
     }
 

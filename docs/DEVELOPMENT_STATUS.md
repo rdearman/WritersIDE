@@ -1,5 +1,30 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Alpha 94 packaged; bulk outlining status in progress
+
+Alpha 94 is an immutable package from pushed revision
+`2b811b83a9f539899bab96a40b789e65341a77be` at
+`test-builds/alpha-uat-94-2b811b8/`; launch with
+`./test-builds/alpha-uat-94-2b811b8/run.sh`. Package manifest verification,
+SHA-256 checks, synthetic sample creation, startup/sample-open/clean-exit and
+packaged prefix/sidebar smokes passed. This is not a full T4 run or human
+acceptance. The package contains saved-query filtering, configurable Outliner
+columns and Scene Cards planning values from the exact manifest revision.
+
+The current local outlining increment extends the existing project-status
+picker to apply a status to pane-selected scenes atomically. Storage rollback
+coverage passes (1/1). Production PTY journeys for multi-scene assignment and
+single-scene status selection pass (1/1 each); reopening verified persisted
+statuses. Targeted crate checks and warnings-denied Clippy pass. This increment
+is being committed separately. Remaining near-term outlining work includes
+presentation-only sorting and broader bulk metadata operations. Human
+acceptance remains open.
+
+Managed retention now keeps Alpha 92, 93 and 94. Missing or incomplete legacy
+entries were deferred without deletion; Alpha 89 remains unmanaged/preserved.
+
+## Historical status entries
+
 ## 6 December 2026 — saved-query filtering in the Outliner in progress
 
 The local increment adds a named Outline menu workflow to apply existing typed

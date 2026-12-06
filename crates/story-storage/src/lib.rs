@@ -4,7 +4,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -5332,6 +5332,33 @@ impl ProjectStore {
         .map_err(|e| StorageError::Invalid(e.to_string()))?;
         let now = now();
         self.conn.execute("UPDATE scene SET title=?2,synopsis=?3,status=?4,target_words=?5,purpose=?6,goal=?7,outcome=?8,start_nominal=?9,start_lower=?10,start_upper=?11,start_precision=?12,end_nominal=?13,end_lower=?14,end_upper=?15,end_precision=?16,pov_character_id=?17,start_location_id=?18,end_location_id=?19,archived=?20,updated_at=?21,language_code=?22,word_count_policy=?23 WHERE id=?1",params![scene.id.to_string(),scene.title,scene.synopsis,scene.status.as_str(),scene.target_words,scene.purpose,scene.goal,scene.outcome,scene.start_time.nominal,scene.start_time.lower,scene.start_time.upper,precision(scene.start_time.precision),scene.end_time.nominal,scene.end_time.lower,scene.end_time.upper,precision(scene.end_time.precision),scene.pov_character.map(|x|x.to_string()),scene.start_location.map(|x|x.to_string()),scene.end_location.map(|x|x.to_string()),scene.archived,now,scene.language_code,scene.word_count_policy.map(|policy| policy.as_str())])?;
+        Ok(())
+    }
+
+    /// Assign one project status to a selection of scenes as a single database
+    /// operation. A missing identity rolls the whole selection back, so the
+    /// outliner never reports a partially applied bulk edit as successful.
+    pub fn update_scene_statuses(&mut self, scenes: &[SceneId], status: SceneStatus) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing status".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let mut unique = BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let changed = tx.execute(
+                "UPDATE scene SET status=?2,updated_at=?3 WHERE id=?1",
+                params![scene.to_string(), status.as_str(), now()],
+            )?;
+            if changed != 1 {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
     pub fn move_scene(&mut self, id: SceneId, dest: NodeId, position: u32) -> Result<()> {
@@ -14939,6 +14966,48 @@ mod tests {
         assert_eq!(
             reopened.get_scene(scene).unwrap().scene.status,
             SceneStatus::Custom(1)
+        );
+    }
+
+    #[test]
+    fn bulk_scene_status_update_is_transactional_and_rejects_missing_items() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        store
+            .update_scene_statuses(&[first, second], SceneStatus::Drafting)
+            .unwrap();
+        assert_eq!(
+            store.get_scene(first).unwrap().scene.status,
+            SceneStatus::Drafting
+        );
+        assert_eq!(
+            store.get_scene(second).unwrap().scene.status,
+            SceneStatus::Drafting
+        );
+
+        let missing = SceneId::new();
+        assert!(
+            store
+                .update_scene_statuses(&[first, missing], SceneStatus::Complete)
+                .is_err()
+        );
+        assert_eq!(
+            store.get_scene(first).unwrap().scene.status,
+            SceneStatus::Drafting
+        );
+        assert_eq!(
+            store.get_scene(second).unwrap().scene.status,
+            SceneStatus::Drafting
+        );
+        assert!(
+            store
+                .update_scene_statuses(&[], SceneStatus::Complete)
+                .is_err()
         );
     }
 

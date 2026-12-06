@@ -185,6 +185,7 @@ def main():
     cross_document_clipboard = modes == ["cross-document-clipboard"]
     bulk_outline_insert = modes == ["bulk-outline-insert"]
     scene_status_picker = modes == ["scene-status-picker"]
+    bulk_scene_status = modes == ["bulk-scene-status"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     outliner_columns = modes == ["outliner-columns"]
@@ -345,6 +346,7 @@ def main():
         or cross_document_clipboard
         or bulk_outline_insert
         or scene_status_picker
+        or bulk_scene_status
         or manuscript_status_settings
         or scene_planning_fields
         or outliner_columns
@@ -8586,6 +8588,45 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after status selection")
             print("PTY manuscript status passed: selected a valid status through the Edit menu and persisted it.")
+            return
+
+        if bulk_scene_status:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select the first scene for bulk status")
+            os.write(master, b"\x00")  # Ctrl+Space selects Opening.
+            if not wait_for_pane_fragments(1, ("[x] Opening",), timeout=2.0):
+                raise AssertionError("Ctrl+Space did not select the first scene")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select the second scene for bulk status")
+            os.write(master, b"\x00")  # Ctrl+Space selects Arrival.
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError(
+                    "the outliner did not retain both selected scene identities: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Set Status…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Status", b"2 selected scenes", b"Not Started"), menu_start, timeout=3.0):
+                raise AssertionError("bulk Set Status did not identify the selected scenes")
+            os.write(master, b"\x1b[B" * 3 + b"\r")
+            if not wait_for_screen_fragments((b"2 selected scenes status set to First Draft",), menu_start, timeout=3.0):
+                raise AssertionError("the selected-scene status change did not complete")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after bulk status assignment")
+            print("PTY bulk outline status passed: two selected scenes changed through the shared status chooser and persisted on reopen.")
             return
 
         if manuscript_status_settings:

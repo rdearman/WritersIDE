@@ -2190,6 +2190,46 @@ fn scene_status_is_selected_from_the_project_choices_through_the_production_pty(
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_scenes_receive_one_transactional_status_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::SceneStatus;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Status Workflow Project");
+    let mut app = WriterApp::create_project(&project, "Bulk Status Workflow").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-status")
+        .output()
+        .expect("bulk assign scene status through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk scene status PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in [first, second] {
+        assert_eq!(
+            reopened.get_scene(scene).unwrap().scene.status,
+            SceneStatus::Drafting
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn manuscript_status_choices_are_configurable_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

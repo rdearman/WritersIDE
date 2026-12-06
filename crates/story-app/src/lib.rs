@@ -5176,6 +5176,13 @@ impl WriterApp {
     pub fn update_scene_metadata(&mut self, scene: &Scene) -> Result<()> {
         Ok(self.store.update_scene(scene)?)
     }
+    pub fn update_scene_statuses(
+        &mut self,
+        scenes: &[SceneId],
+        status: story_core::SceneStatus,
+    ) -> Result<()> {
+        Ok(self.store.update_scene_statuses(scenes, status)?)
+    }
     pub fn move_scene(&mut self, scene: SceneId, destination: NodeId, position: u32) -> Result<()> {
         Ok(self.store.move_scene(scene, destination, position)?)
     }

@@ -1,6 +1,40 @@
 # Development handover
 
-## Current checkpoint — 6 December 2026
+## Current checkpoint — 6 December 2026, Alpha 94 and outlining increment
+
+- Latest pushed source before this local change: `2b811b83a9f539899bab96a40b789e65341a77be`.
+- Alpha 94 is verified at `test-builds/alpha-uat-94-2b811b8/`; launch with
+  `./test-builds/alpha-uat-94-2b811b8/run.sh`. Manifest/package verification
+  and all bundle checksums pass. It is an exploratory snapshot, not full T4 or
+  human acceptance. Its source includes persisted column presets, saved-query
+  filtering shared by Outline/Scene Cards, and configured planning metadata in
+  Scene Cards.
+- Managed packages now retain verified Alphas 92–94. Alpha 91 was pruned only
+  after verified writable-data preservation. Missing Alpha 88/90 registry paths
+  and incomplete Alpha 89 were left untouched and deferred; Alpha 89 is
+  unmanaged/preserved.
+- Current uncommitted implementation adds transactional bulk status assignment
+  for selected scenes using the existing project-configured status picker. The
+  selection is pane-local; storage applies the whole status change in one
+  transaction and rolls back if an identity is missing. Storage atomicity test
+  passes (1/1); production PTY tests for bulk selection/status and the existing
+  single-scene status workflow pass (1/1 each, approximately 22 s and 25 s).
+  Targeted crate checks and warnings-denied Clippy pass. This checkpoint still
+  needs commit/push; no full T4 or human acceptance is claimed.
+- Current outlining coverage: structural multiline synopses and planned-word
+  targets; persisted Compact/Planning/Progress columns; saved typed-query
+  filters; Scene Cards metadata display; individual status, character, plot,
+  location, chronology and custom metadata editing. Remaining approved work
+  includes presentation-only sorting, broader bulk metadata editing, and
+  further complete novel-planning journeys. Human UAT remains open.
+- Continue with targeted T0–T2 checks per change, T3 at a coherent outlining
+  checkpoint, then T4 before a substantive UAT package. Preserve untracked
+  `UAT/` and Python `__pycache__/` directories. Do not stage private manuscript
+  material.
+
+## Historical checkpoint notes (superseded by the current checkpoint below)
+
+### Previous checkpoint — 6 December 2026
 
 - Current local change adds `Outline > Filter Outline by Saved Query…`, reusing
   existing typed saved-query definitions. The chosen query ID is pane-local,
