@@ -2484,6 +2484,18 @@ impl WriterApp {
     pub fn rename_structural_node(&mut self, id: NodeId, title: &str) -> Result<()> {
         Ok(self.store.rename_structural_node(id, title)?)
     }
+    pub fn update_structural_node_synopsis(&mut self, id: NodeId, synopsis: &str) -> Result<()> {
+        Ok(self.store.update_structural_node_synopsis(id, synopsis)?)
+    }
+    pub fn update_structural_node_target_words(
+        &mut self,
+        id: NodeId,
+        target_words: Option<u64>,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .update_structural_node_target_words(id, target_words)?)
+    }
     pub fn convert_structural_node(&mut self, id: NodeId, kind: NodeKind) -> Result<()> {
         Ok(self.store.convert_structural_node(id, kind)?)
     }

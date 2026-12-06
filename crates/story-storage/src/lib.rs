@@ -78,6 +78,7 @@ const MIGRATION_53: &str =
 const MIGRATION_54: &str = include_str!("../migrations/0054_project_scene_statuses.sql");
 const MIGRATION_55: &str = include_str!("../migrations/0055_custom_scene_statuses.sql");
 const MIGRATION_56: &str = include_str!("../migrations/0056_archived_custom_fields.sql");
+const MIGRATION_57: &str = include_str!("../migrations/0057_structural_node_synopsis.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -713,7 +714,9 @@ pub struct StructuralNodeSummary {
     pub parent_id: Option<NodeId>,
     pub kind: String,
     pub title: String,
+    pub synopsis: String,
     pub position: u32,
+    pub target_words: Option<u64>,
     pub archived: bool,
 }
 struct StructuralRemovalScene {
@@ -1751,6 +1754,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_54}\nINSERT INTO schema_migrations(version,applied_at) VALUES(54,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_55}\nINSERT INTO schema_migrations(version,applied_at) VALUES(55,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_57}\nINSERT INTO schema_migrations(version,applied_at) VALUES(57,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         let observed_database_version =
@@ -1778,7 +1782,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..56).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..57).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1824,7 +1828,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 56 {
+        if version > 57 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2049,6 +2053,10 @@ impl ProjectStore {
         }
         if current_version == 55 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
+            current_version = 56;
+        }
+        if current_version == 56 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_57}\nINSERT INTO schema_migrations(version,applied_at) VALUES(57,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -2826,18 +2834,20 @@ impl ProjectStore {
         Ok(ids)
     }
     pub fn list_structural_nodes(&self) -> Result<Vec<StructuralNodeSummary>> {
-        let mut stmt = self.conn.prepare("SELECT id,parent_id,kind,title,position FROM structural_node WHERE archived=0 ORDER BY parent_id,position,id")?;
+        let mut stmt = self.conn.prepare("SELECT id,parent_id,kind,title,synopsis,position,target_words FROM structural_node WHERE archived=0 ORDER BY parent_id,position,id")?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
-                row.get::<_, u32>(4)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, u32>(5)?,
+                row.get::<_, Option<u64>>(6)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, parent, kind, title, position) = row?;
+            let (id, parent, kind, title, synopsis, position, target_words) = row?;
             let uuid = |value: String| {
                 Uuid::parse_str(&value).map_err(|error| {
                     rusqlite::Error::FromSqlConversionFailure(
@@ -2852,7 +2862,9 @@ impl ProjectStore {
                 parent_id: parent.map(uuid).transpose()?.map(NodeId),
                 kind,
                 title,
+                synopsis,
                 position,
+                target_words,
                 archived: false,
             })
         })
@@ -2928,6 +2940,30 @@ impl ProjectStore {
         let changed = self.conn.execute(
             "UPDATE structural_node SET title=?2,updated_at=?3 WHERE id=?1 AND archived=0",
             params![id.to_string(), title, now()],
+        )?;
+        if changed == 0 {
+            return Err(StorageError::NotFound(id.to_string()));
+        }
+        Ok(())
+    }
+    pub fn update_structural_node_synopsis(&mut self, id: NodeId, synopsis: &str) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE structural_node SET synopsis=?2,updated_at=?3 WHERE id=?1 AND archived=0",
+            params![id.to_string(), synopsis, now()],
+        )?;
+        if changed == 0 {
+            return Err(StorageError::NotFound(id.to_string()));
+        }
+        Ok(())
+    }
+    pub fn update_structural_node_target_words(
+        &mut self,
+        id: NodeId,
+        target_words: Option<u64>,
+    ) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE structural_node SET target_words=?2,updated_at=?3 WHERE id=?1 AND archived=0",
+            params![id.to_string(), target_words, now()],
         )?;
         if changed == 0 {
             return Err(StorageError::NotFound(id.to_string()));
@@ -3342,6 +3378,15 @@ impl ProjectStore {
                         node.5,
                         timestamp
                     ],
+                )?;
+                let synopsis: String = tx.query_row(
+                    "SELECT synopsis FROM structural_node WHERE id=?1",
+                    [&node.0],
+                    |row| row.get(0),
+                )?;
+                tx.execute(
+                    "UPDATE structural_node SET synopsis=?2 WHERE id=?1",
+                    params![new_id, synopsis],
                 )?;
             }
 
@@ -6047,18 +6092,20 @@ impl ProjectStore {
         .collect()
     }
     pub fn list_archived_structural_nodes(&self) -> Result<Vec<StructuralNodeSummary>> {
-        let mut stmt = self.conn.prepare("SELECT node.id,node.parent_id,node.kind,node.title,node.position FROM structural_node node WHERE node.archived=1 AND (node.parent_id IS NULL OR NOT EXISTS(SELECT 1 FROM structural_node parent WHERE parent.id=node.parent_id AND parent.archived=1)) ORDER BY node.parent_id,node.position,node.id")?;
+        let mut stmt = self.conn.prepare("SELECT node.id,node.parent_id,node.kind,node.title,node.synopsis,node.position,node.target_words FROM structural_node node WHERE node.archived=1 AND (node.parent_id IS NULL OR NOT EXISTS(SELECT 1 FROM structural_node parent WHERE parent.id=node.parent_id AND parent.archived=1)) ORDER BY node.parent_id,node.position,node.id")?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
-                row.get::<_, u32>(4)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, u32>(5)?,
+                row.get::<_, Option<u64>>(6)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, parent, kind, title, position) = row?;
+            let (id, parent, kind, title, synopsis, position, target_words) = row?;
             let parse = |value: String| {
                 Uuid::parse_str(&value).map_err(|error| {
                     rusqlite::Error::FromSqlConversionFailure(
@@ -6073,7 +6120,9 @@ impl ProjectStore {
                 parent_id: parent.map(parse).transpose()?.map(NodeId),
                 kind,
                 title,
+                synopsis,
                 position,
+                target_words,
                 archived: true,
             })
         })
@@ -14735,7 +14784,11 @@ mod tests {
         remove_archive_schema_for_legacy_fixture(&store.conn);
         store
             .conn
-            .execute("DELETE FROM schema_migrations WHERE version=56", [])
+            .execute("ALTER TABLE structural_node DROP COLUMN synopsis", [])
+            .unwrap();
+        store
+            .conn
+            .execute("DELETE FROM schema_migrations WHERE version IN (56,57)", [])
             .unwrap();
         drop(store);
 
@@ -14780,7 +14833,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            56
+            57
         );
     }
 
@@ -14960,7 +15013,7 @@ mod tests {
         let store = ProjectStore::create(&project, "Book").unwrap();
         remove_archive_schema_for_legacy_fixture(&store.conn);
         store.conn.execute_batch(
-            "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TABLE unplaced_scene_order; DROP TABLE diagnostic_suppression; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=40;",
+            "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN synopsis; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TABLE unplaced_scene_order; DROP TABLE diagnostic_suppression; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=40;",
        ).unwrap();
         drop(store);
 
@@ -14986,7 +15039,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 56);
+        assert_eq!(version, 57);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -15045,7 +15098,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 56);
+        assert_eq!(schema_version, 57);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -17877,7 +17930,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 56))
+            .map(|version| assert_eq!(version, 57))
             .unwrap();
     }
 
@@ -18289,7 +18342,7 @@ mod tests {
         remove_archive_schema_for_legacy_fixture(&conn);
         conn.execute_batch("DROP TRIGGER structural_node_kind_conversion_guard; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TRIGGER reading_document_language_insert; DROP TRIGGER reading_document_language_update; ALTER TABLE reading_document DROP COLUMN language_code; DROP TRIGGER location_parent_insert; DROP TRIGGER location_parent_update; DROP TRIGGER project_search_location_profile_update; ALTER TABLE location DROP COLUMN description; ALTER TABLE location DROP COLUMN parent_id; DROP TRIGGER story_event_dependency_no_cycle; DROP TABLE story_event_dependency; DROP TRIGGER character_absence_conflicts_with_presence; DROP TRIGGER character_presence_conflicts_with_absence; DROP TRIGGER character_presence_update_conflicts_with_absence; DROP TABLE scene_character_absence; DROP TABLE writing_goal_snapshot; DROP TABLE writing_goal_event; DROP TABLE writing_goal; DROP TABLE saved_query_expression")
             .unwrap();
-        conn.execute_batch("DROP TABLE diagnostic_suppression; DROP TABLE writing_session; DROP TABLE saved_query_assertion; DROP TABLE writing_challenge; DROP TRIGGER planning_board_connector_scope_insert; DROP TRIGGER planning_board_entity_insert; DROP TRIGGER planning_board_entity_update; DROP TABLE planning_board_connector; DROP TABLE planning_board_item; DROP TABLE planning_board; DROP TRIGGER scratchpad_scene_delete; DROP TRIGGER scratchpad_character_delete; DROP TRIGGER scratchpad_location_delete; DROP TRIGGER scratchpad_object_delete; DROP TRIGGER scratchpad_plotline_delete; DROP TRIGGER scratchpad_research_delete; DROP TABLE assembly_item; DROP TABLE manuscript_assembly; DROP TABLE personal_comment; DROP TABLE scratchpad_note; DROP TABLE detected_mention_candidate; DROP TABLE detected_mention; DROP TABLE story_object; DROP TRIGGER structural_node_kind_not_content_unit; DROP TRIGGER scene_update_id_not_content_unit; DROP TRIGGER content_unit_kind_insert; DROP TRIGGER content_unit_kind_update; DROP TRIGGER content_unit_search_insert; DROP TRIGGER content_unit_search_update; DROP TRIGGER content_unit_search_delete; DROP TRIGGER content_unit_search_text_insert; DROP TRIGGER content_unit_search_text_update; DROP TRIGGER scene_id_not_content_unit; DROP TABLE content_unit_write_conflict; DROP TABLE content_unit_write_journal; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit; ALTER TABLE project DROP COLUMN template_id; ALTER TABLE project DROP COLUMN book_type; DROP TRIGGER story_link_inclusion_documents_insert; DROP TRIGGER story_link_inclusion_documents_update; DROP TRIGGER project_search_custom_field_insert; DROP TRIGGER project_search_custom_field_update; DROP TRIGGER project_search_custom_field_delete; DROP TRIGGER project_search_content_insert; DROP TRIGGER project_search_content_update; DROP TRIGGER project_search_content_delete; DROP TRIGGER project_search_scene_insert; DROP TRIGGER project_search_scene_update; DROP TRIGGER project_search_scene_delete; DROP TRIGGER project_search_scene_text_insert; DROP TRIGGER project_search_scene_text_update; DROP TRIGGER project_search_scene_text_delete; DROP TRIGGER project_search_character_insert; DROP TRIGGER project_search_character_update; DROP TRIGGER project_search_character_delete; DROP TRIGGER project_search_character_profile_update; DROP TRIGGER project_search_character_alias_insert; DROP TRIGGER project_search_character_alias_delete; DROP TRIGGER project_search_location_insert; DROP TRIGGER project_search_location_update; DROP TRIGGER project_search_location_delete; DROP TRIGGER project_search_plotline_insert; DROP TRIGGER project_search_plotline_update; DROP TRIGGER project_search_plotline_delete; DROP TRIGGER project_search_event_insert; DROP TRIGGER project_search_event_update; DROP TRIGGER project_search_event_delete; DROP TRIGGER project_search_research_insert; DROP TRIGGER project_search_research_update; DROP TRIGGER project_search_research_delete; DROP TRIGGER project_search_issue_insert; DROP TRIGGER project_search_issue_update; DROP TRIGGER project_search_issue_delete; DROP TRIGGER project_search_reading_insert; DROP TRIGGER project_search_reading_update; DROP TRIGGER project_search_reading_delete; DROP TRIGGER project_search_knowledge_insert; DROP TRIGGER project_search_knowledge_update; DROP TRIGGER project_search_knowledge_delete; DROP TRIGGER approved_knowledge_source_insert; DROP TRIGGER approved_knowledge_source_update; DROP TABLE character_alias; ALTER TABLE character DROP COLUMN status; ALTER TABLE character DROP COLUMN external_conflict; ALTER TABLE character DROP COLUMN internal_conflict; ALTER TABLE character DROP COLUMN secrets; ALTER TABLE character DROP COLUMN motivations; ALTER TABLE character DROP COLUMN goals; ALTER TABLE character DROP COLUMN background; ALTER TABLE character DROP COLUMN description; ALTER TABLE character DROP COLUMN preferred_name; DROP TABLE approved_knowledge_claim; DROP TABLE project_search_fts; DROP TABLE project_search_content; ALTER TABLE project DROP COLUMN language_code; ALTER TABLE project DROP COLUMN word_count_policy; DROP TABLE passage_language_tag; ALTER TABLE scene DROP COLUMN word_count_policy; ALTER TABLE scene DROP COLUMN language_code; DROP TABLE location_incompatibility_rule; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>4;").unwrap();
+        conn.execute_batch("DROP TABLE diagnostic_suppression; DROP TABLE writing_session; DROP TABLE saved_query_assertion; DROP TABLE writing_challenge; DROP TRIGGER planning_board_connector_scope_insert; DROP TRIGGER planning_board_entity_insert; DROP TRIGGER planning_board_entity_update; DROP TABLE planning_board_connector; DROP TABLE planning_board_item; DROP TABLE planning_board; DROP TRIGGER scratchpad_scene_delete; DROP TRIGGER scratchpad_character_delete; DROP TRIGGER scratchpad_location_delete; DROP TRIGGER scratchpad_object_delete; DROP TRIGGER scratchpad_plotline_delete; DROP TRIGGER scratchpad_research_delete; DROP TABLE assembly_item; DROP TABLE manuscript_assembly; DROP TABLE personal_comment; DROP TABLE scratchpad_note; DROP TABLE detected_mention_candidate; DROP TABLE detected_mention; DROP TABLE story_object; DROP TRIGGER structural_node_kind_not_content_unit; DROP TRIGGER scene_update_id_not_content_unit; DROP TRIGGER content_unit_kind_insert; DROP TRIGGER content_unit_kind_update; DROP TRIGGER content_unit_search_insert; DROP TRIGGER content_unit_search_update; DROP TRIGGER content_unit_search_delete; DROP TRIGGER content_unit_search_text_insert; DROP TRIGGER content_unit_search_text_update; DROP TRIGGER scene_id_not_content_unit; DROP TABLE content_unit_write_conflict; DROP TABLE content_unit_write_journal; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit; ALTER TABLE project DROP COLUMN template_id; ALTER TABLE project DROP COLUMN book_type; DROP TRIGGER story_link_inclusion_documents_insert; DROP TRIGGER story_link_inclusion_documents_update; DROP TRIGGER project_search_custom_field_insert; DROP TRIGGER project_search_custom_field_update; DROP TRIGGER project_search_custom_field_delete; DROP TRIGGER project_search_content_insert; DROP TRIGGER project_search_content_update; DROP TRIGGER project_search_content_delete; DROP TRIGGER project_search_scene_insert; DROP TRIGGER project_search_scene_update; DROP TRIGGER project_search_scene_delete; DROP TRIGGER project_search_scene_text_insert; DROP TRIGGER project_search_scene_text_update; DROP TRIGGER project_search_scene_text_delete; DROP TRIGGER project_search_character_insert; DROP TRIGGER project_search_character_update; DROP TRIGGER project_search_character_delete; DROP TRIGGER project_search_character_profile_update; DROP TRIGGER project_search_character_alias_insert; DROP TRIGGER project_search_character_alias_delete; DROP TRIGGER project_search_location_insert; DROP TRIGGER project_search_location_update; DROP TRIGGER project_search_location_delete; DROP TRIGGER project_search_plotline_insert; DROP TRIGGER project_search_plotline_update; DROP TRIGGER project_search_plotline_delete; DROP TRIGGER project_search_event_insert; DROP TRIGGER project_search_event_update; DROP TRIGGER project_search_event_delete; DROP TRIGGER project_search_research_insert; DROP TRIGGER project_search_research_update; DROP TRIGGER project_search_research_delete; DROP TRIGGER project_search_issue_insert; DROP TRIGGER project_search_issue_update; DROP TRIGGER project_search_issue_delete; DROP TRIGGER project_search_reading_insert; DROP TRIGGER project_search_reading_update; DROP TRIGGER project_search_reading_delete; DROP TRIGGER project_search_knowledge_insert; DROP TRIGGER project_search_knowledge_update; DROP TRIGGER project_search_knowledge_delete; DROP TRIGGER approved_knowledge_source_insert; DROP TRIGGER approved_knowledge_source_update; DROP TABLE character_alias; ALTER TABLE character DROP COLUMN status; ALTER TABLE character DROP COLUMN external_conflict; ALTER TABLE character DROP COLUMN internal_conflict; ALTER TABLE character DROP COLUMN secrets; ALTER TABLE character DROP COLUMN motivations; ALTER TABLE character DROP COLUMN goals; ALTER TABLE character DROP COLUMN background; ALTER TABLE character DROP COLUMN description; ALTER TABLE character DROP COLUMN preferred_name; DROP TABLE approved_knowledge_claim; DROP TABLE project_search_fts; DROP TABLE project_search_content; ALTER TABLE project DROP COLUMN language_code; ALTER TABLE project DROP COLUMN word_count_policy; DROP TABLE passage_language_tag; ALTER TABLE scene DROP COLUMN word_count_policy; ALTER TABLE scene DROP COLUMN language_code; DROP TABLE location_incompatibility_rule; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>4;").unwrap();
         drop(conn);
         let st = ProjectStore::open(&project).unwrap();
         assert_eq!(st.search_scenes("obsidian").unwrap(), vec![scene]);
@@ -18299,7 +18352,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 56);
+        assert_eq!(version, 57);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -18392,7 +18445,7 @@ mod tests {
              DROP TABLE scene_interval_boundary;
              DROP TABLE diagnostic_suppression;
              DROP TABLE unplaced_scene_order;
-             DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=9;",
+             DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>=9;",
         )
         .unwrap();
         drop(conn);
@@ -18789,11 +18842,17 @@ mod tests {
         let source = store
             .create_node(None, NodeKind::Section, "Part One", 1)
             .unwrap();
+        store
+            .update_structural_node_synopsis(source, "A difficult journey begins.")
+            .unwrap();
         let after = store
             .create_node(None, NodeKind::Section, "After", 2)
             .unwrap();
         let chapter = store
             .create_node(Some(source), NodeKind::Chapter, "The Crossing", 0)
+            .unwrap();
+        store
+            .update_structural_node_synopsis(chapter, "Mara reaches the harbour.")
             .unwrap();
         let scene = store.create_scene(chapter, 0, "At the quay").unwrap();
         let (_, hash) = store.load_text(scene).unwrap();
@@ -18838,16 +18897,21 @@ mod tests {
             .unwrap()
             .id;
         assert_ne!(chapter, copied_chapter);
-        assert_eq!(
-            store
-                .list_structural_nodes()
-                .unwrap()
-                .into_iter()
-                .find(|node| node.id == duplicate)
-                .unwrap()
-                .title,
-            "Part One (copy)"
-        );
+        let copied_root = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == duplicate)
+            .unwrap();
+        assert_eq!(copied_root.title, "Part One (copy)");
+        assert_eq!(copied_root.synopsis, "A difficult journey begins.");
+        let copied_chapter_node = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == copied_chapter)
+            .unwrap();
+        assert_eq!(copied_chapter_node.synopsis, "Mara reaches the harbour.");
         let copied_scene = store
             .conn
             .query_row(
@@ -21093,7 +21157,7 @@ mod tests {
         remove_archive_schema_for_legacy_fixture(&connection);
         connection
             .execute_batch(
-                "CREATE UNIQUE INDEX content_unit_one_section_body_per_node ON content_unit(parent_node_id) WHERE kind='section_body'; DROP TABLE content_unit_exclusion; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=51;",
+                "CREATE UNIQUE INDEX content_unit_one_section_body_per_node ON content_unit(parent_node_id) WHERE kind='section_body'; DROP TABLE content_unit_exclusion; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>=51;",
             )
             .unwrap();
         drop(connection);
@@ -21126,7 +21190,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 56);
+        assert_eq!(version, 57);
     }
 
     #[test]
@@ -21727,7 +21791,7 @@ mod tests {
             .unwrap();
         connection
             .execute_batch(
-                "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE content_unit_exclusion; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=44;",
+                "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE content_unit_exclusion; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>=44;",
             )
             .unwrap();
         drop(connection);
@@ -21743,6 +21807,31 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 56);
+        assert_eq!(version, 57);
+    }
+
+    #[test]
+    fn structural_synopsis_persists_for_outline_planning() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let synopsis = "A lantern appears at the headland.\nThe keeper recognizes its signal.";
+        store
+            .update_structural_node_synopsis(chapter, synopsis)
+            .unwrap();
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        let node = reopened
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == chapter)
+            .unwrap();
+        assert_eq!(node.synopsis, synopsis);
+        assert_eq!(node.target_words, None);
     }
 }

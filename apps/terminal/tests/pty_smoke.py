@@ -8193,11 +8193,31 @@ def main():
         if scene_planning_fields:
             show_outline_tree_presentation()
             os.write(master, b"\x1b[B\x1b[B")  # select the scene under the chapter
-            if not wait_for_screen_fragments((b"Opening", b"Emotional beat", b"Keep the reunion joyful"), timeout=2.0):
+            if not wait_for_screen_fragments((b"Opening", b"Selected Outline Item", b"Scene: Arrival"), timeout=2.0):
                 raise AssertionError(
                     "the scene planning/custom metadata was not visible; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            synopsis_start = len(output)
+            os.write(master, b"\t")  # Focus the Selected Outline Item form.
+            if not wait_for_screen_fragments((b"Selected Outline Item", b"Enter edits"), synopsis_start, timeout=2.0):
+                raise AssertionError("Tab did not focus the selected outline item's fields")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Synopsis", b"Enter new paragraph", b"Ctrl+S saves"), synopsis_start, timeout=2.0):
+                raise AssertionError("Enter did not open the multiline synopsis editor")
+            os.write(master, b"Arrival at the northern harbour.\rMara recognizes the signal.")
+            os.write(master, b"\x13")  # Ctrl+S commits the synopsis without flattening paragraphs.
+            if not wait_for_screen_fragments((b"Saved synopsis", b"Arrival at the northern harbour.", b"Mara recognizes the signal."), synopsis_start, timeout=3.0):
+                raise AssertionError("multiline synopsis was not saved and reflected in the selected-item panel")
+            for _ in range(7):
+                os.write(master, b"\x1b[B")  # Move from Synopsis to Custom metadata.
+                read_for(0.12)
+            if not wait_for_screen_fragments((b"Emotional beat", b"Keep the reunion joyful"), synopsis_start, timeout=2.0):
+                raise AssertionError(
+                    "the selected-item panel did not scroll to its custom metadata field; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\t")  # Return to the outline tree before menu-based metadata editing.
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")
             os.write(master, b"\r")
@@ -8388,6 +8408,19 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Restored custom field A Choice",), menu_start, timeout=3.0):
                 raise AssertionError("field restoration did not complete")
+            os.write(master, b"\x1b[A")  # Select the parent chapter in the same hierarchy.
+            if not wait_for_screen_fragments((b"Opening", b"Chapter: Opening"), timeout=3.0):
+                raise AssertionError("the chapter synopsis form did not follow the selected parent item")
+            os.write(master, b"\t\r")  # Focus the chapter's synopsis field.
+            if not wait_for_screen_fragments((b"Synopsis", b"Ctrl+S saves"), timeout=3.0):
+                raise AssertionError("chapter synopsis did not open in the multiline editor")
+            os.write(master, b"A signal draws the keeper outside.\rThe old promise comes due.")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments(
+                (b"Saved synopsis", b"A signal draws the keeper outside.", b"The old promise comes due."),
+                timeout=3.0,
+            ):
+                raise AssertionError("multiline chapter synopsis was not saved in the Outline")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

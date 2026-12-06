@@ -1928,9 +1928,23 @@ fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();
+    let chapter_synopsis = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Opening")
+        .unwrap()
+        .synopsis;
+    assert_eq!(
+        chapter_synopsis,
+        "A signal draws the keeper outside.\nThe old promise comes due."
+    );
     let record = reopened.get_scene(scene).unwrap();
     assert!(record.scene.goal.is_empty());
-    assert!(record.scene.synopsis.is_empty());
+    assert_eq!(
+        record.scene.synopsis,
+        "Arrival at the northern harbour.\nMara recognizes the signal."
+    );
     let linked_plotlines = reopened.scene_plotline_links(scene).unwrap();
     assert_eq!(linked_plotlines.len(), 2);
     assert!(

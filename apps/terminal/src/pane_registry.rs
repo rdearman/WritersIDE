@@ -741,6 +741,10 @@ pub(super) struct PaneState {
     pub(super) outline_root: Option<NodeId>,
     pub(super) scene_search_ids: Option<Vec<SceneId>>,
     pub(super) selected: usize,
+    /// Focus within the Outline pane's Selected Outline Item form. This is
+    /// pane-local because Outline panes retain independent selections.
+    pub(super) outline_detail_focused: bool,
+    pub(super) outline_detail_field: usize,
     pub(super) selection_key: Option<String>,
     pub(super) source_key: String,
     /// A transient continuous-editor projection over these shared manuscript
@@ -870,6 +874,8 @@ impl PaneState {
             outline_root: None,
             scene_search_ids: None,
             selected: 0,
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             selection_key: None,
             source_key: "manuscript-editor".into(),
             continuous_edit: None,

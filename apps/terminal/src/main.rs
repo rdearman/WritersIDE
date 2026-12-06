@@ -6954,6 +6954,49 @@ fn edit_single_line(
     SingleLineEditResult::Handled
 }
 
+fn move_prompt_cursor_vertical(text: &str, cursor: usize, down: bool) -> usize {
+    let lines = text.split('\n').collect::<Vec<_>>();
+    let mut start = 0usize;
+    let mut current_line = 0usize;
+    let mut column = 0usize;
+    for (index, line) in lines.iter().enumerate() {
+        let length = grapheme_count(line);
+        if cursor <= start.saturating_add(length) || index + 1 == lines.len() {
+            current_line = index;
+            column = cursor.saturating_sub(start).min(length);
+            break;
+        }
+        start = start.saturating_add(length + 1);
+    }
+    let target_line = if down {
+        (current_line + 1).min(lines.len().saturating_sub(1))
+    } else {
+        current_line.saturating_sub(1)
+    };
+    let target_start = lines
+        .iter()
+        .take(target_line)
+        .map(|line| grapheme_count(line) + 1)
+        .sum::<usize>();
+    target_start.saturating_add(column.min(grapheme_count(lines[target_line])))
+}
+
+fn outline_detail_field_count(state: &AppState, pane: &PaneState) -> usize {
+    match outline_rows_for_pane(state, pane).get(pane.selected) {
+        Some(OutlineRow::Scene(_)) => 13,
+        Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 3,
+        _ => 0,
+    }
+}
+
+fn outline_detail_initial_field(state: &AppState, pane: &PaneState) -> usize {
+    match outline_rows_for_pane(state, pane).get(pane.selected) {
+        Some(OutlineRow::Scene(_)) => 5,
+        Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 2,
+        _ => 0,
+    }
+}
+
 fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> {
     let prefix = text.get(..byte)?;
     Some((
@@ -12092,6 +12135,8 @@ impl AppState {
                         |pane| pane.selected,
                     ),
                     selection_key,
+                    outline_detail_focused: false,
+                    outline_detail_field: 0,
                     source_key: value.clone(),
                     continuous_edit: saved_view.and_then(|pane| pane.continuous_edit.clone()),
                     scene_id,
@@ -17148,6 +17193,8 @@ impl AppState {
             workspace: Workspace::Outline,
             selected,
             selection_key: selected_key,
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             source_key: format!("author-manuscript-outline:{pane_id}"),
             continuous_edit: None,
             scene_id: None,
@@ -17259,6 +17306,8 @@ impl AppState {
             workspace: Workspace::Editor,
             selected: focused_selected,
             selection_key: None,
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             source_key: self.editor.create_scratch_buffer(),
             continuous_edit: None,
             scene_id: None,
@@ -19751,6 +19800,8 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     selection_key: None,
+                    outline_detail_focused: false,
+                    outline_detail_field: 0,
                     source_key: source_key.clone(),
                     continuous_edit: None,
                     scene_id,
@@ -19875,6 +19926,8 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     selection_key: None,
+                    outline_detail_focused: false,
+                    outline_detail_field: 0,
                     source_key: source_key.clone(),
                     continuous_edit: None,
                     scene_id,
@@ -19955,6 +20008,8 @@ impl AppState {
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 selection_key: None,
+                outline_detail_focused: false,
+                outline_detail_field: 0,
                 source_key: source_key.clone(),
                 continuous_edit: None,
                 scene_id,
@@ -26410,15 +26465,133 @@ impl AppState {
                 .unwrap_or_default(),
             _ => String::new(),
         };
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
         let label = match field {
             "target_words" => "word target",
             "synopsis" | "purpose" | "goal" | "outcome" => field,
             _ => "metadata",
         };
+        self.message = if field == "synopsis" {
+            format!(
+                "Edit synopsis for ‘{}’ · Enter new paragraph · Ctrl+S saves · Esc cancels",
+                record.scene.title
+            )
+        } else {
+            format!(
+                "Edit {} for ‘{}’ · leave blank to clear · Enter saves · Esc cancels",
+                label, record.scene.title
+            )
+        };
+    }
+
+    fn start_selected_outline_synopsis_edit(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(scene_id) = selected_scene_for_workspace(self) {
+            let scene = self.app.get_scene(scene_id)?.scene;
+            self.mode = Some('Y');
+            self.prompt = scene.synopsis;
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.prompt_selection_anchor = None;
+            self.message = format!(
+                "Synopsis for ‘{}’ · Enter new paragraph · Ctrl+S saves · Esc cancels",
+                scene.title
+            );
+            return Ok(());
+        }
+        let row = outline_rows(self).get(self.selected).cloned();
+        let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) = row else {
+            self.message = "Select a scene, section or chapter to edit its synopsis".into();
+            return Ok(());
+        };
+        let node = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .find(|node| node.id == id)
+            .ok_or("selected outline item is no longer available")?;
+        self.mode = Some('Y');
+        self.prompt = node.synopsis;
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
         self.message = format!(
-            "Edit {} for ‘{}’ · leave blank to clear · Enter saves · Esc cancels",
-            label, record.scene.title
+            "Synopsis for ‘{}’ · Enter new paragraph · Ctrl+S saves · Esc cancels",
+            node.title
         );
+        Ok(())
+    }
+
+    fn edit_focused_outline_detail_field(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pane) = self.focused_registered_pane() else {
+            self.message = "The focused Outline pane is no longer available".into();
+            return Ok(());
+        };
+        let field = pane.outline_detail_field;
+        let row = outline_rows_for_pane(self, pane)
+            .get(pane.selected)
+            .cloned();
+        match row {
+            Some(OutlineRow::Scene(_)) => match field {
+                0 => self.start_scene_rename(),
+                1 => self.open_scene_status_picker()?,
+                2 => self.start_scene_planning_edit('Q', "target_words"),
+                3 => self.open_scene_metadata_entity_picker("pov_character")?,
+                4 => self.open_scene_metadata_entity_picker("start_location")?,
+                5 => self.start_scene_planning_edit('Y', "synopsis"),
+                6 => self.start_scene_planning_edit('A', "purpose"),
+                7 => self.start_scene_planning_edit('B', "goal"),
+                8 => self.start_scene_planning_edit('C', "outcome"),
+                9 => self.open_scene_character_picker()?,
+                10 => self.open_scene_plotline_association_picker()?,
+                12 => self.open_scene_planning_field_picker(),
+                _ => {
+                    self.message =
+                        "Chronology is read-only in this panel; use Outline > Edit Metadata…".into()
+                }
+            },
+            Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => match field {
+                0 => self.start_selected_outline_rename()?,
+                1 => self.start_selected_outline_target_words_edit()?,
+                2 => self.start_selected_outline_synopsis_edit()?,
+                _ => self.message = "Select Title, Planned words or Synopsis".into(),
+            },
+            Some(OutlineRow::ContentUnit(_)) => {
+                self.message = "Prose documents do not have a planning synopsis".into();
+            }
+            None => self.message = "Select an outline item first".into(),
+        }
+        Ok(())
+    }
+
+    fn start_selected_outline_target_words_edit(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if selected_scene_for_workspace(self).is_some() {
+            self.start_scene_planning_edit('Q', "target_words");
+            return Ok(());
+        }
+        let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) =
+            outline_rows(self).get(self.selected).cloned()
+        else {
+            self.message = "Select a chapter or section to edit its planned words".into();
+            return Ok(());
+        };
+        let node = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .find(|node| node.id == id)
+            .ok_or("selected outline item is no longer available")?;
+        self.mode = Some('Q');
+        self.prompt = node
+            .target_words
+            .map_or_else(String::new, |value| value.to_string());
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = format!(
+            "Planned words for ‘{}’ · enter a whole number or leave blank to clear · Enter saves · Esc cancels",
+            node.title
+        );
+        Ok(())
     }
 
     fn open_scene_metadata_entity_picker(
@@ -28277,10 +28450,106 @@ impl AppState {
         Ok(())
     }
     fn command(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let cmd = self.prompt.trim().to_owned();
-        self.prompt.clear();
+        let outline_detail_context = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Outline)
+            .map(|pane| (pane.outline_detail_focused, pane.outline_detail_field));
         let mode = self.mode.take();
+        let prompt = std::mem::take(&mut self.prompt);
+        let cmd = if mode == Some('Y') {
+            prompt
+        } else {
+            prompt.trim().to_owned()
+        };
         self.hidden_command_prefix_len = None;
+        if mode == Some('Y') {
+            let synopsis = if cmd.trim().is_empty() {
+                String::new()
+            } else {
+                cmd
+            };
+            if let Some(scene_id) = selected_scene_for_workspace(self) {
+                let mut scene = self.app.get_scene(scene_id)?.scene;
+                scene.synopsis = synopsis;
+                self.app.update_scene_metadata(&scene)?;
+                self.refresh()?;
+                self.select_scene_in_current_outliner(scene_id);
+                if let Some(pane) = self
+                    .focused_registered_pane_mut()
+                    .filter(|pane| pane.workspace == Workspace::Outline)
+                {
+                    pane.outline_detail_focused = true;
+                    pane.outline_detail_field =
+                        outline_detail_context.map(|(_, field)| field).unwrap_or(5);
+                }
+                self.message = format!("Saved synopsis for ‘{}’", scene.title);
+            } else if let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) =
+                outline_rows(self).get(self.selected).cloned()
+            {
+                let node = self
+                    .app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .find(|node| node.id == id)
+                    .ok_or("selected outline item is no longer available")?;
+                self.app.update_structural_node_synopsis(id, &synopsis)?;
+                self.refresh()?;
+                if let Some(pane) = self
+                    .focused_registered_pane_mut()
+                    .filter(|pane| pane.workspace == Workspace::Outline)
+                {
+                    pane.outline_detail_focused = true;
+                    pane.outline_detail_field =
+                        outline_detail_context.map(|(_, field)| field).unwrap_or(2);
+                }
+                self.message = format!("Saved synopsis for ‘{}’", node.title);
+            } else {
+                self.message =
+                    "Synopsis was not saved because its outline item is unavailable".into();
+            }
+            self.prompt_selection_anchor = None;
+            return Ok(());
+        }
+        if mode == Some('Q')
+            && selected_scene_for_workspace(self).is_none()
+            && self.workspace == Workspace::Outline
+        {
+            let target = match cmd.trim() {
+                "" => None,
+                value => match value.parse::<u64>() {
+                    Ok(words) => Some(words),
+                    Err(_) => {
+                        self.mode = Some('Q');
+                        self.prompt = cmd;
+                        self.prompt_cursor = grapheme_count(&self.prompt);
+                        self.message =
+                            "Planned words must be a non-negative whole number; unchanged".into();
+                        return Ok(());
+                    }
+                },
+            };
+            let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) =
+                outline_rows(self).get(self.selected).cloned()
+            else {
+                self.message =
+                    "Planned words were not saved because the outline item is unavailable".into();
+                return Ok(());
+            };
+            let title = self
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .find(|node| node.id == id)
+                .map(|node| node.title)
+                .unwrap_or_else(|| "selected item".into());
+            self.app.update_structural_node_target_words(id, target)?;
+            self.refresh()?;
+            self.message = target.map_or_else(
+                || format!("Cleared planned words for ‘{title}’"),
+                |words| format!("Planned words for ‘{title}’ set to {words}"),
+            );
+            return Ok(());
+        }
         if matches!(mode, Some('L' | 'l')) {
             let result = if cmd.is_empty() {
                 Err("Enter a layout name, or press Esc to cancel".into())
@@ -39500,6 +39769,7 @@ fn detail_panel_title(state: &AppState) -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn selected_outline_detail(state: &AppState) -> String {
     selected_outline_detail_for_pane(state, state)
 }
@@ -39511,13 +39781,34 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
         return "No outline item selected".into();
     };
     let OutlineRow::Scene(id) = row else {
-        return format!(
-            "{}\n\nEnter opens this item in the manuscript. Use the Outline menu to edit or organise it.",
-            outline_workspace_items_for_pane(state, pane)
-                .get(selected)
-                .map(String::as_str)
-                .unwrap_or("Selected outline item")
-        );
+        let heading = match row {
+            OutlineRow::Section { id, title, .. } | OutlineRow::Chapter { id, title, .. } => {
+                state
+                    .app
+                    .list_structural_nodes()
+                    .ok()
+                    .and_then(|nodes| nodes.into_iter().find(|node| node.id == *id))
+                    .map(|node| {
+                        format!(
+                            "{}: {}\nPlanned words: {}\nSynopsis: {}\nEnter opens this item · Tab edits its fields",
+                            if node.kind == "section" { "Section" } else { "Chapter" },
+                            title,
+                            node.target_words.map_or_else(|| "—".into(), |words| words.to_string()),
+                            if node.synopsis.trim().is_empty() { "—".into() } else { node.synopsis.split_whitespace().collect::<Vec<_>>().join(" ") }
+                        )
+                    })
+            }
+            _ => None,
+        };
+        return heading.unwrap_or_else(|| {
+            format!(
+                "{}\n\nEnter opens this item in the manuscript. Use the Outline menu to edit or organise it.",
+                outline_workspace_items_for_pane(state, pane)
+                    .get(selected)
+                    .map(String::as_str)
+                    .unwrap_or("Selected outline item")
+            )
+        });
     };
     let Ok(scene) = state.app.get_scene_metadata(*id) else {
         return "The selected scene is no longer available".into();
@@ -39570,7 +39861,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
         }
     };
     format!(
-        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCustom metadata: {}\nEnter opens prose · Outline > Edit Metadata… edits scene metadata",
+        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCharacters: {}\nPlots: {}\nChronology: {} → {}\nCustom metadata: {}\nEnter opens prose · Tab focuses fields · Enter edits the selected field",
         scene.title,
         manuscript_status_label(scene.status, &statuses),
         if included { "Included" } else { "Excluded" },
@@ -39583,6 +39874,42 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
         value(&scene.purpose),
         value(&scene.goal),
         value(&scene.outcome),
+        state
+            .app
+            .scene_character_analytics(*id)
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|(_, name, role)| format!("{name} ({role})"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default(),
+        state
+            .app
+            .scene_plotline_links(*id)
+            .and_then(|items| {
+                let plots = state.app.list_plotlines()?;
+                Ok(items
+                    .into_iter()
+                    .filter_map(|link| {
+                        plots
+                            .iter()
+                            .find(|plot| plot.id == link.plotline_id)
+                            .map(|plot| plot.name.clone())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "))
+            })
+            .unwrap_or_default(),
+        scene
+            .start_time
+            .nominal
+            .map_or_else(|| "—".into(), |time| time.to_string()),
+        scene
+            .end_time
+            .nominal
+            .map_or_else(|| "—".into(), |time| time.to_string()),
         if custom_fields.is_empty() {
             "—".into()
         } else {
@@ -40751,15 +41078,55 @@ fn draw_outline_preview(
             .block(Block::default().title("Outline").borders(Borders::TOP)),
         body[0],
     );
-    f.render_widget(
-        Paragraph::new(selected_outline_detail_for_pane(state, pane))
+    draw_selected_outline_item_panel(f, state, pane, body[1]);
+}
+
+fn draw_selected_outline_item_panel(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+) {
+    let detail = selected_outline_detail_for_pane(state, pane);
+    let detail_lines = detail
+        .lines()
+        .enumerate()
+        .map(|(index, line)| {
+            if pane.outline_detail_focused && index == pane.outline_detail_field {
+                Line::styled(
+                    format!("› {line}"),
+                    Style::default()
+                        .fg(Color::Black)
+                        .bg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Line::from(format!("  {line}"))
+            }
+        })
+        .collect::<Vec<_>>();
+    let detail_visible_lines = area.height.saturating_sub(2) as usize;
+    let detail_scroll = if pane.outline_detail_focused && detail_visible_lines > 0 {
+        pane.outline_detail_field
+            .saturating_add(1)
+            .saturating_sub(detail_visible_lines)
+    } else {
+        0
+    };
+    frame.render_widget(
+        Paragraph::new(Text::from(detail_lines))
             .wrap(Wrap { trim: false })
+            .scroll((detail_scroll as u16, 0))
             .block(
                 Block::default()
-                    .title("Selected Outline Item")
+                    .title(if pane.outline_detail_focused {
+                        "Selected Outline Item · ↑/↓ choose · Enter edit · Tab outline"
+                    } else {
+                        "Selected Outline Item · Tab to focus fields"
+                    })
                     .borders(Borders::TOP),
             ),
-        body[1],
+        area,
     );
 }
 
@@ -42126,53 +42493,63 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .block(board_block);
             f.render_widget(canvas, body[1]);
         } else {
-            let detail = if let Some(wizard) = s.scrivener_import.as_ref() {
-                scrivener_import_detail(wizard, s.selected, &s.message)
-            } else if s.workspace == Workspace::Dashboard && s.scenes.is_empty() {
-                "Welcome to Writer's IDE\n\nSelect Start Writing to create a chapter and first scene, then start drafting. Select Open or Import to continue an existing manuscript. Offline Help is available with ? .".into()
-            } else if s.workspace == Workspace::Outline {
-                format!(
-                    "{}\n\nSpace expands/collapses headings or includes/excludes the selected item.",
-                    selected_outline_detail(s)
-                )
-            } else if s.workspace == Workspace::Research && s.proposal_review_active {
-                format!(
-                    "{}\n\n{}",
-                    workspace_items(s)
-                        .get(s.proposal_review_index)
-                        .map(String::as_str)
-                        .unwrap_or("No proposal claim selected"),
-                    "Use :approve PROPOSAL-PATH CLAIM-INDEX or :dismiss PROPOSAL-PATH CLAIM-INDEX to record a decision."
-                )
-            } else if matches!(
-                s.workspace,
-                Workspace::StoryBible | Workspace::Issues | Workspace::Research
-            ) {
-                let selected = workspace_items(s).get(s.selected).cloned();
-                format!(
-                    "{}\n\n{}",
-                    selected.as_deref().unwrap_or("No record selected"),
-                    "Enter inspects this record and its related story information."
-                )
-            } else if let Some((_, title, status, words)) = s
-                .active_scene()
-                .and_then(|id| s.scenes.iter().find(|scene| scene.0 == id))
-            {
-                format!(
-                    "Scene: {title}\nStatus: {}\nWords: {words}\n\nEnter opens the manuscript editor.",
-                    manuscript_status_label(*status, &status_definitions)
-                )
+            if s.workspace == Workspace::Outline {
+                if let Some(pane) = s.focused_registered_pane() {
+                    draw_selected_outline_item_panel(f, s, pane, body[1]);
+                } else {
+                    f.render_widget(
+                        Paragraph::new("No outline pane is focused").block(
+                            Block::default()
+                                .title(detail_panel_title(s))
+                                .borders(panel_borders),
+                        ),
+                        body[1],
+                    );
+                }
             } else {
-                s.workspace.title().to_owned()
-            };
-            f.render_widget(
-                Paragraph::new(detail).wrap(Wrap { trim: false }).block(
-                    Block::default()
-                        .title(detail_panel_title(s))
-                        .borders(panel_borders),
-                ),
-                body[1],
-            );
+                let detail = if let Some(wizard) = s.scrivener_import.as_ref() {
+                    scrivener_import_detail(wizard, s.selected, &s.message)
+                } else if s.workspace == Workspace::Dashboard && s.scenes.is_empty() {
+                    "Welcome to Writer's IDE\n\nSelect Start Writing to create a chapter and first scene, then start drafting. Select Open or Import to continue an existing manuscript. Offline Help is available with ? .".into()
+                } else if s.workspace == Workspace::Research && s.proposal_review_active {
+                    format!(
+                        "{}\n\n{}",
+                        workspace_items(s)
+                            .get(s.proposal_review_index)
+                            .map(String::as_str)
+                            .unwrap_or("No proposal claim selected"),
+                        "Use :approve PROPOSAL-PATH CLAIM-INDEX or :dismiss PROPOSAL-PATH CLAIM-INDEX to record a decision."
+                    )
+                } else if matches!(
+                    s.workspace,
+                    Workspace::StoryBible | Workspace::Issues | Workspace::Research
+                ) {
+                    let selected = workspace_items(s).get(s.selected).cloned();
+                    format!(
+                        "{}\n\n{}",
+                        selected.as_deref().unwrap_or("No record selected"),
+                        "Enter inspects this record and its related story information."
+                    )
+                } else if let Some((_, title, status, words)) = s
+                    .active_scene()
+                    .and_then(|id| s.scenes.iter().find(|scene| scene.0 == id))
+                {
+                    format!(
+                        "Scene: {title}\nStatus: {}\nWords: {words}\n\nEnter opens the manuscript editor.",
+                        manuscript_status_label(*status, &status_definitions)
+                    )
+                } else {
+                    s.workspace.title().to_owned()
+                };
+                f.render_widget(
+                    Paragraph::new(detail).wrap(Wrap { trim: false }).block(
+                        Block::default()
+                            .title(detail_panel_title(s))
+                            .borders(panel_borders),
+                    ),
+                    body[1],
+                );
+            }
         }
     }
     let (project_identity, save_state) = match s.app.get_project() {
@@ -42325,6 +42702,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     "Save(s) Keep(k) Discard(d) Cancel(Esc)"
                 }
+            } else {
+                prompt_text
+            };
+            let prompt_text = if mode == 'Y' {
+                "Synopsis editor · Enter new paragraph · Ctrl+S saves · Esc cancels"
             } else {
                 prompt_text
             };
@@ -42769,6 +43151,64 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.unicode_paste_review.is_some() {
         draw_unicode_paste_review_overlay(f, s);
     }
+    if s.mode == Some('Y') {
+        draw_synopsis_editor_overlay(f, s);
+    }
+}
+
+fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState) {
+    let area = diagnostics::workspace_area(frame.area());
+    let width = area.width.saturating_sub(4).min(84);
+    let height = area.height.saturating_sub(4).min(16);
+    if width < 28 || height < 7 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Synopsis · Enter new paragraph · Ctrl+S save · Esc cancel ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    let lines = state.prompt.split('\n').collect::<Vec<_>>();
+    let mut remaining = state.prompt_cursor;
+    let mut cursor_line = 0usize;
+    let mut cursor_column = 0usize;
+    for (index, line) in lines.iter().enumerate() {
+        let length = grapheme_count(line);
+        if remaining <= length || index + 1 == lines.len() {
+            cursor_line = index;
+            cursor_column = remaining.min(length);
+            break;
+        }
+        remaining = remaining.saturating_sub(length + 1);
+    }
+    let scroll = cursor_line.saturating_sub(inner.height.saturating_sub(1) as usize);
+    frame.render_widget(
+        Paragraph::new(state.prompt.as_str())
+            .wrap(Wrap { trim: false })
+            .scroll((scroll.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
+    let prefix = lines[cursor_line]
+        .graphemes(true)
+        .take(cursor_column)
+        .collect::<String>();
+    let x = inner.x.saturating_add(
+        UnicodeWidthStr::width(prefix.as_str()).min(inner.width.saturating_sub(1) as usize) as u16,
+    );
+    let y = inner.y.saturating_add(
+        cursor_line
+            .saturating_sub(scroll)
+            .min(inner.height.saturating_sub(1) as usize) as u16,
+    );
+    frame.set_cursor_position((x, y));
 }
 
 fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
@@ -52506,6 +52946,55 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.mode.is_some() {
+        if s.mode == Some('Y') {
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.prompt_selection_anchor = None;
+                    s.message = "Synopsis edit cancelled · outline metadata unchanged".into();
+                }
+                KeyCode::Char('s' | 'S') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    s.command()?
+                }
+                KeyCode::Enter if k.modifiers.contains(KeyModifiers::CONTROL) => s.command()?,
+                KeyCode::Enter => {
+                    single_line_replace_selection(
+                        &mut s.prompt,
+                        &mut s.prompt_cursor,
+                        &mut s.prompt_selection_anchor,
+                        "\n",
+                    );
+                }
+                KeyCode::Up => {
+                    s.prompt_cursor =
+                        move_prompt_cursor_vertical(&s.prompt, s.prompt_cursor, false);
+                    s.prompt_selection_anchor = None;
+                }
+                KeyCode::Down => {
+                    s.prompt_cursor = move_prompt_cursor_vertical(&s.prompt, s.prompt_cursor, true);
+                    s.prompt_selection_anchor = None;
+                }
+                _ => {
+                    match edit_single_line(
+                        &mut s.prompt,
+                        &mut s.prompt_cursor,
+                        &mut s.prompt_selection_anchor,
+                        k,
+                        &mut s.clipboard,
+                    ) {
+                        SingleLineEditResult::Copied => {
+                            s.message = "Synopsis text copied to WIDE's clipboard".into()
+                        }
+                        SingleLineEditResult::Cut => {
+                            s.message = "Synopsis text cut to WIDE's clipboard".into()
+                        }
+                        SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+                    }
+                }
+            }
+            return Ok(false);
+        }
         if s.mode == Some('X') {
             match k.code {
                 KeyCode::Esc => {
@@ -54316,6 +54805,32 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 };
             }
         }
+        KeyCode::Tab if s.workspace == Workspace::Outline => {
+            let selected = s
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.outline_detail_focused);
+            let initial_field = s
+                .focused_registered_pane()
+                .map(|pane| outline_detail_initial_field(s, pane))
+                .unwrap_or_default();
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.outline_detail_focused = !selected;
+                if !selected {
+                    pane.outline_detail_field = initial_field;
+                }
+            }
+            s.message = if selected {
+                "Outline tree focused · Enter opens the selected item".into()
+            } else {
+                "Selected Outline Item focused · ↑/↓ choose a field · Enter edits · Tab returns to the outline".into()
+            };
+        }
+        KeyCode::BackTab if s.workspace == Workspace::Outline => {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.outline_detail_focused = false;
+            }
+            s.message = "Outline tree focused · Enter opens the selected item".into();
+        }
         KeyCode::Tab => s.switch(next_primary_destination(s.workspace, true)),
         KeyCode::BackTab => s.switch(next_primary_destination(s.workspace, false)),
         KeyCode::Up | KeyCode::Char('k')
@@ -54540,8 +55055,20 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.revision_scene = None;
             s.revision_hunk = 0;
         }
-        KeyCode::Up | KeyCode::Char('k') => s.selected = s.selected.saturating_sub(1),
-        KeyCode::Down | KeyCode::Char('j') => {
+        KeyCode::Up | KeyCode::Char('k')
+            if s.workspace != Workspace::Outline
+                || !s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            s.selected = s.selected.saturating_sub(1)
+        }
+        KeyCode::Down | KeyCode::Char('j')
+            if s.workspace != Workspace::Outline
+                || !s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
             s.selected = next_list_selection(s.selected, workspace_items(s).len());
         }
         KeyCode::Enter if s.workspace == Workspace::Revisions => {
@@ -54565,6 +55092,54 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         KeyCode::Right if s.workspace == Workspace::Outline && k.modifiers.is_empty() => {
             s.move_outline_horizontal(true)?;
+        }
+        KeyCode::Up
+            if s.workspace == Workspace::Outline
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            let count = s
+                .focused_registered_pane()
+                .map(|pane| outline_detail_field_count(s, pane))
+                .unwrap_or_default();
+            if let Some(pane) = s.focused_registered_pane_mut()
+                && count > 0
+            {
+                pane.outline_detail_field =
+                    pane.outline_detail_field.saturating_sub(1).min(count - 1);
+            }
+        }
+        KeyCode::Down
+            if s.workspace == Workspace::Outline
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            let count = s
+                .focused_registered_pane()
+                .map(|pane| outline_detail_field_count(s, pane))
+                .unwrap_or_default();
+            if let Some(pane) = s.focused_registered_pane_mut()
+                && count > 0
+            {
+                pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
+            }
+        }
+        KeyCode::Enter
+            if s.workspace == Workspace::Outline
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            s.edit_focused_outline_detail_field()?;
+        }
+        KeyCode::Esc
+            if s.workspace == Workspace::Outline
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.outline_detail_focused = false;
+            }
+            s.message = "Outline tree focused · no metadata changed".into();
         }
         KeyCode::Char(' ') if s.workspace == Workspace::Outline && k.modifiers.is_empty() => {
             if effective_shortcut_label(s, "scene.toggle-inclusion", "Space") != "Space" {
@@ -89955,6 +90530,8 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             selection_key: None,
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             source_key: "outline:project".into(),
             continuous_edit: None,
             scene_id: None,
@@ -90121,6 +90698,8 @@ mod tests {
             workspace: Workspace::Outline,
             selected: 2,
             selection_key: Some(format!("scene:{later}")),
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             source_key: "outline:project".into(),
             continuous_edit: None,
             scene_id: None,
@@ -90248,6 +90827,8 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             selection_key: None,
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             source_key: "research:missing-later".into(),
             continuous_edit: None,
             scene_id: None,
@@ -90384,6 +90965,8 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             selection_key: None,
+            outline_detail_focused: false,
+            outline_detail_field: 0,
             source_key: format!("scene:{scene}"),
             continuous_edit: None,
             scene_id: Some(scene),
