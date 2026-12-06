@@ -9724,3 +9724,16 @@ acceptance case without restoring legacy primary/secondary routing. No full
 suite was run; the elapsed time is recorded to inform future tier selection.
 Implementation, automated verification and human acceptance remain separate;
 #79/#44 UAT gates are still open.
+
+## 6 December 2026 — Spell Check footer and source-context regression
+
+The Spell Check footer now describes Up/Down as selecting an error, Enter as
+following it in the manuscript, and Esc as closing the checker. The production
+PTY non-first-suggestion journey asserts that the displayed source title is
+present and that “No manuscript open” is absent. An initial assertion expected
+an `Active:` status marker that this layout intentionally suppresses; the
+rendered screen showed the source title, so that invalid test assumption was
+removed rather than changing unrelated status behavior. The corrected PTY
+passed (1/1, 11.00 s); formatting, terminal check, strict Clippy, harness syntax
+and diff checks passed. This verifies the UAT 89 context requirement in this
+workflow but does not close #33 human acceptance.

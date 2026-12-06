@@ -1959,3 +1959,15 @@ This is targeted T2 evidence for the Alpha 65 navigation report, not human
 acceptance or a full integration result. The measured duration is recorded in
 `DEVELOPMENT_STATUS.md`; under T0–T5, avoid repeating it unless changed behavior
 or a later integration checkpoint justifies it. Continue the #79/#88 backlog.
+
+## 6 December 2026 — spelling source context
+
+The current Spell Check footer labels finding navigation, follow-text and close
+behaviour in plain terms. A production PTY regression checks that Spell Check
+shows its source title and never reports “No manuscript open” while a source
+finding is active. The first run failed only because the test expected an
+`Active:` footer label suppressed by this UI layout; the rendered screen had the
+source title. The invalid expectation was removed, and the PTY passed 1/1 in
+11.00 s. Terminal check, warnings-denied Clippy, formatting, harness syntax and
+diff checks passed. This is focused verification; full Word-style controls and
+human acceptance remain open.

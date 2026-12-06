@@ -41948,7 +41948,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.spelling.is_some())
                 {
-                    "↑/↓ occurrence · Enter jump · Esc manuscript".into()
+                    "↑/↓ error · Enter follow text · Esc closes Spell Check".into()
                 } else if s
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.proofreading.is_some())

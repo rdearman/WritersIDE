@@ -4821,6 +4821,13 @@ def main():
                     "ranked spelling suggestions were not shown with the selected finding; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if review_spellcheck_suggestions:
+                screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "No manuscript open" in screen:
+                    raise AssertionError(
+                        "Spell Check reported no manuscript despite its source document; screen: "
+                        + repr(screen.splitlines())
+                    )
             # F6 is not a pane-navigation or spelling-suggestion default.
             # Enter follows the manuscript to a finding while retaining focus
             # in the review pane. Then exercise the exact 0x1C + Tab bytes
