@@ -822,6 +822,7 @@ struct SpellCheckReview {
     scene_id: Option<SceneId>,
     content_unit_id: Option<story_core::ContentUnitId>,
     language: String,
+    spellchecker_executable: PathBuf,
     source_text: String,
     occurrences: Vec<SpellCheckOccurrence>,
     selected: usize,
@@ -17624,6 +17625,7 @@ impl AppState {
                 scene_id: document.scene_id,
                 content_unit_id: document.content_unit_id,
                 language: document.language,
+                spellchecker_executable: executable.to_path_buf(),
                 source_text: document.source_text,
                 occurrences,
                 selected: 0,
@@ -17636,6 +17638,7 @@ impl AppState {
                 selected_document: 0,
             });
         }
+        self.refresh_selected_spelling_suggestions();
         self.focus_other_pane();
         self.set_spelling_review_notice(&format!(
             "{} · {count} document(s) · N/P document · B scope · manuscript unchanged",
@@ -17684,6 +17687,7 @@ impl AppState {
             review.selected_document + 1,
             review.documents.len()
         );
+        self.refresh_selected_spelling_suggestions();
         self.set_spelling_review_notice(&notice);
         self.message = notice;
     }
@@ -17713,8 +17717,50 @@ impl AppState {
         } else {
             review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
         };
+        self.refresh_selected_spelling_suggestions();
         true
     }
+
+    fn refresh_selected_spelling_suggestions(&mut self) {
+        let Some((word, language, executable)) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .and_then(|review| {
+                review.occurrences.get(review.selected).map(|occurrence| {
+                    (
+                        occurrence.word.clone(),
+                        review.language.clone(),
+                        review.spellchecker_executable.clone(),
+                    )
+                })
+            })
+        else {
+            if let Some(pane) = self.focused_registered_pane_mut()
+                && let Some(review) = pane.spelling.as_mut()
+            {
+                review.suggestions.clear();
+                review.selected_suggestion = 0;
+                pane.content = spelling_review_detail_text(review, None);
+            }
+            return;
+        };
+        let suggestions =
+            match spelling_suggestions(&word, &language, executable.to_string_lossy().as_ref()) {
+                Ok(suggestions) => suggestions,
+                Err(error) => {
+                    self.message = format!("Spell-check suggestions unavailable: {error}");
+                    Vec::new()
+                }
+            };
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && let Some(review) = pane.spelling.as_mut()
+        {
+            review.suggestions = suggestions;
+            review.selected_suggestion = 0;
+            pane.content = spelling_review_detail_text(review, None);
+        }
+    }
+
     fn open_unicode_scope_picker(&mut self) {
         let current = self.workspace == Workspace::Editor
             && (self.focused_scene_id().is_some() || self.focused_content_unit_id().is_some());
@@ -18499,6 +18545,7 @@ impl AppState {
         } else {
             review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
         };
+        self.refresh_selected_spelling_suggestions();
         true
     }
     fn ignore_all_selected_spelling_occurrences(&mut self) -> bool {
@@ -18536,6 +18583,7 @@ impl AppState {
         } else {
             review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
         };
+        self.refresh_selected_spelling_suggestions();
         true
     }
     fn add_selected_spelling_word_to_project_dictionary(
@@ -18588,6 +18636,7 @@ impl AppState {
         } else {
             review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
         };
+        self.refresh_selected_spelling_suggestions();
         Ok(added)
     }
     fn set_spelling_review_notice(&mut self, notice: &str) {
@@ -18729,25 +18778,36 @@ impl AppState {
         Ok(())
     }
     fn correct_selected_spelling_occurrence(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(review) = self
+        let Some((review_suggestions, language, executable)) = self
             .focused_registered_pane()
             .and_then(|pane| pane.spelling.as_ref())
+            .map(|review| {
+                (
+                    review.suggestions.clone(),
+                    review.language.clone(),
+                    review.spellchecker_executable.clone(),
+                )
+            })
         else {
             return Ok(());
         };
-        let Some(occurrence) = review.occurrences.get(review.selected).cloned() else {
+        let Some(occurrence) = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.spelling.as_ref())
+            .and_then(|review| review.occurrences.get(review.selected).cloned())
+        else {
             self.message = "No spelling occurrence is selected".into();
             return Ok(());
         };
-        let language = review.language.clone();
-        let executable = std::env::var_os("WIDE_ASPELL")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| "aspell".into());
-        let suggestions = spelling_suggestions(
-            &occurrence.word,
-            &language,
-            executable.to_string_lossy().as_ref(),
-        )?;
+        let suggestions = if review_suggestions.is_empty() {
+            spelling_suggestions(
+                &occurrence.word,
+                &language,
+                executable.to_string_lossy().as_ref(),
+            )?
+        } else {
+            review_suggestions
+        };
         let Some(replacement) = suggestions.first() else {
             let notice = format!("No spelling suggestions for '{}'", occurrence.word);
             self.set_spelling_review_notice(&notice);
@@ -18758,24 +18818,28 @@ impl AppState {
     }
 
     fn open_spelling_suggestions(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some((word, language)) = self
+        let Some((word, language, cached_suggestions, executable)) = self
             .focused_registered_pane()
             .and_then(|pane| pane.spelling.as_ref())
             .and_then(|review| {
-                review
-                    .occurrences
-                    .get(review.selected)
-                    .map(|occurrence| (occurrence.word.clone(), review.language.clone()))
+                review.occurrences.get(review.selected).map(|occurrence| {
+                    (
+                        occurrence.word.clone(),
+                        review.language.clone(),
+                        review.suggestions.clone(),
+                        review.spellchecker_executable.clone(),
+                    )
+                })
             })
         else {
             self.message = "No spelling occurrence is selected".into();
             return Ok(());
         };
-        let executable = std::env::var_os("WIDE_ASPELL")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| "aspell".into());
-        let suggestions =
-            spelling_suggestions(&word, &language, executable.to_string_lossy().as_ref())?;
+        let suggestions = if cached_suggestions.is_empty() {
+            spelling_suggestions(&word, &language, executable.to_string_lossy().as_ref())?
+        } else {
+            cached_suggestions
+        };
         if suggestions.is_empty() {
             let notice = format!("No spelling suggestions for ‘{word}’");
             self.set_spelling_review_notice(&notice);
@@ -18889,6 +18953,7 @@ impl AppState {
         if let Some(pane) = self.pane_states.get(review_pane_id) {
             self.focus_manual_pane(pane.pane_id);
         }
+        self.refresh_selected_spelling_suggestions();
         let notice = format!(
             "Changed '{}' to '{}' · Undo available · save to keep the correction",
             occurrence.word, replacement
@@ -43749,7 +43814,7 @@ fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
         .join("\n")
 }
 
-const SPELLING_REVIEW_RESULT_LINE_OFFSET: usize = 3;
+const SPELLING_REVIEW_RESULT_LINE_OFFSET: usize = 4;
 
 fn spelling_review_pane_text(
     document_title: &str,
@@ -43777,11 +43842,29 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
         Some(notice) => format!("{summary} · {notice}"),
         None => summary,
     };
+    let suggestions = review
+        .suggestions
+        .iter()
+        .enumerate()
+        .map(|(index, candidate)| {
+            if index == review.selected_suggestion {
+                format!("› {candidate}")
+            } else {
+                candidate.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    let suggestions = if suggestions.is_empty() {
+        "No spelling suggestions available".to_owned()
+    } else {
+        format!("Suggested corrections: {}", suggestions.join(" · "))
+    };
     format!(
-        "Source document: {}\nLanguage: {}\n{}\n{}",
+        "Source document: {}\nLanguage: {}\n{}\n{}\n{}",
         review.document_title,
         review.language,
         summary,
+        suggestions,
         spelling_review_text(&review.occurrences)
     )
 }
@@ -63042,6 +63125,7 @@ mod tests {
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
+            spellchecker_executable: "aspell".into(),
             source_text: "Baad weather ahead.".into(),
             occurrences: vec![SpellCheckOccurrence {
                 word: "Baad".into(),
@@ -63146,6 +63230,7 @@ mod tests {
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
+            spellchecker_executable: "aspell".into(),
             source_text: "Baad unsaved text.".into(),
             occurrences: vec![SpellCheckOccurrence {
                 word: "Baad".into(),
@@ -63246,6 +63331,7 @@ mod tests {
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
+            spellchecker_executable: "aspell".into(),
             source_text: source_text.into(),
             occurrences,
             selected: 0,
@@ -63366,6 +63452,7 @@ mod tests {
             scene_id: Some(scene),
             content_unit_id: None,
             language: "en-GB".into(),
+            spellchecker_executable: "aspell".into(),
             source_text: source.into(),
             occurrences,
             selected: 0,

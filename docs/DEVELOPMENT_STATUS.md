@@ -9679,3 +9679,22 @@ buffer” wording after the preflight message was deliberately broadened. That
 assertion has been updated. The full terminal unit suite on 762aa1a passed
 462/462 (246.97s). The subsequent 463-test result is recorded in the focused
 buffer-ownership entry above.
+
+## 6 December 2026 — spelling findings show ranked suggestions inline
+
+The selected spelling finding now carries a cached list of Aspell suggestions and
+shows those candidates in the review pane before opening the optional selection
+overlay. Moving between findings or source documents refreshes the list; after a
+correction, suggestions for the next remaining finding are loaded. Correction
+commands reuse the cached list and fall back to Aspell if it is empty. The review
+result scroll offset was adjusted for the added suggestions row. No manuscript
+text is changed until the author selects a replacement.
+
+Focused verification: spelling review rebasing/stale-text and Ignore Once unit
+tests passed; the production PTY non-first-suggestion workflow passed and now
+asserts that ranked suggestions are visible before the overlay. The broader-scope
+Save Project and document-identity PTY workflow passed. `cargo check -p
+writers-ide-terminal`, terminal all-target Clippy with warnings denied, workspace
+format check, PTY Python syntax check and `git diff --check` passed. This is
+focused verification, not a full terminal/workspace regression. The complete
+Word-style review controls and human acceptance for #33 remain outstanding.

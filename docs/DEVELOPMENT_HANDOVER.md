@@ -1912,3 +1912,24 @@ launch its own `run.sh` and separately restore a verified project backup
 rather than downgrading an edited project in place. Failed or interrupted
 project recovery requires preserving project, recovery and backup copies
 before attempting repairs.
+
+## 6 December 2026 — current focused increment
+
+Current work extends the interactive spelling review under #33. The active
+finding now shows ranked Aspell suggestions inline, loads them when the finding
+or document changes, and reuses the cache when applying a correction. The
+optional suggestion chooser remains available. Corrections still validate the
+source text/range and only edit after explicit author selection. Focused
+verification passed: spelling result rebasing/stale text, Ignore Once, the
+production PTY non-first suggestion journey, and broader-scope review followed
+by Save Project and persisted-document identity. Formatting, terminal check,
+strict terminal Clippy, Python harness syntax and diff checks passed. Full
+workspace and full PTY regressions were not repeated under the tiered testing
+policy; this increment has not yet been committed.
+
+Next: inspect the new diff and worktree ownership, commit this bounded #33
+increment, update its existing GitHub issue with focused evidence while leaving
+human acceptance open, then continue the next actionable v1.0 authoring defect.
+Do not stage the user-owned untracked `UAT/` directory or Python cache. Preserve
+all existing UAT bundles. Latest pushed source before this increment was
+`6b6e7de`; latest focused local changes are currently uncommitted.

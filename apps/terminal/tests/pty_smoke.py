@@ -4805,6 +4805,13 @@ def main():
                     "Spell Check did not show results for the open document; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if review_spellcheck_suggestions and not wait_for_screen_fragments(
+                (b"Suggested corrections", b"bad", b"bead"), menu_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "ranked spelling suggestions were not shown with the selected finding; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             # F6 is not a pane-navigation or spelling-suggestion default.
             # Enter follows the manuscript to a finding while retaining focus
             # in the review pane. Then exercise the exact 0x1C + Tab bytes
