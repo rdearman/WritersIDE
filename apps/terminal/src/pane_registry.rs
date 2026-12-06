@@ -791,6 +791,16 @@ pub(super) struct PaneState {
     pub(super) search_result_rows: Vec<String>,
     pub(super) search_location_index: usize,
     pub(super) query_view: Option<story_core::QueryId>,
+    /// Snapshot/revision review cursor and proposal review rows are local to
+    /// the pane displaying those review results.
+    pub(super) revision_diff: Option<story_core::SnapshotId>,
+    pub(super) revision_scene: Option<story_core::SceneId>,
+    pub(super) revision_index: usize,
+    pub(super) revision_hunk: usize,
+    pub(super) last_compile_diagnostic: Option<usize>,
+    pub(super) proposal_review_active: bool,
+    pub(super) proposal_review_rows: Vec<String>,
+    pub(super) proposal_review_index: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -879,6 +889,14 @@ impl PaneState {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         }
     }
 }

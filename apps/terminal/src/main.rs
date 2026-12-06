@@ -562,14 +562,6 @@ struct AppState {
     pending_project_browser: Option<FileBrowserPurpose>,
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
-    revision_diff: Option<story_core::SnapshotId>,
-    revision_scene: Option<SceneId>,
-    revision_index: usize,
-    revision_hunk: usize,
-    last_compile_diagnostic: Option<usize>,
-    proposal_review_active: bool,
-    proposal_review_rows: Vec<String>,
-    proposal_review_index: usize,
     clipboard: String,
     pending_terminal_clipboard: Option<String>,
     snippets: BTreeMap<String, String>,
@@ -10206,14 +10198,6 @@ impl AppState {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: tools.snippets,
@@ -12244,6 +12228,14 @@ impl AppState {
                     search_result_rows: Vec::new(),
                     search_location_index: 0,
                     query_view: None,
+                    revision_diff: None,
+                    revision_scene: None,
+                    revision_index: 0,
+                    revision_hunk: 0,
+                    last_compile_diagnostic: None,
+                    proposal_review_active: false,
+                    proposal_review_rows: Vec::new(),
+                    proposal_review_index: 0,
                 });
             } else {
                 stale_reference = true;
@@ -17182,6 +17174,14 @@ impl AppState {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         });
         self.pane_states.preferred_other_pane_id = Some(pane_id);
         self.pane_layout = Some(layout);
@@ -17287,6 +17287,14 @@ impl AppState {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         };
         self.pane_states.push(new_pane);
         let new_number = layout.number(new_id).unwrap_or(0);
@@ -19745,6 +19753,14 @@ impl AppState {
                     search_result_rows: Vec::new(),
                     search_location_index: 0,
                     query_view: None,
+                    revision_diff: None,
+                    revision_scene: None,
+                    revision_index: 0,
+                    revision_hunk: 0,
+                    last_compile_diagnostic: None,
+                    proposal_review_active: false,
+                    proposal_review_rows: Vec::new(),
+                    proposal_review_index: 0,
                 };
                 self.focus_manual_pane(focused_pane_id);
                 if let Err(error) = self.save_session() {
@@ -19850,6 +19866,14 @@ impl AppState {
                     search_result_rows: Vec::new(),
                     search_location_index: 0,
                     query_view: None,
+                    revision_diff: None,
+                    revision_scene: None,
+                    revision_index: 0,
+                    revision_hunk: 0,
+                    last_compile_diagnostic: None,
+                    proposal_review_active: false,
+                    proposal_review_rows: Vec::new(),
+                    proposal_review_index: 0,
                 };
             }
             if self
@@ -19911,6 +19935,14 @@ impl AppState {
                 search_result_rows: Vec::new(),
                 search_location_index: 0,
                 query_view: None,
+                revision_diff: None,
+                revision_scene: None,
+                revision_index: 0,
+                revision_hunk: 0,
+                last_compile_diagnostic: None,
+                proposal_review_active: false,
+                proposal_review_rows: Vec::new(),
+                proposal_review_index: 0,
             });
             self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
@@ -66941,14 +66973,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -67434,6 +67458,48 @@ mod tests {
         assert!(state.focus_manual_pane(second));
         assert_eq!(state.search_result_rows, ["second pane result"]);
         assert_eq!(state.search_location_index, 1);
+    }
+
+    #[test]
+    fn revision_and_review_navigation_state_stays_with_its_registered_pane() {
+        let root = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(root.path().join("Review panes"), "Review panes").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let first = state.pane_states.focused_id;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first)
+            .unwrap()
+            .pane_id;
+
+        assert!(state.focus_manual_pane(first));
+        state.revision_diff = Some(story_core::SnapshotId(uuid::Uuid::new_v4()));
+        state.revision_hunk = 4;
+        state.proposal_review_active = true;
+        state.proposal_review_rows = vec!["first pane proposal".into()];
+        state.proposal_review_index = 2;
+
+        assert!(state.focus_manual_pane(second));
+        assert!(state.revision_diff.is_none());
+        assert_eq!(state.revision_hunk, 0);
+        assert!(!state.proposal_review_active);
+        state.last_compile_diagnostic = Some(7);
+
+        assert!(state.focus_manual_pane(first));
+        assert!(state.revision_diff.is_some());
+        assert_eq!(state.revision_hunk, 4);
+        assert_eq!(state.proposal_review_rows, ["first pane proposal"]);
+        assert_eq!(state.proposal_review_index, 2);
+        assert!(state.last_compile_diagnostic.is_none());
+        assert!(state.focus_manual_pane(second));
+        assert_eq!(state.last_compile_diagnostic, Some(7));
+        assert!(state.revision_diff.is_none());
     }
 
     #[test]
@@ -78042,14 +78108,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -78202,14 +78260,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -78482,14 +78532,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -78646,14 +78688,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -78965,14 +78999,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -79129,14 +79155,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -81280,14 +81298,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -81661,14 +81671,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -83575,14 +83577,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -83749,14 +83743,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -83975,14 +83961,6 @@ mod tests {
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
-            revision_diff: None,
-            revision_scene: None,
-            revision_index: 0,
-            revision_hunk: 0,
-            last_compile_diagnostic: None,
-            proposal_review_active: false,
-            proposal_review_rows: Vec::new(),
-            proposal_review_index: 0,
             clipboard: String::new(),
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -89649,6 +89627,14 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         });
         state.pane_states.focused_id = reference_id;
         state.pane_layout = Some(layout.clone());
@@ -89796,6 +89782,14 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         });
         state.pane_layout = Some(layout);
 
@@ -89904,6 +89898,14 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         });
         state.pane_layout = Some(saved);
         state.save_named_window_layout("Research").unwrap();
@@ -90018,6 +90020,14 @@ mod tests {
             search_result_rows: Vec::new(),
             search_location_index: 0,
             query_view: None,
+            revision_diff: None,
+            revision_scene: None,
+            revision_index: 0,
+            revision_hunk: 0,
+            last_compile_diagnostic: None,
+            proposal_review_active: false,
+            proposal_review_rows: Vec::new(),
+            proposal_review_index: 0,
         });
         state.pane_layout = Some(layout);
 
