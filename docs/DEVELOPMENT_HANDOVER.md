@@ -1760,10 +1760,14 @@ cargo test --locked --workspace -- --test-threads=1
 ./tools/package_uat.sh
 ```
 
-Use `--offline` only after dependencies are cached. `--debug` writes private
-diagnostic logs to `$WIDE_DEBUG_LOG_DIR`, otherwise
+Use `--offline` only after dependencies are cached. `--debug` and
+`--diagnose-input` enable the same production event/dispatch diagnostic and
+write private logs to `$WIDE_DEBUG_LOG_DIR`, otherwise
 `${XDG_STATE_HOME:-$HOME/.local/state}/writers-ide/diagnostics`; inspect logs
-before sharing. `--diagnose-input` is a separate terminal-key diagnostic.
+before sharing. Crossterm-decoded keys and dispatcher routes are recorded;
+the application cannot report terminal wire bytes that Crossterm does not
+expose. The UAT relay can supply allowlisted raw bytes when diagnosing its own
+PTY path.
 See [BUILDING_UAT.md](BUILDING_UAT.md) for immutable package creation, checksum
 verification and startup; packaging builds committed `HEAD` in isolation.
 
