@@ -12,8 +12,11 @@ passage bounds. Debug-profile synthetic timings: 31.56 ms initial scan,
 ordinary edits, versus 27.55–28.07 ms before. Focused rendering, hint,
 narrowed-passage and cursor tests pass, including Insert/Backspace/Delete/Enter
 handlers on 10,000 lines; the production continuous-edit PTY passes too.
-Terminal check, strict all-target Clippy, formatting and diff checks pass. This
-is not packaged-release typing latency; human acceptance remains open.
+The optimized test-profile run measured 1.51 ms initial scan, 0.115 ms cached
+render and 13–21 µs for three post-edit redraws. Terminal check, strict
+all-target Clippy, formatting and diff checks pass. This remains a synthetic
+renderer/edit-handler measurement, not a full packaged-app typing benchmark;
+human acceptance remains open.
 
 ## 6 December 2026 — #79 session serialization boundary
 

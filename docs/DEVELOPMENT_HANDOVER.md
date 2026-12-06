@@ -22,7 +22,10 @@ ordinary edit redraws 0.15–0.17 ms (previously 27.55–28.07 ms after each
 edit). This is not a release build or end-to-end typing benchmark. T0–T2
 passed: terminal crate check, warnings-denied all-target Clippy, formatting,
 and diff checks. Full workspace/PTY regression was not repeated under the
-tiered policy; human acceptance remains open.
+tiered policy; human acceptance remains open. A subsequent optimized test
+profile run of the same 100,000-row helper measured 1.51 ms initial scan,
+0.115 ms cached render, and 13–21 µs for the three ordinary edit redraws. This
+is still not a full packaged-app typing benchmark.
 
 ## 6 December 2026 — #79 stop serializing legacy visibility state
 
