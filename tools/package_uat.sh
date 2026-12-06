@@ -278,7 +278,7 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 # Alpha UAT $NUMBER verification record
 
 - Source revision: $RESOLVED_COMMIT
-- Build and verification time: $PACKAGE_TIMESTAMP UTC
+- Build and verification time: $PACKAGE_TIMESTAMP
 - Build: \`cargo build --offline --locked --workspace --release\` from clean \`git archive\`.
 - Passed: generated sample SQLite integrity checks.
 - Passed: immutable-file SHA-256 checks before and after relocation.
@@ -300,5 +300,9 @@ if [[ -e "$BUNDLE" || -L "$BUNDLE" ]]; then
   echo "Refusing to overwrite existing UAT bundle: $BUNDLE" >&2; exit 1
 fi
 mv -- "$BUNDLE_STAGE" "$BUNDLE"
+python3 "$STATE_HELPER" record --root "$OUTPUT_ROOT" \
+  --name "$(basename -- "$BUNDLE")" --timestamp "$PACKAGE_TIMESTAMP"
+python3 "$STATE_HELPER" adopt --root "$OUTPUT_ROOT"
+python3 "$STATE_HELPER" retain --root "$OUTPUT_ROOT" --keep 3
 echo "Packaged and checksum-verified: $BUNDLE"
 echo "Launch: $BUNDLE/run.sh"
