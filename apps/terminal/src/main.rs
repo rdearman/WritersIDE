@@ -534,11 +534,6 @@ struct AppState {
     editor_focus_mode: bool,
     horizontal_split_ratio: u16,
     vertical_split_ratio: u16,
-    planning_board_id: Option<story_core::PlanningBoardId>,
-    planning_board_area: Option<Rect>,
-    planning_drag: Option<PlanningBoardDrag>,
-    planning_connector_source: Option<story_core::PlanningBoardItemId>,
-    planning_board_view: Option<PlanningBoardView>,
     writing_stats_enabled: bool,
     typed_characters: u64,
     pasted_characters: u64,
@@ -1781,6 +1776,10 @@ struct PaneViewSnapshot {
     reading_selection_start: Option<u64>,
     #[serde(default)]
     reading_removed_list: bool,
+    #[serde(default)]
+    planning_board_id: Option<String>,
+    #[serde(default)]
+    planning_board_view: Option<PlanningBoardView>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1871,9 +1870,11 @@ struct SessionSnapshot {
     /// the owning pane's stable source key.
     #[serde(default, skip_serializing)]
     assembly_draft: Option<String>,
-    #[serde(default)]
+    /// Legacy single-view fallback. Modern snapshots store board identity and
+    /// viewport with the pane that displays them.
+    #[serde(default, skip_serializing)]
     planning_board_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     planning_board_view: Option<PlanningBoardView>,
     #[serde(default, skip_serializing)]
     collapsed_outline_nodes: Vec<String>,
@@ -10179,11 +10180,6 @@ impl AppState {
             editor_focus_mode: true,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: writing_session.is_some(),
             typed_characters: 0,
             pasted_characters: 0,
@@ -11154,8 +11150,8 @@ impl AppState {
             horizontal_split_ratio: self.horizontal_split_ratio,
             vertical_split_ratio: self.vertical_split_ratio,
             assembly_draft: session_assembly_draft.map(|id| id.to_string()),
-            planning_board_id: self.planning_board_id.map(|id| id.to_string()),
-            planning_board_view: self.planning_board_view.clone(),
+            planning_board_id: None,
+            planning_board_view: None,
             collapsed_outline_nodes: Vec::new(),
             writing_stats_enabled: self.writing_stats_enabled,
             typed_characters: self.typed_characters,
@@ -11271,6 +11267,8 @@ impl AppState {
                         reading_focus: pane.reading_focus,
                         reading_selection_start: pane.reading_selection_start,
                         reading_removed_list: pane.reading_removed_list,
+                        planning_board_id: pane.planning_board_id.map(|id| id.to_string()),
+                        planning_board_view: pane.planning_board_view.clone(),
                     }
                 })
                 .collect(),
@@ -11616,7 +11614,7 @@ impl AppState {
         // Per-view records are authoritative by stable identity. Legacy
         // primary fields are used only when restoring pre-registry snapshots.
         self.editor_focus_mode = snapshot.editor_focus_mode;
-        self.planning_board_id = match snapshot.planning_board_id.as_deref() {
+        let legacy_planning_board_id = match snapshot.planning_board_id.as_deref() {
             Some(value) => match value.parse::<uuid::Uuid>() {
                 Ok(id) => {
                     let id = story_core::PlanningBoardId(id);
@@ -11639,9 +11637,9 @@ impl AppState {
             },
             None => None,
         };
-        self.planning_board_view = match snapshot.planning_board_view {
+        let legacy_planning_board_view = match snapshot.planning_board_view {
             Some(view)
-                if self.planning_board_id == Some(view.board_id)
+                if legacy_planning_board_id == Some(view.board_id)
                     && view.x_bounds[0].is_finite()
                     && view.x_bounds[1].is_finite()
                     && view.y_bounds[0].is_finite()
@@ -12246,6 +12244,11 @@ impl AppState {
                     reading_selection_start: saved_view
                         .and_then(|pane| pane.reading_selection_start),
                     reading_removed_list: saved_view.is_some_and(|pane| pane.reading_removed_list),
+                    planning_board_id: None,
+                    planning_board_view: None,
+                    planning_board_area: None,
+                    planning_drag: None,
+                    planning_connector_source: None,
                 });
             } else {
                 stale_reference = true;
@@ -12265,6 +12268,52 @@ impl AppState {
             fallback.content.clear();
             restored_panes.push(fallback);
             stale_reference = true;
+        }
+        let valid_planning_board_ids = self
+            .app
+            .list_planning_boards()?
+            .into_iter()
+            .map(|board| board.id)
+            .collect::<BTreeSet<_>>();
+        for pane in &mut restored_panes {
+            let Some(saved) = snapshot
+                .pane_view_states
+                .iter()
+                .find(|saved| saved.pane_id == pane.pane_id && saved.source_key == pane.source_key)
+            else {
+                continue;
+            };
+            pane.planning_board_id = saved
+                .planning_board_id
+                .as_deref()
+                .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                .map(story_core::PlanningBoardId);
+            if saved.planning_board_id.is_some()
+                && pane
+                    .planning_board_id
+                    .is_none_or(|id| !valid_planning_board_ids.contains(&id))
+            {
+                pane.planning_board_id = None;
+                stale_reference = true;
+            }
+            pane.planning_board_view = match saved.planning_board_view.clone() {
+                Some(view)
+                    if pane.planning_board_id == Some(view.board_id)
+                        && view.x_bounds[0].is_finite()
+                        && view.x_bounds[1].is_finite()
+                        && view.y_bounds[0].is_finite()
+                        && view.y_bounds[1].is_finite()
+                        && view.x_bounds[0] < view.x_bounds[1]
+                        && view.y_bounds[0] < view.y_bounds[1] =>
+                {
+                    Some(view)
+                }
+                Some(_) => {
+                    stale_reference = true;
+                    None
+                }
+                None => None,
+            };
         }
         self.pane_states.panes = restored_panes;
         let continuous_panes = self
@@ -12648,6 +12697,27 @@ impl AppState {
                 self.editor_selection = saved.editor_selection;
                 self.narrowed_passage = saved.narrowed_passage;
                 self.extra_cursors = saved.extra_cursors.clone();
+            }
+        }
+        // Pre-pane snapshots stored one planning board on the application.
+        // Retain that context on the restored focused pane only when its own
+        // pane record does not already contain a board.
+        let focused_id = self.pane_states.focused_id;
+        let needs_legacy_board = self
+            .pane_states
+            .get(focused_id)
+            .is_some_and(|pane| pane.planning_board_id.is_none());
+        if needs_legacy_board {
+            if let Some(id) = legacy_planning_board_id
+                && valid_planning_board_ids.contains(&id)
+            {
+                if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                    pane.planning_board_id = Some(id);
+                    pane.planning_board_view =
+                        legacy_planning_board_view.filter(|view| view.board_id == id);
+                }
+            } else if legacy_planning_board_id.is_some() {
+                stale_reference = true;
             }
         }
         for pane in &mut self.pane_states.panes {
@@ -17107,6 +17177,11 @@ impl AppState {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         });
         self.pane_states.preferred_other_pane_id = Some(pane_id);
         self.pane_layout = Some(layout);
@@ -17202,6 +17277,11 @@ impl AppState {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         };
         self.pane_states.push(new_pane);
         let new_number = layout.number(new_id).unwrap_or(0);
@@ -19650,6 +19730,11 @@ impl AppState {
                     reading_focus: false,
                     reading_selection_start: None,
                     reading_removed_list: false,
+                    planning_board_id: None,
+                    planning_board_view: None,
+                    planning_board_area: None,
+                    planning_drag: None,
+                    planning_connector_source: None,
                 };
                 self.focus_manual_pane(focused_pane_id);
                 if let Err(error) = self.save_session() {
@@ -19745,6 +19830,11 @@ impl AppState {
                     reading_focus: false,
                     reading_selection_start: None,
                     reading_removed_list: false,
+                    planning_board_id: None,
+                    planning_board_view: None,
+                    planning_board_area: None,
+                    planning_drag: None,
+                    planning_connector_source: None,
                 };
             }
             if self
@@ -19796,6 +19886,11 @@ impl AppState {
                 reading_focus: false,
                 reading_selection_start: None,
                 reading_removed_list: false,
+                planning_board_id: None,
+                planning_board_view: None,
+                planning_board_area: None,
+                planning_drag: None,
+                planning_connector_source: None,
             });
             self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
@@ -66795,11 +66890,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -67892,25 +67982,117 @@ mod tests {
     }
 
     #[test]
-    fn planning_board_viewport_is_restored_from_project_session() {
+    fn planning_board_context_is_pane_local_and_restored_per_pane() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
-        let board = app.create_planning_board("Board").unwrap();
+        let first_board = app.create_planning_board("First board").unwrap();
+        let second_board = app.create_planning_board("Second board").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::PlanningBoards;
-        state.planning_board_id = Some(board);
+        state.planning_board_id = Some(first_board);
         state.planning_board_view = Some(PlanningBoardView {
-            board_id: board,
+            board_id: first_board,
             x_bounds: [-8.0, 24.0],
             y_bounds: [-3.0, 11.0],
         });
+        let first_pane = state.pane_states.focused_id;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first_pane)
+            .unwrap()
+            .pane_id;
+        state.focus_manual_pane(second_pane);
+        state.workspace = Workspace::PlanningBoards;
+        state.planning_board_id = Some(second_board);
+        state.planning_board_view = Some(PlanningBoardView {
+            board_id: second_board,
+            x_bounds: [40.0, 80.0],
+            y_bounds: [12.0, 52.0],
+        });
         state.save_session().unwrap();
-        state.planning_board_view = None;
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert!(saved.get("planning_board_id").is_none());
+        assert!(saved.get("planning_board_view").is_none());
+        assert_eq!(
+            saved["pane_view_states"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|pane| pane.get("planning_board_id").is_some())
+                .count(),
+            2
+        );
+        state
+            .pane_states
+            .get_mut(first_pane)
+            .unwrap()
+            .planning_board_view = None;
+        state
+            .pane_states
+            .get_mut(second_pane)
+            .unwrap()
+            .planning_board_view = None;
         state.restore_session().unwrap();
-        let restored = state.planning_board_view.unwrap();
-        assert_eq!(restored.board_id, board);
-        assert_eq!(restored.x_bounds, [-8.0, 24.0]);
-        assert_eq!(restored.y_bounds, [-3.0, 11.0]);
+        let first = state.pane_states.get(first_pane).unwrap();
+        let first_view = first.planning_board_view.as_ref().unwrap();
+        assert_eq!(first.planning_board_id, Some(first_board));
+        assert_eq!(first_view.board_id, first_board);
+        assert_eq!(first_view.x_bounds, [-8.0, 24.0]);
+        assert_eq!(first_view.y_bounds, [-3.0, 11.0]);
+        let second = state.pane_states.get(second_pane).unwrap();
+        let second_view = second.planning_board_view.as_ref().unwrap();
+        assert_eq!(second.planning_board_id, Some(second_board));
+        assert_eq!(second_view.board_id, second_board);
+        assert_eq!(second_view.x_bounds, [40.0, 80.0]);
+        assert_eq!(second_view.y_bounds, [12.0, 52.0]);
+
+        // Older sessions stored only the currently open board at the top
+        // level. Keep that context on the restored focused pane when migrating.
+        let mut legacy = saved;
+        legacy["planning_board_id"] = serde_json::json!(second_board.to_string());
+        legacy["planning_board_view"] = serde_json::to_value(PlanningBoardView {
+            board_id: second_board,
+            x_bounds: [5.0, 15.0],
+            y_bounds: [25.0, 35.0],
+        })
+        .unwrap();
+        for pane in legacy["pane_view_states"].as_array_mut().unwrap() {
+            pane.as_object_mut().unwrap().remove("planning_board_id");
+            pane.as_object_mut().unwrap().remove("planning_board_view");
+        }
+        fs::write(
+            state.session_path(),
+            serde_json::to_vec_pretty(&legacy).unwrap(),
+        )
+        .unwrap();
+        let mut migrated = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        migrated.restore_session().unwrap();
+        assert_eq!(
+            migrated
+                .pane_states
+                .get(second_pane)
+                .unwrap()
+                .planning_board_id,
+            Some(second_board)
+        );
+        let migrated_view = migrated
+            .pane_states
+            .get(second_pane)
+            .unwrap()
+            .planning_board_view
+            .as_ref()
+            .unwrap();
+        assert_eq!(migrated_view.x_bounds, [5.0, 15.0]);
+        assert_eq!(migrated_view.y_bounds, [25.0, 35.0]);
     }
 
     #[test]
@@ -77776,11 +77958,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -77946,11 +78123,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -78236,11 +78408,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -78410,11 +78577,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -78739,11 +78901,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -78913,11 +79070,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -81074,11 +81226,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -81465,11 +81612,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -83389,11 +83531,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -83573,11 +83710,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -83809,11 +83941,6 @@ mod tests {
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            planning_board_id: None,
-            planning_board_area: None,
-            planning_drag: None,
-            planning_connector_source: None,
-            planning_board_view: None,
             writing_stats_enabled: false,
             typed_characters: 0,
             pasted_characters: 0,
@@ -89514,6 +89641,11 @@ mod tests {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         });
         state.pane_states.focused_id = reference_id;
         state.pane_layout = Some(layout.clone());
@@ -89651,6 +89783,11 @@ mod tests {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         });
         state.pane_layout = Some(layout);
 
@@ -89749,6 +89886,11 @@ mod tests {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         });
         state.pane_layout = Some(saved);
         state.save_named_window_layout("Research").unwrap();
@@ -89853,6 +89995,11 @@ mod tests {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         });
         state.pane_layout = Some(layout);
 

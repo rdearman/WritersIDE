@@ -777,6 +777,13 @@ pub(super) struct PaneState {
     pub(super) reading_focus: bool,
     pub(super) reading_selection_start: Option<u64>,
     pub(super) reading_removed_list: bool,
+    /// Planning-board identity and viewport belong to this pane, just like
+    /// outline selection and editor scroll state.
+    pub(super) planning_board_id: Option<story_core::PlanningBoardId>,
+    pub(super) planning_board_view: Option<crate::PlanningBoardView>,
+    pub(super) planning_board_area: Option<ratatui::layout::Rect>,
+    pub(super) planning_drag: Option<crate::PlanningBoardDrag>,
+    pub(super) planning_connector_source: Option<story_core::PlanningBoardItemId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -855,6 +862,11 @@ impl PaneState {
             reading_focus: false,
             reading_selection_start: None,
             reading_removed_list: false,
+            planning_board_id: None,
+            planning_board_view: None,
+            planning_board_area: None,
+            planning_drag: None,
+            planning_connector_source: None,
         }
     }
 }
