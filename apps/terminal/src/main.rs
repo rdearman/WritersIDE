@@ -11097,7 +11097,10 @@ impl AppState {
             selected: 0,
             narrowed_chapter: None,
             narrowed_node: None,
-            reading_document: self.reading_document.map(|id| id.to_string()),
+            reading_document: self
+                .focused_registered_pane()
+                .and_then(|pane| pane.reading_document)
+                .map(|id| id.to_string()),
             reading_offset: self.reading_offset,
             editor_focus_mode: self.editor_focus_mode,
             horizontal_split_ratio: self.horizontal_split_ratio,
@@ -20330,9 +20333,24 @@ impl AppState {
         );
         Ok(())
     }
+    fn focused_reading_document(&self) -> Option<story_core::ReadingId> {
+        self.focused_registered_pane()
+            .and_then(|pane| pane.reading_document)
+    }
+
+    fn set_focused_reading_document(
+        &mut self,
+        reading_document: Option<story_core::ReadingId>,
+    ) -> Result<(), &'static str> {
+        self.focused_registered_pane_mut()
+            .ok_or("the focused Reference Library pane is unavailable")?
+            .reading_document = reading_document;
+        Ok(())
+    }
+
     fn reading_text(&self) -> String {
         let pane_id = self.focused_pane_id();
-        let key = reading_buffer_key(self.reading_document, pane_id);
+        let key = reading_buffer_key(self.focused_reading_document(), pane_id);
         self.editor
             .get_buffer(&key)
             .map(|buffer| buffer.join("\n"))
@@ -20340,7 +20358,7 @@ impl AppState {
     }
     fn set_reading_text(&mut self, text: String) {
         let pane_id = self.focused_pane_id();
-        let key = reading_buffer_key(self.reading_document, pane_id);
+        let key = reading_buffer_key(self.focused_reading_document(), pane_id);
         self.editor
             .seed_loaded_buffer(key, text.split('\n').map(str::to_owned).collect());
     }
@@ -20351,7 +20369,7 @@ impl AppState {
                 self.message = "Reference list changed; choose an item again".into();
                 return Ok(());
             }
-            self.reading_document = Some(doc.id);
+            self.set_focused_reading_document(Some(doc.id))?;
             self.set_reading_text(doc.extracted_text.clone());
             self.reading_offset = self.app.reading_checkpoint(doc.id)?.unwrap_or(0);
             let offset = usize::try_from(self.reading_offset)?;
@@ -20380,7 +20398,7 @@ impl AppState {
         }
         self.reading_removed_list = !self.reading_removed_list;
         self.selected = 0;
-        self.reading_document = None;
+        self.set_focused_reading_document(None)?;
         self.set_reading_text(String::new());
         self.reading_offset = 0;
         self.scroll = 0;
@@ -20428,8 +20446,8 @@ impl AppState {
             self.app.restore_reading_document(dialog.id)?;
         } else {
             self.app.remove_reading_document(dialog.id)?;
-            if self.reading_document == Some(dialog.id) {
-                self.reading_document = None;
+            if self.focused_reading_document() == Some(dialog.id) {
+                self.set_focused_reading_document(None)?;
                 self.set_reading_text(String::new());
                 self.reading_offset = 0;
                 self.scroll = 0;
@@ -32012,7 +32030,7 @@ impl AppState {
         } else if let Some(rest) = cmd.strip_prefix("read ") {
             let id = story_core::ReadingId(rest.parse()?);
             let doc = self.app.get_reading_document(id)?;
-            self.reading_document = Some(id);
+            self.set_focused_reading_document(Some(id))?;
             self.set_reading_text(doc.extracted_text);
             self.reading_offset = 0;
             self.workspace = Workspace::Reading;
@@ -32022,7 +32040,7 @@ impl AppState {
                 .ok_or("use highlight <start>:<end> <quoted text>")?;
             let (start, end) = range.split_once(':').ok_or("range must be start:end")?;
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app.create_reading_annotation(
                 id,
@@ -32047,7 +32065,7 @@ impl AppState {
                 .ok_or("missing quoted passage")?;
             let (start, end) = range.split_once(':').ok_or("range must be start:end")?;
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app.create_reading_annotation(
                 id,
@@ -32064,14 +32082,14 @@ impl AppState {
             self.message = "Annotation saved".into();
         } else if let Some(title) = cmd.strip_prefix("bookmark ") {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app
                 .create_reading_bookmark(id, title, self.reading_offset)?;
             self.message = "Bookmark saved".into();
         } else if cmd == "checkpoint" {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app.set_reading_checkpoint(id, self.reading_offset)?;
             self.message = "Reading checkpoint saved".into();
@@ -32080,7 +32098,7 @@ impl AppState {
                 .split_once(' ')
                 .ok_or("use term <character|species|term> <name>")?;
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app.create_reading_term(id, kind, name, "", "")?;
             self.message = "Index entry saved".into();
@@ -32089,14 +32107,14 @@ impl AppState {
                 .split_once(' ')
                 .ok_or("use entity-link <scene|character|plotline|research> <UUID>")?;
             let doc = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.app
                 .link_reading_entity(doc, None, parse_entity(kind, id)?, "references")?;
             self.message = "Reference entity linked".into();
         } else if cmd == "reading-links" {
             let doc = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.message = self
                 .app
@@ -32112,7 +32130,7 @@ impl AppState {
                 .join(" · ");
         } else if let Some(index) = cmd.strip_prefix("reading-follow ") {
             let doc = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             let link = self
                 .app
@@ -32534,7 +32552,7 @@ impl AppState {
             self.message = "Selected lines restored; prior text was snapshotted".into();
         } else if cmd == "annotations" {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.message = self
                 .app
@@ -32546,7 +32564,7 @@ impl AppState {
                 .join(" · ");
         } else if cmd == "bookmarks" {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.message = self
                 .app
@@ -32558,7 +32576,7 @@ impl AppState {
                 .join(" · ");
         } else if let Some(rest) = cmd.strip_prefix("annotation-jump ") {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             let index: usize = rest.parse()?;
             let annotation = self
@@ -32571,7 +32589,7 @@ impl AppState {
             self.message = format!("Jumped to annotation {index}: {}", annotation.quote);
         } else if let Some(rest) = cmd.strip_prefix("bookmark-jump ") {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             let index: usize = rest.parse()?;
             let bookmark = self
@@ -32584,7 +32602,7 @@ impl AppState {
             self.message = format!("Jumped to bookmark {index}: {}", bookmark.title);
         } else if cmd == "terms" {
             let id = self
-                .reading_document
+                .focused_reading_document()
                 .ok_or("open a reading document first")?;
             self.message = self
                 .app
@@ -33629,7 +33647,7 @@ impl AppState {
                 self.focus_other_pane();
             } else {
                 self.workspace = Workspace::Reading;
-                self.reading_document = None;
+                self.set_focused_reading_document(None)?;
                 self.set_reading_text(body);
                 self.scroll = 0;
             }
@@ -38078,7 +38096,7 @@ impl AppState {
         body: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let id = self
-            .reading_document
+            .focused_reading_document()
             .ok_or("open a reading document first")?;
         let start = self
             .reading_selection_start
@@ -41784,7 +41802,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             reading_text
         };
         let notes = s
-            .reading_document
+            .focused_reading_document()
             .and_then(|id| s.app.list_reading_annotations(id).ok())
             .unwrap_or_default();
         let content_area = Layout::default()
@@ -53226,7 +53244,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             KeyCode::Enter if !s.reading_focus => s.open_reading_selected()?,
             KeyCode::Enter if s.reading_focus => {
-                if let Some(id) = s.reading_document {
+                if let Some(id) = s.focused_reading_document() {
                     s.app.set_reading_checkpoint(id, s.reading_offset)?;
                     s.message = "Checkpoint saved".into();
                 }
@@ -53245,7 +53263,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.prompt.clear();
             }
             KeyCode::Char('b') if s.reading_focus => {
-                if let Some(id) = s.reading_document {
+                if let Some(id) = s.focused_reading_document() {
                     s.app.create_reading_bookmark(
                         id,
                         &format!("At byte {}", s.reading_offset),
@@ -53255,7 +53273,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
             }
             KeyCode::Char('c') if s.reading_focus => {
-                if let Some(id) = s.reading_document {
+                if let Some(id) = s.focused_reading_document() {
                     s.app.set_reading_checkpoint(id, s.reading_offset)?;
                     s.message = "Reading checkpoint saved".into();
                 }

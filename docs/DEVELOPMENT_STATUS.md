@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Reference Library document identity is pane-explicit
+
+Reference Library open/read/annotation/bookmark/removal/rendering paths now
+resolve the active reference ID through the registered focused pane rather
+than AppState field dereference. Four reader-related unit tests pass, including
+independent pane restoration and rendered annotations; the production Research
+menu/reference PTY passes 1/1 (12.05 s). Check, strict Clippy, formatting and
+diff checks pass. Other reader-local navigation fields remain to be migrated;
+#79 acceptance remains open.
+
 ## 6 December 2026 — focused-pane Search scope routing
 
 Search scope assignment/clearing now resolves the registered pane directly in

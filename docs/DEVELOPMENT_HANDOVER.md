@@ -1,5 +1,18 @@
 # Development handover
 
+## 6 December 2026 — Reference Library identity resolved from its pane
+
+Removed implicit `AppState`-to-focused-`PaneState` access for the current
+Reference Library document identity. Opening, reading, annotating, bookmarking,
+removing, rendering and reference commands now resolve/set that ID through the
+focused pane. The four `reading_` unit tests pass, including independent
+Reference pane restoration/rendering; production Research contextual-menu and
+persistent-note PTY passes (1/1, 12.05 s). Terminal check, strict all-target
+Clippy, formatting and diff checks pass. Reading cursor/selection fields remain
+pane-local but are still being migrated away from implicit field access. Next:
+continue the bounded view-state migration, then verify independent Reference
+pane interaction and exact remaining #79 journeys.
+
 ## 6 December 2026 — explicit focused-pane Search scope access
 
 Moved scene-search result assignment and clearing to direct registered-pane
