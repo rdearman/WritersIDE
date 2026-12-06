@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — editor viewport follows its registered pane
+
+Viewport-follow now reads the focused pane's geometry, cursor, scroll and
+narrowing only after matching that pane's buffer identity to the requested
+document, then writes scroll back to that pane. Unit coverage passes; production
+PTY coverage passes for long documents/resizing (1/1, 11.73 s) and independent
+split-pane scrolling (1/1, 20.56 s). Terminal check, warnings-denied all-target
+Clippy, formatting and diff checks pass. #79 remains open for further migration
+and human acceptance.
+
 ## 6 December 2026 — shared undo/redo updates the owning pane directly
 
 After a shared-document edit changes text shape, cursor, selection, extra

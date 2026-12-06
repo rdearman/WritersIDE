@@ -1,5 +1,19 @@
 # Development handover
 
+## 6 December 2026 — viewport follow resolves the buffer-owning pane explicitly
+
+`update_editor_scroll_to_cursor_for_buffer` now resolves the focused pane ID,
+checks that its workspace and stable buffer identity match the requested
+document, reads that pane's viewport/cursor/scroll/narrowing state, and writes
+the resulting scroll position back to that pane. It no longer accesses those
+values through the AppState focused-pane dereference. This keeps scrolling tied
+to the actual displayed buffer and avoids a focus-state mismatch. The
+focused-pane viewport unit passes (1/1); the production long-document resize
+PTY passes (1/1, 11.73 s), as does the independent split-scroll PTY (1/1,
+20.56 s). Terminal check, warnings-denied all-target Clippy, formatting and
+diff checks pass. This is another bounded #79 state-ownership step, not full
+migration or human acceptance.
+
 ## 6 December 2026 — undo/redo clamps only its owning pane view
 
 Changed `clamp_focused_editor_view_after_text_change` to resolve the focused

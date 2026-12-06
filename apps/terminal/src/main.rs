@@ -37057,9 +37057,23 @@ impl AppState {
         }
     }
     fn update_editor_scroll_to_cursor_for_buffer(&mut self, buffer_id: &str) {
-        let width = self.editor_viewport_width.max(1);
-        let visible_height = self.editor_viewport_height.max(1);
-        let current_scroll = self.scroll;
+        let pane_id = self.pane_states.focused_id;
+        let Some((width, visible_height, current_scroll, cursor_position, narrowed_passage)) = self
+            .pane_states
+            .get(pane_id)
+            .filter(|pane| pane.workspace == Workspace::Editor && pane.source_key == buffer_id)
+            .map(|pane| {
+                (
+                    pane.editor_viewport_width.max(1),
+                    pane.editor_viewport_height.max(1),
+                    pane.scroll,
+                    pane.cursor,
+                    pane.narrowed_passage,
+                )
+            })
+        else {
+            return;
+        };
         let render_markdown = self.renders_manuscript_markdown();
         let scroll = {
             let (source, projection) = self
@@ -37078,8 +37092,7 @@ impl AppState {
                     p.source_to_display(offset, bias).unwrap_or(p.text.len())
                 })
             };
-            let (start, end) = self
-                .narrowed_passage
+            let (start, end) = narrowed_passage
                 .filter(|(start, end)| {
                     start <= end
                         && *end <= source.len()
@@ -37097,7 +37110,7 @@ impl AppState {
             let end = end.min(display.len()).max(start);
             let text = &display[start..end];
             let cursor_byte = map(
-                editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1),
+                editor_position_byte(buffer.lines(), cursor_position.0, cursor_position.1),
                 story_document::ProjectionBias::After,
             )
             .saturating_sub(start)
@@ -37168,7 +37181,13 @@ impl AppState {
                 current_scroll
             }
         };
-        self.scroll = scroll;
+        if let Some(pane) = self
+            .pane_states
+            .get_mut(pane_id)
+            .filter(|pane| pane.source_key == buffer_id)
+        {
+            pane.scroll = scroll;
+        }
     }
     fn delete_selection(&mut self) -> bool {
         let continuous_selection = self
