@@ -15549,7 +15549,14 @@ impl AppState {
         if pane.workspace == Workspace::Editor && pane.source_key != "manuscript-editor" {
             return None;
         }
-        self.scenes.get(pane.selected).map(|x| x.0)
+        if pane.workspace == Workspace::Editor {
+            return self.scenes.get(pane.selected).map(|x| x.0);
+        }
+        // Non-manuscript panes have their own row models and selection
+        // indices. They must not interpret that index against the global
+        // scene list. A scene is in scope only when the pane carries an
+        // explicit manuscript context.
+        pane.scene_id
     }
     fn current_writing_words(
         &self,
@@ -23867,7 +23874,7 @@ impl AppState {
                     self.selected = row;
                 }
             }
-            Some("write") | Some("save") | Some("show-outline") => {
+            Some("write") | Some("save") | Some("show-outline") | Some("search") => {
                 let scenes = self.app.list_scenes(false)?;
                 let target = demo_scene
                     .and_then(|expected| {
@@ -23892,11 +23899,18 @@ impl AppState {
             Some("cards") => {
                 self.switch(Workspace::Dashboard);
             }
-            Some("reference-open") | Some("search") | Some("compile") => {
+            Some("reference-open") | Some("compile") => {
                 self.switch(Workspace::Editor);
             }
             Some("reference-focus") => {
                 self.switch(Workspace::Editor);
+                if let Some(scene) = demo_scene
+                    .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                    .map(SceneId)
+                    && self.focused_scene_id() != Some(scene)
+                {
+                    self.open_scene(scene)?;
+                }
                 if !self
                     .pane_states
                     .panes
@@ -74471,6 +74485,29 @@ mod tests {
     }
 
     #[test]
+    fn non_manuscript_pane_uses_explicit_scene_context_not_its_row_index() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        let pane_id = state.focused_pane_id();
+        let second_index = state.scenes.iter().position(|row| row.0 == second).unwrap();
+        let pane = state.pane_states.get_mut(pane_id).unwrap();
+        pane.workspace = Workspace::Research;
+        pane.source_key = "workspace:Research".into();
+        pane.scene_id = Some(first);
+        pane.selected = second_index;
+
+        assert_eq!(state.active_scene(), Some(first));
+
+        state.pane_states.get_mut(pane_id).unwrap().scene_id = None;
+        assert_eq!(state.active_scene(), None);
+    }
+
+    #[test]
     fn focus_editor_pane_prefers_the_registered_focused_view_over_active_facade() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -79144,8 +79181,7 @@ mod tests {
         state.editor_selection = None;
         state.open_selected().unwrap();
         state.insert('A');
-        state.selected = 1;
-        state.open_selected().unwrap();
+        state.open_scene(second).unwrap();
         assert_eq!(state.focused_scene_id(), Some(second));
         assert_eq!(state.editor[0], "");
         let first_buffer = state
@@ -85369,6 +85405,7 @@ mod tests {
         state.resume_tutorial_at(&preferences_path).unwrap();
         assert_eq!(state.workspace, Workspace::Editor);
         assert!(state.pane_states.focused_id == 1);
+        assert_eq!(state.focused_scene_id(), Some(scene));
         assert_eq!(tutorial_next_action(&state), Some("reference-focus"));
         state.toggle_reference_focus();
         assert!(
@@ -85381,6 +85418,10 @@ mod tests {
         );
         state.advance_tutorial(1).unwrap();
         assert_eq!(tutorial_next_action(&state), Some("search"));
+        // The preceding lesson deliberately focused the reference pane. Search
+        // is scoped to the focused pane, so return to the manuscript before
+        // invoking the current-document search task.
+        state.toggle_reference_focus();
 
         let edit_index = MENU_CATEGORIES
             .iter()
@@ -85411,14 +85452,19 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        let tutorial_step = onboarding::load(&preferences_path)
+            .unwrap()
+            .active_tutorial
+            .unwrap()
+            .step;
         assert_eq!(
-            onboarding::load(&preferences_path)
-                .unwrap()
-                .active_tutorial
-                .unwrap()
-                .step,
+            tutorial_step,
             5,
-            "a successful search and Enter advance to the final tutorial task"
+            "a successful search and Enter advance to the final tutorial task; message={:?}, active_scene={:?}, results={}, find_scope={:?}",
+            state.message,
+            state.active_scene(),
+            state.search_locations.len(),
+            state.find_panel.as_ref().map(|panel| panel.scope.as_str())
         );
         assert_eq!(tutorial_next_action(&state), Some("compile"));
 

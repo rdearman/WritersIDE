@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Regression tests for durable UAT numbering and non-destructive retention."""
+
+import hashlib
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HELPER = pathlib.Path(__file__).with_name("uat_package_state.py")
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def make_package(root: pathlib.Path, number: int, sample: str) -> pathlib.Path:
+    path = root / f"alpha-uat-{number}-{COMMIT[:7]}"
+    (path / "data/projects/sample").mkdir(parents=True)
+    (path / "preferences/config").mkdir(parents=True)
+    (path / "run.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (path / "data/projects/sample/manuscript.md").write_text(sample, encoding="utf-8")
+    (path / "preferences/config/prefs.json").write_text("{}", encoding="utf-8")
+    (path / "BUILD-MANIFEST.md").write_text(
+        f"# Alpha UAT {number} — build manifest\n\n"
+        f"- Frozen source commit: {COMMIT}\n",
+        encoding="utf-8",
+    )
+    checks = []
+    for item in (path / "run.sh", path / "BUILD-MANIFEST.md"):
+        checks.append(f"{hashlib.sha256(item.read_bytes()).hexdigest()}  ./{item.name}")
+    (path / "SHA256SUMS").write_text("\n".join(checks) + "\n", encoding="utf-8")
+    return path
+
+
+class UatPackageStateTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.temp.name) / "test-builds"
+        self.root.mkdir()
+        self.state = pathlib.Path(self.temp.name) / "state" / "uat.json"
+        self.env = os.environ.copy()
+        self.env["WIDE_UAT_STATE_FILE"] = str(self.state)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_tool(self, *args, success=True):
+        result = subprocess.run(
+            [sys.executable, str(HELPER), *args],
+            text=True,
+            capture_output=True,
+            env=self.env,
+            check=False,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def record(self, package):
+        self.run_tool(
+            "record", "--root", str(self.root), "--name", package.name,
+            "--timestamp", "2026-12-06T12:00:00Z",
+        )
+
+    def test_version_counter_survives_package_deletion(self):
+        package = make_package(self.root, 40, "disposable sample")
+        self.record(package)
+        package.rename(self.root / "removed-after-retention")
+        shutil.rmtree(self.root / "removed-after-retention")
+        result = self.run_tool("next", "--root", str(self.root))
+        self.assertEqual(result.stdout.strip(), "41")
+
+    def test_retention_preserves_mutable_data_and_ignores_unrelated_paths(self):
+        packages = [make_package(self.root, number, f"author data {number}")
+                    for number in range(1, 5)]
+        unrelated = self.root / "current-test"
+        unrelated.mkdir()
+        (unrelated / "valuable.txt").write_text("keep", encoding="utf-8")
+        for package in packages:
+            self.record(package)
+        self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+        self.assertFalse(packages[0].exists())
+        self.assertEqual(
+            (self.root / "preserved-uat-data" / packages[0].name
+             / "data/projects/sample/manuscript.md").read_text(encoding="utf-8"),
+            "author data 1",
+        )
+        self.assertTrue(all(package.is_dir() for package in packages[1:]))
+        self.assertEqual((unrelated / "valuable.txt").read_text(encoding="utf-8"), "keep")
+
+    def test_retention_defers_package_currently_used_by_another_process(self):
+        packages = [make_package(self.root, number, f"data {number}")
+                    for number in range(1, 5)]
+        for package in packages:
+            self.record(package)
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)", str(packages[0])],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+            self.assertIn("Deferred cleanup", result.stderr)
+            self.assertTrue(packages[0].is_dir())
+        finally:
+            holder.terminate()
+            holder.wait(timeout=5)
+
+    def test_corrupt_package_aborts_retention_without_deleting_any_bundle(self):
+        packages = [make_package(self.root, number, f"data {number}")
+                    for number in range(1, 5)]
+        for package in packages:
+            self.record(package)
+        (packages[0] / "run.sh").write_text("corrupted\n", encoding="utf-8")
+        self.run_tool("retain", "--root", str(self.root), "--keep", "3", success=False)
+        self.assertTrue(all(package.is_dir() for package in packages))
+
+    def test_package_build_failure_does_not_publish_or_advance_counter(self):
+        package = make_package(self.root, 1, "previous author data")
+        self.record(package)
+        before = (package / "data/projects/sample/manuscript.md").read_bytes()
+        fakebin = pathlib.Path(self.temp.name) / "fakebin"
+        fakebin.mkdir()
+        fake_cargo = fakebin / "cargo"
+        fake_cargo.write_text("#!/bin/sh\necho simulated build failure >&2\nexit 42\n", encoding="utf-8")
+        fake_cargo.chmod(0o755)
+        env = self.env.copy()
+        env["PATH"] = f"{fakebin}:/usr/bin:/bin"
+        failed = subprocess.run(
+            [str(pathlib.Path(__file__).with_name("package_uat.sh")),
+             "--commit", "HEAD", "--output-root", str(self.root)],
+            cwd=HELPER.parent.parent,
+            text=True,
+            capture_output=True,
+            env=env,
+            check=False,
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("simulated build failure", failed.stderr)
+        self.assertEqual((package / "data/projects/sample/manuscript.md").read_bytes(), before)
+        self.assertFalse(any(self.root.glob("alpha-uat-2-*")))
+        self.assertFalse(any(self.root.glob(".alpha-uat-2-*.staging.*")))
+        self.assertEqual(self.run_tool("next", "--root", str(self.root)).stdout.strip(), "2")
+
+    def test_symlinked_package_content_is_rejected(self):
+        package = make_package(self.root, 1, "keep")
+        target = pathlib.Path(self.temp.name) / "outside"
+        target.write_text("outside", encoding="utf-8")
+        (package / "data/projects/sample/linked").symlink_to(target)
+        result = self.run_tool(
+            "record", "--root", str(self.root), "--name", package.name,
+            "--timestamp", "2026-12-06T12:00:00Z", success=False,
+        )
+        self.assertIn("symbolic link", result.stderr)
+        self.assertTrue(target.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

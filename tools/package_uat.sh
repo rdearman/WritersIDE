@@ -6,6 +6,8 @@ COMMIT=HEAD
 OUTPUT_ROOT="$ROOT/test-builds"
 NUMBER=""
 DIAGNOSTIC=0
+PACKAGE_TIMESTAMP=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+STATE_HELPER="$ROOT/tools/uat_package_state.py"
 
 usage() {
   cat <<'EOF'
@@ -33,28 +35,55 @@ done
 cd "$ROOT"
 RESOLVED_COMMIT=$(git rev-parse --verify "$COMMIT^{commit}")
 SHORT_COMMIT=${RESOLVED_COMMIT:0:7}
+if [[ -L "$OUTPUT_ROOT" ]]; then
+  echo "UAT output root must not be a symbolic link: $OUTPUT_ROOT" >&2
+  exit 1
+fi
 mkdir -p -- "$OUTPUT_ROOT"
+OUTPUT_ROOT=$(cd -- "$OUTPUT_ROOT" && pwd -P)
+STATE_FILE=${WIDE_UAT_STATE_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/wide/uat-packaging.json}
+export WIDE_UAT_STATE_FILE="$STATE_FILE"
+mkdir -p -- "$(dirname -- "$STATE_FILE")"
+if [[ -L "$STATE_FILE" || -L "${STATE_FILE}.lock" ]]; then
+  echo "UAT state or lock file must not be a symbolic link" >&2
+  exit 1
+fi
+exec 8>"${STATE_FILE}.lock"
+if ! flock -n 8; then
+  echo "Another UAT package operation is updating the durable version state" >&2
+  exit 1
+fi
 
 # Serialize numbering and staging in this output root. Each invocation also
 # gets a private Cargo target directory below its temporary work directory.
+if [[ -L "$OUTPUT_ROOT/.package_uat.lock" ]]; then
+  echo "UAT output lock must not be a symbolic link" >&2
+  exit 1
+fi
 exec 9>"$OUTPUT_ROOT/.package_uat.lock"
 if ! flock -n 9; then
   echo "Another UAT package operation is already running in $OUTPUT_ROOT" >&2
   exit 1
 fi
+if python3 "$STATE_HELPER" existing --root "$OUTPUT_ROOT" --commit "$RESOLVED_COMMIT"; then
+  echo "Skipping duplicate verified revision $RESOLVED_COMMIT"
+  exit 0
+fi
 
 if [[ -z "$NUMBER" ]]; then
-  LAST=$(find "$OUTPUT_ROOT" -mindepth 1 -maxdepth 1 -type d \
-    -name 'alpha-uat-[0-9]*-*' -printf '%f\n' 2>/dev/null \
-    | sed -nE 's/^alpha-uat-([0-9]+)-.*/\1/p' | sort -n | tail -1)
-  NUMBER=$(( ${LAST:-0} + 1 ))
+  NUMBER=$(python3 "$STATE_HELPER" next --root "$OUTPUT_ROOT")
 fi
 if [[ ! "$NUMBER" =~ ^[0-9]+$ ]]; then
   echo "UAT number must be an integer" >&2; exit 2
 fi
+NEXT_NUMBER=$(python3 "$STATE_HELPER" next --root "$OUTPUT_ROOT")
+if (( NUMBER < NEXT_NUMBER )); then
+  echo "UAT number $NUMBER is below the next safe sequential number $NEXT_NUMBER" >&2
+  exit 2
+fi
 
 BUNDLE="$OUTPUT_ROOT/alpha-uat-${NUMBER}-${SHORT_COMMIT}"
-if [[ -e "$BUNDLE" ]]; then
+if [[ -e "$BUNDLE" || -L "$BUNDLE" ]]; then
   echo "Refusing to overwrite existing UAT bundle: $BUNDLE" >&2; exit 1
 fi
 
@@ -87,6 +116,12 @@ python3 "$WORK/source/tools/create_uat_samples.py" \
   --cli "$BUNDLE_STAGE/bin/writers-ide" \
   --output "$WORK/samples"
 FIXTURE_SHA256=$(sha256sum "$WORK/source/tools/uat-fixtures/samples.json" | awk '{print $1}')
+PREVIOUS_MANIFEST=$(find "$OUTPUT_ROOT" -mindepth 2 -maxdepth 2 -type f \
+  -path "$OUTPUT_ROOT/alpha-uat-*/BUILD-MANIFEST.md" -print 2>/dev/null | sort -V | tail -1)
+PREVIOUS_COMMIT=""
+if [[ -n "$PREVIOUS_MANIFEST" ]]; then
+  PREVIOUS_COMMIT=$(sed -nE 's/^- Frozen source commit: ([0-9a-f]{40})$/\1/p' "$PREVIOUS_MANIFEST" | head -1)
+fi
 while IFS= read -r -d '' PROJECT; do
   cp -a -- "$PROJECT" "$BUNDLE_STAGE/data/projects/"
 done < <(find "$WORK/samples" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
@@ -163,14 +198,18 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 
 - Repository: rdearman/WritersIDE
 - Frozen source commit: $RESOLVED_COMMIT
+- Build timestamp (UTC): $PACKAGE_TIMESTAMP
 - Platform: Linux x86_64
-- Build: clean Git archive; cargo build --offline --workspace --release
+- Build configuration: isolated clean Git archive; cargo build --offline --locked --workspace --release
 - Executables: bin/writers-ide-terminal, bin/writers-ide
 - Diagnostic launcher: tools/pane_navigation_diagnostic.py; --debug and compatibility alias use the same event stream
 - Diagnostic storage: preferences/state/writers-ide/diagnostics (outside project directories)
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
+- Verification: release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
+- Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
+- Known limitations: human acceptance pending; see UAT-CHECKLIST.md and repository docs/KNOWN_ISSUES.md
 - Launcher: ./run.sh (then choose Resume Last Project)
 - Keyboard navigation acceptance:
 EOF
@@ -182,6 +221,20 @@ cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
 - Private manuscript fixtures and regression publications: not included
 - Human acceptance: pending
 EOF
+{
+  echo
+  echo "## Changes since previous packaged revision"
+  if [[ -n "$PREVIOUS_COMMIT" ]] && git cat-file -e "$PREVIOUS_COMMIT^{commit}" 2>/dev/null; then
+    CHANGE_SUMMARY=$(git log --oneline --no-decorate "$PREVIOUS_COMMIT..$RESOLVED_COMMIT" | head -30)
+    if [[ -n "$CHANGE_SUMMARY" ]]; then
+      printf '%s\n' "$CHANGE_SUMMARY" | sed 's/^/- /'
+    else
+      echo "- No source commits since the previous packaged revision."
+    fi
+  else
+    echo "- Previous source revision unavailable locally; see repository history."
+  fi
+} >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"
 
 python3 - "$BUNDLE_STAGE/data/projects" <<'PY'
 import pathlib, sqlite3, sys
@@ -221,9 +274,29 @@ seed_recent_project
   cd "$BUNDLE_STAGE"
   sha256sum --check --quiet SHA256SUMS
 )
+cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
+# Alpha UAT $NUMBER verification record
+
+- Source revision: $RESOLVED_COMMIT
+- Build and verification time: $PACKAGE_TIMESTAMP UTC
+- Build: \`cargo build --offline --locked --workspace --release\` from clean \`git archive\`.
+- Passed: generated sample SQLite integrity checks.
+- Passed: immutable-file SHA-256 checks before and after relocation.
+- Passed: \`tools/smoke_uat_bundle.py\` before and after relocation (launch, sample open, clean exit).
+- Passed: \`tools/regress_uat_panes.py\` before and after relocation.
+- Passed: production diagnostic sidebar PTY workflow.
+- Full T4 workspace and complete production PTY suite: not run by this packaging command; this package is an exploratory development snapshot.
+- Human acceptance: pending.
+EOF
+(
+  cd "$BUNDLE_STAGE"
+  find . -type f ! -path './data/*' ! -path './preferences/*' ! -name SHA256SUMS -print0 \
+    | sort -z | xargs -0 sha256sum > SHA256SUMS
+  sha256sum --check --quiet SHA256SUMS
+)
 
 # Same-filesystem directory rename publishes only a complete, checked bundle.
-if [[ -e "$BUNDLE" ]]; then
+if [[ -e "$BUNDLE" || -L "$BUNDLE" ]]; then
   echo "Refusing to overwrite existing UAT bundle: $BUNDLE" >&2; exit 1
 fi
 mv -- "$BUNDLE_STAGE" "$BUNDLE"

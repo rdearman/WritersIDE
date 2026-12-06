@@ -1,5 +1,28 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — independent UAT packaging and retention
+
+Added a one-command latest-pushed-revision UAT builder, detached packaging
+worktree, durable Alpha numbering, persistent timestamp/revision state, staged
+verification, atomic publication, and three-package managed retention.
+Writable project/preferences data are copied and verified before an older
+package can be pruned; active packages are deferred. Synthetic tests cover
+counter persistence, failed builds, data preservation, corrupt bundles and
+symlink rejection (5/5). Full production packaging remains the next checkpoint;
+no UAT candidate or T4 pass is claimed until that completes. See
+[BUILDING_UAT.md](BUILDING_UAT.md).
+
+## 6 December 2026 — active scene context is pane-owned
+
+A non-manuscript pane no longer treats its selected row as an index into the
+global scene list. Scene-specific commands use the pane's explicit `scene_id`
+context, or have no scene target when the pane is context-free. The focused
+regression `non_manuscript_pane_uses_explicit_scene_context_not_its_row_index`
+passed (1/1); `cargo fmt --all -- --check` and `git diff --check` passed. This
+change is part of #79, which remains in progress. Alpha UAT 91 is the next
+requested candidate; package only from a committed verified revision and keep
+all prior bundles intact.
+
 ## 6 December 2026 — scratch and external buffers have no scene target
 
 The generic empty `manuscript-editor` placeholder keeps its existing selected

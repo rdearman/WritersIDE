@@ -42,3 +42,28 @@ PTY benchmark found a load-sensitive failure at eight workers.
 Keep verification commands, measured limitations and exact tested revisions in
 the development docs and handover. Avoid unnecessary generated artifacts and
 do not stage private or user-owned files.
+
+## UAT packaging cadence and safety
+
+During autonomous development, check the durable last-package timestamp and
+revision at coherent pushed checkpoints. About every two hours, package the
+latest pushed revision with ./tools/build_latest_uat.sh unless that exact
+revision already has a verified package. Do not interrupt an active
+implementation change to meet the interval; package at the next coherent
+committed and pushed checkpoint, then resume development without waiting for
+human feedback.
+
+Manual latest-revision packaging uses the same command and does not require
+AI assistance. It fetches origin/master, uses the packaging tools from that
+revision in a detached worktree, and leaves the development worktree intact.
+Packages are staged, smoke-tested and checksum-verified before atomic
+publication. Only then may retention keep the three newest managed successful
+packages. Before removing an older package, copy and verify its writable data
+and preferences. Reject unsafe paths and symlinks, preserve packages in use,
+and report deferred cleanup. Never delete UAT/, current-test/, source fixtures
+or arbitrary paths as part of package retention.
+
+The durable Alpha counter and last-package timestamp/revision live outside
+numbered bundles. A failed build must not advance the counter. Package
+manifests must distinguish targeted package smoke evidence from a complete T4
+regression and must not imply human acceptance.

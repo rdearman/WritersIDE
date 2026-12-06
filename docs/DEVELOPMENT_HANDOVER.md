@@ -2,6 +2,24 @@
 
 ## Current checkpoint — 6 December 2026
 
+- Working branch: `master`; prior pushed checkpoint: `2a237cb`.
+- Packaging delivery in progress: `tools/build_latest_uat.sh` fetches pushed
+  `origin/master`, creates a detached worktree and calls that revision's own
+  packaging procedure. `tools/package_uat.sh` uses durable numbering, staged
+  verification, atomic publication, evidence recording, and safe retention of
+  three successful packages. Writable data are preserved and verified before
+  pruning. Synthetic package-safety tests pass (5/5).
+- Next: commit and push this capability, then run the one-command
+  latest-origin builder. It should produce Alpha 91 and verify clean launch,
+  sample opening, panes, checksum integrity and retention.
+- The #79 scene-target and tutorial test corrections remain uncommitted in
+  `apps/terminal/src/main.rs`; focused tests previously passed. Recheck
+  formatting, Clippy and targeted regressions before committing.
+- Preserve user-owned untracked `UAT/`, `apps/terminal/tests/__pycache__/`
+  and `tools/__pycache__/`; do not stage them.
+- #79 and human acceptance remain open. After package verification, resume the
+  pane/buffer migration and approved v1.0 backlog.
+
 - Branch `master`; `86d7a9c` is the latest pushed implementation checkpoint.
 - This checkpoint changes focus validation and session checkpointing to read
   cursor, selection, scroll, narrowing, extra cursors and workspace state from
