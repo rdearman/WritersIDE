@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — pane-local navigation history
+
+Commit `c051cf5` moves workspace and manuscript-location navigation stacks
+into the pane. The new focus-switch regression plus existing previous/next and
+find-return tests pass (3/3); terminal check, strict Clippy, fmt and diff
+checks pass. Command dispatch is unchanged, so no extra PTY run was needed.
+#79 remains incomplete and human acceptance is open.
+
 ## 6 December 2026 — revision and diagnostics navigation by pane
 
 Commit `c7945c6` moves revision identity/hunk position, proposal-review

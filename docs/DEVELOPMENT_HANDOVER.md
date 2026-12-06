@@ -1,5 +1,14 @@
 # Development handover
 
+## 6 December 2026 — navigation history follows its pane
+
+Commit `c051cf5` moves workspace back/forward history and manuscript
+previous/next location bookmarks onto `PaneState`. A registered-pane focus
+switch regression and existing bidirectional location/find-return regressions
+pass (3/3); terminal check, strict all-target Clippy, fmt and diff checks pass.
+Command dispatch did not change, so no additional PTY run was made for this
+state-ownership increment.
+
 ## 6 December 2026 — revision and result navigation is pane-owned
 
 Commit `c7945c6` moves snapshot/revision context, selected hunk, proposal
@@ -68,29 +77,28 @@ schema-only change, as recorded for test-tier planning.
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; latest implementation commit is `c7945c6` (`refactor(panes): isolate revision review navigation state`), pushed to `origin/master`.
-- Latest verification at `c7945c6`: four targeted pane/revision/proposal/
-  diagnostic unit tests pass; terminal check, warnings-denied all-target
-  Clippy, fmt and diff checks pass. Search-pane checkpoint `31313ec` passed
-  12 matching unit tests and 5 matching production PTY journeys (61.8 s);
-  planning-pane checkpoint `805158a` passed 5 planning-board tests.
-- Latest broader evidence: story-storage suite 147/147 at `e4c3508`; no full
-  workspace/PTy regression since `f753c0d`. Alpha UAT 90 remains the latest
-  package, based on `59d47b3`.
-- #79 remains in progress. Planning-board, Search, revision/proposal and
-  compile-diagnostic navigation state now lives per pane, but further shared
-  buffer/focus architecture and complete author UAT remain. Search/review state
-  is transient across project restart, matching previous behavior.
-- #38/#70 persistence and recovery workflows remain active. #103 remains
-  post-v1.0; forward-compatibility boundaries are recorded above and on #103.
-- Tiered T0–T5 policy is in `AGENTS.md` and `docs/DEVELOPMENT.md`; avoid
-  repeating the 2,446-second full PTY suite after bounded edits.
-- Untracked `UAT/` and generated `apps/terminal/tests/__pycache__/` remain
-  untouched.
-- Next: audit the remaining application-global navigation context for
-  workspace/view history that should follow the active pane; then continue the
-  next #38/#70 Save/recovery journey. Human acceptance is open and no new UAT
-  package is justified by these state migrations alone.
+- Branch `master`; latest implementation commit is `c051cf5` (`refactor(panes): own navigation history per pane`), pushed to `origin/master`.
+- Latest verification: 3 targeted navigation/return tests pass; terminal crate
+  check, warnings-denied all-target Clippy, formatting and diff checks pass.
+  At `31313ec`, 12 matching search unit tests and 5 production PTY journeys
+  passed (61.8 s); planning/revision/search pane state changes are recorded in
+  commits `805158a`, `31313ec`, and `c7945c6`.
+- Latest broad evidence remains storage 147/147 at `e4c3508`; no full workspace/
+  PTY run since `f753c0d`. Alpha UAT 90 remains the latest package from
+  `59d47b3`.
+- #79 remains active: board, search, revision/review, diagnostic and navigation
+  histories are now pane-owned, but the broader shared-buffer/equal-pane
+  architecture and author workflows are incomplete. Search/review context is
+  still transient across restart, consistent with prior behaviour.
+- #38/#70 persistence/recovery remain active; human acceptance is open. #103
+  remains post-v1.0 with forward-compatibility constraints recorded in #103
+  and this handover.
+- Follow T0–T5 in `AGENTS.md`/`docs/DEVELOPMENT.md`; avoid repeating the
+  2,446-second full PTY run after bounded changes. Leave untracked `UAT/` and
+  `apps/terminal/tests/__pycache__/` untouched.
+- Next: inspect remaining global event/view state for pane ownership, then
+  continue an actionable Save/recovery case in #38/#70. Do not package UAT
+  from these state-only commits.
 
 ## 6 December 2026 — omit global selected scene from new pane sessions
 
