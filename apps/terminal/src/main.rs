@@ -76419,6 +76419,80 @@ mod tests {
     }
 
     #[test]
+    fn continuous_cross_document_dirty_sources_recover_independently() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Continuous Recovery");
+        let mut app = WriterApp::create_project(&project_path, "Continuous Recovery").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let body_hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&body_hash), "Original direct prose")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let scene_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&scene_hash), "Original scene passage")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        state.move_editor_cursors(CursorMotion::Down, true);
+        for _ in 0..8 {
+            state.move_editor_cursors(CursorMotion::Right, true);
+        }
+        assert!(
+            state
+                .replace_continuous_selection("Recovered revision")
+                .unwrap()
+        );
+        assert_eq!(
+            state.app.load_content_unit_text(body).unwrap().0,
+            "Original direct prose"
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Original scene passage"
+        );
+        state.save_session().unwrap();
+        drop(state);
+
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let mut restored = AppState::new(reopened, default_bindings());
+        restored.restore_session().unwrap();
+        assert!(restored.message.contains(RECOVERED_MANUSCRIPT_NOTICE));
+        assert_eq!(
+            restored.app.load_content_unit_text(body).unwrap().0,
+            "Original direct prose"
+        );
+        assert_eq!(
+            restored.app.load_scene_text(scene).unwrap().0,
+            "Original scene passage"
+        );
+        let recovered = restored
+            .editor
+            .loaded_buffer_ids()
+            .into_iter()
+            .filter(|id| id.starts_with("scratch-buffer:recovered-manuscript:"))
+            .filter_map(|id| {
+                restored
+                    .editor
+                    .get_buffer(&id)
+                    .map(|buffer| buffer.join("\n"))
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(recovered.len(), 2);
+        assert!(recovered.contains("Recovered revision"));
+        assert!(recovered.contains(" scene passage"));
+    }
+
+    #[test]
     fn assembly_draft_uses_its_own_buffer_and_preserves_unsaved_text() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 recovery of unsaved grouped edits
+
+Verified session recovery after an unsaved cross-source replacement: the
+canonical prose and scene files remain unchanged, while separate recovery
+buffers preserve each affected document's edited text and the UI reports
+recovered manuscript content. Focused recovery regression passes. This protects
+text, not grouped undo history; atomic multi-file Save All and conflict recovery
+remain open. Large-view rendering still needs a measured performance check.
+
 ## 6 December 2026 — #88 grouped replacement interleaving check
 
 An independent edit on one source prevents a pending cross-document Undo until

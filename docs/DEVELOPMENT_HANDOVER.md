@@ -1,5 +1,18 @@
 # Development handover
 
+## 6 December 2026 — #88 unsaved multi-source recovery verified
+
+A focused recovery regression now performs an unsaved cross-source replacement,
+checkpoints the session, reopens the project, and verifies the canonical
+content-unit and scene files remain at their saved originals while two distinct
+recovered-manuscript buffers retain their changed text and the recovery notice
+is shown. The targeted test passes. This validates text preservation through
+the existing session recovery format; the grouped undo transaction itself is
+not persisted, and conflict behavior for multi-source Save All remains a
+separate limitation. Next work: measure and bound continuous-view redraw for
+large synthetic manuscripts, then continue #88 author workflow and pane
+acceptance coverage.
+
 ## 6 December 2026 — #88 grouped replacement interleaving verification
 
 Verification now includes a later independent edit in one source while a
