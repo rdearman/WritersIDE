@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — bulk multiline synopsis
+
+The existing Synopsis editor now applies a multiline synopsis to all selected
+scenes when editing from the Outliner. It prefills only a common existing value;
+different values start blank. Storage applies the batch transactionally. The
+production PTY menu/editor workflow verified two-paragraph text and persistence
+on reopen while leaving a third scene unchanged; storage rollback coverage
+passed. Strict affected-crate Clippy, compilation, formatting, harness syntax
+and diff checks passed. An initial PTY expectation used the wrong dialogue
+title and was corrected after inspecting the rendered screen. No T4 run or
+human acceptance is claimed.
+
 ## 6 December 2026 — bulk character participation editor
 
 After `26045bf`, a local Outline increment adds **Set Character

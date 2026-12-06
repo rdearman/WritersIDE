@@ -191,6 +191,7 @@ def main():
     bulk_scene_locations = modes == ["bulk-scene-locations"]
     bulk_scene_characters = modes == ["bulk-scene-characters"]
     bulk_scene_character_create = modes == ["bulk-scene-character-create"]
+    bulk_scene_synopsis = modes == ["bulk-scene-synopsis"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
@@ -9081,6 +9082,50 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk character assignment")
             print("PTY bulk character workflow passed: mixed participation was normalized across selected scenes and saved.")
+            return
+
+        if bulk_scene_synopsis:
+            show_outline_tree_presentation()
+            for title in ("Opening", "Arrival"):
+                if not move_outline_selection_until_in_pane(
+                    1, lambda row, title=title: title in row, "down", attempts=8
+                ):
+                    raise AssertionError(f"could not select {title} for bulk synopsis editing")
+                os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not retain both synopsis targets")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Metadata", b"Synopsis"), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "scene metadata editor did not open for the selected scenes: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")  # Synopsis is the first standard field.
+            if not wait_for_screen_fragments((b"Synopsis for 2 selected scenes",), menu_start, timeout=2.0):
+                raise AssertionError("multiline synopsis editor did not identify the selected scene set")
+            os.write(
+                master,
+                b"\x1b[200~The signal is found.\n\nMara follows it.\x1b[201~",
+            )
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments(
+                (b"Saved synopsis for 2 selected scenes", b"The signal is found.", b"Mara follows it."),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("multiline synopsis was not saved to the selected scenes")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after bulk synopsis editing")
+            print("PTY bulk synopsis workflow passed: multiline synopsis applied and saved for the selected scenes.")
             return
 
         if manuscript_status_settings:

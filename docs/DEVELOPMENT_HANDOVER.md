@@ -2684,3 +2684,18 @@ compilation and warnings-denied Clippy for storage, app and terminal passed.
 No full T4 regression was run. Human UAT and the wider outlining acceptance
 journey remain open. Continue the remaining #55/#68 metadata work; do not
 package solely for this small increment.
+
+## 6 December 2026 — bulk multiline scene synopsis
+
+Local follow-up after `3bbd45f`: editing Synopsis while multiple scenes are
+selected now applies the text to that selected set through the existing
+multiline editor. A common current synopsis is prefilled; if selected scenes
+differ, the editor starts blank to avoid silently choosing one scene's value.
+The storage write is transactional, including missing-scene rollback. Focused
+storage coverage and the production PTY menu/editor journey passed: two selected
+scenes received the same two-paragraph synopsis, the third remained unchanged,
+and values were verified after quitting and reopening. A first PTY attempt had
+only an incorrect expected dialogue title; the UI correctly rendered “Edit
+Metadata,” and the assertion was corrected. Strict Clippy, affected crate/test
+compilation, formatting, harness syntax and diff checks passed. No T4 run was
+performed. Human acceptance remains open.

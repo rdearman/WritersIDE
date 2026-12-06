@@ -5193,6 +5193,9 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.update_scene_target_words(scenes, target_words)?)
     }
+    pub fn update_scene_synopses(&mut self, scenes: &[SceneId], synopsis: &str) -> Result<()> {
+        Ok(self.store.update_scene_synopses(scenes, synopsis)?)
+    }
     pub fn update_scene_pov_characters(
         &mut self,
         scenes: &[SceneId],

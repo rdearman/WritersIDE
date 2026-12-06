@@ -27026,6 +27026,37 @@ impl AppState {
     }
 
     fn start_scene_planning_edit(&mut self, mode: char, field: &str) {
+        if field == "synopsis"
+            && self.workspace == Workspace::Outline
+            && !self.selected_scenes.is_empty()
+        {
+            let selected = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+            let records = match selected
+                .iter()
+                .map(|scene| self.app.get_scene(*scene))
+                .collect::<Result<Vec<_>, _>>()
+            {
+                Ok(records) => records,
+                Err(error) => {
+                    self.message = format!("Selected scene synopses could not be loaded: {error}");
+                    return;
+                }
+            };
+            let synopsis = records
+                .first()
+                .map(|record| record.scene.synopsis.clone())
+                .filter(|value| records.iter().all(|record| record.scene.synopsis == *value))
+                .unwrap_or_default();
+            self.mode = Some(mode);
+            self.prompt = synopsis;
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.prompt_selection_anchor = None;
+            self.message = format!(
+                "Synopsis for {} selected scenes · differing values start blank · Enter adds a paragraph · Ctrl+S saves all · Esc cancels",
+                selected.len()
+            );
+            return;
+        }
         let Some(scene_id) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before editing its metadata".into();
             return;
@@ -29362,6 +29393,17 @@ impl AppState {
             } else {
                 cmd
             };
+            if self.workspace == Workspace::Outline && !self.selected_scenes.is_empty() {
+                let scenes = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+                self.app.update_scene_synopses(&scenes, &synopsis)?;
+                self.refresh()?;
+                if let Some(scene_id) = scenes.first().copied() {
+                    self.select_scene_in_current_outliner(scene_id);
+                }
+                self.message = format!("Saved synopsis for {} selected scenes", scenes.len());
+                self.prompt_selection_anchor = None;
+                return Ok(());
+            }
             if let Some(scene_id) = selected_scene_for_workspace(self) {
                 let mut scene = self.app.get_scene(scene_id)?.scene;
                 scene.synopsis = synopsis;

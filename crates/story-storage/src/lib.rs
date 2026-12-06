@@ -5408,6 +5408,31 @@ impl ProjectStore {
         Ok(())
     }
 
+    /// Apply one synopsis to a selected scene set as a single transaction.
+    pub fn update_scene_synopses(&mut self, scenes: &[SceneId], synopsis: &str) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing synopsis".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let mut unique = BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let changed = tx.execute(
+                "UPDATE scene SET synopsis=?2,updated_at=?3 WHERE id=?1",
+                params![scene.to_string(), synopsis, now()],
+            )?;
+            if changed != 1 {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Assign or clear one POV character for selected scenes as a batch.
     /// Missing scene or character identities roll the complete update back.
     pub fn update_scene_pov_characters(
@@ -15270,6 +15295,32 @@ mod tests {
             .unwrap();
         assert_eq!(store.get_scene(first).unwrap().scene.target_words, None);
         assert_eq!(store.get_scene(second).unwrap().scene.target_words, None);
+    }
+
+    #[test]
+    fn bulk_scene_synopsis_update_is_transactional_and_supports_multiline_values() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let synopsis = "The signal is found.\n\nMara follows it.";
+        store
+            .update_scene_synopses(&[first, second], synopsis)
+            .unwrap();
+        assert_eq!(store.get_scene(first).unwrap().scene.synopsis, synopsis);
+        assert_eq!(store.get_scene(second).unwrap().scene.synopsis, synopsis);
+
+        let missing = SceneId::new();
+        assert!(
+            store
+                .update_scene_synopses(&[first, missing], "replacement")
+                .is_err()
+        );
+        assert_eq!(store.get_scene(first).unwrap().scene.synopsis, synopsis);
+        assert!(store.update_scene_synopses(&[], "unused").is_err());
     }
 
     #[test]
