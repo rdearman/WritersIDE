@@ -14,8 +14,18 @@
   was a stale test-screen size after resize, corrected in the harness. Existing
   list rows remain width-constrained; the Selected Outline Item panel shows the
   complete selected synopsis. Filtering, sorting and bulk metadata editing are
-  still incomplete. This increment is not committed yet.
-- Latest pushed source: `9ff013d` (`feat(outline): edit and persist structural synopses`).
+  still incomplete. The increment is committed and pushed as `4410f78`.
+- Alpha UAT 93 has been built from pushed revision
+  `4410f7858f3d788ca1db9c12efeb07db07af9434` at
+  `test-builds/alpha-uat-93-4410f78/`. Its checksums and bundle verify, and
+  build, synthetic sample, startup/sample-open/clean-exit, sidebar, and prefix
+  smoke checks passed. The packager published it but retention was blocked by a
+  historical Alpha 88 symlink registered as managed; it left that path and its
+  target untouched. A safe retention reporting fix is being verified. This is
+  not full T4 or human acceptance.
+- Latest pushed outlining source is `4410f78` (`feat(outline): add persisted
+  planning column presets`). The synopsis/target implementation began at
+  `9ff013d` (`feat(outline): edit and persist structural synopses`).
 - Alpha UAT 92 is immutable at `test-builds/alpha-uat-92-1e4071c/`; launch:
   `./test-builds/alpha-uat-92-1e4071c/run.sh`. It passed isolated release
   build, startup/sample-open/clean-exit smoke, pane/session checks, integrity
@@ -32,8 +42,9 @@
   PTY `scene_custom_metadata_is_visible_in_the_production_outline_pty` passed
   1/1 in 241.68 s, including multiline scene/chapter synopsis edits, metadata
   workflows, Save/Quit and reopen assertions; formatting and diff checks pass.
-- Outliner configurable columns/presets and metadata filters remain known
-  incomplete requirements (#55/#68/#77). The synopsis field is currently
+- Outliner configurable columns/presets are now available. Metadata filters,
+  presentation sorting and bulk metadata editing remain incomplete (#55/#68/#77).
+  The synopsis field is currently
   persisted through schema migration 57. Human acceptance remains open.
 - Next: continue completing the Outliner/Scene Cards workflow, prioritizing
   metadata filters, presentation-only sorting and bulk metadata editing before the next
@@ -43,7 +54,9 @@
   commit/push and package the next Alpha from the committed revision.
 - UAT packaging is available independently through
   `tools/build_latest_uat.sh`; its durable counter is at 92 and retains the
-  three latest managed packages. Never remove user data from unmanaged dirs.
+  three latest verified packages. Unsafe historical symlinks are never followed
+  or removed; the retention correction is in progress. Never remove user data
+  from unmanaged dirs.
 
 - Branch `master`; `86d7a9c` is the latest pushed implementation checkpoint.
 - This checkpoint changes focus validation and session checkpointing to read

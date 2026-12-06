@@ -2,6 +2,7 @@
 """Regression tests for durable UAT numbering and non-destructive retention."""
 
 import hashlib
+import json
 import os
 import pathlib
 import shutil
@@ -103,11 +104,31 @@ class UatPackageStateTests(unittest.TestCase):
         )
         try:
             result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
-            self.assertIn("Deferred cleanup", result.stderr)
+            self.assertIn("Deferred UAT cleanup", result.stderr)
             self.assertTrue(packages[0].is_dir())
         finally:
             holder.terminate()
             holder.wait(timeout=5)
+
+    def test_retention_defers_managed_symlink_without_following_or_deleting_target(self):
+        packages = [make_package(self.root, number, f"data {number}")
+                    for number in range(1, 4)]
+        for package in packages:
+            self.record(package)
+        outside = pathlib.Path(self.temp.name) / "outside-project"
+        outside.mkdir()
+        (outside / "manuscript.md").write_text("author manuscript", encoding="utf-8")
+        symlink_name = f"alpha-uat-4-{COMMIT[:7]}"
+        (self.root / symlink_name).symlink_to(outside, target_is_directory=True)
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        state["outputs"][str(self.root)]["managed_packages"].append(symlink_name)
+        self.state.write_text(json.dumps(state), encoding="utf-8")
+
+        result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+        self.assertIn("Deferred UAT cleanup", result.stderr)
+        self.assertTrue((self.root / symlink_name).is_symlink())
+        self.assertEqual((outside / "manuscript.md").read_text(encoding="utf-8"), "author manuscript")
+        self.assertTrue(all(package.is_dir() for package in packages))
 
     def test_corrupt_package_aborts_retention_without_deleting_any_bundle(self):
         packages = [make_package(self.root, number, f"data {number}")

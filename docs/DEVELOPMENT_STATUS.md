@@ -1,8 +1,8 @@
 # Writer's IDE Development Status
 
-## 6 December 2026 — configurable Outliner columns in progress
+## 6 December 2026 — configurable Outliner columns; Alpha 93 available
 
-The current uncommitted increment adds per-pane Compact, Planning and Progress
+Pushed checkpoint `4410f7858f3d788ca1db9c12efeb07db07af9434` adds per-pane Compact, Planning and Progress
 column presets and optional planning metadata columns, persisting them in the
 workspace snapshot. Outline and Scene Cards use the shared hierarchy renderer;
 inclusion remains visible. A production PTY flow applies Planning, verifies
@@ -13,6 +13,13 @@ screen size after PTY resize was corrected in the test harness. This is
 implementation and automated verification only; no human acceptance is
 claimed. Metadata filters, presentation-only sorting and bulk metadata editing
 remain incomplete; Alpha 92 predates this work.
+
+Alpha UAT 93 is at `test-builds/alpha-uat-93-4410f78/`; launch with
+`./test-builds/alpha-uat-93-4410f78/run.sh`. Its bundle verifies and package
+smokes passed. Retention reported deferred cleanup because a historical Alpha
+88 managed path is a symlink. The path and target were left untouched; a
+report-only-safe retention fix is under verification. This is not full T4 or
+human acceptance.
 
 ## 6 December 2026 — Alpha 92 and outlining workflow in progress
 

@@ -242,17 +242,21 @@ def cmd_retain(args: argparse.Namespace) -> int:
     state = load_state(state_file)
     local = output_state(state, root)
     managed = []
+    deferred = []
     for name in local.get("managed_packages", []):
         match = NAME.fullmatch(name) if isinstance(name, str) else None
         if not match:
             raise ValueError(f"Invalid managed package entry in state: {name!r}")
+        path = root / name
+        if path.is_symlink():
+            deferred.append(f"{name} (unsafe symbolic link; left untouched)")
+            continue
         path, number, _ = verified_bundle(root, name)
         managed.append((number, path))
     managed.sort(key=lambda pair: pair[0], reverse=True)
-    deferred = []
     for _, package in managed[max(0, args.keep):]:
         if in_use(package):
-            deferred.append(package.name)
+            deferred.append(f"{package.name} (currently in use)")
             continue
         preserve_mutable_data(preserved_root, package)
         if package.parent != root or package.is_symlink() or package.resolve(strict=True).parent != root:
@@ -261,7 +265,7 @@ def cmd_retain(args: argparse.Namespace) -> int:
         shutil.rmtree(package)
         print(f"Removed old managed package after verified data preservation: {package.name}")
     if deferred:
-        print("Deferred cleanup; package is currently in use: " + ", ".join(deferred), file=sys.stderr)
+        print("Deferred UAT cleanup; unsafe or active paths were left untouched: " + ", ".join(deferred), file=sys.stderr)
     return 0
 
 
