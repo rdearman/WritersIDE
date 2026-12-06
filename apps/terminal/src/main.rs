@@ -44035,14 +44035,6 @@ fn handle_external_reference_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if key.code == KeyCode::Esc && key.modifiers.is_empty() {
-        if state.pane_layout.is_some() {
-            state.focus_window_next(true)?;
-        } else {
-            state.focus_editor_pane();
-        }
-        return Ok(());
-    }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     if control && key.code == KeyCode::Char('a') {
         let text = state

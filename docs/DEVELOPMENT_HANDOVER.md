@@ -1,5 +1,22 @@
 # Development handover
 
+## 6 December 2026 — #79 external-text Escape preserves pane focus
+
+The production pane-buffer PTY reproduced a remaining idle-Escape violation:
+the focused read-only external-text handler advanced focus to another pane.
+The normative #79 acceptance rule says idle Escape must preserve focus, view,
+buffer and selection; explicit pane commands and mouse clicks change focus.
+Removed only that implicit focus advance. The same production PTY now sends
+Escape twice while Pane 2 displays an external file, verifies Pane 2 remains
+focused with the same buffer, then continues the existing external selection,
+cross-pane clipboard, save/reopen and pane-view workflow. Baseline failed at
+the new focus assertion; after the correction it passes (1/1, 114.58 s).
+Formatting, Python syntax, `git diff --check`, and terminal all-target
+warnings-denied Clippy pass. Linux PTY evidence only; author and Windows
+Terminal acceptance remain open. Next: continue #79 shared-pane lifecycle and
+input-routing acceptance, then other v1.0 workstreams. Use T0–T5 selection;
+do not rerun the 2,446-second full PTY suite for this bounded handler change.
+
 ## 6 December 2026 — #79 production mouse-focus view and outline selection round-trip
 
 Extended the three-pane production PTY to reproduce the reported case directly:

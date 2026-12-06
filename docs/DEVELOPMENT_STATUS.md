@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 external text idle Escape
+
+The production external-reference pane handler no longer treats idle Escape
+as pane cycling. A new assertion in the existing production pane-buffer PTY
+first reproduced the unwanted focus change, then passed after the correction:
+two Escapes preserve Pane 2 focus and the external buffer, followed by the
+journey's existing cross-pane copy, save/reopen, and view checks. PTY: 1/1,
+114.58 s. Formatting, test-harness Python syntax, diff check and terminal
+all-target strict Clippy pass. Automated Linux evidence only; human UAT and
+Windows Terminal acceptance remain open. T0–T2 were used; the full 2,446-second
+PTY suite was not rerun for this bounded change.
+
 ## 6 December 2026 — #79 mouse-focus preserves another pane's Outline selection
 
 The production three-pane PTY now exercises Pane 3 changing from Scene Two to

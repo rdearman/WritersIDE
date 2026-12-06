@@ -2243,6 +2243,18 @@ def main():
             if "Copied from the external reference" not in right_region:
                 raise AssertionError("the focused pane did not display the selected external file")
 
+            # Idle Escape in a read-only pane is not a focus shortcut. Focus
+            # changes only through an explicit pane command or mouse click.
+            os.write(master, b"\x1b")
+            read_for(0.2)
+            os.write(master, b"\x1b")
+            read_for(0.2)
+            escaped_reference = terminal_snapshot(output, screen_rows, screen_columns)
+            if not pane_is_focused(2, escaped_reference):
+                raise AssertionError("idle Escape changed focus away from the external-text pane")
+            if "Copied from the external reference" not in (current_pane_text(2) or ""):
+                raise AssertionError("idle Escape changed the focused external-text buffer")
+
             # Copy the source in the read-only pane using WIDE's internal
             # clipboard, then paste into the separate manuscript buffer.
             os.write(master, b"\x01\x03")  # Ctrl+A, Ctrl+C
