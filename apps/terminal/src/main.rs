@@ -15842,7 +15842,9 @@ impl AppState {
                 .then_with(|| left.entity_id.cmp(&right.entity_id))
         });
         self.search_hits = hits;
-        self.scene_search_ids = Some(Vec::new());
+        self.focused_registered_pane_mut()
+            .ok_or("the focused Search pane is unavailable")?
+            .scene_search_ids = Some(Vec::new());
         self.search_locations.clear();
         self.search_result_rows.clear();
         self.query_view = None;
@@ -28503,7 +28505,9 @@ impl AppState {
                 .filter(|id| active_ids.contains(id))
                 .collect::<Vec<_>>();
             let result_count = results.len();
-            self.scene_search_ids = Some(results);
+            self.focused_registered_pane_mut()
+                .ok_or("the focused Search pane is unavailable")?
+                .scene_search_ids = Some(results);
             self.query_view = None;
             self.search_hits.clear();
             self.search_locations.clear();
@@ -33645,7 +33649,9 @@ impl AppState {
         } else if cmd == "query-clear" {
             self.query_view = None;
             self.search_hits.clear();
-            self.scene_search_ids = None;
+            self.focused_registered_pane_mut()
+                .ok_or("the focused Search pane is unavailable")?
+                .scene_search_ids = None;
             self.selected = 0;
             self.message = "Saved query view cleared".into();
         } else if let Some(rest) = cmd.strip_prefix("query-assert-save ") {
@@ -34276,7 +34282,9 @@ impl AppState {
                 .ok_or("saved query does not exist")?;
             let query_name = query.name.clone();
             self.refresh_scene_catalog()?;
-            self.scene_search_ids = None;
+            self.focused_registered_pane_mut()
+                .ok_or("the focused Search pane is unavailable")?
+                .scene_search_ids = None;
             self.query_view = Some(id);
             self.search_hits.clear();
             self.selected = 0;
@@ -34304,7 +34312,9 @@ impl AppState {
             self.message = format!("Updated query expression {id}");
         } else if let Some(terms) = cmd.strip_prefix("search-all ") {
             self.search_hits = self.app.search_project(terms, 200)?;
-            self.scene_search_ids = Some(Vec::new());
+            self.focused_registered_pane_mut()
+                .ok_or("the focused Search pane is unavailable")?
+                .scene_search_ids = Some(Vec::new());
             self.query_view = None;
             self.selected = 0;
             self.switch(Workspace::Search);

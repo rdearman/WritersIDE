@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — focused-pane Search scope routing
+
+Search scope assignment/clearing now resolves the registered pane directly in
+the five production scene-search paths. The related terminal unit group passes
+18/18, including separate Search result contexts and search/Outline restore.
+Formatting, terminal check, strict all-target Clippy and diff checks are run for
+this increment; no production input or rendering path changed. #79 and human
+acceptance remain open.
+
 ## 6 December 2026 — explicit focused-pane Outline scope routing
 
 Outline restore, hoist/widen availability and widen execution now resolve the

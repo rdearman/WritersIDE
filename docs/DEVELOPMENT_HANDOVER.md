@@ -1,5 +1,18 @@
 # Development handover
 
+## 6 December 2026 — explicit focused-pane Search scope access
+
+Moved scene-search result assignment and clearing to direct registered-pane
+access in symbol search, command search, named-query selection and project-wide
+search. These five production paths no longer access pane-local
+`scene_search_ids` through the AppState dereference façade. The terminal unit
+group filtered by `search` passes 18/18, including independent Search-pane
+contexts and search/Outline restoration. Formatting, terminal check,
+warnings-denied all-target Clippy and diff checks are being run for this slice.
+No PTY path changed; the full terminal/workspace suites were not rerun. Next:
+continue removing implicit pane-state access in coherent groups without
+changing the reviewed author behavior.
+
 ## 6 December 2026 — explicit focused-pane Outline scope access
 
 Removed implicit `AppState`-to-`PaneState` dereference from Outline narrowing
