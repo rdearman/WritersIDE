@@ -820,6 +820,7 @@ pub(super) struct PaneState {
     pub(super) outline_detail_focused: bool,
     pub(super) outline_detail_field: usize,
     pub(super) outliner_columns: Vec<OutlinerColumn>,
+    pub(super) outline_filter_query: Option<story_core::QueryId>,
     pub(super) selection_key: Option<String>,
     pub(super) source_key: String,
     /// A transient continuous-editor projection over these shared manuscript
@@ -952,6 +953,7 @@ impl PaneState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             selection_key: None,
             source_key: "manuscript-editor".into(),
             continuous_edit: None,

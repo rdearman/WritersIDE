@@ -1916,6 +1916,68 @@ fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outliner_saved_metadata_filter_preserves_hierarchy_and_restores_in_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outliner Saved Filter");
+    let mut app = WriterApp::create_project(&project, "Outliner Saved Filter").unwrap();
+    let part = app.create_section("Part One", 0).unwrap();
+    let chapter_one = app.create_chapter(Some(part), "Chapter One", 0).unwrap();
+    let scene_a = app.create_scene(chapter_one, "Scene A", 0).unwrap();
+    let mut drafting = app.get_scene(scene_a).unwrap().scene;
+    drafting.status = story_core::SceneStatus::Drafting;
+    app.update_scene_metadata(&drafting).unwrap();
+    let chapter_two = app.create_chapter(Some(part), "Chapter Two", 1).unwrap();
+    let scene_b = app.create_scene(chapter_two, "Scene B", 0).unwrap();
+    let mut complete = app.get_scene(scene_b).unwrap().scene;
+    complete.status = story_core::SceneStatus::Complete;
+    app.update_scene_metadata(&complete).unwrap();
+    app.save_scene_query(&story_core::SavedSceneQuery {
+        id: story_core::QueryId::new(),
+        name: "Drafting scenes".into(),
+        description: "Outline filter regression".into(),
+        filters: vec![story_core::SceneQueryFilter::Status(
+            story_core::SceneStatus::Drafting,
+        )],
+    })
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["outline-filter", "outline-filter-restore"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join("isolated-home"))
+            .arg(mode)
+            .output()
+            .expect("exercise saved metadata filtering through the production Linux PTY");
+        assert!(
+            result.status.success(),
+            "saved Outline filter PTY mode {mode} failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
+    assert_eq!(
+        reopened.get_scene(scene_a).unwrap().chapter_id,
+        Some(chapter_one)
+    );
+    assert_eq!(
+        reopened.get_scene(scene_b).unwrap().chapter_id,
+        Some(chapter_two)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_custom_metadata_is_visible_in_the_production_outline_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

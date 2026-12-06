@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — saved-query filtering in the Outliner in progress
+
+The local increment adds a named Outline menu workflow to apply existing typed
+saved scene queries to the pane's hierarchy. The pane-local filter persists in
+session state; Outline and Scene Cards share the matching scene projection and
+ancestor headings without changing stored manuscript ordering. A production
+PTY journey verified menu selection, filtered rows, Scene Cards parity,
+close/reopen, and unchanged stored placements (1/1, 33.35 s). Focused Outline
+tests pass 45/45; terminal test-target compilation, strict Clippy, formatting
+and diff checks pass. The filter is not yet committed. Sorting and bulk metadata
+editing remain incomplete; human acceptance remains open.
+
 ## 6 December 2026 — configurable Outliner columns; Alpha 93 available
 
 Pushed checkpoint `4410f7858f3d788ca1db9c12efeb07db07af9434` adds per-pane Compact, Planning and Progress

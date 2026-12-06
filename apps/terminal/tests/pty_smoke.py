@@ -189,6 +189,8 @@ def main():
     scene_planning_fields = modes == ["scene-planning-fields"]
     outliner_columns = modes == ["outliner-columns"]
     outliner_columns_restore = modes == ["outliner-columns-restore"]
+    outline_filter = modes == ["outline-filter"]
+    outline_filter_restore = modes == ["outline-filter-restore"]
     scene_card_pov = modes == ["scene-card-pov"]
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
@@ -347,6 +349,8 @@ def main():
         or scene_planning_fields
         or outliner_columns
         or outliner_columns_restore
+        or outline_filter
+        or outline_filter_restore
         or scene_card_pov
         or unicode_policy
         or search_outline_restore
@@ -8237,6 +8241,58 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after restoring Outliner columns")
             print("PTY Outliner persistence passed: column preset and synopsis remained visible after reopening the project.")
+            return
+
+        if outline_filter:
+            show_outline_tree_presentation()
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Filter Outline by Saved Query…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Filter Outline", b"Show all outline items"), menu_start, timeout=3.0):
+                raise AssertionError("the Outline filter selector did not open")
+            os.write(master, b"\x1b[B\r")  # Select the saved Drafting query.
+            if not wait_for_screen_fragments((b"1 matching scenes", b"Chapter One", b"Scene A"), menu_start, timeout=3.0):
+                raise AssertionError("the saved query did not filter the rendered Outline hierarchy; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Chapter Two" in rendered or "Scene B" in rendered:
+                raise AssertionError("nonmatching outline branches remained visible after applying the saved query: " + repr(rendered))
+            view_start = open_global_menu_category("View")
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene Cards", b"Scene A", b"Chapter One"), view_start, timeout=3.0):
+                raise AssertionError("Scene Cards did not preserve the filtered hierarchy and matching scene")
+            rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Chapter Two" in rendered or "Scene B" in rendered:
+                raise AssertionError("Scene Cards did not share the Outline query projection: " + repr(rendered))
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after filtering the Outline")
+            print("PTY Outline query filter passed: a saved metadata query retained the matching scene and ancestors only.")
+            return
+
+        if outline_filter_restore:
+            show_outline_tree_presentation()
+            if not wait_for_screen_fragments((b"Chapter One", b"Scene A"), timeout=3.0):
+                raise AssertionError("the saved Outline query filter did not survive project reopening")
+            rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Chapter Two" in rendered or "Scene B" in rendered:
+                raise AssertionError("reopened Outline filter exposed nonmatching scenes: " + repr(rendered))
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after restoring the Outline filter")
+            print("PTY Outline filter persistence passed: saved query projection restored without changing manuscript order.")
             return
 
         if scene_planning_fields:

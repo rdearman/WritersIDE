@@ -1588,6 +1588,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "document.restore-content-unit",
         "document.insert-multiple",
         "outline.columns",
+        "outline.filter",
         "document.removed-nodes",
         "document.restore-node",
         "scene.removed-list",
@@ -1706,6 +1707,8 @@ struct PaneViewSnapshot {
     collapsed_outline_nodes: Option<Vec<String>>,
     #[serde(default)]
     outliner_columns: Vec<OutlinerColumn>,
+    #[serde(default)]
+    outline_filter_query: Option<story_core::QueryId>,
     #[serde(default)]
     selected_scenes: Vec<String>,
     #[serde(default)]
@@ -2665,6 +2668,7 @@ enum CommandAction {
     CreateSection,
     CreateChapter,
     ConfigureOutlinerColumns,
+    FilterOutlineByQuery,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
     MoveOutlineDown,
@@ -4343,6 +4347,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::ConfigureOutlinerColumns,
             task_group: "Manuscript Structure",
             menu_priority: 14,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.filter",
+            label: "Filter Outline by Saved Query…",
+            description: "Show matching scenes and their containing outline hierarchy",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["filter outline", "outline filter", "filter scenes in outline"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::FilterOutlineByQuery,
+            task_group: "Manuscript Structure",
+            menu_priority: 13,
             advanced: false,
         },
         CommandSpec {
@@ -11228,6 +11247,7 @@ impl AppState {
                                 .collect(),
                         ),
                         outliner_columns: pane.outliner_columns.clone(),
+                        outline_filter_query: pane.outline_filter_query,
                         selected_scenes: pane
                             .selected_scenes
                             .iter()
@@ -11751,6 +11771,13 @@ impl AppState {
         } else {
             Vec::new()
         };
+        let valid_query_ids = self
+            .app
+            .list_saved_queries()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|query| query.id)
+            .collect::<Vec<_>>();
         for (index, (saved_pane_id, value)) in saved_references.iter().enumerate() {
             let saved_view = snapshot
                 .pane_view_states
@@ -12110,6 +12137,9 @@ impl AppState {
                         .map(|pane| pane.outliner_columns.clone())
                         .filter(|columns| !columns.is_empty())
                         .unwrap_or_else(OutlinerColumn::default_columns),
+                    outline_filter_query: saved_view
+                        .and_then(|pane| pane.outline_filter_query)
+                        .filter(|query| valid_query_ids.contains(query)),
                     display: saved_view
                         .and_then(|pane| pane.display)
                         .unwrap_or_else(|| EditorDisplay::from(&self.editor_preferences)),
@@ -17195,6 +17225,7 @@ impl AppState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             source_key: format!("author-manuscript-outline:{pane_id}"),
             continuous_edit: None,
             scene_id: None,
@@ -17309,6 +17340,7 @@ impl AppState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             source_key: self.editor.create_scratch_buffer(),
             continuous_edit: None,
             scene_id: None,
@@ -19804,6 +19836,7 @@ impl AppState {
                     outline_detail_focused: false,
                     outline_detail_field: 0,
                     outliner_columns: OutlinerColumn::default_columns(),
+                    outline_filter_query: None,
                     source_key: source_key.clone(),
                     continuous_edit: None,
                     scene_id,
@@ -19931,6 +19964,7 @@ impl AppState {
                     outline_detail_focused: false,
                     outline_detail_field: 0,
                     outliner_columns: OutlinerColumn::default_columns(),
+                    outline_filter_query: None,
                     source_key: source_key.clone(),
                     continuous_edit: None,
                     scene_id,
@@ -20014,6 +20048,7 @@ impl AppState {
                 outline_detail_focused: false,
                 outline_detail_field: 0,
                 outliner_columns: OutlinerColumn::default_columns(),
+                outline_filter_query: None,
                 source_key: source_key.clone(),
                 continuous_edit: None,
                 scene_id,
@@ -26536,6 +26571,97 @@ impl AppState {
         }
     }
 
+    fn outline_filter_picker_lines(&self) -> Vec<String> {
+        let active = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.outline_filter_query);
+        let mut queries = self.app.list_saved_queries().unwrap_or_default();
+        queries.sort_by(|first, second| first.name.cmp(&second.name));
+        let mut lines = vec!["Show all outline items · clear filter".into()];
+        if queries.is_empty() {
+            lines.push("No saved scene queries · Tools > Save Scene Query".into());
+        } else {
+            lines.extend(queries.into_iter().map(|query| {
+                let marker = if active == Some(query.id) {
+                    "[x]"
+                } else {
+                    "[ ]"
+                };
+                format!("{marker} {}", query.name)
+            }));
+        }
+        lines
+    }
+
+    fn open_outline_filter_dialog(&mut self) {
+        if !self
+            .focused_registered_pane()
+            .is_some_and(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+        {
+            self.message = "Open Outline or Scene Cards to filter its hierarchy".into();
+            return;
+        }
+        let lines = self.outline_filter_picker_lines();
+        self.help_panel = Some(HelpPanel {
+            title: "Filter Outline".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = "↑/↓ choose a saved metadata query · Enter applies · Esc cancels".into();
+    }
+
+    fn apply_outline_filter_selection(&mut self, selected: usize) {
+        if selected == 0 {
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.outline_filter_query = None;
+                pane.selected = 0;
+            }
+            self.help_panel = None;
+            if let Err(error) = self.refresh() {
+                self.message =
+                    format!("Outline filter cleared, but the view did not refresh: {error}");
+                return;
+            }
+            self.message = "Outline filter cleared · full hierarchy shown".into();
+            return;
+        }
+        let mut queries = match self.app.list_saved_queries() {
+            Ok(queries) => queries,
+            Err(error) => {
+                self.message = format!("Saved outline queries could not be loaded: {error}");
+                return;
+            }
+        };
+        queries.sort_by(|first, second| first.name.cmp(&second.name));
+        let Some(query) = queries.get(selected - 1) else {
+            self.message = "Choose a saved scene query or clear the filter".into();
+            return;
+        };
+        let query_id = query.id;
+        let name = query.name.clone();
+        if let Err(error) = self.app.run_scene_query(query_id) {
+            self.message = format!("Saved query ‘{name}’ could not be applied: {error}");
+            return;
+        }
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.outline_filter_query = Some(query_id);
+            pane.selected = 0;
+            pane.selected_scenes.clear();
+        }
+        self.help_panel = None;
+        if let Err(error) = self.refresh() {
+            self.message = format!("Saved query applied, but the Outline did not refresh: {error}");
+            return;
+        }
+        let count = self
+            .app
+            .run_scene_query(query_id)
+            .map_or(0, |ids| ids.len());
+        self.message = format!(
+            "Outline filtered by ‘{name}’ · {count} matching scenes · sort order unchanged"
+        );
+    }
+
     fn start_scene_planning_edit(&mut self, mode: char, field: &str) {
         let Some(scene_id) = selected_scene_for_workspace(self) else {
             self.message = "Select a scene in the Outline before editing its metadata".into();
@@ -28202,6 +28328,7 @@ impl AppState {
                 self.create_empty_chapter_at_selection(title)?;
             }
             CommandAction::ConfigureOutlinerColumns => self.open_outliner_columns_dialog(),
+            CommandAction::FilterOutlineByQuery => self.open_outline_filter_dialog(),
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
                 self.open_structural_conversion_dialog()?
@@ -40396,6 +40523,11 @@ fn scene_card_rows_result(
         .list_scene_placements(pane.removed_scenes_list)?
         .into_iter()
         .collect::<BTreeMap<_, _>>();
+    let filter_matches = pane
+        .outline_filter_query
+        .map(|query| s.app.run_scene_query(query))
+        .transpose()?
+        .map(|ids| ids.into_iter().collect::<BTreeSet<_>>());
     let nodes = s.app.list_structural_nodes()?;
     let status_definitions = s.app.list_manuscript_statuses()?;
     if pane.removed_scenes_list {
@@ -40444,13 +40576,14 @@ fn scene_card_rows_result(
         .scenes
         .iter()
         .filter(|(id, ..)| {
-            scope.as_ref().is_none_or(|ids| {
-                placements
-                    .get(id)
-                    .copied()
-                    .flatten()
-                    .is_some_and(|chapter| ids.contains(&chapter))
-            })
+            filter_matches.as_ref().is_none_or(|ids| ids.contains(id))
+                && scope.as_ref().is_none_or(|ids| {
+                    placements
+                        .get(id)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|chapter| ids.contains(&chapter))
+                })
         })
         .filter(|(id, _, _, _)| excluded.contains(id) != included)
         .map(|(id, title, status, words)| {
@@ -40473,6 +40606,22 @@ fn scene_card_rows_result(
             ))
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let visible_nodes = filter_matches.as_ref().map(|matches| {
+        let mut visible = BTreeSet::new();
+        for id in matches {
+            let mut parent = placements.get(id).copied().flatten();
+            while let Some(node) = parent {
+                if !visible.insert(node) {
+                    break;
+                }
+                parent = nodes
+                    .iter()
+                    .find(|candidate| candidate.id == node)
+                    .and_then(|candidate| candidate.parent_id);
+            }
+        }
+        visible
+    });
     let mut rows = Vec::new();
     let mut card_number = 0;
     let unplaced = scenes
@@ -40502,7 +40651,11 @@ fn scene_card_rows_result(
                             .is_some_and(|(id, _)| *id == chapter.id)
                     })
                 });
-            if included || section_has_scenes {
+            if visible_nodes
+                .as_ref()
+                .is_none_or(|visible| visible.contains(&node.id))
+                && (included || section_has_scenes)
+            {
                 rows.push((None, None, format!("── Section: {} ──", node.title)));
             }
             continue;
@@ -40522,7 +40675,11 @@ fn scene_card_rows_result(
         // Included is the canonical manuscript collection and always displays
         // every chapter boundary, including empty chapters. Excluded displays
         // only chapter groups that actually contain excluded scenes.
-        if included || !chapter_scenes.is_empty() {
+        if visible_nodes
+            .as_ref()
+            .is_none_or(|visible| visible.contains(&chapter.id))
+            && (included || !chapter_scenes.is_empty())
+        {
             let indentation = if chapter.parent_id.is_some() {
                 "   "
             } else {
@@ -48966,18 +49123,47 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             .map(|unit| OutlineRow::ContentUnit(unit.id))
             .collect();
     }
-    let nodes = s.app.list_structural_nodes().unwrap_or_default();
+    let mut nodes = s.app.list_structural_nodes().unwrap_or_default();
     let placements = s
         .app
         .list_scene_placements(false)
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeMap<_, _>>();
+    let filter_matches = pane.outline_filter_query.map(|query| {
+        s.app
+            .run_scene_query(query)
+            .unwrap_or_default()
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    });
     let scenes = s
         .scenes
         .iter()
+        .filter(|row| {
+            filter_matches
+                .as_ref()
+                .is_none_or(|matches| matches.contains(&row.0))
+        })
         .filter_map(|row| placements.get(&row.0).map(|chapter| (row.0, *chapter)))
         .collect::<Vec<_>>();
+    if filter_matches.is_some() {
+        let parents = nodes
+            .iter()
+            .map(|node| (node.id, node.parent_id))
+            .collect::<BTreeMap<_, _>>();
+        let mut visible_nodes = BTreeSet::new();
+        for (_, chapter) in &scenes {
+            let mut parent = *chapter;
+            while let Some(id) = parent {
+                if !visible_nodes.insert(id) {
+                    break;
+                }
+                parent = parents.get(&id).copied().flatten();
+            }
+        }
+        nodes.retain(|node| visible_nodes.contains(&node.id));
+    }
     let mut rows = Vec::new();
     fn append_node(
         node: &story_storage::StructuralNodeSummary,
@@ -49111,10 +49297,27 @@ fn scene_card_ids_for_pane(s: &AppState, pane: &PaneState) -> Vec<SceneId> {
             return Vec::new();
         }
     };
+    let filter_matches = match pane
+        .outline_filter_query
+        .map(|query| s.app.run_scene_query(query))
+        .transpose()
+    {
+        Ok(matches) => matches.map(|ids| ids.into_iter().collect::<BTreeSet<_>>()),
+        Err(error) => {
+            diagnostics::rejected("outline-query-filter-unavailable");
+            let _ = error;
+            return Vec::new();
+        }
+    };
     let scenes = s
         .scenes
         .iter()
-        .filter(|scene| scope.as_ref().is_none_or(|ids| ids.contains(&scene.0)))
+        .filter(|scene| {
+            filter_matches
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&scene.0))
+                && scope.as_ref().is_none_or(|ids| ids.contains(&scene.0))
+        })
         .collect::<Vec<_>>();
     scenes
         .iter()
@@ -49375,9 +49578,22 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         .map(|node| (node.id, node.parent_id))
         .collect::<BTreeMap<_, _>>();
     let mut node_words = BTreeMap::<NodeId, u64>::new();
+    let filter_matches = match pane
+        .outline_filter_query
+        .map(|query| s.app.run_scene_query(query))
+        .transpose()
+    {
+        Ok(matches) => matches.map(|ids| ids.into_iter().collect::<BTreeSet<_>>()),
+        Err(error) => return vec![format!("Outline filter unavailable: {error}")],
+    };
     let contributions = s
         .scenes
         .iter()
+        .filter(|scene| {
+            filter_matches
+                .as_ref()
+                .is_none_or(|matches| matches.contains(&scene.0))
+        })
         .map(|scene| {
             (
                 placements.get(&scene.0).copied().flatten(),
@@ -52409,6 +52625,32 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if panel_title == Some("Filter Outline") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Outline filter unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                    s.apply_outline_filter_selection(selected);
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Outliner Columns") {
             match k.code {
                 KeyCode::Esc => {
@@ -90895,6 +91137,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             source_key: "outline:project".into(),
             continuous_edit: None,
             scene_id: None,
@@ -91064,6 +91307,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             source_key: "outline:project".into(),
             continuous_edit: None,
             scene_id: None,
@@ -91194,6 +91438,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             source_key: "research:missing-later".into(),
             continuous_edit: None,
             scene_id: None,
@@ -91333,6 +91578,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outline_filter_query: None,
             source_key: format!("scene:{scene}"),
             continuous_edit: None,
             scene_id: Some(scene),

@@ -2,6 +2,15 @@
 
 ## Current checkpoint — 6 December 2026
 
+- Current local change adds `Outline > Filter Outline by Saved Query…`, reusing
+  existing typed saved-query definitions. The chosen query ID is pane-local,
+  session-persisted, and applied to the same hierarchy in Outline and Scene
+  Cards; matching scene branches retain their ancestors, while stored
+  placements/order remain unchanged. New production PTY journey verifies
+  selection, filtering, Scene Cards parity, close/reopen persistence and
+  unchanged storage relationships (1/1, 33.35 s). Focused Outline units pass
+  45/45, terminal test-target check, strict Clippy, formatting and diff checks
+  pass. No full T4 run. This filter increment is not committed yet.
 - Current local outlining increment adds per-pane Compact, Planning and
   Progress Outliner column presets plus optional synopsis, planned words,
   character, POV, plot, location, chronology and custom-metadata values.
@@ -30,7 +39,8 @@
   planning column presets`). The synopsis/target implementation began at
   `9ff013d` (`feat(outline): edit and persist structural synopses`).
 - Latest pushed source is `8e27bac` (`fix(release): defer stale UAT registry paths safely`);
-  source changes after Alpha 93 have not been packaged.
+  source changes after Alpha 93 have not been packaged. `e89d52d` is also pushed
+  and handles incomplete historical bundle classification.
 - Alpha UAT 92 is immutable at `test-builds/alpha-uat-92-1e4071c/`; launch:
   `./test-builds/alpha-uat-92-1e4071c/run.sh`. It passed isolated release
   build, startup/sample-open/clean-exit smoke, pane/session checks, integrity
