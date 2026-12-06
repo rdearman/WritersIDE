@@ -1,5 +1,26 @@
 # Development handover
 
+## 6 December 2026 — #88 continuous view avoids full projections for plain text
+
+Semantic formatting in continuous view initially regressed the 100,000-row
+viewport case from the earlier 213.63 µs measurement to 1.84 s because it
+projected the entire plain-text document and materialized every display line.
+The continuous renderer now caches a conservative per-buffer Markdown-syntax
+hint, skips semantic projection for ordinary text, and slices only visible
+rows. The large synthetic viewport now measures 31.11 ms on the first pass
+(29.80–31.11 ms across focused runs); the plain-text case asserts that no full
+semantic projection is built. The hint is invalidated with text edits, and a
+regression verifies a plain buffer switches to semantic rendering when edited
+to contain Markdown. This recovers most of the regression, though first-render
+scanning remains slower than the earlier unformatted path and repeated-edit
+latency for very large buffers has not been benchmarked.
+
+Verification: the cache/invalidation unit 1/1, continuous-view units 2/2, and
+production Outline-to-continuous-editor PTY 1/1 (18.19 s) pass. The PTY verifies
+rendered bold/italic scene and direct prose while saving/reopening unchanged
+canonical Markdown. Terminal all-target Clippy with warnings denied, fmt,
+Python harness syntax, and diff checks pass. T0–T2 only; no full suite rerun.
+
 ## 6 December 2026 — #88 continuous editing renders semantic formatting
 
 The continuous manuscript editor now uses each source buffer's cached semantic

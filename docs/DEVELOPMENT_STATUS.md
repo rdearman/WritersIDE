@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 continuous rendering fast path for plain prose
+
+Corrected a measured cost introduced by semantic continuous rendering: the
+100,000-row plain-text case fell from 1.84 s to 29.80–31.11 ms by avoiding full
+Markdown projection and full display-line arrays. A cached syntax hint is
+invalidated after edits; tests verify plain-to-Markdown transitions. The
+semantic formatted path and production edit/save/reopen PTY still pass. First
+render remains slower than the former unformatted 213.63 µs path; repeated
+large-buffer typing has not yet been benchmarked. T0–T2 passed; no full suite
+rerun. Details are in the development handover.
+
 ## 6 December 2026 — #88 continuous view preserves semantic formatting
 
 Continuous editing now renders semantic Markdown formatting in the combined

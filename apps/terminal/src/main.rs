@@ -7090,19 +7090,29 @@ fn continuous_editor_view(
     viewport_rows: usize,
 ) -> Option<ContinuousEditorView> {
     let context = pane.continuous_edit.as_ref()?;
-    let render_data = context
+    if context.sources.is_empty() {
+        return None;
+    }
+    let source_projections = context
         .sources
         .iter()
-        .map(|source| buffers.render_data(&source.key, pane.display.rendered_markdown))
+        .map(|source| {
+            let render_markdown = pane.display.rendered_markdown
+                && buffers.may_contain_rendered_markdown(&source.key)?;
+            if render_markdown {
+                buffers
+                    .render_data(&source.key, true)
+                    .map(|(_, projection)| projection)
+            } else {
+                Some(None)
+            }
+        })
         .collect::<Option<Vec<_>>>()?;
     let source_buffers = context
         .sources
         .iter()
         .map(|source| buffers.get_buffer(&source.key))
         .collect::<Option<Vec<_>>>()?;
-    if context.sources.is_empty() {
-        return None;
-    }
     let line_counts = source_buffers
         .iter()
         .map(|buffer| buffer.lines().len().max(1))
@@ -7110,34 +7120,28 @@ fn continuous_editor_view(
     // Editable projections preserve authored line breaks. If a renderer ever
     // violates that contract, fall back to source for this buffer so visual
     // row and source cursor identities cannot diverge.
-    let projections = render_data
+    let projections = source_projections
         .iter()
         .zip(&line_counts)
-        .map(|((_, projection), line_count)| {
+        .map(|(projection, line_count)| {
             projection
                 .clone()
                 .filter(|projection| projection.text.split('\n').count() == *line_count)
         })
         .collect::<Vec<_>>();
-    let display_texts = render_data
+    let display_line_starts = projections
         .iter()
-        .zip(&projections)
-        .map(|((source, _), projection)| {
-            projection
-                .as_ref()
-                .map_or(source.as_ref(), |projection| projection.text.as_str())
-        })
-        .collect::<Vec<_>>();
-    let display_lines = display_texts
-        .iter()
-        .map(|text| text.split('\n').collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-    let display_line_starts = display_texts
-        .iter()
-        .map(|text| {
-            let mut starts = vec![0];
-            starts.extend(text.match_indices('\n').map(|(offset, _)| offset + 1));
-            starts
+        .map(|projection| {
+            projection.as_ref().map(|projection| {
+                let mut starts = vec![0];
+                starts.extend(
+                    projection
+                        .text
+                        .match_indices('\n')
+                        .map(|(offset, _)| offset + 1),
+                );
+                starts
+            })
         })
         .collect::<Vec<_>>();
     let source_lines = source_buffers
@@ -7168,17 +7172,15 @@ fn continuous_editor_view(
         )),
     );
     let cursor_source_byte = editor_position_byte(cursor_lines, cursor.0, cursor.1);
-    let cursor_display_byte =
-        projections[cursor_source]
-            .as_ref()
-            .map_or(cursor_source_byte, |projection| {
-                projection
-                    .source_to_display(cursor_source_byte, story_document::ProjectionBias::After)
-                    .unwrap_or(display_texts[cursor_source].len())
-            });
-    let cursor_display =
-        editor_position_from_byte(display_texts[cursor_source], cursor_display_byte)
-            .unwrap_or((0, 0));
+    let cursor_display = projections[cursor_source]
+        .as_ref()
+        .map(|projection| {
+            let cursor_display_byte = projection
+                .source_to_display(cursor_source_byte, story_document::ProjectionBias::After)
+                .unwrap_or(projection.text.len());
+            editor_position_from_byte(&projection.text, cursor_display_byte).unwrap_or((0, 0))
+        })
+        .unwrap_or(cursor);
     let cursor_row = source_starts[cursor_source].saturating_add(cursor_display.0);
     let continuous_selection = context.selection_anchor.as_ref().and_then(|anchor| {
         let anchor_source = context
@@ -7241,10 +7243,25 @@ fn continuous_editor_view(
             )));
             continue;
         }
-        let text = display_lines[source_index]
-            .get(source_row)
-            .copied()
-            .unwrap_or("");
+        let (text, line_start) = projections[source_index]
+            .as_ref()
+            .and_then(|projection| {
+                let start = *display_line_starts[source_index]
+                    .as_ref()?
+                    .get(source_row)?;
+                let end = display_line_starts[source_index]
+                    .as_ref()?
+                    .get(source_row + 1)
+                    .copied()
+                    .map_or(projection.text.len(), |next| next.saturating_sub(1));
+                projection.text.get(start..end).map(|text| (text, start))
+            })
+            .or_else(|| {
+                source_lines[source_index]
+                    .get(source_row)
+                    .map(|line| (line.as_str(), 0))
+            })
+            .unwrap_or(("", 0));
         let cursor_here = source_index == cursor_source && source_row == cursor_display.0;
         let line_selection = selection.and_then(|(start, end)| {
             if source_index < start.0 || source_index > end.0 {
@@ -7269,32 +7286,22 @@ fn continuous_editor_view(
                 editor_position_byte(source_lines[source_index], source_start.0, source_start.1);
             let source_end_byte =
                 editor_position_byte(source_lines[source_index], source_end.0, source_end.1);
-            let display_start_byte =
-                projections[source_index]
-                    .as_ref()
-                    .map_or(source_start_byte, |projection| {
-                        projection
-                            .source_to_display(
-                                source_start_byte,
-                                story_document::ProjectionBias::Before,
-                            )
-                            .unwrap_or(0)
-                    });
-            let display_end_byte =
-                projections[source_index]
-                    .as_ref()
-                    .map_or(source_end_byte, |projection| {
-                        projection
-                            .source_to_display(
-                                source_end_byte,
-                                story_document::ProjectionBias::After,
-                            )
-                            .unwrap_or(display_texts[source_index].len())
-                    });
-            let display_start =
-                editor_position_from_byte(display_texts[source_index], display_start_byte)?;
-            let display_end =
-                editor_position_from_byte(display_texts[source_index], display_end_byte)?;
+            let (display_start, display_end) = if let Some(projection) =
+                projections[source_index].as_ref()
+            {
+                let display_start_byte = projection
+                    .source_to_display(source_start_byte, story_document::ProjectionBias::Before)
+                    .unwrap_or(0);
+                let display_end_byte = projection
+                    .source_to_display(source_end_byte, story_document::ProjectionBias::After)
+                    .unwrap_or(projection.text.len());
+                (
+                    editor_position_from_byte(&projection.text, display_start_byte)?,
+                    editor_position_from_byte(&projection.text, display_end_byte)?,
+                )
+            } else {
+                (source_start, source_end)
+            };
             if source_row < display_start.0 || source_row > display_end.0 {
                 return None;
             }
@@ -7310,10 +7317,6 @@ fn continuous_editor_view(
             };
             (start_column < end_column).then_some(((0, start_column), (0, end_column)))
         });
-        let line_start = display_line_starts[source_index]
-            .get(source_row)
-            .copied()
-            .unwrap_or(0);
         lines.extend(render_editor_lines(EditorRenderOptions {
             text,
             start: line_start,
@@ -90012,6 +90015,10 @@ mod tests {
         )
         .unwrap();
         let elapsed = started.elapsed();
+        assert!(
+            !buffers.has_rendered_projection(source),
+            "plain text should not build a full semantic projection"
+        );
         let visible = view
             .lines
             .iter()

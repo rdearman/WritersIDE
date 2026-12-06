@@ -32,6 +32,7 @@ pub(super) struct DocumentBuffer {
     pub(super) undo_stack: Vec<EditorSnapshot>,
     pub(super) redo_stack: Vec<EditorSnapshot>,
     render_cache: Option<BufferRenderCache>,
+    markdown_hint: Option<bool>,
     word_count_cache: std::cell::RefCell<Option<BufferWordCounts>>,
     pub(super) mention_source_cache: Option<MentionSourceCache>,
 }
@@ -127,6 +128,7 @@ impl Default for DocumentBuffer {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             render_cache: None,
+            markdown_hint: None,
             word_count_cache: std::cell::RefCell::new(None),
             mention_source_cache: None,
         }
@@ -137,6 +139,7 @@ impl DocumentBuffer {
     fn invalidate_text_caches(&mut self) {
         self.revision = self.revision.saturating_add(1);
         self.render_cache = None;
+        self.markdown_hint = None;
         self.mention_source_cache = None;
         if let Some(cache) = self.word_count_cache.get_mut().as_mut() {
             cache.valid = false;
@@ -145,6 +148,36 @@ impl DocumentBuffer {
 
     pub(super) fn lines(&self) -> &[String] {
         &self.lines
+    }
+
+    fn may_contain_rendered_markdown(&mut self) -> bool {
+        if let Some(hint) = self.markdown_hint {
+            return hint;
+        }
+        let hint = self.lines.iter().any(|line| {
+            line.bytes().any(|byte| {
+                matches!(
+                    byte,
+                    b'*' | b'_'
+                        | b'~'
+                        | b'`'
+                        | b'['
+                        | b']'
+                        | b'('
+                        | b')'
+                        | b'!'
+                        | b'<'
+                        | b'>'
+                        | b'#'
+                        | b'|'
+                        | b'\\'
+                        | b'-'
+                        | b'+'
+                )
+            })
+        });
+        self.markdown_hint = Some(hint);
+        hint
     }
 
     pub(super) fn lines_mut(&mut self) -> &mut Vec<String> {
@@ -471,6 +504,19 @@ impl DocumentBuffers {
         }
         self.get_buffer_mut(id)
             .map(|buffer| buffer.render_data(render_markdown))
+    }
+
+    pub(super) fn may_contain_rendered_markdown(&mut self, id: &str) -> Option<bool> {
+        self.get_buffer_mut(id)
+            .map(DocumentBuffer::may_contain_rendered_markdown)
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_rendered_projection(&self, id: &str) -> bool {
+        self.documents
+            .get(id)
+            .and_then(|buffer| buffer.render_cache.as_ref())
+            .is_some_and(|cache| cache.projection.is_some())
     }
 
     pub(super) fn remove_buffer(&mut self, id: &str) -> Option<DocumentBuffer> {
@@ -1004,6 +1050,25 @@ mod tests {
                 .join("\n"),
             "Recovered notes"
         );
+    }
+
+    #[test]
+    fn continuous_render_markdown_hint_is_cached_and_invalidated_by_edits() {
+        let mut buffers = DocumentBuffers::default();
+        let id = "scene:formatting-hint";
+        buffers.seed_loaded_buffer(id, vec!["Plain prose, with punctuation.".into()]);
+        assert_eq!(buffers.may_contain_rendered_markdown(id), Some(false));
+        let (_, projection) = buffers.render_data(id, false).unwrap();
+        assert!(projection.is_none());
+        assert!(!buffers.has_rendered_projection(id));
+
+        buffers
+            .get_buffer_mut(id)
+            .unwrap()
+            .replace_lines(vec!["This **bold** passage is formatted.".into()]);
+        assert_eq!(buffers.may_contain_rendered_markdown(id), Some(true));
+        let (_, projection) = buffers.render_data(id, true).unwrap();
+        assert_eq!(projection.unwrap().text, "This bold passage is formatted.");
     }
 
     #[test]
