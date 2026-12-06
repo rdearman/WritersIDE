@@ -11025,10 +11025,14 @@ impl AppState {
             .as_ref()
             .and_then(|challenge| challenge.previous_scene)
             .or_else(|| self.focused_scene_id());
-        let session_workspace = self
-            .active_challenge
-            .as_ref()
-            .map_or(self.workspace, |challenge| challenge.previous_workspace);
+        let session_workspace = self.active_challenge.as_ref().map_or_else(
+            || {
+                self.pane_states
+                    .get(focused_id)
+                    .map_or(self.workspace, |pane| pane.workspace)
+            },
+            |challenge| challenge.previous_workspace,
+        );
         let editing_content_unit = self
             .active_challenge
             .as_ref()
@@ -11051,10 +11055,7 @@ impl AppState {
                     .map(story_core::AssemblyDraftId)
             })
             .or_else(|| self.focused_assembly_draft_id());
-        let selected = self.selected;
-        if self.workspace == Workspace::Editor
-            && let Some(pane) = self.pane_states.get_mut(focused_id)
-        {
+        if let Some(pane) = self.pane_states.get_mut(focused_id) {
             // Only manuscript buffers are backed by the shared live editor
             // cache. Read-only external text and application tool panes own
             // their cursor/scroll locally and must not inherit the inactive
@@ -11071,7 +11072,6 @@ impl AppState {
                     focused_scene.or(pane.scene_id)
                 };
             }
-            pane.selected = selected;
         }
         let path = self.session_path();
         let parent = path.parent().ok_or("session file has no parent")?;
@@ -11101,7 +11101,10 @@ impl AppState {
                 .focused_registered_pane()
                 .and_then(|pane| pane.reading_document)
                 .map(|id| id.to_string()),
-            reading_offset: self.reading_offset(),
+            reading_offset: self
+                .pane_states
+                .get(focused_id)
+                .map_or(0, |pane| pane.reading_offset),
             editor_focus_mode: self.editor_focus_mode,
             horizontal_split_ratio: self.horizontal_split_ratio,
             vertical_split_ratio: self.vertical_split_ratio,
@@ -11150,41 +11153,21 @@ impl AppState {
                         scene_id: scene_id.map(|id| id.to_string()),
                         workspace: challenge_context
                             .map_or(pane.workspace, |challenge| challenge.previous_workspace),
-                        selected: if focused {
-                            self.selected
-                        } else {
-                            pane.selected
-                        },
+                        selected: pane.selected,
                         selection_key: if focused && is_manuscript_outliner(self.workspace) {
                             outliner_selection_key(self)
                         } else {
                             pane.selection_key.clone()
                         },
-                        cursor: challenge_context.map_or_else(
-                            || if focused { self.cursor } else { pane.cursor },
-                            |challenge| challenge.previous_cursor,
-                        ),
-                        scroll: if focused { self.scroll } else { pane.scroll },
+                        cursor: challenge_context
+                            .map_or(pane.cursor, |challenge| challenge.previous_cursor),
+                        scroll: pane.scroll,
                         editor_selection: challenge_context.map_or_else(
-                            || {
-                                if focused {
-                                    self.editor_selection
-                                } else {
-                                    pane.editor_selection
-                                }
-                            },
+                            || pane.editor_selection,
                             |challenge| challenge.previous_selection,
                         ),
-                        narrowed_passage: if focused {
-                            self.narrowed_passage
-                        } else {
-                            pane.narrowed_passage
-                        },
-                        extra_cursors: if focused {
-                            self.extra_cursors.clone()
-                        } else {
-                            pane.extra_cursors.clone()
-                        },
+                        narrowed_passage: pane.narrowed_passage,
+                        extra_cursors: pane.extra_cursors.clone(),
                         follow_context: pane.follow_context,
                         shared_scene: pane.shared_scene,
                         ownership: pane.ownership.clone(),

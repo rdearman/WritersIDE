@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — pane focus and session state read from pane records
+
+Pushed checkpoint `c7e8b80`. Focus validation and session checkpointing now
+read focused/peer pane view state directly from registered pane records rather
+than the implicit `AppState` focused-pane facade. Focus transition and shared
+document session/narrowing tests pass; restored-pane and pane restore/close
+production PTY journeys pass (1/1 each, 26.21 s and 20.39 s). Terminal test
+check, strict Clippy, formatting and diff checks pass. #79 architecture work
+continues; the facade and legacy session readers remain, and human acceptance
+is open.
+
 ## 6 December 2026 — focus transitions validate the target pane directly
 
 Pane focus now reads the previous workspace and validates target view state

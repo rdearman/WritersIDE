@@ -1,5 +1,25 @@
 # Development handover
 
+## Current checkpoint — 6 December 2026
+
+- Branch `master`; `c7e8b80` is pushed to `origin/master`.
+- This checkpoint changes focus validation and session checkpointing to read
+  cursor, selection, scroll, narrowing, extra cursors and workspace state from
+  registered pane records, instead of routing focused-pane values through the
+  implicit `AppState` dereference.
+- Targeted verification: focus transition unit (1/1), shared-document
+  narrowing/session restore unit (1/1), restored-pane production PTY journey
+  (1/1, 26.21 s), and pane restore/close production PTY journey (1/1, 20.39 s).
+  Terminal test-target check, warnings-denied all-target Clippy, formatting and
+  diff checks pass. No T3/T4 suite was warranted for these bounded changes.
+- The #79 migration is incomplete: the `AppState` focused-pane dereference,
+  legacy primary/secondary session deserialization, and other implicit state
+  access remain. Human UAT remains open. Preserve untracked user-owned `UAT/`
+  and `apps/terminal/tests/__pycache__/`.
+- Next: continue replacing implicit focused-pane reads/writes in persistence
+  and active-view paths with direct pane/buffer ownership, adding affected
+  author-workflow coverage. Use T0–T5 according to changed scope.
+
 ## 6 December 2026 — pane focus validation reads registered pane state
 
 `focus_manual_pane` now obtains the previous workspace from the focused pane
@@ -303,7 +323,7 @@ tests pass (2/2), as do formatting, strict terminal Clippy and diff checks.
 No PTY run was warranted. The test binary rebuild took 63 seconds for this
 schema-only change, as recorded for test-tier planning.
 
-## Current checkpoint — 6 December 2026
+## Previous checkpoint — 6 December 2026, before pane focus and checkpointing increments
 
 - Branch `master`; latest committed implementation is `68b2c2f`, pushed to
   `origin/master`.
