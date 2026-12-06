@@ -1,5 +1,16 @@
 # Development handover
 
+## 6 December 2026 — use cross-platform exclusive project locks
+
+Storage now uses `fs2` for non-blocking exclusive project locks on supported
+platforms instead of rejecting all non-Unix platforms. The process-local
+shared lock registry and explicit release are retained. The focused lock
+suite passes (3/3), including a second process being denied access and
+reopening after release; warnings-denied storage Clippy, formatting and diff
+checks pass. The storage crate also cross-compiles for `x86_64-pc-windows-gnu`;
+native Windows/macOS runtime verification remains outstanding. The wider v1.0
+persistence and author-acceptance gates remain open.
+
 ## 6 December 2026 — spelling review surfaces selected-error context
 
 The active Spell Check pane now identifies the selected finding as “Error N

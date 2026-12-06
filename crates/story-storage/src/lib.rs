@@ -598,17 +598,9 @@ struct ProjectWriterLock {
 
 impl Drop for ProjectWriterLock {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            loop {
-                // SAFETY: the guard still owns this live descriptor. Explicit
-                // unlock ends ownership even if a fork retained its description.
-                let result = unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
-                if result == 0 {
-                    break;
-                }
-                let error = std::io::Error::last_os_error();
+        use fs2::FileExt;
+        loop {
+            if let Err(error) = FileExt::unlock(&self.file) {
                 if error.kind() == std::io::ErrorKind::Interrupted {
                     continue;
                 }
@@ -619,8 +611,8 @@ impl Drop for ProjectWriterLock {
                     io_error_kind = ?error.kind(),
                     os_error_code = error.raw_os_error().unwrap_or_default(),
                 );
-                break;
             }
+            break;
         }
     }
 }
@@ -648,27 +640,14 @@ fn acquire_project_lock(root: &Path) -> Result<std::sync::Arc<ProjectWriterLock>
         .read(true)
         .write(true)
         .open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        // SAFETY: flock only observes the live file descriptor; the File owns
-        // it for the lifetime of the returned project store.
-        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if result != 0 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::WouldBlock {
-                return Err(StorageError::Invalid(
-                    "this project is already open for editing in another WIDE process".into(),
-                ));
-            }
-            return Err(StorageError::Io(error));
+    use fs2::FileExt;
+    if let Err(error) = file.try_lock_exclusive() {
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            return Err(StorageError::Invalid(
+                "this project is already open for editing in another WIDE process".into(),
+            ));
         }
-    }
-    #[cfg(not(unix))]
-    {
-        return Err(StorageError::Invalid(
-            "exclusive project editing is currently supported on Unix systems only".into(),
-        ));
+        return Err(StorageError::Io(error));
     }
     // The registry must retain only a Weak reference so the OS lock is
     // released when the final ProjectStore in this process is dropped.
