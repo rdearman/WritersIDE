@@ -1,5 +1,16 @@
 # Development handover
 
+## 6 December 2026 — Spell Check pane-origin closure regression reproduced
+
+Ran the existing exact production Linux PTY journey
+`closing_spellcheck_origin_retires_activity_through_the_production_pty`
+against the current terminal executable. It passed (1/1, 10.28 s): the test
+opens a populated project, invokes Spell Check, follows a finding while the
+checker remains active, closes the originating manuscript pane, and verifies
+the temporary review pane is retired without changing source text. This
+confirms the recorded stale-pane failure is covered and currently passes in
+this Linux path; it is not Windows Terminal UAT or full #33 acceptance.
+
 ## 6 December 2026 — use cross-platform exclusive project locks
 
 Storage now uses `fs2` for non-blocking exclusive project locks on supported

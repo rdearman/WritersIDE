@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — production Spell Check origin-close journey
+
+The existing `closing_spellcheck_origin_retires_activity_through_the_production_pty`
+test passes against the current build (1/1, 10.28 s). It exercises source
+navigation with Spell Check retained as the active pane, then closes the
+originating manuscript pane and verifies the temporary checker is removed and
+the source remains unchanged. This covers that Linux PTY workflow; Windows
+terminal delivery and human #33 acceptance remain open.
+
 ## 6 December 2026 — cross-platform project writer lock
 
 Replaced the Unix-only project lock syscall with the already-used `fs2`
