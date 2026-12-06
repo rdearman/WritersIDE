@@ -523,10 +523,6 @@ struct AppState {
     tutorial_preferences_path: PathBuf,
     tutorial_progress_label: Option<String>,
     command_palette: Option<CommandPaletteState>,
-    history: Vec<Workspace>,
-    history_index: usize,
-    location_history: Vec<EditorBookmark>,
-    forward_location_history: Vec<EditorBookmark>,
     width: usize,
     editor_viewport_width: usize,
     editor_viewport_height: usize,
@@ -10156,10 +10152,6 @@ impl AppState {
                     format!("Tutorial {}/{}", progress.step + 1, total)
                 }),
             command_palette: None,
-            history: vec![Workspace::Dashboard],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_viewport_width: 78,
             editor_viewport_height: 18,
@@ -12236,6 +12228,10 @@ impl AppState {
                     proposal_review_active: false,
                     proposal_review_rows: Vec::new(),
                     proposal_review_index: 0,
+                    history: vec![Workspace::Editor],
+                    history_index: 0,
+                    location_history: Vec::new(),
+                    forward_location_history: Vec::new(),
                 });
             } else {
                 stale_reference = true;
@@ -17182,6 +17178,10 @@ impl AppState {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         });
         self.pane_states.preferred_other_pane_id = Some(pane_id);
         self.pane_layout = Some(layout);
@@ -17295,6 +17295,10 @@ impl AppState {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         };
         self.pane_states.push(new_pane);
         let new_number = layout.number(new_id).unwrap_or(0);
@@ -19761,6 +19765,10 @@ impl AppState {
                     proposal_review_active: false,
                     proposal_review_rows: Vec::new(),
                     proposal_review_index: 0,
+                    history: vec![Workspace::Editor],
+                    history_index: 0,
+                    location_history: Vec::new(),
+                    forward_location_history: Vec::new(),
                 };
                 self.focus_manual_pane(focused_pane_id);
                 if let Err(error) = self.save_session() {
@@ -19874,6 +19882,10 @@ impl AppState {
                     proposal_review_active: false,
                     proposal_review_rows: Vec::new(),
                     proposal_review_index: 0,
+                    history: vec![Workspace::Editor],
+                    history_index: 0,
+                    location_history: Vec::new(),
+                    forward_location_history: Vec::new(),
                 };
             }
             if self
@@ -19943,6 +19955,10 @@ impl AppState {
                 proposal_review_active: false,
                 proposal_review_rows: Vec::new(),
                 proposal_review_index: 0,
+                history: vec![Workspace::Editor],
+                history_index: 0,
+                location_history: Vec::new(),
+                forward_location_history: Vec::new(),
             });
             self.pane_states.preferred_other_pane_id = Some(pane_id);
         }
@@ -23019,18 +23035,21 @@ impl AppState {
                 // one manuscript outliner. Keep the editor's return target
                 // aligned with the presentation the author most recently
                 // used, rather than leaving a stale sibling view in history.
+                let history_index = self.history_index;
                 if self.history.is_empty() {
                     self.history.push(w);
                     self.history_index = 0;
-                } else if self.history_index < self.history.len() {
-                    self.history[self.history_index] = w;
-                    self.history.truncate(self.history_index + 1);
+                } else if history_index < self.history.len() {
+                    self.history[history_index] = w;
+                    self.history.truncate(history_index + 1);
                 }
             } else {
-                if self.history_index + 1 < self.history.len() {
-                    self.history.truncate(self.history_index + 1);
+                let history_index = self.history_index;
+                let previous_workspace = self.workspace;
+                if history_index + 1 < self.history.len() {
+                    self.history.truncate(history_index + 1);
                 }
-                self.history.push(self.workspace);
+                self.history.push(previous_workspace);
                 self.history_index = self.history.len() - 1;
             }
             if w == Workspace::Cards {
@@ -66934,10 +66953,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Editor],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -67500,6 +67515,59 @@ mod tests {
         assert!(state.focus_manual_pane(second));
         assert_eq!(state.last_compile_diagnostic, Some(7));
         assert!(state.revision_diff.is_none());
+    }
+
+    #[test]
+    fn workspace_and_manuscript_location_history_follows_each_pane() {
+        let root = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(root.path().join("History panes"), "History panes").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let first = state.pane_states.focused_id;
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first)
+            .unwrap()
+            .pane_id;
+        let first_bookmark = EditorBookmark {
+            scene_id: SceneId(uuid::Uuid::new_v4()),
+            offset: 14,
+            quote: "first pane passage".into(),
+        };
+        let second_bookmark = EditorBookmark {
+            scene_id: SceneId(uuid::Uuid::new_v4()),
+            offset: 29,
+            quote: "second pane passage".into(),
+        };
+
+        let first_view = state.pane_states.get_mut(first).unwrap();
+        first_view.history = vec![Workspace::Outline, Workspace::Editor];
+        first_view.history_index = 1;
+        first_view.location_history = vec![first_bookmark.clone()];
+        first_view.forward_location_history = vec![first_bookmark.clone()];
+        let second_view = state.pane_states.get_mut(second).unwrap();
+        second_view.history = vec![Workspace::Research, Workspace::Editor];
+        second_view.history_index = 1;
+        second_view.location_history = vec![second_bookmark.clone()];
+
+        assert!(state.focus_manual_pane(first));
+        assert_eq!(state.history, [Workspace::Outline, Workspace::Editor]);
+        assert_eq!(state.history_index, 1);
+        assert_eq!(state.location_history[0].quote, "first pane passage");
+        assert_eq!(
+            state.forward_location_history[0].quote,
+            "first pane passage"
+        );
+        assert!(state.focus_manual_pane(second));
+        assert_eq!(state.history, [Workspace::Research, Workspace::Editor]);
+        assert_eq!(state.history_index, 1);
+        assert_eq!(state.location_history[0].quote, "second pane passage");
+        assert!(state.forward_location_history.is_empty());
     }
 
     #[test]
@@ -78069,10 +78137,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Editor],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -78221,10 +78285,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Editor],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -78493,10 +78553,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Editor],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -78649,10 +78705,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Outline],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -78960,10 +79012,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Dashboard],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -79116,10 +79164,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Outline],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -81259,10 +81303,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Revisions],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 100,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -81632,10 +81672,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Reading],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -83538,10 +83574,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Search],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -83704,10 +83736,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Search],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -83922,10 +83950,6 @@ mod tests {
             tutorial_preferences_path: user_tutorial_preferences_path(),
             tutorial_progress_label: None,
             command_palette: None,
-            history: vec![Workspace::Outline],
-            history_index: 0,
-            location_history: Vec::new(),
-            forward_location_history: Vec::new(),
             width: 80,
             editor_focus_mode: false,
             horizontal_split_ratio: default_split_ratio(),
@@ -89635,6 +89659,10 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         });
         state.pane_states.focused_id = reference_id;
         state.pane_layout = Some(layout.clone());
@@ -89790,6 +89818,10 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         });
         state.pane_layout = Some(layout);
 
@@ -89906,6 +89938,10 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         });
         state.pane_layout = Some(saved);
         state.save_named_window_layout("Research").unwrap();
@@ -90028,6 +90064,10 @@ mod tests {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         });
         state.pane_layout = Some(layout);
 

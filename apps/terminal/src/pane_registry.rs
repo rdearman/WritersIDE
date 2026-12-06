@@ -801,6 +801,12 @@ pub(super) struct PaneState {
     pub(super) proposal_review_active: bool,
     pub(super) proposal_review_rows: Vec<String>,
     pub(super) proposal_review_index: usize,
+    /// Workspace and manuscript location navigation histories follow their
+    /// pane rather than whichever pane happened to be focused last.
+    pub(super) history: Vec<crate::Workspace>,
+    pub(super) history_index: usize,
+    pub(super) location_history: Vec<crate::EditorBookmark>,
+    pub(super) forward_location_history: Vec<crate::EditorBookmark>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -897,6 +903,10 @@ impl PaneState {
             proposal_review_active: false,
             proposal_review_rows: Vec::new(),
             proposal_review_index: 0,
+            history: vec![crate::Workspace::Editor],
+            history_index: 0,
+            location_history: Vec::new(),
+            forward_location_history: Vec::new(),
         }
     }
 }
