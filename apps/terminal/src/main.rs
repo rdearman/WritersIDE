@@ -15546,6 +15546,9 @@ impl AppState {
         {
             return Some(SceneId(id));
         }
+        if pane.workspace == Workspace::Editor && pane.source_key != "manuscript-editor" {
+            return None;
+        }
         self.scenes.get(pane.selected).map(|x| x.0)
     }
     fn current_writing_words(
@@ -74442,6 +74445,29 @@ mod tests {
 
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.active_scene(), Some(first));
+    }
+
+    #[test]
+    fn non_scene_editor_buffer_does_not_fall_back_to_an_unrelated_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.open_scene(scene).unwrap();
+        state.open_pane_buffer(
+            "scratch-buffer:notes".into(),
+            None,
+            "Notes".into(),
+            "Scratch text".into(),
+            PaneOwnership::Author,
+            true,
+        );
+
+        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.focused_scene_id(), None);
+        assert_eq!(state.active_scene(), None);
     }
 
     #[test]

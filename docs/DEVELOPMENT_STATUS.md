@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — editor panes cannot inherit an unrelated scene target
+
+Editor panes now return a scene action target only for a scene-backed buffer;
+Scratch, external-text and other non-scene buffers no longer fall through to
+the global scene selection. The Scratch isolation and stale-buffer-index tests
+pass (2/2); external text read-only production PTY passes (1/1, 24.74 s).
+Terminal check, strict Clippy, formatting and diff checks pass. This is a
+focused #79 target-identity correction; human acceptance remains open.
+
 ## 6 December 2026 — editor action target follows the stable buffer identity
 
 For Editor panes, `active_scene()` now resolves the scene from the pane's
