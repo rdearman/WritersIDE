@@ -1598,6 +1598,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "document.duplicate-selected",
         "scene.toggle-inclusion",
         "scene.status",
+        "scene.planned-words",
         "scene.field",
         "outline.move-up",
         "outline.move-down",
@@ -2694,6 +2695,7 @@ enum CommandAction {
     ConfigureOutlinerColumns,
     SortOutlineSceneRows,
     FilterOutlineByQuery,
+    SetSelectedScenePlannedWords,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
     MoveOutlineDown,
@@ -3462,6 +3464,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::ChooseSelectedSceneStatus,
             task_group: "Outline",
             menu_priority: 19,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "scene.planned-words",
+            label: "Set Planned Words…",
+            description: "Set or clear the planned word target for the selected scene or scenes",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["planned words", "scene word target", "bulk word target"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SetSelectedScenePlannedWords,
+            task_group: "Outline",
+            menu_priority: 16,
             advanced: false,
         },
         CommandSpec {
@@ -26979,6 +26996,32 @@ impl AppState {
     fn start_selected_outline_target_words_edit(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if !self.selected_scenes.is_empty() && self.workspace == Workspace::Outline {
+            let selected = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+            let records = selected
+                .iter()
+                .map(|scene| self.app.get_scene(*scene))
+                .collect::<Result<Vec<_>, _>>()?;
+            let common_target = records
+                .first()
+                .map(|record| record.scene.target_words)
+                .filter(|target| {
+                    records
+                        .iter()
+                        .all(|record| record.scene.target_words == *target)
+                });
+            self.mode = Some('Q');
+            self.prompt = common_target
+                .flatten()
+                .map_or_else(String::new, |words| words.to_string());
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.prompt_selection_anchor = None;
+            self.message = format!(
+                "Planned words for {} selected scenes · enter a non-negative whole number or leave blank to clear all · Enter saves · Esc cancels",
+                selected.len()
+            );
+            return Ok(());
+        }
         if selected_scene_for_workspace(self).is_some() {
             self.start_scene_planning_edit('Q', "target_words");
             return Ok(());
@@ -28625,6 +28668,9 @@ impl AppState {
             CommandAction::ConfigureOutlinerColumns => self.open_outliner_columns_dialog(),
             CommandAction::SortOutlineSceneRows => self.open_scene_presentation_sort_dialog(),
             CommandAction::FilterOutlineByQuery => self.open_outline_filter_dialog(),
+            CommandAction::SetSelectedScenePlannedWords => {
+                self.start_selected_outline_target_words_edit()?
+            }
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
                 self.open_structural_conversion_dialog()?
@@ -29026,6 +29072,45 @@ impl AppState {
                     "Synopsis was not saved because its outline item is unavailable".into();
             }
             self.prompt_selection_anchor = None;
+            return Ok(());
+        }
+        if mode == Some('Q')
+            && !self.selected_scenes.is_empty()
+            && self.workspace == Workspace::Outline
+        {
+            let target = match cmd.trim() {
+                "" => None,
+                value => match value.parse::<u64>() {
+                    Ok(words) => Some(words),
+                    Err(_) => {
+                        self.mode = Some('Q');
+                        self.prompt = cmd;
+                        self.prompt_cursor = grapheme_count(&self.prompt);
+                        self.message =
+                            "Planned words must be a non-negative whole number; unchanged".into();
+                        return Ok(());
+                    }
+                },
+            };
+            let scenes = self.selected_scenes.iter().copied().collect::<Vec<_>>();
+            match self.app.update_scene_target_words(&scenes, target) {
+                Ok(()) => {
+                    self.refresh()?;
+                    self.message = target.map_or_else(
+                        || format!("Cleared planned words for {} selected scenes", scenes.len()),
+                        |words| {
+                            format!(
+                                "Set planned words to {words} for {} selected scenes",
+                                scenes.len()
+                            )
+                        },
+                    );
+                }
+                Err(error) => {
+                    self.message =
+                        format!("Planned words were not changed for the selected scenes: {error}");
+                }
+            }
             return Ok(());
         }
         if mode == Some('Q')

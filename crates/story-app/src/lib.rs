@@ -5186,6 +5186,13 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.update_scene_statuses(scenes, status)?)
     }
+    pub fn update_scene_target_words(
+        &mut self,
+        scenes: &[SceneId],
+        target_words: Option<u64>,
+    ) -> Result<()> {
+        Ok(self.store.update_scene_target_words(scenes, target_words)?)
+    }
     pub fn move_scene(&mut self, scene: SceneId, destination: NodeId, position: u32) -> Result<()> {
         Ok(self.store.move_scene(scene, destination, position)?)
     }

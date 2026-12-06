@@ -5377,6 +5377,36 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
+
+    /// Set a shared planned-word target for selected scenes in one transaction.
+    /// A missing scene rolls the complete batch back.
+    pub fn update_scene_target_words(
+        &mut self,
+        scenes: &[SceneId],
+        target_words: Option<u64>,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing planned words".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let mut unique = BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let changed = tx.execute(
+                "UPDATE scene SET target_words=?2,updated_at=?3 WHERE id=?1",
+                params![scene.to_string(), target_words, now()],
+            )?;
+            if changed != 1 {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn move_scene(&mut self, id: SceneId, dest: NodeId, position: u32) -> Result<()> {
         self.move_scene_inner(id, dest, position, false)
     }
@@ -15025,6 +15055,50 @@ mod tests {
                 .update_scene_statuses(&[], SceneStatus::Complete)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn bulk_scene_target_update_is_transactional_and_rejects_missing_items() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+
+        store
+            .update_scene_target_words(&[first, second], Some(1200))
+            .unwrap();
+        assert_eq!(
+            store.get_scene(first).unwrap().scene.target_words,
+            Some(1200)
+        );
+        assert_eq!(
+            store.get_scene(second).unwrap().scene.target_words,
+            Some(1200)
+        );
+
+        let missing = SceneId::new();
+        assert!(
+            store
+                .update_scene_target_words(&[first, missing], Some(900))
+                .is_err()
+        );
+        assert_eq!(
+            store.get_scene(first).unwrap().scene.target_words,
+            Some(1200)
+        );
+        assert_eq!(
+            store.get_scene(second).unwrap().scene.target_words,
+            Some(1200)
+        );
+        assert!(store.update_scene_target_words(&[], None).is_err());
+        store
+            .update_scene_target_words(&[first, second], None)
+            .unwrap();
+        assert_eq!(store.get_scene(first).unwrap().scene.target_words, None);
+        assert_eq!(store.get_scene(second).unwrap().scene.target_words, None);
     }
 
     #[test]

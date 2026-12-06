@@ -2,6 +2,26 @@
 
 ## Current checkpoint — 6 December 2026, Alpha 97 exploratory package
 
+- After the frozen Alpha 97 package, local source adds bulk assignment/clearing
+  of a planned-word target to the scenes selected in the focused Outline.
+  The new named `Outline > Set Planned Words…` action uses the existing scene
+  model; Storage applies the batch in one immediate transaction and rolls the
+  whole update back if a selected identity is missing. A production PTY
+  selects two of three scenes, assigns 750, exits, reopens, and verifies the
+  two values plus the untouched third scene (1/1, 13.29 s). Storage tests cover
+  success, clearing, empty selection and rollback on a missing identity (1/1).
+  The existing bulk status/inclusion PTY also passes (1/1, 12.97 s). A first
+  PTY attempt found the action omitted from the explicit Outline menu despite
+  registry registration; the menu projection was corrected and the journey
+  then passed. Formatting, diff checks, terminal test-target check, and
+  warnings-denied Clippy for storage/app/terminal all pass. This adds one
+  planning field only; broader bulk editing and human acceptance remain open.
+- The shared PTY harness now waits for rendered menu-category changes rather
+  than queuing fixed Right-arrow bursts, and waits for the ready authoring pane
+  before sending F10 in its Insert workflow. It does not change assertions or
+  claim to explain every intermittent T4 failure. Its focused failing journeys
+  passed previously; there has been no full rerun, per the revised Alpha test
+  policy.
 - Alpha 97 is published at `test-builds/alpha-uat-97-c94c38f/`, from pushed
   revision `c94c38f6238f70af7f0a4c3ce957781b798c63e7`. Launch with
   `./test-builds/alpha-uat-97-c94c38f/run.sh`. The package verifier and

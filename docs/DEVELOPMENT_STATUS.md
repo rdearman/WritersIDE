@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — selected-scene planning target batch
+
+The active source increment adds `Outline > Set Planned Words…` for one or
+more selected scenes. It accepts a non-negative count or a blank value to
+clear the targets. The Storage API updates the selected rows transactionally;
+if any selected identity is missing, the operation rolls back. A production
+PTY selects two scenes, applies 750, exits, reopens, and verifies both saved
+targets while the third scene remains unchanged (1/1, 13.29 s). Storage
+transaction/clear coverage passes (1/1), and the existing selected-scene
+status/inclusion PTY still passes (1/1, 12.97 s). Formatting, diff check,
+terminal test compilation and warnings-denied Clippy for Storage, App and
+Terminal pass. Broader bulk metadata editing and human acceptance remain
+incomplete. This source change is after frozen Alpha 97.
+
+The active PTY harness also adds rendered-state synchronization around menu
+category movement and startup readiness. No assertions were removed or
+weakened, and no full suite has been rerun under the current policy.
+
 ## 6 December 2026 — exploratory Alpha 97 delivery policy
 
 Alpha 97 is available at `test-builds/alpha-uat-97-c94c38f/`; launch with

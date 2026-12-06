@@ -186,6 +186,7 @@ def main():
     bulk_outline_insert = modes == ["bulk-outline-insert"]
     scene_status_picker = modes == ["scene-status-picker"]
     bulk_scene_status = modes == ["bulk-scene-status"]
+    bulk_scene_planned_words = modes == ["bulk-scene-planned-words"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
@@ -924,15 +925,66 @@ def main():
                 + repr(terminal_snapshot(output, 24, 80))
             )
 
+    menu_categories = (
+        "File", "Edit", "Insert", "Format", "Navigate", "View", "Buffer",
+        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Research",
+    )
+
+    def current_menu_category():
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
+        for row in rows:
+            for category in menu_categories:
+                if f"{category} · actions" in row:
+                    return category
+        return None
+
+    def wait_for_menu_category_change(previous, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            category = current_menu_category()
+            if category is not None and category != previous:
+                return category
+            read_for(0.05)
+        return current_menu_category()
+
+    def focus_menu_category(name):
+        """Advance one rendered menu at a time; never queue timed arrow bursts."""
+        if name not in menu_categories:
+            raise AssertionError(f"unknown menu category {name!r}")
+        current = current_menu_category()
+        if current is None:
+            raise AssertionError(
+                "cannot navigate menu categories before a menu is rendered: "
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
+            )
+        visited = {current}
+        for _ in range(len(menu_categories)):
+            if current == name:
+                return
+            os.write(master, b"\x1b[C")
+            following = wait_for_menu_category_change(current)
+            if following is None or following == current:
+                raise AssertionError(
+                    f"Right did not move the menu from {current!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if following in visited:
+                break
+            visited.add(following)
+            current = following
+        raise AssertionError(
+            f"menu category {name!r} was not reached; stopped at {current!r}; screen: "
+            + repr(terminal_snapshot(output, screen_rows, screen_columns))
+        )
+
     def select_visible_menu_item(label):
         for _ in range(64):
             if wait_for_screen_fragments((f"▸ {label}".encode("utf-8"),), timeout=0.12):
                 return
             os.write(master, b"\x1b[B")
-            # The application polls terminal input every 200 ms. Read through
-            # at least one full poll/render cycle before deciding whether the
-            # selection moved; otherwise a stale highlighted row can cause the
-            # next Enter to activate its neighbour.
+            # This is intentionally a rendered-state wait after one input. The
+            # menu app currently polls terminal events at about 200 ms; an
+            # untimed burst can enqueue arrows and activate the wrong command.
             read_for(0.22)
         raise AssertionError(
             f"menu did not expose selectable item {label!r}; visible tail: "
@@ -943,56 +995,30 @@ def main():
 
     def open_outline_menu():
         start = len(output)
-        os.write(master, b"\x1b[21~")  # F10 remains covered as a compatibility path.
-        read_for(0.2)
-        for _ in range(16):
-            if wait_for_screen_fragments(("Outline · actions".encode("utf-8"),), start, timeout=0.2):
-                return start
-            os.write(master, b"\x1b[C")
-            # Wait through the app's 200 ms poll/render interval before
-            # advancing again; otherwise a slow terminal can queue enough
-            # Right events to wrap past Outline into another menu.
-            read_for(0.22)
-        raise AssertionError(
-            "Outline menu was not reachable from the manuscript outliner; screen: "
-            + repr(terminal_snapshot(output, 24, 80))
-            + "\nrecent terminal output: "
-            + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
-        )
+        if current_menu_category() is None:
+            os.write(master, b"\x1f")  # Ctrl+/; avoid ESC-prefixed function-key ambiguity.
+            deadline = time.monotonic() + 3.0
+            while current_menu_category() is None and time.monotonic() < deadline:
+                read_for(0.05)
+        focus_menu_category("Outline")
+        return start
 
     def open_named_menu(name):
         """Open a menu category by its visible label from the current context."""
         start = open_outline_menu()
-        if name == "Outline":
-            return start
-        marker = f"{name} · actions".encode("utf-8")
-        for _ in range(16):
-            if wait_for_screen_fragments((marker,), start, timeout=0.2):
-                return start
-            os.write(master, b"\x1b[C")
-            read_for(0.22)
-        raise AssertionError(
-            f"{name} menu was not reachable from the current workspace; screen: "
-            + repr(terminal_snapshot(output, 24, 80))
-        )
+        focus_menu_category(name)
+        return start
 
     def open_global_menu_category(name):
         """Open a global category without assuming the Outline menu is present."""
         start = len(output)
-        os.write(master, b"\x1f")  # Ctrl+/; keep the author workflow function-key free.
-        read_for(0.2)
-        marker = f"{name} · actions".encode("utf-8")
-        for _ in range(16):
-            if wait_for_screen_fragments((marker,), start, timeout=0.2):
-                return start
-            os.write(master, b"\x1b[C")
-            read_for(0.22)
-        if wait_for_screen_fragments((marker,), start, timeout=0.2):
-            return start
-        raise AssertionError(
-            f"global {name} menu was not reachable; screen: "
-            + repr(terminal_snapshot(output, 24, 80))
-        )
+        if current_menu_category() is None:
+            os.write(master, b"\x1f")  # Ctrl+/ standard global menu route.
+            deadline = time.monotonic() + 3.0
+            while current_menu_category() is None and time.monotonic() < deadline:
+                read_for(0.05)
+        focus_menu_category(name)
+        return start
 
     def open_help_menu(already_open=False):
         """Find Help from the current menu root instead of assuming its index."""
@@ -6517,13 +6543,14 @@ def main():
             return
 
         if insert_edit_actions:
-            os.write(master, b"\x1b")  # dismiss the first-run welcome/tutorial panel
-            read_for(0.25)
+            wait_for_authoring_pane(1, ("Opening paragraph.",))
 
             date_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 2)  # Insert
+            os.write(master, b"\x1b[21~")  # F10; wait for the rendered menu before continuing.
+            deadline = time.monotonic() + 3.0
+            while current_menu_category() is None and time.monotonic() < deadline:
+                read_for(0.05)
+            focus_menu_category("Insert")
             select_visible_menu_item("Insert Date and Time")
             os.write(master, b"\r")
             if not wait_for_fragments(
@@ -6535,9 +6562,7 @@ def main():
                 )
 
             file_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 2)  # Insert
+            open_global_menu_category("Insert")
             select_visible_menu_item("Insert File…")
             os.write(master, b"\r")
             if not wait_for_fragments(
@@ -8860,6 +8885,53 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after bulk status assignment")
             print("PTY bulk outline status passed: two selected scenes changed through the shared status chooser and persisted on reopen.")
+            return
+
+        if bulk_scene_planned_words:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select the first scene for bulk planned words")
+            os.write(master, b"\x00")
+            if not wait_for_pane_fragments(1, ("[x] Opening",), timeout=2.0):
+                raise AssertionError("Ctrl+Space did not select Opening")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select the second scene for bulk planned words")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not keep both scene selections")
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Set Planned Words…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Planned words for 2 selected scenes", b"Q _"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "bulk planned-word editor did not identify the selection: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"750\r")
+            if not wait_for_screen_fragments(
+                (b"Set planned words to 750 for 2 selected scenes",),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("bulk planned-word edit did not complete")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after bulk planned-word edit")
+            print("PTY bulk planned-word workflow passed: selected scenes were updated through the Outline menu and saved.")
             return
 
         if manuscript_status_settings:
