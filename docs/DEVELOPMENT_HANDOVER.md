@@ -12,12 +12,14 @@ schema-only change, as recorded for test-tier planning.
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; latest verified implementation commit is `e392d42` (`refactor(panes): persist scene selection per pane`). Later commits only update this handover, so they do not change the tested implementation.
+- Branch `master`; latest verified implementation commit is `8356cfa` (`refactor(panes): persist reading and assembly context per pane`). Later commits only update this handover, so they do not change the tested implementation.
 - Recent implementation commits: cross-platform storage lock `028d074`; pane
-  session compatibility-field migrations `689c547`, `48bf72f`, `e392d42`.
+  session compatibility-field migrations `689c547`, `48bf72f`, `e392d42`,
+  `8356cfa`.
 - Verification: storage crate 145/145; Windows GNU storage cross-compile;
   production Spell Check origin-close PTY 1/1 (10.28 s); pane shared-view and
-  legacy-session targeted tests pass. Terminal strict Clippy and formatting
+  legacy-session targeted tests pass, including the latest reading/assembly
+  migration (2/2). Terminal strict Clippy and formatting
   pass. No full workspace/PTy run since `f753c0d`; latest package remains the
   older Alpha UAT 90 at `test-builds/alpha-uat-90-59d47b3`.
 - Tiered T0–T5 policy and bounded PTY benchmark are recorded in `AGENTS.md`
