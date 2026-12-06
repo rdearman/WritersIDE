@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — production Compile navigation journey
+
+Added a Linux production PTY workflow that opens Compile Diagnostics, advances
+through two source findings and returns to the first after focus moves to
+manuscript panes. It verifies visible target text and that the original
+documents remain unchanged. Result: **1/1 passed in 13.46 s**. This supplements
+the terminal unit target result below; automated checks do not establish human
+acceptance.
+
 ## 6 December 2026 — terminal regression checkpoint
 
 The four-worker terminal unit target initially exposed ten failures. Fixed

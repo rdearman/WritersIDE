@@ -1,5 +1,16 @@
 # Development handover
 
+## 6 December 2026 — production PTY coverage for diagnostics focus changes
+
+Added a production terminal journey for Compile Diagnostics → Next → Next →
+Previous. It opens the first scene through Outline, then checks that each
+command opens the correct manuscript source after focus has moved, while both
+original manuscript files remain unchanged. Linux PTY test passes (1/1,
+13.46 s). This closes the T2 coverage gap for the diagnostics navigation
+correction in `0c29ac5`; it does not claim human acceptance. Formatting,
+strict all-target Clippy and diff checks are being rerun for this test-only
+follow-up.
+
 ## 6 December 2026 — restore saved hashes and keep diagnostic navigation with results
 
 The terminal crate checkpoint initially exposed ten failures. Restored active

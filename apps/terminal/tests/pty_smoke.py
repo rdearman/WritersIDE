@@ -191,6 +191,7 @@ def main():
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
     compile_configuration = modes == ["compile-configuration"]
+    compile_diagnostic_navigation = modes == ["compile-diagnostic-navigation"]
     scrivener_import = modes == ["scrivener-import"]
     scrivener_current_exclude = modes == ["scrivener-current-exclude"]
     save_as_populated = modes == ["save-as-populated"]
@@ -1007,6 +1008,52 @@ def main():
                 return
 
     try:
+        if compile_diagnostic_navigation:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_to_title("First"):
+                raise AssertionError("Outline could not select the first diagnostic fixture scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"First fix remains visible.",), timeout=5.0):
+                raise AssertionError("selected diagnostic fixture scene did not open in the manuscript editor")
+
+            def run_palette_command(command):
+                start = len(output)
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Command Palette",), start, timeout=3.0):
+                    raise AssertionError("command palette did not open for compile diagnostic navigation")
+                os.write(master, command.encode("utf-8") + b"\r")
+                if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
+                    raise AssertionError(f"command palette did not dispatch {command!r}")
+
+            run_palette_command("reference-diagnostics")
+            if not wait_for_screen_fragments((b"Compile Diagnostics", b"TODO"), timeout=3.0):
+                raise AssertionError("Compile Diagnostics did not show the first source finding")
+            run_palette_command("compile-next")
+            if not wait_for_pane_title(1, "Editor", timeout=3.0) or not wait_for_pane_fragments(
+                1, ("First fix remains visible.",), timeout=3.0
+            ):
+                raise AssertionError("Compile Next did not open the first finding in the editor pane")
+            run_palette_command("compile-next")
+            if not wait_for_pane_fragments(1, ("Second clue remains visible.",), timeout=3.0):
+                raise AssertionError("the second Compile Next repeated the first finding after focus changed")
+            run_palette_command("compile-previous")
+            if not wait_for_pane_fragments(1, ("First fix remains visible.",), timeout=3.0):
+                raise AssertionError("Compile Previous did not return to the preceding finding")
+
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after compile diagnostics workflow")
+            print("PTY Compile diagnostics passed: next/next/previous target the correct manuscript panes after focus changes.")
+            return
+
         if cached_pane_focus:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180

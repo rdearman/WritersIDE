@@ -4187,6 +4187,55 @@ fn publish_menu_compiles_a_docx_and_reports_success_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn compile_diagnostic_navigation_keeps_its_cursor_across_editor_focus_changes_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Compile Diagnostic Navigation");
+    let mut app = WriterApp::create_project(&project, "Compile Diagnostic Navigation").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    let second = app.create_scene(chapter, "Second", 1).unwrap();
+    for (scene, prose) in [
+        (first, "TODO: First fix remains visible."),
+        (second, "[INSERT second clue] Second clue remains visible."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("compile-diagnostic-navigation")
+        .output()
+        .expect("navigate Compile diagnostics through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Compile diagnostic PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "TODO: First fix remains visible."
+    );
+    assert_eq!(
+        reopened.load_scene_text(second).unwrap().0,
+        "[INSERT second clue] Second clue remains visible."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn insert_date_time_and_file_work_through_the_real_insert_menu() {
     let _guard = lock_pty_test();
     use std::process::Command;
