@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 source-local continuous selection copy
+
+Ctrl+C for a continuous selection now extracts byte ranges directly from the
+participating source line buffers. It no longer joins every manuscript buffer
+and builds a full projection for a copy action. The result is checked against
+the existing projection for same-document and forward/reverse cross-document
+UTF-8/grapheme selections, including an empty intermediate source. Focused
+equivalence/dirty-container tests, the production cross-source clipboard and
+edit/undo/save/reopen PTY, terminal all-target warnings-denied Clippy, format
+and diff checks pass. #88 remains open; grouped history and Save All durability
+limitations are unchanged, and human acceptance remains open.
+
 ## 6 December 2026 — #79 outline target and peer-pane isolation
 
 The production pane-buffer PTY journey now opens the selected `Later` scene

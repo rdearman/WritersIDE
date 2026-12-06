@@ -7250,28 +7250,6 @@ fn continuous_selected_text(
 ) -> Option<String> {
     let context = pane.continuous_edit.as_ref()?;
     let anchor = context.selection_anchor.as_ref()?;
-    let texts = context
-        .sources
-        .iter()
-        .map(|source| {
-            buffers
-                .get_buffer(&source.key)
-                .map(|buffer| buffer.join("\n"))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let sources = context
-        .sources
-        .iter()
-        .zip(&texts)
-        .map(
-            |(source, text)| story_document::continuous_edit::DocumentSource {
-                id: &source.key,
-                title: &source.title,
-                text,
-            },
-        )
-        .collect::<Vec<_>>();
-    let projection = story_document::continuous_edit::ContinuousProjection::new(&sources).ok()?;
     let anchor_index = context
         .sources
         .iter()
@@ -7284,31 +7262,80 @@ fn continuous_selected_text(
     let current_offset = editor_position_byte(current_buffer.lines(), cursor.0, cursor.1);
     let (start, end) = if (anchor_index, anchor.byte_offset) <= (current_index, current_offset) {
         (
-            story_document::continuous_edit::DocumentPosition {
-                document_id: anchor.source_key.as_str(),
-                byte_offset: anchor.byte_offset,
-            },
-            story_document::continuous_edit::DocumentPosition {
-                document_id: pane.source_key.as_str(),
-                byte_offset: current_offset,
-            },
+            (anchor_index, anchor.byte_offset),
+            (current_index, current_offset),
         )
     } else {
         (
-            story_document::continuous_edit::DocumentPosition {
-                document_id: pane.source_key.as_str(),
-                byte_offset: current_offset,
-            },
-            story_document::continuous_edit::DocumentPosition {
-                document_id: anchor.source_key.as_str(),
-                byte_offset: anchor.byte_offset,
-            },
+            (current_index, current_offset),
+            (anchor_index, anchor.byte_offset),
         )
     };
     if start == end {
         return None;
     }
-    projection.selected_text(start, end).ok()
+    let mut selected_text = String::new();
+    for source_index in start.0..=end.0 {
+        let source = context.sources.get(source_index)?;
+        let lines = buffers.get_buffer(&source.key)?.lines();
+        let total_bytes = lines
+            .iter()
+            .map(String::len)
+            .sum::<usize>()
+            .saturating_add(lines.len().saturating_sub(1));
+        let range = (if source_index == start.0 { start.1 } else { 0 })
+            ..(if source_index == end.0 {
+                end.1
+            } else {
+                total_bytes
+            });
+        let selected = joined_line_range(lines, range)?;
+        if !selected.is_empty() {
+            if !selected_text.is_empty() {
+                selected_text.push_str("\n\n");
+            }
+            selected_text.push_str(&selected);
+        }
+    }
+    Some(selected_text)
+}
+
+/// Copy a UTF-8 byte range from the logical `lines.join("\n")` text without
+/// allocating a joined copy of the complete document.
+fn joined_line_range(lines: &[String], range: std::ops::Range<usize>) -> Option<String> {
+    if range.start > range.end {
+        return None;
+    }
+    let total_bytes = lines
+        .iter()
+        .map(String::len)
+        .sum::<usize>()
+        .saturating_add(lines.len().saturating_sub(1));
+    if range.end > total_bytes {
+        return None;
+    }
+    if range.is_empty() {
+        return Some(String::new());
+    }
+
+    let mut selected = String::with_capacity(range.end - range.start);
+    let mut line_start = 0usize;
+    for (row, line) in lines.iter().enumerate() {
+        let line_end = line_start.saturating_add(line.len());
+        let selected_start = range.start.max(line_start);
+        let selected_end = range.end.min(line_end);
+        if selected_start < selected_end {
+            selected
+                .push_str(line.get((selected_start - line_start)..(selected_end - line_start))?);
+        }
+        if row + 1 < lines.len() {
+            if range.start <= line_end && range.end > line_end {
+                selected.push('\n');
+            }
+            line_start = line_end.saturating_add(1);
+        }
+    }
+    Some(selected)
 }
 
 fn reference_selection_byte_range(pane: &PaneState, text: &str) -> Option<std::ops::Range<usize>> {
@@ -89679,6 +89706,99 @@ mod tests {
         }
         assert_eq!(editor_position_from_lines(&[], 0), None);
         assert_eq!(editor_position_from_lines(&lines, joined.len() + 1), None);
+    }
+
+    #[test]
+    fn continuous_selected_text_matches_projection_for_unicode_and_empty_sources() {
+        let texts = [
+            "café\nfirst".to_owned(),
+            String::new(),
+            "🖋️ end\nlast".to_owned(),
+        ];
+        let keys = ["scene:first", "scene:empty", "scene:last"];
+        let mut buffers = DocumentBuffers::default();
+        for (key, text) in keys.iter().zip(&texts) {
+            buffers.seed_loaded_buffer(*key, text.split('\n').map(str::to_owned).collect());
+        }
+        let sources = keys
+            .iter()
+            .zip(&texts)
+            .enumerate()
+            .map(
+                |(index, (key, text))| story_document::continuous_edit::DocumentSource {
+                    id: key,
+                    title: ["First", "Empty", "Last"][index],
+                    text,
+                },
+            )
+            .collect::<Vec<_>>();
+        let projection =
+            story_document::continuous_edit::ContinuousProjection::new(&sources).unwrap();
+        let cases = [
+            (0, (0, 1), 0, (0, 5)),
+            (0, (1, 0), 2, (0, 1)),
+            (2, (0, 1), 0, (1, 0)),
+        ];
+
+        for (anchor_source, anchor, cursor_source, cursor) in cases {
+            let anchor_byte = editor_position_byte(
+                buffers.get_buffer(keys[anchor_source]).unwrap().lines(),
+                anchor.0,
+                anchor.1,
+            );
+            let cursor_byte = editor_position_byte(
+                buffers.get_buffer(keys[cursor_source]).unwrap().lines(),
+                cursor.0,
+                cursor.1,
+            );
+            let (start, end) = if (anchor_source, anchor_byte) <= (cursor_source, cursor_byte) {
+                (
+                    story_document::continuous_edit::DocumentPosition {
+                        document_id: keys[anchor_source],
+                        byte_offset: anchor_byte,
+                    },
+                    story_document::continuous_edit::DocumentPosition {
+                        document_id: keys[cursor_source],
+                        byte_offset: cursor_byte,
+                    },
+                )
+            } else {
+                (
+                    story_document::continuous_edit::DocumentPosition {
+                        document_id: keys[cursor_source],
+                        byte_offset: cursor_byte,
+                    },
+                    story_document::continuous_edit::DocumentPosition {
+                        document_id: keys[anchor_source],
+                        byte_offset: anchor_byte,
+                    },
+                )
+            };
+            let expected = projection.selected_text(start, end).unwrap();
+            let mut pane = PaneState::new(4);
+            pane.source_key = keys[cursor_source].into();
+            pane.cursor = cursor;
+            pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
+                root: story_core::NodeId(uuid::Uuid::new_v4()),
+                sources: keys
+                    .iter()
+                    .zip(["First", "Empty", "Last"])
+                    .map(|(key, title)| pane_registry::ContinuousEditSource {
+                        key: (*key).into(),
+                        title: title.into(),
+                    })
+                    .collect(),
+                selection_anchor: Some(pane_registry::ContinuousSelectionAnchor {
+                    source_key: keys[anchor_source].into(),
+                    byte_offset: anchor_byte,
+                }),
+            });
+            assert_eq!(
+                continuous_selected_text(&buffers, &pane, cursor),
+                Some(expected),
+                "selection from source {anchor_source} to source {cursor_source}"
+            );
+        }
     }
 
     #[test]

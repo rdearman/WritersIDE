@@ -1,5 +1,20 @@
 # Development handover
 
+## 6 December 2026 — #88 selection copy stays source-local
+
+Cross-document copy no longer joins every participating source buffer and
+constructs a complete `ContinuousProjection`. It orders the stable source
+positions, extracts just the selected byte ranges directly from each source's
+line buffer, skips empty selected documents, and preserves paragraph breaks
+between copied source chunks. UTF-8/grapheme ranges, reverse selection, empty
+intermediate sources, and same-document selection are compared against the
+existing projection as an oracle. The focused equivalence and dirty-container
+tests pass, as does the production cross-source select/copy/edit/undo/save/
+reopen PTY journey. Terminal all-target strict Clippy, formatting and diff
+checks pass. This optimizes clipboard extraction but does not alter grouped
+multi-buffer history or sequential Save All guarantees. Next: continue #79/#88
+acceptance work using T0–T5 tiers.
+
 ## 6 December 2026 — #79 focused Outline opens in its pane with peer state intact
 
 Extended the production pane-buffer PTY journey to reproduce the reported
