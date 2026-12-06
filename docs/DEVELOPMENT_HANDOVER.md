@@ -1,5 +1,25 @@
 # Development handover
 
+## 6 December 2026 — planning-board interaction state is pane-owned
+
+Commit `805158a` moves planning-board identity, viewport bounds, mouse hit
+area, drag gesture and connector selection from the focused `AppState` facade
+into each registered `PaneState`. New sessions serialise board identity and
+viewport with each pane; legacy global board fields remain readable and migrate
+to the focused restored pane. A targeted round-trip test covers two panes with
+different boards and viewports and the legacy migration. All five
+`planning_board_` unit tests pass; terminal `cargo check`, warnings-denied
+all-target Clippy, formatting and diff checks pass. No PTY or full-workspace
+run was needed for this pane-local state/session boundary.
+
+Forward-compatibility review for #103: the pane/buffer architecture leaves a
+future seam for semantic theme inputs and an optional capability-gated asset
+renderer, but rendering is still concentrated in `main.rs`, uses scattered
+Ratatui colour literals, and has no centralized terminal-capability model.
+Keep manuscript buffers free of presentation escapes and preserve semantic
+assets/text fallbacks. No v1.1 visual refactor or dependency is introduced in
+v1.0. Review recorded on #103.
+
 ## 6 December 2026 — explicit Save revalidates sources before baseline publication
 
 Explicit project Save now rechecks the complete managed-file inventory and
@@ -26,26 +46,28 @@ schema-only change, as recorded for test-tier planning.
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; latest verified implementation commit is `8356cfa` (`refactor(panes): persist reading and assembly context per pane`). Later commits only update this handover, so they do not change the tested implementation.
-- Recent implementation commits: cross-platform storage lock `028d074`; pane
-  session compatibility-field migrations `689c547`, `48bf72f`, `e392d42`,
-  `8356cfa`.
-- Verification: storage crate 145/145; Windows GNU storage cross-compile;
-  production Spell Check origin-close PTY 1/1 (10.28 s); pane shared-view and
-  legacy-session targeted tests pass, including the latest reading/assembly
-  migration (2/2). Terminal strict Clippy and formatting
-  pass. No full workspace/PTy run since `f753c0d`; latest package remains the
-  older Alpha UAT 90 at `test-builds/alpha-uat-90-59d47b3`.
-- Tiered T0–T5 policy and bounded PTY benchmark are recorded in `AGENTS.md`
-  and `docs/DEVELOPMENT.md`. Do not repeat the 2,446-second PTY suite for
-  bounded changes; retain the full serial gate for substantial integration or
-  UAT packaging.
-- Untracked user data `UAT/` and generated `apps/terminal/tests/__pycache__/`
-  remain untouched.
-- Next: continue #79's remaining runtime state-ownership migration and exact
-  pane author journeys; then address the documented conflict/recovery gaps
-  (#38/#70). Human acceptance remains open. Do not treat the focused checks as
-  completion or package readiness.
+- Branch `master`; latest implementation commit is `805158a` (`refactor(panes): own planning board state per pane`), pushed to `origin/master`.
+- Verification at that revision: `cargo check -p writers-ide-terminal`; all 5
+  `planning_board_` unit tests pass, including per-pane session round-trip and
+  legacy migration; `cargo clippy -p writers-ide-terminal --all-targets -- -D
+  warnings`; `cargo fmt --all -- --check`; `git diff --check`.
+- Latest broader evidence remains: story-storage suite 147/147 at `e4c3508`;
+  terminal Spell Check lifecycle PTY at prior checkpoint. No full workspace/PTy
+  regression since `f753c0d`; latest package remains the older Alpha UAT 90 at
+  `test-builds/alpha-uat-90-59d47b3`.
+- #79 remains in progress. Board selection, viewport and gesture state now live
+  with panes, but the broader equal-pane/shared-buffer migration and human UAT
+  are incomplete. #38/#70 recovery workflows also remain active.
+- #103 forward-compatibility findings are recorded above and on the issue;
+  implementation remains post-v1.0.
+- Tiered T0–T5 policy is in `AGENTS.md` and `docs/DEVELOPMENT.md`; do not run
+  the 2,446-second full PTY suite after bounded changes.
+- Untracked user data `UAT/` and generated
+  `apps/terminal/tests/__pycache__/` remain untouched.
+- Next: continue retiring global view state into pane-owned records where the
+  existing architecture already defines pane contexts; follow with targeted
+  regressions and then the next relevant #38/#70 save/recovery workflow.
+  Human acceptance remains open; this commit is not package readiness.
 
 ## 6 December 2026 — omit global selected scene from new pane sessions
 

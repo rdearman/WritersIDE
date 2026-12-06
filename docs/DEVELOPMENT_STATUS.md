@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — planning-board pane state migration
+
+Commit `805158a` stores planning-board identity, viewport, and pointer gesture
+state on each pane. New session snapshots persist board context per pane; old
+global board context still migrates to the focused pane. The two-pane save /
+reopen regression plus all five planning-board unit tests pass, as do terminal
+check, strict all-target Clippy, formatting and diff checks. Human UAT and the
+remaining #79 architecture are open.
+
 ## 6 December 2026 — revalidate explicit-save sources before publishing
 
 The new explicit-save generation is checked against live managed-file hashes
