@@ -11,7 +11,8 @@ The PTY passes (1/1, 4.83 s); the focused unit test passes. The first PTY
 fixture used a case-sensitive query against lowercase text, and the corrected
 author journey explicitly closes Find before Save. #79 remains open; human
 acceptance is pending. Next: continue the remaining pane and editing acceptance
-criteria using the T0–T5 policy.
+criteria using the T0–T5 policy. After commit `dc7cd11`, the adjacent no-
+function-key authoring PTY also passed (1/1, 13.64 s).
 
 ## 6 December 2026 — #88 selection copy stays source-local
 
