@@ -1,5 +1,19 @@
 # Development handover
 
+## 6 December 2026 — explicit Save revalidates sources before baseline publication
+
+Explicit project Save now rechecks the complete managed-file inventory and
+hashes, plus the external SQLite revision, after staging the new generation
+and immediately before publishing its manifest. If an attachment changes or
+another DB connection commits during staging, Save rejects the candidate,
+retains the previous manifest/source versions, and removes the unpublished
+generation and temporary manifest. Deterministic race-hook tests cover both
+cases. The final `story-storage` suite passes (147/147); focused cases pass
+(2/2), warnings-denied storage Clippy, formatting and diff checks pass. This
+narrows but does not eliminate the race after final validation and before
+manifest rename; multi-file Save is not claimed atomic. Continue broader
+terminal Save/Discard and recovery workflows (#38/#70).
+
 ## 6 December 2026 — keep reading and assembly identities pane-local in new sessions
 
 New snapshots no longer serialize legacy global `reading_document`,

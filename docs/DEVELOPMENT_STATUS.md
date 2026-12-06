@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — revalidate explicit-save sources before publishing
+
+The new explicit-save generation is checked against live managed-file hashes
+and external database revision immediately before its manifest is published.
+Deterministic tests mutate an attachment and commit through a second SQLite
+connection during staging; both attempts preserve the old baseline and clean
+up the unpublished candidate. The complete `story-storage` suite passes
+(147/147), as do focused tests, strict storage Clippy, formatting and diff
+checks. A narrow external-writer race remains after final validation and
+before rename; this does not establish transactionality across files. Terminal
+workflows and human acceptance remain open.
+
 ## 6 December 2026 — persist reading and assembly context on their pane
 
 New snapshots omit legacy top-level reading-document/offset and assembly-draft

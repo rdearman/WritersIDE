@@ -100,6 +100,13 @@ impl ProjectStore {
     /// Canonical records/files are the working state; this immutable generation
     /// is advanced only by explicit Save, never by recovery checkpoints.
     pub fn save_project_state(&mut self) -> Result<()> {
+        self.save_project_state_with_pre_publish(|_| Ok(()))
+    }
+
+    fn save_project_state_with_pre_publish(
+        &mut self,
+        before_publish: impl FnOnce(&ProjectStore) -> Result<()>,
+    ) -> Result<()> {
         self.validate_external_database_revision()?;
         self.validate_project_save_inputs()?;
         let prior = self.explicit_manifest()?;
@@ -219,6 +226,46 @@ impl ProjectStore {
             &serde_json::to_vec(&manifest)
                 .map_err(|error| StorageError::Config(error.to_string()))?,
         )?;
+        // The project may be edited outside WIDE while the immutable snapshot
+        // is being assembled. Validate its exact source set again as late as
+        // possible, before publishing the manifest that makes this generation
+        // the new explicit baseline.
+        if let Err(error) = before_publish(self)
+            .and_then(|()| self.validate_explicit_snapshot_sources(&manifest.files))
+        {
+            if let Err(cleanup_error) = fs::remove_file(&staged)
+                && cleanup_error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(target: "wide::diagnostics::storage",
+                    event = "explicit_save_candidate_cleanup_failed",
+                    path = %staged.display(),
+                    error_category = "io",
+                    io_error_kind = ?cleanup_error.kind(),
+                    os_error_code = cleanup_error.raw_os_error().unwrap_or_default(),
+                );
+            }
+            if let Err(cleanup_error) = fs::remove_dir_all(&directory)
+                && cleanup_error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(target: "wide::diagnostics::storage",
+                    event = "explicit_save_candidate_cleanup_failed",
+                    path = %directory.display(),
+                    error_category = "io",
+                    io_error_kind = ?cleanup_error.kind(),
+                    os_error_code = cleanup_error.raw_os_error().unwrap_or_default(),
+                );
+            }
+            if let Some(generations) = directory.parent()
+                && let Err(cleanup_error) = sync_dir(generations)
+            {
+                tracing::warn!(target: "wide::diagnostics::storage",
+                    event = "explicit_save_candidate_cleanup_sync_failed",
+                    path = %generations.display(),
+                    error = %cleanup_error,
+                );
+            }
+            return Err(error);
+        }
         fs::rename(staged, metadata.join("explicit-save.json"))?;
         sync_dir(&metadata)?;
         self.explicit_revision.set(Some((
@@ -226,6 +273,37 @@ impl ProjectStore {
             self.explicit_config_revision()?,
             false,
         )));
+        Ok(())
+    }
+
+    fn validate_explicit_snapshot_sources(
+        &self,
+        expected: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.validate_external_database_revision()?;
+        let current = self.explicit_owned_files()?;
+        if current.len() != expected.len() {
+            return Err(StorageError::Conflict(
+                "project files changed while explicit Save was being prepared; the previous saved baseline was preserved".into(),
+            ));
+        }
+        for path in current {
+            let Some(expected_hash) = expected.get(&path) else {
+                return Err(StorageError::Conflict(
+                    "project files changed while explicit Save was being prepared; the previous saved baseline was preserved".into(),
+                ));
+            };
+            let actual_hash = hash_file(&self.safe_path(Path::new(&path))?).map_err(|error| {
+                StorageError::Conflict(format!(
+                    "project file {path:?} changed or became unavailable while explicit Save was being prepared; the previous saved baseline was preserved: {error}"
+                ))
+            })?;
+            if &actual_hash != expected_hash {
+                return Err(StorageError::Conflict(format!(
+                    "project file {path:?} changed while explicit Save was being prepared; the previous saved baseline was preserved"
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -627,6 +705,98 @@ mod tests {
                 .contains("another connection")
         );
         assert_eq!(store.get_project().unwrap().title, "External title");
+    }
+
+    #[test]
+    fn explicit_save_rechecks_managed_assets_before_publishing_new_baseline() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        fs::create_dir_all(root.join("attachments")).unwrap();
+        let asset = root.join("attachments/reference.txt");
+        fs::write(&asset, "Original asset").unwrap();
+        store.save_project_state().unwrap();
+        store.create_unplaced_scene("Working scene").unwrap();
+        let manifest_path = root.join(".writers-ide/explicit-save.json");
+        let previous_manifest = fs::read(&manifest_path).unwrap();
+
+        let error = store
+            .save_project_state_with_pre_publish(|store| {
+                fs::write(
+                    store.root.join("attachments/reference.txt"),
+                    "External edit",
+                )?;
+                Ok(())
+            })
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            error.contains("changed while explicit Save was being prepared"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(asset).unwrap(), "External edit");
+        assert_eq!(fs::read(manifest_path).unwrap(), previous_manifest);
+        assert_eq!(
+            fs::read_dir(root.join(".writers-ide/explicit"))
+                .unwrap()
+                .count(),
+            1,
+            "rejected save left an unpublished generation behind"
+        );
+        assert!(
+            fs::read_dir(root.join(".writers-ide"))
+                .unwrap()
+                .all(|entry| !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("explicit-save-")),
+            "rejected save left a staged manifest behind"
+        );
+        assert!(store.project_has_unsaved_changes().unwrap());
+    }
+
+    #[test]
+    fn explicit_save_rechecks_external_database_revision_before_publishing_baseline() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        store.save_project_state().unwrap();
+        store.create_unplaced_scene("Working scene").unwrap();
+        let manifest_path = root.join(".writers-ide/explicit-save.json");
+        let previous_manifest = fs::read(&manifest_path).unwrap();
+
+        let error = store
+            .save_project_state_with_pre_publish(|store| {
+                let external = Connection::open(store.root.join("story.db"))?;
+                external.execute("UPDATE project SET title = 'External title'", [])?;
+                Ok(())
+            })
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("another connection"), "{error}");
+        assert_eq!(store.get_project().unwrap().title, "External title");
+        assert_eq!(fs::read(manifest_path).unwrap(), previous_manifest);
+        assert_eq!(
+            fs::read_dir(root.join(".writers-ide/explicit"))
+                .unwrap()
+                .count(),
+            1,
+            "rejected save left an unpublished generation behind"
+        );
+        assert!(
+            fs::read_dir(root.join(".writers-ide"))
+                .unwrap()
+                .all(|entry| !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("explicit-save-")),
+            "rejected save left a staged manifest behind"
+        );
+        assert!(store.project_has_unsaved_changes().unwrap());
     }
 
     #[test]
