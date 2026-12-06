@@ -9711,3 +9711,16 @@ PTY suggestion workflows pass, as do terminal check, strict Clippy, formatting,
 Python PTY harness syntax and diff checks. This improves discoverability but
 still does not provide the complete Word-style interactive controls requested
 in #33; human acceptance remains open.
+
+## 6 December 2026 — #79 three-pane outline and dirty-peer acceptance journey
+
+At `75b668c`, the production PTY journey
+`production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`
+passed in 139.90 seconds. It exercises the registered Outline plus two
+independent editor panes, opens an Outline-selected manuscript scene while a
+second pane holds unsaved scratch text, and verifies the third pane's view and
+selection survive focus changes. This covers an Alpha 65 outline/focus
+acceptance case without restoring legacy primary/secondary routing. No full
+suite was run; the elapsed time is recorded to inform future tier selection.
+Implementation, automated verification and human acceptance remain separate;
+#79/#44 UAT gates are still open.

@@ -1915,24 +1915,20 @@ before attempting repairs.
 
 ## 6 December 2026 — current focused increment
 
-Current work extends the interactive spelling review under #33. The active
-finding now shows ranked Aspell suggestions inline, loads them when the finding
-or document changes, and reuses the cache when applying a correction. The
-optional suggestion chooser remains available. Corrections still validate the
-source text/range and only edit after explicit author selection. Focused
-verification passed: spelling result rebasing/stale text, Ignore Once, the
-production PTY non-first suggestion journey, and broader-scope review followed
-by Save Project and persisted-document identity. Formatting, terminal check,
-strict terminal Clippy, Python harness syntax and diff checks passed. Full
-workspace and full PTY regressions were not repeated under the tiered testing
-policy; this increment has not yet been committed.
+The focused #33 spelling-review increment was committed and pushed as
+`e9da9f2` and `75b668c`; issue #33 contains the implementation evidence.
+The review pane shows ranked Aspell suggestions and named correction actions.
+It remains a partial implementation and human acceptance is open. Its targeted
+unit and production PTY evidence is recorded in the dated status entries above.
 
-Next: inspect the new diff and worktree ownership, commit this bounded #33
-increment, update its existing GitHub issue with focused evidence while leaving
-human acceptance open, then continue the next actionable v1.0 authoring defect.
-Do not stage the user-owned untracked `UAT/` directory or Python cache. Preserve
-all existing UAT bundles. Latest pushed source before this increment was
-`6b6e7de`; latest focused local changes are currently uncommitted.
+The current #79 three-pane author journey also passed on `75b668c` in 139.90 s:
+the interactive Outline opened its selected scene in place with a dirty scratch
+buffer in another pane; a third pane retained its independent view and
+selection. This is automated evidence only; Alpha UAT acceptance remains open.
+No full workspace or PTY suite was rerun. Continue the next actionable v1.0
+implementation task under the documented T0–T5 policy. Leave user-owned
+untracked `UAT/` and Python cache directories untouched; preserve existing UAT
+bundles.
 
 ## 6 December 2026 — spell-review update after e9da9f2
 
@@ -1952,3 +1948,14 @@ The next implementation checkpoint remains #79/#88 author workflow work; use
 current source and acceptance comments to select a bounded defect and preserve
 all existing pane, continuous editing and recovery behaviour. No new UAT bundle
 was created for these focused spelling changes.
+
+## 6 December 2026 — focused #79 run
+
+`production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`
+passed on pushed source `75b668c` (139.90 s). The workflow opens the selected
+Outline manuscript in its pane while another pane contains unsaved scratch
+text, and checks that a third pane's independent view and selection survive.
+This is targeted T2 evidence for the Alpha 65 navigation report, not human
+acceptance or a full integration result. The measured duration is recorded in
+`DEVELOPMENT_STATUS.md`; under T0–T5, avoid repeating it unless changed behavior
+or a later integration checkpoint justifies it. Continue the #79/#88 backlog.
