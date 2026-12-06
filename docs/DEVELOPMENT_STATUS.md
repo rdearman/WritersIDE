@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Reference Library list/scroll state is pane-explicit
+
+Reader list selection and content scroll now use the focused registered pane
+in production interaction and rendering paths, alongside the reader-specific
+state migrated in `ea47e3f`. The independent-reader state restore unit test and
+production Research menu/note PTY passed (1/1; 12.12 s). Terminal check,
+warnings-denied all-target Clippy, formatting and diff checks passed. This
+reduces reader paths through the compatibility dereference but does not remove
+that facade globally; #79 acceptance remains open.
+
 ## 6 December 2026 — Reference Library navigation state is pane-explicit
 
 Reference offset, reader/list focus, passage-selection anchor and active versus

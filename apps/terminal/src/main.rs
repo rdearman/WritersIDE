@@ -20390,6 +20390,26 @@ impl AppState {
         }
     }
 
+    fn reading_list_selection(&self) -> usize {
+        self.focused_reading_view().map_or(0, |pane| pane.selected)
+    }
+
+    fn set_reading_list_selection(&mut self, selected: usize) {
+        if let Some(pane) = self.focused_reading_view_mut() {
+            pane.selected = selected;
+        }
+    }
+
+    fn reading_scroll(&self) -> usize {
+        self.focused_reading_view().map_or(0, |pane| pane.scroll)
+    }
+
+    fn set_reading_scroll(&mut self, scroll: usize) {
+        if let Some(pane) = self.focused_reading_view_mut() {
+            pane.scroll = scroll;
+        }
+    }
+
     fn set_focused_reading_document(
         &mut self,
         reading_document: Option<story_core::ReadingId>,
@@ -20416,7 +20436,7 @@ impl AppState {
     }
     fn open_reading_selected(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let docs = self.listed_reading_documents()?;
-        if let Some(doc) = docs.get(self.selected) {
+        if let Some(doc) = docs.get(self.reading_list_selection()) {
             if doc.archived != self.reading_removed_list() {
                 self.message = "Reference list changed; choose an item again".into();
                 return Ok(());
@@ -20427,11 +20447,12 @@ impl AppState {
             self.set_reading_offset(offset);
             let offset = usize::try_from(offset)?;
             let text = self.reading_text();
-            self.scroll = text
+            let scroll = text
                 .get(..offset)
                 .ok_or("stored reading checkpoint no longer matches document")?
                 .matches('\n')
                 .count();
+            self.set_reading_scroll(scroll);
             self.message = format!("{} · {}", doc.title, doc.media_type);
         }
         Ok(())
@@ -20451,11 +20472,11 @@ impl AppState {
         }
         let removed = !self.reading_removed_list();
         self.set_reading_removed_list(removed);
-        self.selected = 0;
+        self.set_reading_list_selection(0);
         self.set_focused_reading_document(None)?;
         self.set_reading_text(String::new());
         self.set_reading_offset(0);
-        self.scroll = 0;
+        self.set_reading_scroll(0);
         self.set_reading_focus(false);
         self.message = if self.reading_removed_list() {
             "Removed References · select an item and choose Restore Selected Reference".into()
@@ -20477,7 +20498,11 @@ impl AppState {
             };
             return Ok(());
         }
-        let Some(document) = self.listed_reading_documents()?.get(self.selected).cloned() else {
+        let Some(document) = self
+            .listed_reading_documents()?
+            .get(self.reading_list_selection())
+            .cloned()
+        else {
             self.message = if restoring {
                 "There are no removed references to restore".into()
             } else {
@@ -20504,11 +20529,14 @@ impl AppState {
                 self.set_focused_reading_document(None)?;
                 self.set_reading_text(String::new());
                 self.set_reading_offset(0);
-                self.scroll = 0;
+                self.set_reading_scroll(0);
             }
         }
         self.pending_reading_removal = None;
-        self.selected = self.selected.saturating_sub(usize::from(!dialog.restoring));
+        let selected = self
+            .reading_list_selection()
+            .saturating_sub(usize::from(!dialog.restoring));
+        self.set_reading_list_selection(selected);
         self.message = if dialog.restoring {
             format!("Restored reference '{}'", dialog.title)
         } else {
@@ -34977,7 +35005,7 @@ impl AppState {
             .matches('\n')
             .count();
         self.set_reading_offset(offset);
-        self.scroll = scroll;
+        self.set_reading_scroll(scroll);
         self.set_reading_focus(true);
         self.switch(Workspace::Reading);
         Ok(())
@@ -41830,8 +41858,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .into_iter()
             .map(ListItem::new)
             .collect::<Vec<_>>();
-        let mut list_state =
-            ListState::default().with_selected(Some(s.selected.min(items.len().saturating_sub(1))));
+        let mut list_state = ListState::default().with_selected(Some(
+            s.reading_list_selection()
+                .min(items.len().saturating_sub(1)),
+        ));
         f.render_stateful_widget(
             List::new(items).highlight_symbol("▸ ").block(
                 Block::default()
@@ -41869,7 +41899,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .split(body[1]);
         f.render_widget(
             Paragraph::new(reading_text_display(&text, &notes))
-                .scroll((s.scroll as u16, 0))
+                .scroll((s.reading_scroll() as u16, 0))
                 .wrap(Wrap { trim: false })
                 .block(
                     Block::default()
@@ -53280,18 +53310,30 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Char('h') => s.set_reading_focus(false),
             KeyCode::Char('l') => s.set_reading_focus(true),
             KeyCode::Up | KeyCode::Char('k') if s.reading_has_focus() => {
-                s.scroll = s.scroll.saturating_sub(1)
+                let scroll = s.reading_scroll().saturating_sub(1);
+                s.set_reading_scroll(scroll);
             }
             KeyCode::Down | KeyCode::Char('j') if s.reading_has_focus() => {
-                s.scroll = s.scroll.saturating_add(1)
+                let scroll = s.reading_scroll().saturating_add(1);
+                s.set_reading_scroll(scroll);
             }
-            KeyCode::PageUp if s.reading_has_focus() => s.scroll = s.scroll.saturating_sub(20),
-            KeyCode::PageDown if s.reading_has_focus() => s.scroll = s.scroll.saturating_add(20),
-            KeyCode::Up | KeyCode::Char('k') => s.selected = s.selected.saturating_sub(1),
+            KeyCode::PageUp if s.reading_has_focus() => {
+                let scroll = s.reading_scroll().saturating_sub(20);
+                s.set_reading_scroll(scroll);
+            }
+            KeyCode::PageDown if s.reading_has_focus() => {
+                let scroll = s.reading_scroll().saturating_add(20);
+                s.set_reading_scroll(scroll);
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                let selected = s.reading_list_selection().saturating_sub(1);
+                s.set_reading_list_selection(selected);
+            }
             KeyCode::Down | KeyCode::Char('j') => {
                 let n = s.listed_reading_documents()?.len();
                 if n > 0 {
-                    s.selected = (s.selected + 1).min(n - 1);
+                    let selected = (s.reading_list_selection() + 1).min(n - 1);
+                    s.set_reading_list_selection(selected);
                 }
             }
             KeyCode::Delete | KeyCode::Backspace if !s.reading_has_focus() => {
@@ -53339,7 +53381,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let reading_text = s.reading_text();
                 let offset = reading_text
                     .split_inclusive('\n')
-                    .take(s.scroll)
+                    .take(s.reading_scroll())
                     .map(str::len)
                     .sum::<usize>() as u64;
                 s.set_reading_offset(offset);

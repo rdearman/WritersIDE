@@ -1,5 +1,19 @@
 # Development handover
 
+## 6 December 2026 — Reference Library list and scroll state use explicit pane access
+
+Extended the reader-state migration from `ea47e3f`: the Reference Library's
+selected row and content scroll offset now also resolve through the focused
+registered pane in input, rendering, opening, removal and navigation. This
+removes implicit `selected`/`scroll` routing from the Reference Library paths;
+the shared `AppState` dereference facade remains elsewhere and is still an
+architectural migration dependency. `reading_panes_restore_independent_document_and_navigation_state`
+passes (1/1), as does the production Research menu/note PTY (1/1, 12.12 s).
+Terminal `cargo check --tests`, warnings-denied all-target Clippy, formatting
+and diff checks pass. Human acceptance remains open. Next: continue migrating
+remaining active-view state and add coverage for functional independent reader
+panes across focus changes before moving to the next pane type.
+
 ## 6 December 2026 — Reference Library navigation state uses explicit pane access
 
 Continued the bounded #79 focused-view migration: Reference Library reading
