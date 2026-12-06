@@ -1,5 +1,15 @@
 # Development handover
 
+## 6 December 2026 — keep reading and assembly identities pane-local in new sessions
+
+New snapshots no longer serialize legacy global `reading_document`,
+`reading_offset` or `assembly_draft` fields; each pane's view/source record is
+authoritative. Deserialization remains compatible with older snapshots.
+The modern shared-view session round-trip and legacy pane-session migration
+tests pass (2/2), as do formatting, strict terminal Clippy and diff checks.
+No PTY run was warranted. The test binary rebuild took 63 seconds for this
+schema-only change, as recorded for test-tier planning.
+
 ## Current checkpoint — 6 December 2026
 
 - Branch `master`; latest verified implementation commit is `e392d42` (`refactor(panes): persist scene selection per pane`). Later commits only update this handover, so they do not change the tested implementation.

@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — persist reading and assembly context on their pane
+
+New snapshots omit legacy top-level reading-document/offset and assembly-draft
+identities; pane records retain the active context, and old session fields
+remain readable. Modern shared-view restore and legacy migration pass (2/2),
+with formatting, strict terminal Clippy and diff checks passing. No PTY rerun
+was needed for this serialization-only migration.
+
 ## 6 December 2026 — remove duplicate global scene selection from sessions
 
 New pane-based snapshots omit `selected_scene`; old sessions still deserialize

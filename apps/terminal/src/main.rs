@@ -1856,7 +1856,10 @@ struct SessionSnapshot {
     narrowed_chapter: Option<String>,
     #[serde(default)]
     narrowed_node: Option<String>,
+    /// Legacy fallback; modern reading identity and offset belong to a pane.
+    #[serde(default, skip_serializing)]
     reading_document: Option<String>,
+    #[serde(default, skip_serializing)]
     reading_offset: u64,
     #[serde(default)]
     editor_focus_mode: bool,
@@ -1864,7 +1867,9 @@ struct SessionSnapshot {
     horizontal_split_ratio: u16,
     #[serde(default = "default_split_ratio")]
     vertical_split_ratio: u16,
-    #[serde(default)]
+    /// Retained for reading older session files; assembly identity is now in
+    /// the owning pane's stable source key.
+    #[serde(default, skip_serializing)]
     assembly_draft: Option<String>,
     #[serde(default)]
     planning_board_id: Option<String>,
@@ -73670,8 +73675,11 @@ mod tests {
         assert!(saved_session.get("secondary_panes_hidden").is_none());
         assert!(saved_session.get("workspace").is_none());
         assert!(saved_session.get("selected_scene").is_none());
+        assert!(saved_session.get("reading_document").is_none());
+        assert!(saved_session.get("reading_offset").is_none());
         assert!(saved_session.get("editing_scene").is_none());
         assert!(saved_session.get("editing_content_unit").is_none());
+        assert!(saved_session.get("assembly_draft").is_none());
         assert_eq!(saved_session["focused_pane_id"], second);
         let pane_views = saved_session["pane_view_states"].as_array_mut().unwrap();
         assert_eq!(pane_views.len(), 2);
