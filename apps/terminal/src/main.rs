@@ -37837,60 +37837,49 @@ impl AppState {
     /// document edit changes shape. Undo/redo never restores view state from a
     /// document snapshot; it only clamps the currently owned pane state.
     fn clamp_focused_editor_view_after_text_change(&mut self, buffer_id: &str) {
-        let current_cursor = self.cursor;
-        let current_selection = self.editor_selection;
-        let current_extra_cursors = std::mem::take(&mut self.extra_cursors);
-        let current_narrowing = self.narrowed_passage;
-        let (cursor, selection, extra_cursors, narrowed_passage) = {
-            let lines = self
-                .editor
-                .get_buffer(buffer_id)
-                .expect("edited document buffer must remain loaded")
-                .lines();
-            let clamp_position = |position: (usize, usize)| {
-                let row = position.0.min(lines.len().saturating_sub(1));
-                (row, position.1.min(grapheme_count(&lines[row])))
-            };
-            let cursor = clamp_position(current_cursor);
-            let selection = current_selection.map(clamp_position);
-            let extra_cursors = current_extra_cursors
-                .into_iter()
-                .map(clamp_position)
-                .filter(|position| *position != cursor)
-                .collect();
-            let narrowed_passage = current_narrowing.and_then(|(start, end)| {
-                let text = lines.join("\n");
-                let safe_boundary = |offset: usize| {
-                    let mut offset = offset.min(text.len());
-                    while !text.is_char_boundary(offset) {
-                        offset = offset.saturating_sub(1);
-                    }
-                    offset
-                };
-                let start = safe_boundary(start);
-                let end = safe_boundary(end);
-                (start <= end).then_some((start, end))
-            });
-            (cursor, selection, extra_cursors, narrowed_passage)
+        let pane_id = self.pane_states.focused_id;
+        let Some(lines) = self
+            .editor
+            .get_buffer(buffer_id)
+            .map(|buffer| buffer.lines().to_vec())
+        else {
+            return;
         };
-        self.cursor = cursor;
-        self.editor_selection = selection;
-        self.extra_cursors = extra_cursors;
-        self.narrowed_passage = narrowed_passage;
-
-        self.ensure_editor_cursor_visible_for_buffer(buffer_id);
-        let cursor = self.cursor;
-        let editor_selection = self.editor_selection;
-        let narrowed_passage = self.narrowed_passage;
-        let extra_cursors = self.extra_cursors.clone();
-        if let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id)
-            && is_editable_buffer_key(&pane.source_key)
-        {
-            pane.cursor = cursor;
-            pane.editor_selection = editor_selection;
-            pane.narrowed_passage = narrowed_passage;
-            pane.extra_cursors = extra_cursors;
+        let text = lines.join("\n");
+        let Some(pane) = self
+            .pane_states
+            .get_mut(pane_id)
+            .filter(|pane| pane.workspace == Workspace::Editor && pane.source_key == buffer_id)
+        else {
+            return;
+        };
+        fn clamp_position(position: (usize, usize), lines: &[String]) -> (usize, usize) {
+            let row = position.0.min(lines.len().saturating_sub(1));
+            (row, position.1.min(grapheme_count(&lines[row])))
         }
+        pane.cursor = clamp_position(pane.cursor, &lines);
+        pane.editor_selection = pane
+            .editor_selection
+            .map(|position| clamp_position(position, &lines));
+        let cursor = pane.cursor;
+        pane.extra_cursors = std::mem::take(&mut pane.extra_cursors)
+            .into_iter()
+            .map(|position| clamp_position(position, &lines))
+            .filter(|position| *position != cursor)
+            .collect();
+        pane.narrowed_passage = pane.narrowed_passage.and_then(|(start, end)| {
+            let safe_boundary = |mut offset: usize| {
+                offset = offset.min(text.len());
+                while !text.is_char_boundary(offset) {
+                    offset = offset.saturating_sub(1);
+                }
+                offset
+            };
+            let start = safe_boundary(start);
+            let end = safe_boundary(end);
+            (start <= end).then_some((start, end))
+        });
+        self.ensure_editor_cursor_visible_for_buffer(buffer_id);
     }
     fn replace_continuous_selection(
         &mut self,

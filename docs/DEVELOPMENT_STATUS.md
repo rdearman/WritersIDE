@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — shared undo/redo updates the owning pane directly
+
+After a shared-document edit changes text shape, cursor, selection, extra
+cursors and narrowing are now clamped directly on the focused registered pane.
+The document history remains buffer-owned; no pane snapshot is restored and
+peer view state is untouched. Three focused shared undo/redo tests pass,
+including independent selections/cursors/narrowing. The production three-pane
+author workflow passes (1/1, 141.13 s), including edit, undo, structure,
+clipboard, save and reopen. Terminal check, warnings-denied all-target Clippy,
+formatting and diff checks pass. #79 remains in progress; human acceptance is
+open.
+
 ## 6 December 2026 — additional pane journeys verified on `d430d04`
 
 On exact commit `d430d04`, production PTY journeys passed for independent

@@ -1,5 +1,20 @@
 # Development handover
 
+## 6 December 2026 — undo/redo clamps only its owning pane view
+
+Changed `clamp_focused_editor_view_after_text_change` to resolve the focused
+registered pane directly and clamp that pane's cursor, text selection, extra
+cursors and narrowing against the shared buffer revision. It no longer uses
+`mem::take` on `AppState`'s focused-pane dereference and then copies values back
+into the same PaneState. Shared document history remains in `DocumentBuffer`;
+peer pane view state is untouched. The three targeted shared-document
+undo/redo tests pass, including selection remapping and independent cursor and
+narrowing. The production three-pane author journey passes (1/1, 141.13 s),
+exercising cross-pane editing/undo, outline changes, clipboard, save and reopen.
+Terminal check, warnings-denied all-target Clippy, formatting and diff checks
+pass. This removes one state-migration path; the broader #79 migration and
+human acceptance remain open.
+
 ## 6 December 2026 — targeted pane and project-open journeys on `d430d04`
 
 After pushing the split state-checkpoint cleanup, ran additional production
