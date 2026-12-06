@@ -5313,12 +5313,31 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.link_character(scene, character, role)?)
     }
+    pub fn link_character_to_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        character: CharacterId,
+        role: ParticipationRole,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .link_character_to_scenes(scenes, character, role)?)
+    }
     pub fn set_scene_characters(
         &mut self,
         scene: SceneId,
         participants: &[(CharacterId, ParticipationRole)],
     ) -> Result<()> {
         Ok(self.store.set_scene_characters(scene, participants)?)
+    }
+    pub fn set_scene_characters_for_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        participants: &[(CharacterId, ParticipationRole)],
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .set_scene_characters_for_scenes(scenes, participants)?)
     }
     pub fn set_scene_plotlines(
         &mut self,

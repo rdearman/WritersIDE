@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — bulk character participation editor
+
+After `26045bf`, a local Outline increment adds **Set Character
+Participation…** for one or more selected scenes. Differing role values are
+shown as mixed; the author can choose a role and apply the resulting set to all
+selected scenes. The author can also create a character inline and associate it
+with the selected scenes. Storage changes are transactional. Storage rollback,
+bulk existing-character and inline-create production PTY workflows, persistence
+on reopen, and the existing bulk POV PTY test pass. Relevant crate/test
+compilation, strict Clippy, formatting and diff checks pass. This is not a full
+regression or human acceptance result; no T4 run was started. See the handover
+for next actions.
+
 ## 6 December 2026 — selected-scene location associations
 
 Outliner metadata increment adds `Set Start Location…` and `Set End

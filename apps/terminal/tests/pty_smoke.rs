@@ -2437,6 +2437,115 @@ fn selected_scenes_receive_start_and_end_locations_through_the_production_pty() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_scenes_receive_character_participation_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::ParticipationRole;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Character Project");
+    let mut app = WriterApp::create_project(&project, "Bulk Characters").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    let character = app.create_character("Mara Vale").unwrap();
+    app.set_scene_characters(first, &[(character, ParticipationRole::Major)])
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-characters")
+        .output()
+        .expect("edit selected scene participation through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk character PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in [first, second] {
+        assert_eq!(
+            reopened.scene_character_analytics(scene).unwrap(),
+            vec![(character.to_string(), "Mara Vale".into(), "major".into())]
+        );
+    }
+    assert!(
+        reopened
+            .scene_character_analytics(unchanged)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn new_character_can_be_created_and_associated_with_selected_scenes_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk New Character Project");
+    let mut app = WriterApp::create_project(&project, "Bulk New Characters").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let unchanged = app.create_scene(chapter, "Departure", 2).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-scene-character-create")
+        .output()
+        .expect("create and associate a character through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk character creation PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in [first, second] {
+        assert_eq!(
+            reopened.scene_character_analytics(scene).unwrap(),
+            vec![(
+                reopened
+                    .list_characters()
+                    .unwrap()
+                    .into_iter()
+                    .find(|character| character.name == "Tess Vale")
+                    .unwrap()
+                    .id
+                    .to_string(),
+                "Tess Vale".into(),
+                "major".into()
+            )]
+        );
+    }
+    assert!(
+        reopened
+            .scene_character_analytics(unchanged)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_row_sort_is_shared_by_outline_and_cards_without_reordering_the_manuscript() {
     let _guard = lock_pty_test();
     use std::process::Command;

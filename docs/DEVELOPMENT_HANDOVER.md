@@ -2664,3 +2664,23 @@ source title. The invalid expectation was removed, and the PTY passed 1/1 in
 11.00 s. Terminal check, warnings-denied Clippy, formatting, harness syntax and
 diff checks passed. This is focused verification; full Word-style controls and
 human acceptance remain open.
+
+## 6 December 2026 — bulk scene character participation
+
+Uncommitted checkpoint after `26045bf`: Outline now exposes **Set Character
+Participation…** for a selected scene or multi-selection. The picker shows a
+mixed marker when the selected scenes have different participation roles;
+explicit Space/R role actions normalize the chosen value, and Enter applies
+the displayed participation set to all selected scenes. Storage performs the
+replacement in one immediate transaction and rolls back if any selected scene
+is missing. The existing single-scene POV workflow still passes through the
+same picker and storage API.
+
+Focused evidence: storage transaction/rollback and transactional entity-link
+tests; production PTY workflows for mixed-role normalization, inline creation
+and association across selected scenes, persistence after quitting/reopening,
+and the existing bulk POV workflow all passed. Formatting, relevant crate/test
+compilation and warnings-denied Clippy for storage, app and terminal passed.
+No full T4 regression was run. Human UAT and the wider outlining acceptance
+journey remain open. Continue the remaining #55/#68 metadata work; do not
+package solely for this small increment.

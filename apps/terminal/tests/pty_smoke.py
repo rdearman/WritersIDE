@@ -189,6 +189,8 @@ def main():
     bulk_scene_planned_words = modes == ["bulk-scene-planned-words"]
     bulk_scene_pov = modes == ["bulk-scene-pov"]
     bulk_scene_locations = modes == ["bulk-scene-locations"]
+    bulk_scene_characters = modes == ["bulk-scene-characters"]
+    bulk_scene_character_create = modes == ["bulk-scene-character-create"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
@@ -9029,6 +9031,56 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after bulk location assignment")
             print("PTY bulk location workflow passed: start/end locations were assigned from Outline and saved.")
+            return
+
+        if bulk_scene_characters or bulk_scene_character_create:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Opening for character participation")
+            os.write(master, b"\x00")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Arrival for character participation")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("the outliner did not retain both selected scenes")
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Set Character Participation…")
+            os.write(master, b"\r")
+            expected_picker = (
+                (b"Edit Characters", b"No characters are defined")
+                if bulk_scene_character_create
+                else (b"Edit Characters", b"[~] Mara Vale", b"mixed roles")
+            )
+            if not wait_for_screen_fragments(expected_picker, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "bulk character editor did not render the expected selected-scene state: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if bulk_scene_character_create:
+                os.write(master, b"\x1b[B\r")  # Create new character.
+                if not wait_for_screen_fragments((b"Create and associate",), menu_start, timeout=2.0):
+                    raise AssertionError("Create new character did not open the inline name prompt")
+                os.write(master, b"Tess Vale\r")
+                if not wait_for_screen_fragments((b"Created and associated", b"2 selected scenes"), menu_start, timeout=3.0):
+                    raise AssertionError("the new character was not associated with all selected scenes")
+            else:
+                os.write(master, b"r\r")  # Normalize mixed state to Major and save.
+                if not wait_for_screen_fragments((b"Saved character participation for 2 scenes",), menu_start, timeout=3.0):
+                    raise AssertionError("bulk character participation was not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after bulk character assignment")
+            print("PTY bulk character workflow passed: mixed participation was normalized across selected scenes and saved.")
             return
 
         if manuscript_status_settings:

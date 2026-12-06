@@ -9177,11 +9177,67 @@ impl ProjectStore {
         self.conn.execute("INSERT INTO scene_character(scene_id,character_id,participation_role) VALUES(?1,?2,?3)",params![scene.to_string(),char.to_string(),role.as_str()])?;
         Ok(())
     }
+    pub fn link_character_to_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        character: CharacterId,
+        role: ParticipationRole,
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before associating a character".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let character_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM character WHERE id=?1)",
+            [character.to_string()],
+            |row| row.get(0),
+        )?;
+        if !character_exists {
+            return Err(StorageError::NotFound(character.to_string()));
+        }
+        let mut unique = std::collections::BTreeSet::new();
+        for scene in scenes {
+            if !unique.insert(*scene) {
+                continue;
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [scene.to_string()],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+            tx.execute(
+                "INSERT INTO scene_character(scene_id,character_id,participation_role) VALUES(?1,?2,?3)",
+                params![scene.to_string(), character.to_string(), role.as_str()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn set_scene_characters(
         &mut self,
         scene: SceneId,
         participants: &[(CharacterId, ParticipationRole)],
     ) -> Result<()> {
+        self.set_scene_characters_for_scenes(&[scene], participants)
+    }
+
+    /// Replace character participation for every selected scene atomically.
+    /// Validation or a missing scene/character leaves all scenes unchanged.
+    pub fn set_scene_characters_for_scenes(
+        &mut self,
+        scenes: &[SceneId],
+        participants: &[(CharacterId, ParticipationRole)],
+    ) -> Result<()> {
+        if scenes.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one scene before changing character participation".into(),
+            ));
+        }
         let mut character_ids = std::collections::BTreeSet::new();
         let mut pov_count = 0;
         for (character, role) in participants {
@@ -9198,15 +9254,29 @@ impl ProjectStore {
             ));
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "DELETE FROM scene_character WHERE scene_id=?1",
-            [scene.to_string()],
-        )?;
-        for (character, role) in participants {
-            tx.execute(
-                "INSERT INTO scene_character(scene_id,character_id,participation_role) VALUES(?1,?2,?3)",
-                params![scene.to_string(), character.to_string(), role.as_str()],
+        let mut unique_scenes = std::collections::BTreeSet::new();
+        for scene in scenes {
+            if !unique_scenes.insert(*scene) {
+                continue;
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [scene.to_string()],
+                |row| row.get(0),
             )?;
+            if !exists {
+                return Err(StorageError::NotFound(scene.to_string()));
+            }
+            tx.execute(
+                "DELETE FROM scene_character WHERE scene_id=?1",
+                [scene.to_string()],
+            )?;
+            for (character, role) in participants {
+                tx.execute(
+                    "INSERT INTO scene_character(scene_id,character_id,participation_role) VALUES(?1,?2,?3)",
+                    params![scene.to_string(), character.to_string(), role.as_str()],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -15247,6 +15317,76 @@ mod tests {
             .unwrap();
         assert_eq!(store.get_scene(first).unwrap().scene.pov_character, None);
         assert_eq!(store.get_scene(second).unwrap().scene.pov_character, None);
+    }
+
+    #[test]
+    fn scene_character_batch_replaces_all_selected_scenes_atomically() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let character = CharacterId::new();
+        store.add_character(character, "Mara").unwrap();
+        let participants = [(character, ParticipationRole::Major)];
+
+        store
+            .set_scene_characters_for_scenes(&[first, second], &participants)
+            .unwrap();
+        for scene in [first, second] {
+            assert_eq!(
+                store.scene_character_analytics(scene).unwrap(),
+                vec![(character.to_string(), "Mara".into(), "major".into())]
+            );
+        }
+
+        let missing = SceneId::new();
+        assert!(
+            store
+                .set_scene_characters_for_scenes(&[first, missing], &[])
+                .is_err()
+        );
+        assert_eq!(
+            store.scene_character_analytics(first).unwrap().len(),
+            1,
+            "the valid scene must roll back when another selected scene is missing"
+        );
+        assert_eq!(store.scene_character_analytics(second).unwrap().len(), 1);
+        assert!(
+            store
+                .set_scene_characters_for_scenes(&[], &participants)
+                .is_err()
+        );
+        let newly_created = CharacterId::new();
+        store.add_character(newly_created, "New character").unwrap();
+        assert!(
+            store
+                .link_character_to_scenes(
+                    &[first, missing],
+                    newly_created,
+                    ParticipationRole::Major
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .scene_character_analytics(first)
+                .unwrap()
+                .iter()
+                .all(|(id, _, _)| id != &newly_created.to_string())
+        );
+        store
+            .link_character_to_scenes(&[first, second], newly_created, ParticipationRole::Major)
+            .unwrap();
+        for scene in [first, second] {
+            assert!(store.scene_character_analytics(scene).unwrap().iter().any(
+                |(id, name, role)| {
+                    id == &newly_created.to_string() && name == "New character" && role == "major"
+                }
+            ));
+        }
     }
 
     #[test]

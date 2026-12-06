@@ -467,9 +467,10 @@ struct PendingScenePlotlineEdit {
 
 #[derive(Clone, Debug)]
 struct PendingSceneCharacterEdit {
-    scene_id: SceneId,
+    scenes: Vec<SceneId>,
     choices: Vec<(story_core::CharacterId, String)>,
     roles: Vec<Option<story_core::ParticipationRole>>,
+    mixed: Vec<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -492,10 +493,10 @@ struct PendingBulkSceneAssociationEdit {
     choices: Vec<Option<BulkSceneAssociationChoice>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum SceneAssociationCreation {
     PovCharacter(SceneId),
-    Participant(SceneId),
+    Participant(Vec<SceneId>),
     StartLocation(SceneId),
     EndLocation(SceneId),
     Plotline(SceneId),
@@ -1623,6 +1624,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "scene.pov",
         "scene.start-location",
         "scene.end-location",
+        "scene.characters",
         "scene.field",
         "outline.move-up",
         "outline.move-down",
@@ -2723,6 +2725,7 @@ enum CommandAction {
     SetSelectedScenePovCharacter,
     SetSelectedSceneStartLocation,
     SetSelectedSceneEndLocation,
+    EditSelectedSceneCharacters,
     RenameSelectedStructuralNode,
     MoveOutlineUp,
     MoveOutlineDown,
@@ -3551,6 +3554,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::SetSelectedSceneEndLocation,
             task_group: "Outline",
             menu_priority: 19,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "scene.characters",
+            label: "Set Character Participation…",
+            description: "Edit character participation and roles for the selected scene or scenes",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["scene characters", "character participation", "bulk characters"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::EditSelectedSceneCharacters,
+            task_group: "Outline",
+            menu_priority: 20,
             advanced: false,
         },
         CommandSpec {
@@ -26579,25 +26597,55 @@ impl AppState {
     }
 
     fn open_scene_character_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(scene_id) = selected_scene_for_workspace(self) else {
+        let scenes = if self.selected_scenes.is_empty() {
+            selected_scene_for_workspace(self)
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.selected_scenes.iter().copied().collect::<Vec<_>>()
+        };
+        if scenes.is_empty() {
             self.message = "Select a scene in the Outline before editing its metadata".into();
             return Ok(());
-        };
-        let existing = self
-            .app
-            .scene_character_analytics(scene_id)?
-            .into_iter()
-            .map(|(id, _, role)| Ok((id, parse_participation_role(&role)?)))
-            .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
+        }
+        let mut existing_by_scene = Vec::with_capacity(scenes.len());
+        for scene in &scenes {
+            let existing = self
+                .app
+                .scene_character_analytics(*scene)?
+                .into_iter()
+                .map(|(id, _, role)| {
+                    Ok((
+                        story_core::CharacterId(uuid::Uuid::parse_str(&id)?),
+                        parse_participation_role(&role)?,
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
+            existing_by_scene.push(existing);
+        }
         let choices = self
             .app
             .list_characters()?
             .into_iter()
             .map(|character| (character.id, character.name))
             .collect::<Vec<_>>();
+        let mut mixed = vec![false; choices.len()];
         let roles = choices
             .iter()
-            .map(|(id, _)| existing.get(&id.to_string()).copied())
+            .enumerate()
+            .map(|(index, (id, _))| {
+                let values = existing_by_scene
+                    .iter()
+                    .map(|existing| existing.get(id).copied())
+                    .collect::<Vec<_>>();
+                let first = values.first().copied().flatten();
+                if values.iter().any(|value| *value != values[0]) {
+                    mixed[index] = true;
+                    None
+                } else {
+                    first
+                }
+            })
             .collect::<Vec<_>>();
         let mut lines = if choices.is_empty() {
             vec!["No characters are defined in this project.".into()]
@@ -26605,14 +26653,25 @@ impl AppState {
             choices
                 .iter()
                 .zip(&roles)
-                .map(|((_, name), role)| format!("[{}] {name}", participation_role_label(*role)))
+                .zip(&mixed)
+                .map(|(((_, name), role), mixed)| {
+                    format!(
+                        "[{}] {name}",
+                        if *mixed {
+                            "~".to_owned()
+                        } else {
+                            participation_role_label(*role).to_owned()
+                        }
+                    )
+                })
                 .collect()
         };
         lines.push("Create new character…".into());
         self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
-            scene_id,
+            scenes: scenes.clone(),
             choices,
             roles,
+            mixed,
         });
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Characters".into(),
@@ -26624,7 +26683,14 @@ impl AppState {
             .as_ref()
             .is_some_and(|edit| !edit.choices.is_empty())
         {
-            "Space adds or removes · R cycles role · Enter saves · Esc cancels".into()
+            if scenes.len() > 1 {
+                format!(
+                    "{} selected scenes · ~ means mixed roles · saving applies the listed roles to all · Space toggles · R cycles · Enter saves · Esc cancels",
+                    scenes.len()
+                )
+            } else {
+                "Space adds or removes · R cycles role · Enter saves · Esc cancels".into()
+            }
         } else {
             "No characters to assign · Esc returns to metadata".into()
         };
@@ -26650,6 +26716,9 @@ impl AppState {
             }
             Some(story_core::ParticipationRole::Mentioned) => story_core::ParticipationRole::Pov,
         });
+        if let Some(mixed) = edit.mixed.get_mut(selected) {
+            *mixed = false;
+        }
         if let Some(panel) = self.help_panel.as_mut()
             && let Some((_, name)) = edit.choices.get(selected)
             && let Some(line) = panel.lines.get_mut(selected)
@@ -26674,6 +26743,9 @@ impl AppState {
         } else {
             Some(story_core::ParticipationRole::Major)
         };
+        if let Some(mixed) = edit.mixed.get_mut(selected) {
+            *mixed = false;
+        }
         if let Some(panel) = self.help_panel.as_mut()
             && let Some(line) = panel.lines.get_mut(selected)
         {
@@ -26692,19 +26764,26 @@ impl AppState {
             .zip(&edit.roles)
             .filter_map(|((id, _), role)| role.map(|role| (*id, role)))
             .collect::<Vec<_>>();
-        let scene_id = edit.scene_id;
-        if let Err(error) = self.app.set_scene_characters(scene_id, &participants) {
+        let scenes = edit.scenes.clone();
+        if let Err(error) = self
+            .app
+            .set_scene_characters_for_scenes(&scenes, &participants)
+        {
             self.message = format!("Character participation was not saved: {error}");
             return Ok(());
         }
         self.pending_scene_character_edit = None;
         self.help_panel = None;
         self.refresh()?;
-        self.select_scene_in_current_outliner(scene_id);
+        if let Some(scene_id) = scenes.first().copied() {
+            self.select_scene_in_current_outliner(scene_id);
+        }
         self.message = format!(
-            "Saved {} character participation{}",
+            "Saved character participation for {} scene{} ({} association{})",
+            scenes.len(),
+            if scenes.len() == 1 { "" } else { "s" },
             participants.len(),
-            if participants.len() == 1 { "" } else { "s" }
+            if participants.len() == 1 { "" } else { "s" },
         );
         Ok(())
     }
@@ -27363,20 +27442,25 @@ impl AppState {
             self.message = "Name is required · no entity was created".into();
             return Ok(());
         }
-        let scene_id = match creation {
+        let scene_ids = match &creation {
+            SceneAssociationCreation::Participant(ids) => ids.clone(),
             SceneAssociationCreation::PovCharacter(id)
-            | SceneAssociationCreation::Participant(id)
             | SceneAssociationCreation::StartLocation(id)
             | SceneAssociationCreation::EndLocation(id)
-            | SceneAssociationCreation::Plotline(id) => id,
+            | SceneAssociationCreation::Plotline(id) => vec![*id],
         };
-        let detail_field = match creation {
+        let Some(scene_id) = scene_ids.first().copied() else {
+            self.message = "No scene is selected · no entity was created".into();
+            return Ok(());
+        };
+        let detail_field = match &creation {
             SceneAssociationCreation::PovCharacter(_) => 3,
             SceneAssociationCreation::StartLocation(_)
             | SceneAssociationCreation::EndLocation(_) => 4,
             SceneAssociationCreation::Participant(_) => 9,
             SceneAssociationCreation::Plotline(_) => 10,
         };
+        let start_location = matches!(&creation, SceneAssociationCreation::StartLocation(_));
         match creation {
             SceneAssociationCreation::PovCharacter(_) => {
                 let id = self.app.create_character(name)?;
@@ -27384,27 +27468,19 @@ impl AppState {
                 scene.pov_character = Some(id);
                 self.app.update_scene_metadata(&scene)?;
             }
-            SceneAssociationCreation::Participant(_) => {
+            SceneAssociationCreation::Participant(scenes) => {
                 let id = self.app.create_character(name)?;
-                let mut participants = self
-                    .app
-                    .scene_character_analytics(scene_id)?
-                    .into_iter()
-                    .map(|(id, _, role)| {
-                        Ok((
-                            story_core::CharacterId(id.parse()?),
-                            parse_participation_role(&role)?,
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-                participants.push((id, story_core::ParticipationRole::Major));
-                self.app.set_scene_characters(scene_id, &participants)?;
+                self.app.link_character_to_scenes(
+                    &scenes,
+                    id,
+                    story_core::ParticipationRole::Major,
+                )?;
             }
             SceneAssociationCreation::StartLocation(_)
             | SceneAssociationCreation::EndLocation(_) => {
                 let id = self.app.create_location(name)?;
                 let mut scene = self.app.get_scene(scene_id)?.scene;
-                if matches!(creation, SceneAssociationCreation::StartLocation(_)) {
+                if start_location {
                     scene.start_location = Some(id);
                 } else {
                     scene.end_location = Some(id);
@@ -27435,7 +27511,14 @@ impl AppState {
             pane.outline_detail_focused = true;
             pane.outline_detail_field = detail_field;
         }
-        self.message = format!("Created and associated ‘{name}’ with the selected scene");
+        self.message = if scene_ids.len() == 1 {
+            format!("Created and associated ‘{name}’ with the selected scene")
+        } else {
+            format!(
+                "Created and associated ‘{name}’ with {} selected scenes",
+                scene_ids.len()
+            )
+        };
         Ok(())
     }
 
@@ -28917,6 +29000,7 @@ impl AppState {
             CommandAction::SetSelectedSceneEndLocation => {
                 self.open_selected_scenes_location_picker(BulkSceneAssociationField::EndLocation)?
             }
+            CommandAction::EditSelectedSceneCharacters => self.open_scene_character_picker()?,
             CommandAction::RenameSelectedStructuralNode => self.start_selected_outline_rename()?,
             CommandAction::ConvertSelectedStructuralNode => {
                 self.open_structural_conversion_dialog()?
@@ -53894,11 +53978,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     } else {
                         edit.choices.len()
                     };
-                    let scene_id = edit.scene_id;
+                    let scenes = edit.scenes.clone();
                     if selected == create_index {
                         s.pending_scene_character_edit = None;
                         s.begin_scene_association_creation(SceneAssociationCreation::Participant(
-                            scene_id,
+                            scenes,
                         ));
                     } else {
                         s.save_pending_scene_characters()?;
