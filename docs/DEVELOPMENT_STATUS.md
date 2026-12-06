@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — pane sessions no longer write a global workspace label
+
+New snapshots omit the redundant top-level active workspace string and still
+read it from legacy sessions. Shared-buffer pane view restoration and
+maximized legacy-session restoration pass (2/2); formatting, strict terminal
+Clippy and diff checks pass. The change is limited to session persistence;
+the broader #79 migration remains incomplete.
+
 ## 6 December 2026 — remove duplicate active-document IDs from new sessions
 
 New snapshots now rely on each pane's stable buffer identity instead of also

@@ -1814,6 +1814,8 @@ struct SessionSnapshot {
     #[serde(default)]
     #[serde(alias = "scratch_recovery")]
     buffer_recovery: Vec<pane_registry::RecoveryBuffer>,
+    /// Read only as a fallback for legacy sessions without pane records.
+    #[serde(default, skip_serializing)]
     workspace: String,
     selected_scene: Option<String>,
     /// Read for legacy sessions only. New sessions store each pane's buffer
@@ -73663,6 +73665,7 @@ mod tests {
         assert!(saved_session.get("focused_secondary_index").is_none());
         assert!(saved_session.get("focused_pane_is_secondary").is_none());
         assert!(saved_session.get("secondary_panes_hidden").is_none());
+        assert!(saved_session.get("workspace").is_none());
         assert!(saved_session.get("editing_scene").is_none());
         assert!(saved_session.get("editing_content_unit").is_none());
         assert_eq!(saved_session["focused_pane_id"], second);

@@ -1,5 +1,16 @@
 # Development handover
 
+## 6 December 2026 — stop writing the legacy global workspace field
+
+New pane-based session snapshots now omit the top-level `workspace` label;
+older session values remain readable as a fallback when pane records are
+absent. The shared-document view-state round-trip asserts the field is absent
+while preserving independent cursor/narrowing/focus. That test and the
+maximized legacy-session restore test pass (2/2), along with format, strict
+terminal Clippy and diff checks. T0–T1 only; no PTY rerun was warranted for
+this session serialization change. Continue retiring compatibility state
+only when legacy reads and pane-authoritative restoration remain covered.
+
 ## 6 December 2026 — session files stop writing a global active manuscript ID
 
 New session JSON no longer writes top-level `editing_scene` or
