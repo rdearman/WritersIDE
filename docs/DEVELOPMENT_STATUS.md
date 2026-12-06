@@ -4,15 +4,16 @@
 
 Continuous-view rendering no longer builds a full text projection on each
 draw. It calculates source row offsets and renders directly from the visible
-source rows. The 100,000-row synthetic document with a 10-row viewport took
-213.75 µs in the focused local measurement, compared with 48.06 ms immediately
-before this optimization. This is render-helper timing, not end-to-end typing
-latency. Focused render, cross-document replacement/undo, unsaved recovery and
-Save All conflict tests pass; production continuous-edit PTY passes; strict
-terminal Clippy, format and diff checks pass. #88/#79 remain incomplete and
-human acceptance remains open. Verification followed the repository T0–T5
-policy; the full workspace and PTY suites were not rerun for this bounded
-render-path change.
+source rows, and maps selection anchors without joining the complete source
+text. The 100,000-row synthetic document with a 10-row viewport took 213.63 µs
+in the latest focused local run, compared with 48.06 ms immediately before
+viewport-only rendering. This is render-helper timing, not end-to-end typing
+latency. Focused render/offset, dirty-container, cross-document replacement/
+undo, unsaved recovery and Save All conflict tests pass; production continuous-
+edit PTY passes; terminal all-target strict Clippy, format and diff checks pass.
+#88/#79 remain incomplete and human acceptance remains open. Verification
+followed the repository T0–T5 policy; the full workspace and PTY suites were
+not rerun for this bounded render-path change.
 
 ## 6 December 2026 — #88 multi-document Save All conflict/recovery
 

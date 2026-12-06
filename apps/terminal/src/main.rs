@@ -7005,6 +7005,16 @@ fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> 
     ))
 }
 
+fn editor_position_from_lines(lines: &[String], mut byte: usize) -> Option<(usize, usize)> {
+    for (row, line) in lines.iter().enumerate() {
+        if byte <= line.len() {
+            return Some((row, grapheme_count(line.get(..byte)?)));
+        }
+        byte = byte.checked_sub(line.len().saturating_add(1))?;
+    }
+    None
+}
+
 fn ordered_editor_positions(
     left: (usize, usize),
     right: (usize, usize),
@@ -7111,7 +7121,10 @@ fn continuous_editor_view(
     let cursor = (
         pane.cursor.0.min(cursor_lines.len().saturating_sub(1)),
         pane.cursor.1.min(grapheme_count(
-            &cursor_lines[pane.cursor.0.min(cursor_lines.len() - 1)],
+            cursor_lines
+                .get(pane.cursor.0.min(cursor_lines.len().saturating_sub(1)))
+                .map(String::as_str)
+                .unwrap_or(""),
         )),
     );
     let cursor_row = source_starts[cursor_source].saturating_add(cursor.0);
@@ -7120,8 +7133,8 @@ fn continuous_editor_view(
             .sources
             .iter()
             .position(|source| source.key == anchor.source_key)?;
-        let anchor_text = source_buffers[anchor_source].lines().join("\n");
-        let anchor_position = editor_position_from_byte(&anchor_text, anchor.byte_offset)?;
+        let anchor_position =
+            editor_position_from_lines(source_buffers[anchor_source].lines(), anchor.byte_offset)?;
         let anchor = (anchor_source, anchor_position.0, anchor_position.1);
         let current = (cursor_source, cursor.0, cursor.1);
         (anchor != current).then_some(if anchor < current {
@@ -70337,7 +70350,7 @@ mod tests {
         let first = state.pane_states.get_mut(1).unwrap();
         first.scroll = 1;
         let lines = inactive_editor_render_lines(
-            &state.editor,
+            &mut state.editor,
             &state.editor_preferences,
             state.pane_states.get(1).unwrap(),
         )
@@ -76210,7 +76223,7 @@ mod tests {
         assert_eq!(state.clipboard, "Chapter prose\n\nUn");
         state.pane_states.get_mut(pane_id).unwrap().cursor = state.cursor;
         let rendered = continuous_editor_view(
-            &mut state.editor,
+            &state.editor,
             state.pane_states.get(pane_id).unwrap(),
             &state.editor_preferences,
             true,
@@ -89647,6 +89660,25 @@ mod tests {
             "Direct chapter prose",
             "rendering a continuous view must not rewrite or flatten its source buffers"
         );
+    }
+
+    #[test]
+    fn editor_position_from_lines_matches_joined_utf8_and_grapheme_offsets() {
+        let lines = vec!["café".to_owned(), String::new(), "🖋️ end".to_owned()];
+        let joined = lines.join("\n");
+        for byte in 0..=joined.len() {
+            if joined.is_char_boundary(byte) {
+                assert_eq!(
+                    editor_position_from_lines(&lines, byte),
+                    editor_position_from_byte(&joined, byte),
+                    "byte offset {byte}"
+                );
+            } else {
+                assert_eq!(editor_position_from_lines(&lines, byte), None);
+            }
+        }
+        assert_eq!(editor_position_from_lines(&[], 0), None);
+        assert_eq!(editor_position_from_lines(&lines, joined.len() + 1), None);
     }
 
     #[test]

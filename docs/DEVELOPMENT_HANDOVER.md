@@ -5,14 +5,16 @@
 The first viewport-only renderer reduced styled output to visible rows but still
 rebuilt a full `ContinuousProjection` on every draw. Replaced that render-path
 projection with source line-count offsets and direct lookup of only visible
-rows; editing, selection mapping and canonical source buffers remain unchanged.
-The synthetic 100,000-row/10-row-viewport case now takes 213.75 µs locally,
-down from 48.06 ms immediately before this change. This measures render helper
-work, not end-to-end typing latency. Focused render, cross-source replace and
+rows; anchor byte offsets are mapped directly over source lines rather than
+joining a full source string. Editing, selection mapping and canonical source
+buffers remain source-owned. The synthetic 100,000-row/10-row-viewport case
+takes 213.63 µs in the latest local run, down from 48.06 ms immediately before
+viewport-only rendering. This measures render-helper work, not end-to-end typing
+latency. Focused render/offset, dirty-container, cross-source replace and
 recovery/conflict tests pass, as does the production continuous edit/undo/save/
-reopen PTY journey. Terminal strict Clippy, formatting and diff checks pass.
-Next: continue #88/#79 work and measure other realistic authoring paths; retain
-the T0–T5 regression policy and human acceptance gate.
+reopen PTY journey. Terminal all-target strict Clippy, formatting and diff
+checks pass. Next: continue #88/#79 work and measure other realistic authoring
+paths; retain the T0–T5 regression policy and human acceptance gate.
 
 ## 6 December 2026 — #88 grouped-save conflict recovery
 
