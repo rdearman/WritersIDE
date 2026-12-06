@@ -1,5 +1,17 @@
 # Development handover
 
+## 6 December 2026 — search results and query context are pane-owned
+
+Commit `31313ec` moves project-search hits, manuscript match locations, visible
+result rows, current-match index and saved-query identity onto `PaneState`.
+Two registered Search panes now retain independent result sets and indices
+when focus changes. This context remains transient and is not restored after
+project restart, matching the pre-existing persistence behaviour. Verification:
+12 matching terminal unit tests and 5 matching production PTY journeys pass
+(61.8 s); terminal check, warnings-denied all-target Clippy, fmt and diff
+checks pass. Full workspace/PTy regression was not repeated for this bounded
+state migration.
+
 ## 6 December 2026 — planning-board interaction state is pane-owned
 
 Commit `805158a` moves planning-board identity, viewport bounds, mouse hit
@@ -46,28 +58,28 @@ schema-only change, as recorded for test-tier planning.
 
 ## Current checkpoint — 6 December 2026
 
-- Branch `master`; latest implementation commit is `805158a` (`refactor(panes): own planning board state per pane`), pushed to `origin/master`.
-- Verification at that revision: `cargo check -p writers-ide-terminal`; all 5
-  `planning_board_` unit tests pass, including per-pane session round-trip and
-  legacy migration; `cargo clippy -p writers-ide-terminal --all-targets -- -D
-  warnings`; `cargo fmt --all -- --check`; `git diff --check`.
+- Branch `master`; latest implementation commit is `31313ec` (`refactor(panes): isolate search view contexts`), pushed to `origin/master`.
+- Verification at `31313ec`: 12 matching terminal unit tests and 5 production
+  PTY journeys passed (61.8 s); terminal crate check, warnings-denied
+  all-target Clippy, formatting and diff checks pass. The prior pane-local
+  planning board migration is in `805158a` and its 5 planning-board tests pass.
 - Latest broader evidence remains: story-storage suite 147/147 at `e4c3508`;
-  terminal Spell Check lifecycle PTY at prior checkpoint. No full workspace/PTy
-  regression since `f753c0d`; latest package remains the older Alpha UAT 90 at
-  `test-builds/alpha-uat-90-59d47b3`.
-- #79 remains in progress. Board selection, viewport and gesture state now live
-  with panes, but the broader equal-pane/shared-buffer migration and human UAT
-  are incomplete. #38/#70 recovery workflows also remain active.
-- #103 forward-compatibility findings are recorded above and on the issue;
-  implementation remains post-v1.0.
+  no full workspace/PTy regression since `f753c0d`; latest package remains the
+  older Alpha UAT 90 at `test-builds/alpha-uat-90-59d47b3`.
+- #79 remains in progress. Planning-board and search interaction contexts now
+  reside on panes, but shared-buffer/equal-pane migration and full author UAT
+  remain incomplete. Search results remain transient and are not restored after
+  project restart. #38/#70 persistence and recovery workflows remain active.
+- #103 is deferred post-v1.0. Current presentation coupling and scattered
+  literal colours are documented as future integration costs; no v1.1 refactor
+  or dependency was introduced.
 - Tiered T0–T5 policy is in `AGENTS.md` and `docs/DEVELOPMENT.md`; do not run
   the 2,446-second full PTY suite after bounded changes.
 - Untracked user data `UAT/` and generated
   `apps/terminal/tests/__pycache__/` remain untouched.
-- Next: continue retiring global view state into pane-owned records where the
-  existing architecture already defines pane contexts; follow with targeted
-  regressions and then the next relevant #38/#70 save/recovery workflow.
-  Human acceptance remains open; this commit is not package readiness.
+- Next: continue moving interaction/view state off the AppState facade where
+  it belongs to a registered pane, then work the next applicable Save/recovery
+  test under #38/#70. Human acceptance remains open.
 
 ## 6 December 2026 — omit global selected scene from new pane sessions
 

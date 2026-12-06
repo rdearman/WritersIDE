@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — independent search pane state
+
+Commit `31313ec` moves search hits, match locations, result rows, navigation
+index and saved-query identity to the registered pane. The focus-switch unit
+regression, 12 matching unit tests and 5 related production PTY journeys pass
+(61.8 s); strict terminal Clippy, crate check, fmt and diff checks pass. Search
+results remain transient across project restarts, as they were previously.
+Human UAT and #79 acceptance remain open.
+
 ## 6 December 2026 — planning-board pane state migration
 
 Commit `805158a` stores planning-board identity, viewport, and pointer gesture
