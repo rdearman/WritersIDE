@@ -1,5 +1,26 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Alpha 95 regression failures reproduced and corrected locally
+
+Alpha 95 is still the latest immutable package and remains exploratory. The
+full T4 run on `f2bafb0` reported 14 PTY failures. Targeted reruns identified
+stale PTY assumptions about menu context, selected outline nodes, visible
+labels and idle Escape behavior; those journeys were corrected to exercise the
+named current UI and verify the intended target/persisted state. A real
+Spell Check defect was fixed: result refresh erased the project-dictionary
+success notice. The notice now remains visible after the matching findings are
+removed.
+
+Targeted production PTY checks now pass for the split Outline/Cards workflow,
+four chapter-removal workflows, structural undo/redo, final Scene Cards return,
+project opening, live counts/save, independent-pane/external-text workflow,
+Scrivener import/edit/reopen/compile, spell correction, Ignore All, and
+dictionary add/recheck. Formatting, Python syntax, strict terminal Clippy and
+10 spelling unit tests also pass. The **full T4 workspace/PTy rerun is pending**
+on the next exact committed revision, so no new Alpha package is ready yet.
+Only after T4 passes will the next numbered UAT be built. The full regression
+must include 100% of the suite; no failed/skipped PTY result will be hidden.
+
 ## 6 December 2026 — scene-row sorting committed; full T4 rerun pending
 
 Alpha 95 is an immutable package from pushed revision `6bbf035` at

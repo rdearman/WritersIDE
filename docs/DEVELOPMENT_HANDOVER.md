@@ -1,6 +1,31 @@
 # Development handover
 
-## Current checkpoint — 6 December 2026, Alpha 95 and outlining increment
+## Current checkpoint — 6 December 2026, Alpha 95 and T4 regression repair
+
+- Alpha 95 remains the latest package and is exploratory. The next UAT must
+  pass the complete T4 workspace and production PTY regression on its exact
+  committed revision; do not package or describe a smoke-only snapshot as fully
+  regression-verified.
+- The full T4 run on `f2bafb0` found 14 PTY failures. Targeted reproduction
+  showed stale screen-label/menu assumptions in several tests, incorrect
+  scene selection in split Cards and pane workflows, and an Escape expectation
+  that contradicted the approved idle-Escape behavior. Those workflows now use
+  explicit selection and named menus, assert rendered effects and persistence,
+  and pass individually. One production defect was fixed: Spell Check's
+  dictionary-add confirmation was overwritten by result refresh; the notice is
+  now restored after refresh. Focused spell-check tests and dictionary PTY
+  verification pass.
+- Latest targeted evidence: split Outline/Cards independent-pane workflow,
+  four populated-chapter removal journeys, outline structural undo/redo,
+  last Scene Cards return, clean project opening, live manuscript counts,
+  external-reference/independent-pane workflow, Scrivener import/edit/reopen/
+  compile, spell correction, Ignore All, and project dictionary add/recheck all
+  pass their relevant PTY cases. Formatting, Python syntax, terminal strict
+  Clippy, and 10 spelling unit tests pass. **Full T4 has not yet been rerun**;
+  the next action is to record this checkpoint, commit/push it, then run T4 on
+  that exact revision. Package the next Alpha only if the full run passes.
+
+## Previous checkpoint — 6 December 2026, Alpha 95 and outlining increment
 
 - Latest implementation commit: `69e768d` (presentation-only scene sorting),
   pushed to `origin/master`. Its first T4 attempt passed formatting and

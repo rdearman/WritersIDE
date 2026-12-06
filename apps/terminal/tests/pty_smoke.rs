@@ -3615,7 +3615,18 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
         .position(|row| row.scene.id == second_scene)
         .expect("the independently selected Later scene persists");
     assert!(interlude_position < later_position);
-    assert!(!reopened.scene_is_included(scene).unwrap());
+    assert!(
+        !reopened.scene_is_included(scene).unwrap(),
+        "Scene Cards reported excluding Arrival, but the persisted scene remained included; Arrival id: {:?}; scenes: {:?}; excluded ids: {:?}",
+        scene,
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .map(|row| (&row.scene.title, row.scene.id))
+            .collect::<Vec<_>>(),
+        reopened.list_excluded_scene_ids().unwrap()
+    );
     let nodes = reopened.list_structural_nodes().unwrap();
     assert!(nodes.iter().any(|node| node.title == "Chapter One"));
     assert!(

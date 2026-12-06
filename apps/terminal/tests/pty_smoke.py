@@ -2408,6 +2408,10 @@ def main():
 
             # Opening an outline item is directed to the focused pane. It must
             # not consult or replace the sibling pane's active buffer/view.
+            if not move_outline_selection_until_in_pane(
+                2, lambda row: "Later" in row, "down"
+            ):
+                raise AssertionError("Pane 2 Outline could not select the Later scene")
             os.write(master, b"\r")
             if not wait_for_pane_title(2, "Editor — Later", timeout=4.0) or not wait_for_pane_fragments(
                 2, ("Later scene remains its own buffer.",), timeout=1.0
@@ -3138,9 +3142,42 @@ def main():
             os.write(master, b"\r")
             if not wait_for_pane_title(2, "Scene Cards", timeout=3.0):
                 raise AssertionError("split pane did not render the normal Scene Cards workspace")
-            os.write(master, b" ")
-            if not wait_for_screen_fragments((b"Excluded", b"Arrival"), cards_menu_start, timeout=3.0):
-                raise AssertionError("Scene Cards inclusion toggle was not functional in the split pane")
+            # Scene Cards preserves the chapter selection from Outline. Move
+            # from that structural header to the first scene before invoking
+            # a scene-only inclusion action.
+            selected_arrival = False
+            for _ in range(4):
+                card_region = current_pane_text(2) or ""
+                selected_card = next(
+                    (row.strip() for row in card_region.splitlines() if row.strip().startswith("▸")),
+                    "",
+                )
+                if "Arrival" in selected_card:
+                    selected_arrival = True
+                    break
+                direction = b"\x1b[A" if "Later" in selected_card else b"\x1b[B"
+                os.write(master, direction)
+                read_for(0.25)
+            if not selected_arrival:
+                raise AssertionError(
+                    "Scene Cards did not select the Arrival card; selected row: "
+                    + repr(selected_card)
+                )
+            # Invoke the named author command: a machine's configured keymap
+            # may intentionally replace the implicit Space fallback. Confirm
+            # the command acts on this pane's selected Arrival card, not just
+            # that the two collection labels remain visible.
+            open_global_menu_category("Outline")
+            select_visible_menu_item("Include / Exclude")
+            inclusion_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Moved “Arrival” to Excluded".encode("utf-8"),), inclusion_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Scene Cards inclusion command did not report excluding the selected Arrival card; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             cards_outline_menu = len(output)
             os.write(master, b"\x1b[21~")
             read_for(0.15)
@@ -3310,9 +3347,7 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
                 )
             pane_outline_start = len(output)
-            os.write(master, b"\x1b[21~")
-            read_for(0.15)
-            os.write(master, b"\x1b[C" * 5)
+            open_global_menu_category("View")
             select_visible_menu_item("Switch View…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Switch View >",), pane_outline_start, timeout=3.0):
@@ -3326,9 +3361,7 @@ def main():
             # Pane management remains available from the Outline workspace
             # through the named View menu, not only while editing prose.
             outline_view_menu = len(output)
-            os.write(master, b"\x1b[21~")
-            read_for(0.15)
-            os.write(master, b"\x1b[C" * 5)
+            open_global_menu_category("View")
             if not wait_for_screen_fragments((b"Split side-by-side",), outline_view_menu, timeout=3.0):
                 raise AssertionError("View > Split side-by-side disappeared in the Outline workspace")
             select_visible_menu_item("Split side-by-side")
@@ -3363,8 +3396,11 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b" The second pane retained its newly opened scene. ")
-            os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+            save_start = len(output)
+            open_global_menu_category("File")
+            select_visible_menu_item("Save Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved at",), save_start, timeout=5.0):
                 raise AssertionError(
                     "the scene opened from the split Outline did not save; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -4345,7 +4381,7 @@ def main():
             os.write(master, target.encode("utf-8"))
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Outline", b"The Opening Chapter", b"The First Scene", b"Selected outline item"),
+                (b"Outline", b"The Opening Chapter", b"The First Scene", b"Selected Outline Item"),
                 timeout=8.0,
             ):
                 raise AssertionError(
@@ -4546,7 +4582,7 @@ def main():
                 )
                 output_before_direct_edit = len(output)
                 os.write(master, b"\r")
-                direct_prose_markers = [b"direct prose"]
+                direct_prose_markers = [b"continuous manuscript view"]
                 source_prose_marker = os.environ.get(
                     "WIDE_PTY_DIRECT_PROSE_MARKER",
                     "Chapter prose survives direct editing",
@@ -4627,7 +4663,7 @@ def main():
                 )
             show_outline_tree_presentation()
             if not wait_for_screen_fragments(
-                (b"Outline", b"Selected outline item"), timeout=5.0
+                (b"Outline", b"Selected Outline Item"), timeout=5.0
             ):
                 raise AssertionError(
                     "editor did not return to the imported outline; screen: "
@@ -4857,7 +4893,13 @@ def main():
             read_for(0.25)
             os.write(master, b"\r")
             if review_spellcheck_dictionary_recheck:
-                expected = (b"Spell Check", b"Arrival", b"en-GB", b"Spell 0")
+                expected = (
+                    b"Spell Check",
+                    b"Arrival",
+                    b"en-GB",
+                    b"No spelling errors remaining",
+                    b"0 finding(s)",
+                )
             else:
                 expected_location = (
                     b"line 1, column 1"
@@ -5021,8 +5063,14 @@ def main():
                 if not wait_for_screen_fragments((b"No spelling suggestions",), timeout=3.0):
                     raise AssertionError("no-suggestion result did not leave the review usable; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 os.write(master, b"a")
-                if not wait_for_screen_fragments((b"Ignored all", b"Spell 0"), timeout=3.0):
-                    raise AssertionError("Ignore All did not remove matching occurrences")
+                if not wait_for_screen_fragments(
+                    (b"Ignored all matching occurrences", b"No spelling errors remaining", b"0 finding(s)"),
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Ignore All did not remove matching occurrences; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
             elif review_spellcheck_dictionary_add:
                 # Wait through a complete render/poll cycle after the result
                 # row appears.  Spell Check may finish its provider request
@@ -5038,7 +5086,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 os.write(master, b"d")
-                if not wait_for_screen_fragments((b"Added", b"Manuscript unchanged", b"Source document: Arrival", b"Language: en-GB"), timeout=5.0):
+                if not wait_for_screen_fragments((b"Added", b"manuscript unchanged", b"Source document: Arrival", b"Language: en-GB"), timeout=5.0):
                     raise AssertionError("Add to Project Dictionary did not confirm the update; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 if "Baad · line" in "\n".join(terminal_snapshot(output, 24, 80)):
                     raise AssertionError("adding a word did not remove its current spelling findings")
@@ -5052,7 +5100,7 @@ def main():
             else:
                 os.write(master, b"i")  # ignore only this occurrence in the current review
                 if not wait_for_screen_fragments(
-                    (b"Spell 1", b"line 41, column 12"),
+                    (b"Error 1 of 1", b"line 41, column 12"),
                     timeout=3.0,
                 ):
                     raise AssertionError(
@@ -6586,9 +6634,9 @@ def main():
                 os.write(master, b"\x13")
                 if not wait_for_screen_fragments((b"[SAVED]",), timeout=5.0):
                     raise AssertionError("explicit Save did not complete")
-                os.write(master, b"\x1b")
+                choose_pane_view(3, "Outline")
                 if not wait_for_focused_pane(3, ("Outline", "Draft scene"), timeout=3.0):
-                    raise AssertionError("contextual return did not restore the destination Outline")
+                    raise AssertionError("View > Switch View did not restore the destination Outline")
             assert_live_counts(4)
             for number in [1, 2, 3]:
                 os.write(master, b"\x1c" + str(number).encode("ascii"))
@@ -9611,34 +9659,21 @@ def main():
             return
 
         if chapter_removal:
-            # Remove the selected populated chapter through Navigate > Outline.
+            # Remove the selected populated chapter through the named View
+            # command. F10's last-context menu can vary across pane histories;
+            # the author-facing destination is the functional Outline view.
             # The default is the explicitly documented retain-and-unplace path.
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")
-            if not wait_for_fragments(
-                (b"NewProject", b"OpenProject", b"RecentProjects"),
-                menu_start,
-                timeout=3.0,
+            outline_start = len(output)
+            show_outline_tree_presentation()
+            if not wait_for_screen_fragments(
+                (b"Opening", b"Arrival"),
+                outline_start,
+                timeout=5.0,
             ):
                 raise AssertionError(
-                    "F10 did not open the File menu; visible tail: "
-                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                    "View > Show Outline Tree did not show the populated chapter; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b[C" * 4)  # Navigate menu
-            if not wait_for_fragments(
-                (b"PreviousPosition", b"Outline"),
-                menu_start,
-                timeout=3.0,
-            ):
-                raise AssertionError("Navigate menu did not expose Outline")
-            os.write(master, b"\x1b[B\r")  # select Outline and open it
-            outline_start = len(output)
-            if not wait_for_screen_fragments(
-                (b"Selectedoutlineitem", b"Arrival"),
-                outline_start,
-                timeout=3.0,
-            ):
-                raise AssertionError("Navigate > Outline did not show the populated chapter")
             # The initial selection may be the scene, so move toward the
             # chapter boundary. Up saturates at the first row if it is already
             # selected and reaches the chapter from its first scene.

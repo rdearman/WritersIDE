@@ -18837,38 +18837,37 @@ impl AppState {
         let language = review.language.clone();
         let added =
             add_word_to_project_spelling_dictionary(self.app.project_root(), &language, &word)?;
-        let Some(pane) = self.focused_registered_pane_mut() else {
-            return Ok(false);
-        };
-        let Some(review) = &mut pane.spelling else {
-            return Ok(false);
-        };
-        review
-            .occurrences
-            .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
-        for document in &mut review.documents {
-            if document.document.language == language {
-                document
-                    .occurrences
-                    .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+        {
+            let Some(pane) = self.focused_registered_pane_mut() else {
+                return Ok(false);
+            };
+            let Some(review) = &mut pane.spelling else {
+                return Ok(false);
+            };
+            review
+                .occurrences
+                .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+            for document in &mut review.documents {
+                if document.document.language == language {
+                    document
+                        .occurrences
+                        .retain(|occurrence| occurrence.word.to_lowercase() != word.to_lowercase());
+                }
             }
+            review.selected = review
+                .selected
+                .min(review.occurrences.len().saturating_sub(1));
+            review.suggestions.clear();
+            review.selected_suggestion = 0;
+            review.choosing_suggestion = false;
+            review.jumped_to_source = false;
         }
-        review.selected = review
-            .selected
-            .min(review.occurrences.len().saturating_sub(1));
-        review.suggestions.clear();
-        review.selected_suggestion = 0;
-        review.choosing_suggestion = false;
-        review.jumped_to_source = false;
-        let notice = added
-            .then(|| format!("Added ‘{word}’ to this project's dictionary · manuscript unchanged"));
-        pane.content = spelling_review_detail_text(review, notice.as_deref());
-        pane.scroll = if added {
-            0
-        } else {
-            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
-        };
         self.refresh_selected_spelling_suggestions();
+        if added {
+            self.set_spelling_review_notice(&format!(
+                "Added ‘{word}’ to this project's dictionary · manuscript unchanged"
+            ));
+        }
         Ok(added)
     }
     fn set_spelling_review_notice(&mut self, notice: &str) {
