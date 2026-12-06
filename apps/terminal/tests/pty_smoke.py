@@ -5975,6 +5975,36 @@ def main():
                     "undo did not restore both source documents after a cross-document replacement; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+
+            # Delete the same kind of cross-document selection through the
+            # author-facing Edit menu. A single Undo must restore both source
+            # buffers, and a second Undo must not consume an unrelated
+            # single-buffer snapshot from the focused scene.
+            os.write(master, b"\x1b[1;2B\x1b[1;2C\x1b[1;2C")
+            read_for(0.15)
+            start = open_global_menu_category("Edit")
+            select_visible_menu_item("Delete Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Selection deleted",), start, timeout=3.0):
+                raise AssertionError(
+                    "Edit > Delete Selection did not delete the continuous manuscript selection"
+                )
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments(
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=3.0,
+            ):
+                raise AssertionError("one Undo did not restore both documents after continuous deletion")
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments(
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "a subsequent Undo changed content after grouped restoration; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
             os.write(master, b"\x1b[B")  # move to the scene and clear any remaining selection
             os.write(master, b"\x1b[D")  # return to the scene's first character
             read_for(0.15)

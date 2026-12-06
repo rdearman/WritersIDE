@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #88 grouped delete/cut history
+
+Continuous multi-document deletion uses the grouped history created by the
+shared replacement path; it no longer adds or removes a single-buffer history
+entry. Regression evidence: focused unit 1/1; production Outline deletion/
+Undo PTY 1/1 (9.91 s); terminal all-target strict Clippy, fmt check, Python
+harness syntax and `git diff --check` pass. The PTY initially asserted a
+transient status string which autosave replaced; it now verifies visible source
+content after an additional Undo. Human acceptance and #88/#79 remain open.
+
 ## 6 December 2026 — #88 replacement work is limited to selected documents
 
 Continuous cross-document replacement no longer copies every document in a

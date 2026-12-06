@@ -35810,7 +35810,7 @@ impl AppState {
         if self.delete_selection() {
             self.message = "Selection cut · Undo restores it".into();
         } else {
-            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+            if !continuous_selection && let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
                 buffer.undo_stack.pop();
             }
             self.message = "Selection is outside the active editing range".into();
@@ -36114,11 +36114,17 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return;
         };
-        self.push_undo();
+        let continuous_selection = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some());
+        if !continuous_selection {
+            self.push_undo();
+        }
         if self.delete_selection() {
             self.message = "Selection deleted · Undo restores it".into();
         } else {
-            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+            if !continuous_selection && let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
                 buffer.undo_stack.pop();
             }
             self.message = "Selection is outside the active editing range".into();
@@ -76486,6 +76492,101 @@ mod tests {
             "Replacement"
         );
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, " scene text");
+    }
+
+    #[test]
+    fn continuous_cross_document_delete_uses_only_grouped_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let body_hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&body_hash), "Direct chapter prose")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let scene_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&scene_hash), "Opening scene text")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        let body_key = format!("content-unit:{body}");
+        let scene_key = format!("scene:{scene}");
+        state.move_editor_cursors(CursorMotion::Down, true);
+        for _ in 0..7 {
+            state.move_editor_cursors(CursorMotion::Right, true);
+        }
+        assert_eq!(
+            state.selected_text().as_deref(),
+            Some("Direct chapter prose\n\nOpening")
+        );
+
+        state.delete_selected_text();
+        assert_eq!(state.editor.get_buffer(&body_key).unwrap().join("\n"), "");
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            " scene text"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().undo_stack.len(),
+            1
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_key)
+                .unwrap()
+                .undo_stack
+                .len(),
+            1
+        );
+
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "Opening scene text"
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&body_key)
+                .unwrap()
+                .undo_stack
+                .is_empty()
+        );
+        assert!(
+            state
+                .editor
+                .get_buffer(&scene_key)
+                .unwrap()
+                .undo_stack
+                .is_empty()
+        );
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().redo_stack.len(),
+            1
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&scene_key)
+                .unwrap()
+                .redo_stack
+                .len(),
+            1
+        );
     }
 
     #[test]

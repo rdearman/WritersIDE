@@ -1,5 +1,21 @@
 # Development handover
 
+## 6 December 2026 — #88 continuous deletion has only grouped undo history
+
+Continuous cross-document Delete Selection and Cut no longer create or pop a
+plain snapshot on the focused source buffer; the shared replacement operation
+owns the grouped history entry. A unit regression verifies both source stacks
+contain exactly one grouped snapshot, one Undo restores both sources and leaves
+no residual undo entries. The production Outline PTY now exercises Edit >
+Delete Selection, grouped Undo, and an additional Undo while confirming both
+manuscript passages remain intact. Focused unit and PTY pass (1/1 each; PTY
+9.91 s), terminal all-target warnings-denied Clippy, formatting, Python syntax
+and diff checks pass. An initial PTY assertion expected a transient status
+message that the normal autosave footer replaced; it was corrected to assert
+the rendered manuscript state. No content loss or atomic Save All guarantee is
+claimed. Next: continue #79/#88, especially save/recovery and pane-state
+acceptance, using T0–T5. Human acceptance remains open.
+
 ## 6 December 2026 — #88 replacement touches only selected source documents
 
 Continuous selection replacement now stages text only for the ordered source
