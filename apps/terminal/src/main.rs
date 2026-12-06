@@ -1559,7 +1559,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "view.rendered-markdown",
         "view.follow-scene-card",
         "view.pin-reference",
-        "view.toggle-references",
         "view.reference-outline",
         "view.reference-timeline",
         "view.reference-diagnostics",
@@ -5253,14 +5252,6 @@ fn command_registry() -> Vec<CommandSpec> {
             false,
         ),
         legacy_command(
-            "view.toggle-references",
-            "Hide or Show Reference Panes",
-            "Temporarily hide reference panes without closing their buffers",
-            "View",
-            "reference-toggle",
-            false,
-        ),
-        legacy_command(
             "view.reference-outline",
             "Open Outline Reference",
             "Show the manuscript hierarchy in a read-only reference pane",
@@ -6662,10 +6653,7 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
     } else if id == "view.cards"
         || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
         || id.starts_with("view.reference-")
-        || matches!(
-            id,
-            "view.follow-scene-card" | "view.pin-reference" | "view.toggle-references"
-        )
+        || matches!(id, "view.follow-scene-card" | "view.pin-reference")
         || id.starts_with("window.")
     {
         "View"
@@ -23870,7 +23858,6 @@ impl AppState {
         }
         if menu_index == VIEW_MENU_INDEX {
             let editor = self.workspace == Workspace::Editor;
-            let has_references = self.pane_states.panes.len() > 1;
             let focused_reference = self
                 .focused_registered_pane()
                 .is_some_and(|pane| !pane_is_authoring_view(pane));
@@ -23883,13 +23870,12 @@ impl AppState {
                 .pane_layout
                 .as_ref()
                 .is_some_and(|layout| layout.pane_count() > 1)
-                || has_references;
+                || self.pane_states.panes.len() > 1;
             direct.retain(|command| match command.id {
                 "view.formatting-marks" => editor,
                 "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
-                "view.pin-reference" => editor && focused_reference && has_references,
-                "view.toggle-references" => editor && has_references,
+                "view.pin-reference" => editor && focused_reference && multiple_windows,
                 "view.reference-outline"
                 | "view.reference-timeline"
                 | "view.reference-diagnostics" => editor,
@@ -23914,7 +23900,7 @@ impl AppState {
                 // Search All Commands for keybindings and automation.
                 "window.restore-layout" => false,
                 "window.save-layout" | "window.load-layout" => editor || multiple_windows,
-                "window.swap-sides" => editor && has_references,
+                "window.swap-sides" => editor && multiple_windows,
                 _ => true,
             });
         }
@@ -32655,11 +32641,6 @@ impl AppState {
             } else {
                 self.message = "No reference pane is open".into();
             }
-        } else if cmd == "reference-toggle" {
-            if self.restore_pane_layout.is_none() && !self.editor_focus_mode {
-                self.focus_editor_pane();
-            }
-            self.toggle_focused_window_maximize()?;
         } else if cmd == "reference-return" {
             let editor_pane = self
                 .pane_states
@@ -70864,7 +70845,7 @@ mod tests {
     }
 
     #[test]
-    fn maximized_layout_and_legacy_hidden_reference_state_restore_from_session() {
+    fn maximized_layout_and_legacy_session_fields_restore_from_session() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -70883,7 +70864,7 @@ mod tests {
             vec![pane_order_before_swap[1], pane_order_before_swap[0]]
         );
         state
-            .execute_legacy_palette_command("reference-toggle")
+            .dispatch_registered_command_id("window.maximize")
             .unwrap();
         assert_eq!(state.pane_layout.as_ref().unwrap().pane_count(), 1);
         let saved_session: serde_json::Value =
@@ -70904,7 +70885,7 @@ mod tests {
             2
         );
         reopened
-            .execute_legacy_palette_command("reference-toggle")
+            .dispatch_registered_command_id("window.maximize")
             .unwrap();
         assert_eq!(reopened.pane_layout.as_ref().unwrap().pane_count(), 2);
         assert_eq!(
@@ -79761,6 +79742,7 @@ mod tests {
             "command registry IDs must remain unique for a complete menu inventory"
         );
         assert!(!registered_ids.contains("view.reference-layout"));
+        assert!(!registered_ids.contains("view.toggle-references"));
         assert!(registered_ids.contains("window.split-side-by-side"));
         assert!(registered_ids.contains("window.split-top-bottom"));
 
@@ -88618,7 +88600,8 @@ mod tests {
         assert!(state.pane_states.focused_id != 1);
         open_view_menu(&mut state);
         assert!(has_action(&state, "view.pin-reference"));
-        assert!(has_action(&state, "view.toggle-references"));
+        assert!(!has_action(&state, "view.toggle-references"));
+        assert!(has_action(&state, "window.maximize"));
         assert!(has_action(&state, "window.return-to-writing"));
         assert!(has_action(&state, "window.close"));
         assert!(has_action(&state, "window.next"));

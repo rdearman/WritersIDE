@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — remove duplicate reference-pane toggle
+
+Removed the obsolete “Hide or Show Reference Panes” command and dispatcher
+alias. Generic View-menu maximize/restore controls remain. The session,
+reference View-menu, and curated menu/registry regressions pass (3/3); terminal
+check, strict all-target Clippy, formatting and diff checks pass. Human #79/#83
+acceptance remains open. See the handover; continue with the tiered regression
+policy rather than repeating the full PTY suite for this bounded change.
+
 ## 6 December 2026 — #79 remove inert reference layout state
 
 Removed the no-op “Set Reference Split Layout” command and its app/session
