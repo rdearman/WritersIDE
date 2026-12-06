@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — #79 session serialization boundary
+
+New session JSON omits the obsolete `secondary_panes_hidden` migration field;
+older snapshots remain readable. The focused current-session serialization
+and legacy-session migration tests pass (2/2). This is not a claim that the
+broader pane migration or human acceptance is complete. `cargo fmt --all --
+--check`, terminal `cargo check`, warnings-denied all-target terminal Clippy,
+and `git diff --check` pass. T0–T1 verification is complete; no PTY rerun was
+needed for this serialization-only change. See the handover.
+
 ## 6 December 2026 — #88 continuous viewport performance and PTY sequence
 
 The 100,000-row plain-text viewport now takes 28.30–29.38 ms for its initial

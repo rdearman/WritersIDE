@@ -1908,7 +1908,7 @@ struct SessionSnapshot {
     reference_cursors: Vec<(usize, usize)>,
     #[serde(default)]
     reference_layout: ReferenceLayout,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     secondary_panes_hidden: bool,
     #[serde(default)]
     pane_layout: Option<pane_layout::PaneLayout>,
@@ -73572,6 +73572,7 @@ mod tests {
         assert!(saved_session.get("reference_swapped").is_none());
         assert!(saved_session.get("focused_secondary_index").is_none());
         assert!(saved_session.get("focused_pane_is_secondary").is_none());
+        assert!(saved_session.get("secondary_panes_hidden").is_none());
         assert_eq!(saved_session["focused_pane_id"], second);
         let pane_views = saved_session["pane_view_states"].as_array_mut().unwrap();
         assert_eq!(pane_views.len(), 2);

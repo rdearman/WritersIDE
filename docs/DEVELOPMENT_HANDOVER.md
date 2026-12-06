@@ -1,5 +1,16 @@
 # Development handover
 
+## 6 December 2026 — #79 stop serializing legacy visibility state
+
+New session snapshots no longer serialize `secondary_panes_hidden`, which is
+retained only as a read-compatible migration input for older sessions. The
+existing migration test still covers `secondary_panes_hidden=true`; the
+shared-view session test now also verifies the field is absent from newly
+written JSON. Both focused tests pass (2/2). This removes a stale serialized
+state path without changing current pane layout or old-session recovery.
+Human acceptance remains open. Verification follows T0–T1; no production PTY
+or full suite was needed for this serialization-only boundary.
+
 ## 6 December 2026 — #88 continuous view avoids full projections for plain text
 
 Semantic formatting in continuous view initially regressed the 100,000-row
