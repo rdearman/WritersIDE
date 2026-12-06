@@ -17707,6 +17707,7 @@ impl AppState {
         } else {
             (review.selected + review.occurrences.len() - 1) % review.occurrences.len()
         };
+        pane.content = spelling_review_detail_text(review, None);
         pane.scroll = if review.occurrences.is_empty() {
             0
         } else {
@@ -18492,11 +18493,7 @@ impl AppState {
         review.selected_suggestion = 0;
         review.choosing_suggestion = false;
         review.jumped_to_source = false;
-        pane.content = spelling_review_pane_text(
-            &review.document_title,
-            &review.language,
-            &review.occurrences,
-        );
+        pane.content = spelling_review_detail_text(review, None);
         pane.scroll = if review.occurrences.is_empty() {
             0
         } else {
@@ -18533,11 +18530,7 @@ impl AppState {
         review.selected_suggestion = 0;
         review.choosing_suggestion = false;
         review.jumped_to_source = false;
-        pane.content = spelling_review_pane_text(
-            &review.document_title,
-            &review.language,
-            &review.occurrences,
-        );
+        pane.content = spelling_review_detail_text(review, None);
         pane.scroll = if review.occurrences.is_empty() {
             0
         } else {
@@ -18587,22 +18580,9 @@ impl AppState {
         review.selected_suggestion = 0;
         review.choosing_suggestion = false;
         review.jumped_to_source = false;
-        pane.content = if added {
-            format!(
-                "{}\n\nAdded ‘{word}’ to this project's dictionary. Manuscript unchanged.",
-                spelling_review_pane_text(
-                    &review.document_title,
-                    &review.language,
-                    &review.occurrences
-                )
-            )
-        } else {
-            spelling_review_pane_text(
-                &review.document_title,
-                &review.language,
-                &review.occurrences,
-            )
-        };
+        let notice = added
+            .then(|| format!("Added ‘{word}’ to this project's dictionary · manuscript unchanged"));
+        pane.content = spelling_review_detail_text(review, notice.as_deref());
         pane.scroll = if added {
             0
         } else {
@@ -18617,12 +18597,7 @@ impl AppState {
         let Some(review) = &pane.spelling else {
             return;
         };
-        pane.content = format!(
-            "Source document: {}\nLanguage: {}\n{notice}\n{}",
-            review.document_title,
-            review.language,
-            spelling_review_text(&review.occurrences)
-        );
+        pane.content = spelling_review_detail_text(review, Some(notice));
         pane.scroll = 0;
     }
     fn focus_spelling_source_pane(&mut self, origin_pane_id: u64, buffer_id: &str) -> bool {
@@ -18815,6 +18790,11 @@ impl AppState {
             review.selected_suggestion = 0;
             review.choosing_suggestion = true;
         }
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && let Some(review) = pane.spelling.as_ref()
+        {
+            pane.content = spelling_review_detail_text(review, None);
+        }
         Ok(())
     }
 
@@ -18899,11 +18879,7 @@ impl AppState {
             review.suggestions.clear();
             review.selected_suggestion = 0;
             review.choosing_suggestion = false;
-            pane.content = spelling_review_pane_text(
-                &review.document_title,
-                &review.language,
-                &review.occurrences,
-            );
+            pane.content = spelling_review_detail_text(review, None);
             pane.scroll = if review.occurrences.is_empty() {
                 0
             } else {
@@ -41110,12 +41086,19 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                                     .lines()
                                     .nth(occurrence.line - 1)
                                     .unwrap_or("");
+                                let suggestions = if review.suggestions.is_empty() {
+                                    "press S for suggestions".to_owned()
+                                } else {
+                                    format!("suggestions: {}", review.suggestions.join(", "))
+                                };
                                 return Line::from(vec![
                                     Span::styled(
                                         format!("▸ {line}"),
                                         Style::default().fg(Color::Black).bg(Color::Yellow),
                                     ),
-                                    Span::raw(format!(" · not in dictionary · {context}")),
+                                    Span::raw(format!(
+                                        " · not in dictionary · {context} · {suggestions}"
+                                    )),
                                 ]);
                             }
                             let prefix = if row == main_cursor.0 { "> " } else { "  " };
@@ -43776,6 +43759,30 @@ fn spelling_review_pane_text(
     format!(
         "Source document: {document_title}\nLanguage: {language}\n\n{}",
         spelling_review_text(occurrences)
+    )
+}
+
+fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) -> String {
+    let remaining = review.occurrences.len();
+    let summary = if let Some(occurrence) = review.occurrences.get(review.selected) {
+        format!(
+            "Error {} of {remaining} · {remaining} remaining · Not in dictionary: {}",
+            review.selected + 1,
+            occurrence.word
+        )
+    } else {
+        "No spelling errors remaining".into()
+    };
+    let summary = match notice {
+        Some(notice) => format!("{summary} · {notice}"),
+        None => summary,
+    };
+    format!(
+        "Source document: {}\nLanguage: {}\n{}\n{}",
+        review.document_title,
+        review.language,
+        summary,
+        spelling_review_text(&review.occurrences)
     )
 }
 
@@ -63381,6 +63388,10 @@ mod tests {
                 source
             );
         }
+        let review_pane = state.pane_states.get(review_pane_id).unwrap();
+        assert!(review_pane.content.contains("Error 1 of 3"));
+        assert!(review_pane.content.contains("3 remaining"));
+        assert!(review_pane.content.contains("Not in dictionary: spellling"));
         let review = state
             .focused_registered_pane_mut()
             .unwrap()

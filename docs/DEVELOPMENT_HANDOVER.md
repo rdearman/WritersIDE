@@ -1,5 +1,20 @@
 # Development handover
 
+## 6 December 2026 — spelling review surfaces selected-error context
+
+The active Spell Check pane now identifies the selected finding as “Error N
+of M”, reports how many remain, and names the current misspelling. The selected
+result row displays its source sentence plus whether suggestions are available
+or how to request them; the existing explicit correction, ignore, dictionary,
+scope and close actions remain. Focused review/ignore unit regressions pass
+(2/2), and the production broader-scope Spell Check → follow source → Save
+Project PTY passes (1/1, 12.43 s), with rendered “remaining” and dictionary
+reason checked. Formatting, terminal check, warnings-denied all-target Clippy,
+Python harness syntax and diff checks pass. This improves review context but
+does not implement eager suggestions or complete #33’s Word-style controls;
+human acceptance remains open. Continue with a separately bounded #33 or
+other v1.0 task using T0–T5 regression tiers.
+
 ## 6 December 2026 — remove duplicate legacy reference-pane toggle
 
 Removed the obsolete “Hide or Show Reference Panes” View command and its

@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — selected spelling context and count
+
+Spell Check now renders the current error number, remaining count, misspelt
+word, and the selected source sentence in the result row. The row also indicates
+whether suggestions have loaded or how to request them. Two focused unit
+regressions and the production broader-scope review/follow/save PTY pass
+(1/1, 12.43 s). Terminal check, strict Clippy, format, Python syntax and diff
+checks pass. This is partial #33 implementation; eager suggestions, complete
+author-facing correction controls and human acceptance remain open.
+
 ## 6 December 2026 — remove duplicate reference-pane toggle
 
 Removed the obsolete “Hide or Show Reference Panes” command and dispatcher

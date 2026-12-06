@@ -4791,7 +4791,15 @@ def main():
                     if review_spellcheck_suggestions or review_spellcheck_dictionary_add or review_spellcheck_no_suggestions or review_spellcheck_scope or review_spellcheck_origin_close
                     else b"line 41, column 1"
                 )
-                expected = (b"Spell Check", b"Arrival", b"en-GB", b"Baad", expected_location)
+                expected = (
+                    b"Spell Check",
+                    b"Arrival",
+                    b"en-GB",
+                    b"Baad",
+                    b"remaining",
+                    b"dictionary",
+                    expected_location,
+                )
             if not wait_for_screen_fragments(expected, menu_start, timeout=40.0):
                 raise AssertionError(
                     "Spell Check did not show results for the open document; screen: "
