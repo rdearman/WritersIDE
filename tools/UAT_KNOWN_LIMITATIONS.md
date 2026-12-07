@@ -4,6 +4,29 @@ This file is copied into each package and should be updated before packaging.
 It describes the development source available on 7 December 2026; it is not a
 claim that every item is present or verified in every later bundle.
 
+## Current source corrections — 7 December 2026
+
+Pushed source commit `4781304` includes the shared temporary activity Escape
+lifecycle, narrower command-palette matching, registered top-level menu
+mnemonics, and preservation of unfocused Outline selection/viewport anchors
+when a refresh shifts row positions. Focused unit tests and production PTY
+journeys passed for these changes. Alt+E was exercised as ESC then `e` in a
+Linux PTY only; Windows Terminal-over-SSH delivery remains unverified.
+
+The new Outline regression creates two Outline panes, selects Later in the
+inactive pane, creates and moves a scene in the other, and verifies the first
+pane continues to visibly select Later before refocusing. It saves/reopens and
+checks manuscript order and original scene text. This proves the stale-row
+index mechanism is corrected, but it does not reproduce the exact reported
+Editor + Grammar + Outline UAT 104-018 trigger. Human acceptance remains open.
+
+A separate existing production three-pane author journey failed after 105.61
+seconds at its Edit > Copy Selection step because the menu did not open; it
+stopped before reaching the new Outline assertion. The cause and relation to
+the menu-mnemonic change are unestablished. This is a recorded targeted test
+failure, not a successful end-to-end verification. No full T4 regression was
+run on source commit `4781304`.
+
 ## Verification status
 
 - Alpha 97 is an exploratory snapshot. Its packaging build, generated sample
