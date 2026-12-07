@@ -10,8 +10,9 @@ retention preserves edited projects and diagnostic evidence, skips only
 verified fixture-identical projects, and keeps the newest three successful
 builds. The `current-test` reference helper is implemented, but Alpha 108
 packaging is blocked before build because the existing protected path is a real
-directory rather than a symlink; it was not changed. Package-state tests pass
-11/11. Full T4 was not run. See `DEVELOPMENT_HANDOVER.md` for the exact
+directory rather than a symlink; it was not changed. Commit `caeb0b4` is
+pushed to `origin/master`. Package-state tests pass 13/13. Full T4 was not
+run. See `DEVELOPMENT_HANDOVER.md` for the exact
 verification and remaining migration dependency.
 
 ## 7 December 2026 — current source after Alpha 107

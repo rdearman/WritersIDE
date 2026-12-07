@@ -1,9 +1,9 @@
 # Outstanding v1.0 requirements and known defects
 
-## Alpha 108 checkpoint update — 7 December 2026
+## Alpha 108 preparation checkpoint — 7 December 2026
 
-The in-progress checkpoint adds plotline and character coverage summaries for
-#102 and a focused interactive spell-review panel. Targeted production PTYs
+Pushed source commit `caeb0b4` adds plotline and character coverage summaries
+for #102 and a focused interactive spell-review panel. Targeted production PTYs
 exercise the active finding/suggestion correction and preserve manuscript
 prose when ignoring an occurrence with no suggestions. Human retest remains
 open for the accumulated Alpha 104 findings, especially host-terminal shortcut

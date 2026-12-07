@@ -2,12 +2,13 @@
 
 ## Current work checkpoint — Alpha 108 preparation, 7 December 2026
 
-Source begins at Alpha 107 commit `3b6cd8367c703ee4044f0b7de5508247db67c5ce`.
-The current uncommitted increment improves interactive spelling review,
-reports plotline and character coverage in Analysis > Writing Progress, and
-updates safe UAT retention. Alpha 108 is not yet built. Focused spelling,
-package-state, formatting, Python syntax, shell syntax and diff checks passed;
-the full T4 suite was not run and must not be described as passing.
+Latest pushed source is `caeb0b47160fd9b111344f74994a3c2a5bdb3567`
+(`caeb0b4`). This increment improves interactive spelling review, reports
+plotline and character coverage in Analysis > Writing Progress, and updates
+safe UAT retention. Alpha 108 is not yet built. Three targeted spelling PTYs,
+three focused calculation/UI unit tests, 13 package-state tests, formatting,
+Python syntax, shell syntax and diff checks passed. The full T4 suite was not
+run and must not be described as passing.
 
 The package retention policy keeps the latest three verified successful Alpha
 packages, updates `current-test` only to a verified package, then prunes old
@@ -23,8 +24,8 @@ removed; unique compressed diagnostic logs and WIDE preference/state files
 remain (2.9 MB total). Alpha 89 is an incomplete cache-only directory, not a
 verified package, and must only be removed after a successful new package.
 
-Next actions: commit and push the verified increment; obtain a safe migration
-of the inspected current-test directory while retaining its preferences;
+Next actions: obtain a safe migration of the inspected current-test directory
+while retaining its preferences;
 repoint it to verified Alpha 107; build Alpha 108 from the pushed commit;
 verify the manifest, checksums and launcher; then retain only Alphas 106–108,
 remove the inspected Alpha 89 cache, and record exact package evidence. Human
