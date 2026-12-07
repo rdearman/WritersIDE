@@ -1,5 +1,35 @@
 # Development handover
 
+## Latest checkpoint — 7 December 2026, Alpha 98
+
+Alpha 98 is frozen at `e6d085f37c99313e076ba40c4043122ecc5f0b60` in
+`test-builds/alpha-uat-98-e6d085f/`. Launch with
+`./test-builds/alpha-uat-98-e6d085f/run.sh`. The isolated offline release
+build, generated sample SQLite integrity, immutable checksums, startup/sample
+open/clean exit, pane create/restore regression, and production diagnostic
+sidebar PTY all passed before and after relocation. Full T4 was not run; this
+is an exploratory snapshot, and human acceptance is pending. Exact evidence
+and change list are in the package manifest, verification record, and known
+limitations. Safe retention kept the latest three managed packages and
+removed Alpha 95 only after its recognized package-data preservation check;
+unmanaged/incomplete or missing registered paths were left untouched.
+
+The Alpha policy now permits packaging a committed revision after compilation,
+package-integrity verification, and basic smoke tests without waiting for full
+T4. Do not describe an exploratory package as regression-complete. Run focused
+T0–T2 checks during changes, T3 at workstream checkpoints, and reserve T4 for
+substantial integration/Beta preparation. Continue implementation immediately
+after packaging; do not wait for human UAT.
+
+Next implementation: continue #55/#68 author-facing outlining. Recent work
+adds selected-scene bulk editing and clearing for typed custom fields, multiline
+custom text, and persistent configurable column order. Remaining work includes
+column widths/presets, applicable metadata on structural nodes (requiring the
+approved metadata model rather than a temporary parallel store), and broader
+filter/sort/bulk workflows. Keep the standard planning workflow usable without
+schema configuration. Alpha 96's human acceptance failure remains open; do not
+infer author acceptance from these focused PTYs.
+
 ## Latest implementation checkpoint — 6 December 2026
 
 Work after `6cd6251` adds configurable metadata-column order. The existing

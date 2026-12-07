@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — Alpha 98 exploratory UAT snapshot
+
+Packaged the exact pushed revision `e6d085f37c99313e076ba40c4043122ecc5f0b60`
+at `test-builds/alpha-uat-98-e6d085f/`. The clean isolated offline release
+build, synthetic sample database integrity, package checksums, startup/sample
+open/clean exit, pane create/restore journey, and diagnostic-sidebar production
+PTY passed before and after relocation. Full T4 was not run; this package is
+exploratory and human acceptance remains pending. The manifest records changes,
+verification and known limitations. See `docs/DEVELOPMENT_HANDOVER.md` for the
+next outlining work items and the current targeted-regression policy.
+
 ## 6 December 2026 — Outliner column order
 
 The Configure Outliner Columns dialogue now lets authors reorder visible
