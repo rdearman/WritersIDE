@@ -1569,6 +1569,54 @@ fn production_pty_keybinding_manager_shows_direct_and_menu_routes() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_grammar_activity_preserves_unfocused_outline_selection() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Grammar And Outline Isolation");
+    let mut app = WriterApp::create_project(&project, "Grammar And Outline Isolation").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let arrival = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let later = app.create_scene(chapter, "Later", 1).unwrap();
+    for (scene, text) in [
+        (arrival, "They is ready."),
+        (later, "Later remains unchanged."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("grammar-unfocused-outline")
+        .output()
+        .expect("exercise Editor, Grammar and Outline panes through the production PTY");
+    assert!(
+        result.status.success(),
+        "Grammar/Outline PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(arrival).unwrap().0,
+        "They are ready."
+    );
+    assert_eq!(
+        reopened.load_scene_text(later).unwrap().0,
+        "Later remains unchanged."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -294,6 +294,7 @@ def main():
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
+    grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-suggestions"],
@@ -929,7 +930,10 @@ def main():
         if not wait_for_screen_absence(b"Switch View >", timeout=3.0):
             raise AssertionError("Switch View did not accept the requested view")
         if not wait_for_focused_pane(number, (title,), timeout=3.0):
-            raise AssertionError(f"pane {number} did not open {title!r}")
+            raise AssertionError(
+                f"pane {number} did not open {title!r}; screen: "
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
+            )
 
     def show_outline_tree_presentation():
         """Open the unified Outline through the visible View menu."""
@@ -1086,6 +1090,74 @@ def main():
         return False
 
     try:
+        if grammar_unfocused_outline:
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(
+                lambda row: "Arrival" in row, "down"
+            ):
+                raise AssertionError("Outline could not select Arrival for the grammar source")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"They is ready.",), timeout=4.0):
+                raise AssertionError("Arrival did not open in the manuscript editor")
+            os.write(master, b"\x1cV")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("side-by-side split did not create pane 2")
+            os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
+                raise AssertionError("new side-by-side pane did not receive explicit focus")
+            choose_pane_view(2, "Outline")
+            if not move_outline_selection_until_in_pane(
+                2, lambda row: "Later" in row, "down"
+            ):
+                raise AssertionError("pane 2 could not select Later before Grammar opened")
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                raise AssertionError("focus did not return to the Arrival editor")
+
+            menu_start = open_global_menu_category("Review")
+            select_visible_menu_item("Grammar Check")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Grammar review", b"Suggestion: are"), menu_start, timeout=20.0
+            ):
+                raise AssertionError(
+                    "Grammar Check did not open its result activity; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_focused_pane(3, ("Grammar · Arrival",), timeout=3.0):
+                raise AssertionError("Grammar activity did not occupy a registered third pane")
+            if not wait_for_pane_fragments(
+                2, ("Later", "Scene: Later"), timeout=3.0
+            ):
+                raise AssertionError("the unfocused Outline did not retain its Later selection")
+
+            os.write(master, b"a")
+            if not wait_for_pane_fragments(1, ("They are ready.",), timeout=5.0):
+                raise AssertionError("Grammar correction did not update the source editor")
+            if not wait_for_pane_title(2, "Outline", timeout=3.0) or not wait_for_pane_fragments(
+                2, ("Later", "Scene: Later"), timeout=3.0
+            ):
+                raise AssertionError("applying Grammar changed the unfocused Outline selection or view")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                raise AssertionError("the grammar-corrected manuscript did not save")
+            if not request_saved_quit():
+                raise AssertionError("the three-pane Grammar workflow did not quit cleanly")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Grammar/Outline workflow")
+            print("PTY Grammar/Outline isolation passed: applying an editor correction preserved the independent Outline pane.")
+            return
+
         if keybinding_menu_route:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180

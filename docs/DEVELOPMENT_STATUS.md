@@ -2,7 +2,15 @@
 
 ## 7 December 2026 — current source after Alpha 107
 
-Latest pushed source is `6ea1b14`. It preserves pending POV/participant and
+Latest pushed commit is `2ea667e`. An uncommitted production PTY journey now
+exercises an Editor, an unfocused Outline and a temporary Grammar activity:
+it applies a grammar correction, verifies the Outline selection remains on
+the other scene, then saves, quits and checks both stored documents. This
+covers the reported pane combination but does not reproduce the author's
+precise UAT104-018 trigger; the finding remains open and human acceptance is
+pending.
+
+Commit `6ea1b14` preserves pending POV/participant and
 plotline edits across inline entity creation, immediately associates the new
 entity, and transactionally rejects a plotline membership change that would
 leave explicit word shares invalid. Focused PTY journeys cover nested
@@ -13,7 +21,7 @@ full unit suite was not repeated.
 
 Commit `c42f409` adds explicit plotline scene/word coverage and overlap
 denominators to Analysis > Writing Progress; its calculation and production
-menu PTY pass. Current uncommitted #105-014 change distinguishes direct
+menu PTY pass. Commit `2ea667e` makes Keybinding Manager distinguish direct
 shortcuts from named menu access in Keybinding Manager. Unit tests cover
 route construction and actual mnemonic dispatch; a production PTY opens the
 manager, checks Compile / Export, and uses `Alt+P`, release, `e` to open its

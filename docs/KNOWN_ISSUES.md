@@ -11,7 +11,11 @@ pending. Alpha 106's malformed checklist instruction is corrected in Alpha
 107 without mutating Alpha 106.
 
 Alt+E now opens Edit through its registered default mnemonic and passed focused
-Linux PTY verification. Inactive Outline selection/viewport remapping passed
+Linux PTY verification. A targeted production PTY now covers the Editor +
+Grammar + unfocused Outline pane combination: applying a grammar correction
+preserves the Outline selection, and both documents persist after save/reopen.
+This is representative regression coverage, not reproduction of the author's
+precise trigger or human acceptance. Inactive Outline selection/viewport remapping passed
 a focused production PTY with structural row changes and save/reopen. The
 exact 104-018 Editor + Grammar + Outline case remains unverified. The earlier
 three-pane PTY failure at Edit > Copy Selection was traced to a harness race:
