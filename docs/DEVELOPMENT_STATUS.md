@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — project saved-state PTY journey
+
+A new production PTY journey verifies that creating a chapter and scene marks
+the project unsaved, autosaved prose does not claim that the explicit project
+baseline has been saved, and File > Save Project changes the visible status to
+saved. The test reopens the project and checks the exact hierarchy and prose.
+Targeted test passed (1/1, 14.70 s). An initial test attempt failed because
+its scene-prompt expectation used chapter wording; the visible scene prompt
+was inspected and the test now matches the actual author-facing text. No
+product defect was established by that first failure. The historical Alpha 89
+human observation remains unresolved for other project states and Windows/SSH
+UAT. Formatting, Python harness syntax and diff checks pass; full T4 was not
+run under the revised Alpha policy. This verification is not yet packaged or
+human-accepted.
+
 ## 7 December 2026 — saved scene-query author workflow
 
 View > Save Scene Query… now provides a named prompt and a chooser of enabled

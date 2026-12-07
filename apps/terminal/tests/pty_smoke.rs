@@ -2000,6 +2000,49 @@ fn outliner_saved_metadata_filter_preserves_hierarchy_and_restores_in_production
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_project_save_indicator_tracks_structural_changes_and_autosaved_prose() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Project Save Indicator");
+    WriterApp::create_project(&project, "Project Save Indicator").unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("project-save-indicator")
+        .output()
+        .expect("verify project status through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "project save-indicator PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let chapters = reopened.list_structural_nodes().unwrap();
+    let chapter = chapters
+        .iter()
+        .find(|node| node.title == "Working Chapter")
+        .expect("the chapter created through the PTY should persist");
+    let scenes = reopened.list_scenes(false).unwrap();
+    let scene = scenes
+        .iter()
+        .find(|row| row.scene.title == "Opening")
+        .expect("the scene created through the PTY should persist");
+    assert_eq!(scene.chapter_id, Some(chapter.id));
+    let (text, _) = reopened.load_scene_text(scene.scene.id).unwrap();
+    assert_eq!(text, "The author can keep writing after autosave.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
     let _guard = lock_pty_test();
     use std::process::Command;

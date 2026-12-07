@@ -1,5 +1,23 @@
 # Development handover
 
+## Current checkpoint — 7 December 2026
+
+The saved-scene-query production PTY is committed as `be1d7c6`; it verifies
+status, character, plot, location and text filters, Outline/Scene Cards parity,
+and reopened results (1/1, 116.70 s). A new targeted production journey now
+checks that chapter/scene creation and autosaved prose remain correctly marked
+until explicit Project Save, then verifies the hierarchy and exact prose after
+reopening. It passes (1/1, 14.70 s). The first attempt exposed an inaccurate
+test prompt expectation (`Enter creates` for the scene); the application
+actually displays `New scene in selected chapter · enter a title`, and the
+assertion was corrected without changing product behaviour. This does not
+independently establish the older Alpha 89 human report; Windows/SSH acceptance
+remains open. The PTY additions and handover update are currently uncommitted.
+Run `cargo test --offline -p writers-ide-terminal --test pty_smoke production_project_save_indicator_tracks_structural_changes_and_autosaved_prose -- --exact --nocapture`
+to reproduce. Next: commit this bounded verification, then continue #68 typed
+metadata applicability using the approved shared field model. No full T4 was
+run, per the current Alpha policy.
+
 ## Current continuation — 7 December 2026
 
 Commit `7e1ba2d` adds an author-facing saved-scene-query workflow using the

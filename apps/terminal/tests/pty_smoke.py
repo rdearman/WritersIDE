@@ -204,6 +204,7 @@ def main():
     outliner_saved_view = modes == ["outliner-saved-view"]
     outliner_saved_view_restore = modes == ["outliner-saved-view-restore"]
     save_scene_query_dialogue = modes == ["save-scene-query-dialogue"]
+    project_save_indicator = modes == ["project-save-indicator"]
     outline_sort = modes == ["outline-sort"]
     outline_sort_restore = modes == ["outline-sort-restore"]
     outline_sort_planned = modes == ["outline-sort-planned"]
@@ -8574,6 +8575,62 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after filtering the Outline")
             print("PTY Outline query filter passed: a saved metadata query retained the matching scene and ancestors only.")
+            return
+
+        if project_save_indicator:
+            show_outline_tree_presentation()
+
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), menu_start, timeout=3.0):
+                raise AssertionError("Outline > New Chapter did not open its author-facing title prompt")
+            os.write(master, b"Working Chapter\r")
+            if not wait_for_screen_fragments((b"Working Chapter", b"[UNSAVED]"), menu_start, timeout=3.0):
+                raise AssertionError("new structural content was not visibly marked as unsaved")
+            if not wait_for_screen_absence(b"Enter creates", timeout=3.0):
+                raise AssertionError("the chapter title prompt did not close after confirmation; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            read_for(0.3)
+            if "[SAVED]" in "\n".join(terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("structural edits were shown as saved before Project Save")
+
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New scene", b"enter a title"), menu_start, timeout=3.0):
+                raise AssertionError("Outline > New Scene did not open its author-facing title prompt; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"Opening\r")
+            if not wait_for_screen_fragments((b"Opening",), menu_start, timeout=3.0):
+                raise AssertionError("the new scene was not visible in the outline")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("the selected new scene did not open in the manuscript editor")
+            os.write(master, b"The author can keep writing after autosave.")
+            status_start = len(output)
+            if not wait_for_screen_fragments((b"[AUTOSAVED]", b"[UNSAVED]"), status_start, timeout=10.0):
+                raise AssertionError("autosave did not preserve the distinction between working text and the explicit project baseline")
+            screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "[SAVED]" in screen:
+                raise AssertionError("the project displayed [SAVED] while structural changes remained outside the explicit Save baseline")
+
+            save_start = open_global_menu_category("File")
+            select_visible_menu_item("Save Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"[SAVED]",), save_start, timeout=5.0):
+                raise AssertionError("explicit File > Save Project did not mark the project baseline saved")
+            screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "[UNSAVED]" in screen:
+                raise AssertionError("the project remained marked unsaved after successful explicit Save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not quit cleanly after the status workflow")
+            print("PTY save-state workflow passed: structural edits, autosaved prose, explicit Save and truthful status rendering.")
             return
 
         if save_scene_query_dialogue:
