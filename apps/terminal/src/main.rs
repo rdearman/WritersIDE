@@ -58791,6 +58791,50 @@ mod tests {
     }
 
     #[test]
+    fn named_outliner_views_roundtrip_custom_column_and_sort_field_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let field = story_core::FieldId::new();
+        let view = NamedOutlinerView {
+            name: "Planning".into(),
+            columns: vec![
+                OutlinerColumn::Inclusion,
+                OutlinerColumn::CustomMetadataField(field),
+            ],
+            widths: vec![(OutlinerColumn::CustomMetadataField(field), 32)],
+            sort: ScenePresentationSort::CustomMetadata(field),
+            filter: None,
+        };
+        let path = directory.path().join("outliner-views.json");
+        fs::write(
+            &path,
+            serde_json::to_vec(&NamedOutlinerViewsFile {
+                version: 1,
+                views: vec![view],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        let restored = read_named_outliner_views(&path).unwrap();
+        assert_eq!(restored.views.len(), 1);
+        assert_eq!(
+            restored.views[0].columns,
+            vec![
+                OutlinerColumn::Inclusion,
+                OutlinerColumn::CustomMetadataField(field),
+            ]
+        );
+        assert_eq!(
+            restored.views[0].widths,
+            vec![(OutlinerColumn::CustomMetadataField(field), 32)]
+        );
+        assert_eq!(
+            restored.views[0].sort,
+            ScenePresentationSort::CustomMetadata(field)
+        );
+    }
+
+    #[test]
     fn imported_unicode_feedback_accepts_json_and_scrivener_warning_summaries() {
         assert_eq!(
             imported_unicode_feedback(

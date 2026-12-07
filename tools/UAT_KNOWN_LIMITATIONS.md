@@ -84,6 +84,10 @@ claim that every item is present or verified in every later bundle.
   Windows Terminal-over-SSH transport remains unverified.
 - Alpha 103's frozen limitations still include incomplete scene query and
   metadata coverage. Work after this package is not included.
+- Subsequent pushed commits add scalar custom-field sorting, individually
+  named custom scene metadata columns in Outline and Scene Cards, and visible
+  highlighted selections in the Outliner-column and scene-sort dialogues.
+  These are not in Alpha 103; use a later numbered package to accept them.
 
 ## Outstanding author verification
 
