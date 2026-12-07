@@ -12,10 +12,12 @@ checklist will provide the command; CI and the next UAT packager run this
 focused test. Its first version attempted an AF_UNIX datagram send; the
 restricted test environment returned `EPERM`, so it now uses an injected
 capture socket and does not depend on network/socket permissions. No binding
-was changed and Alpha 102 remains frozen. Next:
-commit/push this diagnostic increment, then continue #68/#55 metadata and
-outliner work. Do not initiate T4; preserve the historical failure log and
-human acceptance gates.
+was changed and Alpha 102 remains frozen. Pushed as `97ecdc5`; Python tests
+pass 3/3, as do Python syntax, shell syntax and diff checks. The new CI step
+and full package procedure were not run locally; the package job will exercise
+the test on the next UAT. Next: continue #68/#55 metadata and outliner work.
+Do not initiate T4; preserve the historical failure log and human acceptance
+gates.
 
 ## Current checkpoint — 7 December 2026, multi-condition saved scene queries
 

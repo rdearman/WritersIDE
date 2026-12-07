@@ -13,6 +13,9 @@ Terminal-over-SSH input if Shift+Insert fails; the app's decoded event log can
 then be compared with terminal bytes. This does not assume a cause or change
 the approved shortcut. Alpha 102 remains frozen and does not contain this
 diagnostic extension; it will be included in the next package.
+Pushed as `97ecdc5`. Local focused Python, shell syntax and diff checks pass.
+The full package procedure and repository CI job were not run locally; the
+next package process is configured to execute the diagnostic test.
 
 ## 7 December 2026 — exploratory Alpha 102 package
 
