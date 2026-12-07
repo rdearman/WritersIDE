@@ -42,16 +42,18 @@ stale PTY success-message expectation for character participation. Four
 historical flaky PTY targets passed in a current serial neighbor group; this
 does not establish a root cause for the historical full-suite failures.
 
-The latest package is immutable exploratory Alpha 104 from exact pushed
-revision `c03a713183d6359399f17b076ac87ad0301a832b` at
-`test-builds/alpha-uat-104-c03a713/`. Locked build, sample database
-integrity, package checksums, startup/sample-open/clean-exit, pane restore and
-diagnostic-sidebar smokes passed. Full T4 was not run and human acceptance is
-open. It contains custom scene-metadata sorting, individually named metadata
-columns in Outline and Scene Cards, and saved-view restoration for those
-columns. Current-source correction `c00ced4` after that freeze preserves
-paragraph breaks in the selected structural synopsis inspector; it is not in
-Alpha 104. See the handover and package verification/limitations records.
+The latest immutable exploratory package is Alpha 105 from exact pushed
+revision `595fc4fbb1d4aeb47b34f9beb1bb1e80b973a4f1` at
+`test-builds/alpha-uat-105-595fc4f/`; launch with
+`./test-builds/alpha-uat-105-595fc4f/run.sh`. Clean locked release build,
+sample database integrity, package checksums, startup/sample-open/clean-exit,
+pane-prefix and diagnostic-sidebar smokes passed. Full T4 was not run and
+human acceptance is open. It includes the post-UAT 104 shared temporary
+activity Escape correction and narrowed Command Palette fuzzy matching. The
+unfocused Outline state-change finding (104-018) remains unresolved and not
+reproduced; host delivery of Shift+Insert and Alt+E remains unverified. The
+package manifest, verification and limitation files identify the evidence.
+Alpha 104 remains unchanged and historical.
 
 Since Alpha 98, Outline scene presentation sorting adds Planned words, Synopsis
 and POV character; it is verified by a focused production PTY and is committed

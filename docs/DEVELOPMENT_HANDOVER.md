@@ -1,5 +1,45 @@
 # Development handover
 
+## Current checkpoint — exploratory Alpha 105, 7 December 2026
+
+Latest package is `test-builds/alpha-uat-105-595fc4f/`, frozen from pushed
+revision `595fc4fbb1d4aeb47b34f9beb1bb1e80b973a4f1`; launch with
+`./test-builds/alpha-uat-105-595fc4f/run.sh`. Its clean isolated workspace
+release build, freshly generated sample DB integrity, package checksums,
+startup/sample-open/clean-exit, pane-prefix, and production diagnostic-sidebar
+smokes passed. No T4 was run; human acceptance remains pending. See the
+package manifest, verification record and limitations. Managed retention
+completed only after publication verification; missing/incomplete historic
+paths were deferred untouched.
+
+Commit `595fc4f` fixes Alpha 104 UAT-019 activity ownership: Unicode
+Inspection and Grammar Settings now use the common temporary language-tool
+activity lifecycle. Central Escape retires only a focused temporary activity,
+returns to its recorded author pane, and retains dirty unbacked activity text.
+Nested Unicode preview/spelling chooser states receive Escape first. It also
+fixes command-palette false positives: exact query terms search help text,
+while fuzzy subsequences search compact command IDs. Targeted tests pass:
+
+- Activity Escape unit and production Unicode pane-dismissal PTY; author pane
+  survives and reopened manuscript text is unchanged.
+- Existing Unicode preview/cancel/apply production PTY.
+- Existing Spell Check origin-close production PTY and Grammar Settings
+  persistence unit test.
+- Command Palette snippet-filter unit regression.
+- Terminal all-target warnings-denied Clippy, formatting, PTY Python syntax,
+  and `git diff --check`.
+
+No full T4 was run. 104-018 (unfocused Outline presentation/state changes) is
+still not reproduced or resolved; the lifecycle test checks the origin
+pane's selection/scroll/identity through activity dismissal but is not proof
+of the reported trigger. Windows Terminal/SSH delivery for Shift+Insert and
+Alt+E remains unverified. The 104 shortcut proposal to use Alt+Insert is not
+author-approved; do not activate it. Next work: reproduce 104-018 via a
+focused production multi-pane journey; then continue the P1 menu/keybinding
+and inline-entity/formatting/proofreading findings before #102 analytics.
+Preserve the untracked author-owned `UAT/` directory; do not stage or inspect
+its contents without need. No private fixture is part of Alpha 105.
+
 ## Current checkpoint — 7 December 2026, exploratory Alpha 104
 
 Alpha 104 is frozen at pushed revision

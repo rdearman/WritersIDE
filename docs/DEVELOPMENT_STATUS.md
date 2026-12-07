@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — exploratory Alpha 105 delivered
+
+Packaged and verified isolated Alpha 105 from pushed commit
+`595fc4fbb1d4aeb47b34f9beb1bb1e80b973a4f1` at
+`test-builds/alpha-uat-105-595fc4f/`; launch with
+`./test-builds/alpha-uat-105-595fc4f/run.sh`. Clean offline locked release
+build, fresh synthetic sample integrity, checksums, launcher/sample-open/
+clean-exit, pane-prefix and diagnostic-sidebar production smokes passed. No
+full T4 was run; human acceptance remains pending. The shared activity Escape
+correction and command-palette filter correction are included. Exact targeted
+test results, known defects and next actions are in `DEVELOPMENT_HANDOVER.md`
+and the bundle's `VERIFICATION.md`/`KNOWN-LIMITATIONS.md`.
+
 ## Post-UAT 104 targeted source corrections
 
 Current source (not yet packaged) now treats Grammar Settings and Unicode
