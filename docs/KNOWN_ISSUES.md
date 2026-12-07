@@ -90,6 +90,18 @@ cargo test --offline --locked -p writers-ide-terminal --test pty_smoke inline_ -
 cargo test --offline --locked -p writers-ide-terminal --test pty_smoke can_be_created -- --nocapture --test-threads=1
 ```
 
+## Analysis increment — plotline coverage (#102)
+
+Current source adds plotline coverage to Analysis > Writing Progress. It reports
+each defined plotline, including those with no appearances, its scene-count
+coverage, associated words and explicit manuscript-scene/scene-word
+denominators; it also reports unassigned scenes and explains overlapping
+associations. A focused calculation test covers empty denominators and
+overlap; a production PTY opens the author-facing menu and verifies the
+rendered report. The hierarchical analysis browser, plot/subplot drill-down,
+configurable report definitions, exports, and broader analytics acceptance
+remain outstanding. Automated verification is not human acceptance.
+
 ## Alpha 104 findings — current corrective status
 
 Latest issue #105 comments were reconciled. 104-003 confirms human UAT pass

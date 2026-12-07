@@ -292,6 +292,7 @@ def main():
     review_spellcheck_no_suggestions = modes == ["spellcheck-no-suggestions"]
     review_spellcheck_scope = modes == ["spellcheck-scope"]
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
+    analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-suggestions"],
@@ -1084,6 +1085,44 @@ def main():
         return False
 
     try:
+        if analytics_plot_coverage:
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            menu_start = open_global_menu_category("Analysis")
+            select_visible_menu_item("Writing Progress")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Analytics", timeout=5.0):
+                raise AssertionError("Analysis > Writing Progress did not open Analytics")
+            required = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Plotline coverage",
+                    "denominator 3 manuscript scenes",
+                    "Plotline · Main Plot · 2/3 scenes (66.7%)",
+                    "Plotline · Subplot · 1/3 scenes (33.3%)",
+                    "Unassigned · 1/3 scenes",
+                    "Associated-word totals may exceed 100%",
+                )
+            )
+            if not wait_for_screen_fragments(required, menu_start, timeout=4.0):
+                raise AssertionError(
+                    "author-facing Analysis did not render plot coverage and denominator details; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after plot coverage analysis")
+            print("PTY Plotline Analysis passed: menu opens current coverage with explicit denominators and overlap semantics.")
+            return
+
         if compile_diagnostic_navigation:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
                 os.write(master, b"\x1b")

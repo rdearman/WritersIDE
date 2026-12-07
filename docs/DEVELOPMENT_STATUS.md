@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — current source after Alpha 107
+
+Latest pushed source is `6ea1b14`. It preserves pending POV/participant and
+plotline edits across inline entity creation, immediately associates the new
+entity, and transactionally rejects a plotline membership change that would
+leave explicit word shares invalid. Focused PTY journeys cover nested
+character/plotline creation, save/cancel and reopen; existing bulk creation
+also passes. The affected terminal unit checkpoint had 686 passes, 4 failures
+and 4 ignored; each failure was classified and its targeted rerun passed. The
+full unit suite was not repeated.
+
+Current uncommitted #102 increment adds explicit plotline scene/word coverage
+and overlap denominators to Analysis > Writing Progress. Its calculation and
+production menu PTY pass. The complete hierarchical browser, drill-down and
+report exports remain outstanding. Exact UAT 104-018 remains untriggered and
+open; no human acceptance is claimed. Alpha 107 remains immutable.
+
 ## 7 December 2026 — Alpha 107 delivered
 
 Frozen Alpha 107 from exact pushed revision

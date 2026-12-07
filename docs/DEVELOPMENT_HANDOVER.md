@@ -30,10 +30,9 @@ including cross-pane clipboard, reorganization, shared-buffer undo and
 save/reopen. This is a harness correction, not an application change.
 Windows Terminal/SSH shortcut delivery and human acceptance remain open.
 
-The latest pushed source after Alpha 107 is `a40a484`, which reconciles the
-7 December author workflow extension into `KNOWN_ISSUES.md` and strengthens
-the production PTY for immediate focus return after inline metadata creation.
-Current uncommitted correction reproduces UAT 104-007's cause: the character
+The latest pushed source after Alpha 107 is `6ea1b14`. `a40a484` reconciled the
+7 December author workflow extension into `KNOWN_ISSUES.md`; `6ea1b14` fixes
+UAT 104-007's inline association-edit loss. The character
 and plotline association handlers cleared their pending editor models before
 opening inline creation. They now preserve pending role/membership edits,
 immediately associate the new entity, restore the editor when prior changes
@@ -56,6 +55,16 @@ tests pass individually after correction. Do not claim a rerun of the full
 unit suite. Strict affected-crate Clippy, formatting, PTY Python syntax and
 diff checks pass.
 
+The next #102 increment is also in progress: Analysis now includes plotline
+scene and associated-word coverage for every defined plotline, including
+plotlines with no scene associations. It states scene and scene-word
+denominators, counts unassigned scenes, and explicitly labels overlapping
+word attribution. The calculation unit and author-menu production PTY both
+pass. This is a useful report row, not completion of the approved hierarchical
+analysis browser, drill-down, configurable reports or exports. Exact UAT
+104-018 remains untriggered and unresolved; do not claim the two-Outline
+structural test reproduces it.
+
 The 7 December author workflow extension has been reconciled into the existing
 requirements register in `KNOWN_ISSUES.md`, mapped to current owners (#69,
 #70, #38, #42, #11, #19, #102, #7, #73, #93 and the existing UX/workflow
@@ -63,10 +72,11 @@ issues). It adds traceability, not a priority change or parallel subsystem.
 Implementation, automated evidence and human acceptance are explicitly
 separated there. Continue with the Post-UAT 104 corrective sequence below.
 
-Next: finish the exact 104-018 Editor + Grammar + Outline acceptance journey,
-then continue the remaining UAT 104 P1 keyboard, formatting and proofreading
-defects before #102 hierarchical analytics. Use targeted T0–T3 checks; routine
-full T4 remains deferred under the author's policy.
+Next: continue with remaining UAT 104 keyboard, formatting and proofreading
+defects, while advancing #102's hierarchical analytics in bounded increments.
+104-018 needs a concrete author trigger; retain it as an open acceptance gate
+and do not block independent work. Use targeted T0–T3 checks; routine full T4
+remains deferred under the author's policy.
 Preserve the untracked author-owned `UAT/` and test cache directories; do not
 stage them. Do not modify frozen UAT packages.
 

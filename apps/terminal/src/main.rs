@@ -50793,6 +50793,65 @@ fn analytics_report_rows(
     rows
 }
 
+fn analytics_plotline_coverage_rows(
+    data: &[story_analysis::SceneAnalysisInput],
+    plotlines: &[(String, String)],
+) -> Vec<String> {
+    let scene_count = data.len() as u128;
+    let scene_words = data
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let mut coverage = BTreeMap::<&str, (usize, u128)>::new();
+    let mut assigned_scenes = 0usize;
+    for scene in data {
+        let mut seen = BTreeSet::new();
+        for plotline in &scene.plotlines {
+            if seen.insert(plotline.id.as_str()) {
+                let entry = coverage.entry(&plotline.id).or_default();
+                entry.0 += 1;
+                entry.1 = entry.1.saturating_add(u128::from(scene.actual_words));
+            }
+        }
+        if !seen.is_empty() {
+            assigned_scenes += 1;
+        }
+    }
+    let percent = |value: u128, denominator: u128| {
+        value
+            .saturating_mul(1000)
+            .saturating_add(denominator / 2)
+            .checked_div(denominator)
+            .map_or_else(
+                || "n/a".to_owned(),
+                |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
+            )
+    };
+    let mut rows = vec![format!(
+        "Plotline coverage · denominator {scene_count} manuscript scenes, {scene_words} scene words · associations overlap"
+    )];
+    if plotlines.is_empty() {
+        rows.push("No plotlines are defined in this project".into());
+    } else {
+        let mut ordered = plotlines.to_vec();
+        ordered.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+        for (id, name) in ordered {
+            let (scenes, words) = coverage.get(id.as_str()).copied().unwrap_or_default();
+            rows.push(format!(
+                "Plotline · {name} · {scenes}/{scene_count} scenes ({}) · {words} associated words ({} of scene words)",
+                percent(scenes as u128, scene_count),
+                percent(words, scene_words)
+            ));
+        }
+    }
+    rows.push(format!(
+        "Unassigned · {}/{scene_count} scenes",
+        scene_count.saturating_sub(assigned_scenes as u128)
+    ));
+    rows.push("Associated-word totals may exceed 100% because a scene can contribute to multiple plotlines".into());
+    rows
+}
+
 fn analytics_chapter_progress_rows(
     data: &[story_analysis::SceneAnalysisInput],
     prose: &[(String, u32, Option<u64>)],
@@ -52631,6 +52690,14 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 .map(|preferences| preferences.enabled)
                 .unwrap_or(false);
             let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
+            let plotlines = match s.app.list_plotlines() {
+                Ok(plotlines) => plotlines
+                    .into_iter()
+                    .map(|plotline| (plotline.id.to_string(), plotline.name))
+                    .collect::<Vec<_>>(),
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
+            rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
             let chapter_prose = units
                 .iter()
                 .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
@@ -88192,6 +88259,60 @@ mod tests {
                 .any(|row| row.contains("Budget suggestion · Scene 4 · 400 words"))
         );
         assert!(scenes.iter().all(|scene| scene.target_words.is_none()));
+    }
+
+    #[test]
+    fn plotline_coverage_reports_explicit_denominators_overlaps_and_absence() {
+        let scene = |id: &str, title: &str, words: u32, plotlines: &[(&str, &str)]| {
+            story_analysis::SceneAnalysisInput {
+                scene_id: id.into(),
+                title: title.into(),
+                chapter_id: None,
+                actual_words: words,
+                target_words: None,
+                start_time: story_core::StoryTime::unknown(),
+                end_time: story_core::StoryTime::unknown(),
+                start_boundary: story_core::IntervalBoundary::Inclusive,
+                end_boundary: story_core::IntervalBoundary::Inclusive,
+                characters: Vec::new(),
+                plotlines: plotlines
+                    .iter()
+                    .map(|(id, name)| story_analysis::PlotlineOnScene {
+                        id: (*id).into(),
+                        name: (*name).into(),
+                    })
+                    .collect(),
+                locations: Vec::new(),
+                events: Vec::new(),
+            }
+        };
+        let data = vec![
+            scene("one", "One", 100, &[("main", "Main Plot")]),
+            scene(
+                "two",
+                "Two",
+                200,
+                &[("main", "Main Plot"), ("subplot", "Subplot")],
+            ),
+            scene("three", "Three", 0, &[]),
+        ];
+        let plotlines = vec![
+            ("main".into(), "Main Plot".into()),
+            ("subplot".into(), "Subplot".into()),
+            ("unused".into(), "Unstarted Plot".into()),
+        ];
+        let rows = analytics_plotline_coverage_rows(&data, &plotlines);
+        assert!(rows[0].contains("denominator 3 manuscript scenes, 300 scene words"));
+        assert!(rows.iter().any(|row| row == "Plotline · Main Plot · 2/3 scenes (66.7%) · 300 associated words (100.0% of scene words)"));
+        assert!(rows.iter().any(|row| row == "Plotline · Subplot · 1/3 scenes (33.3%) · 200 associated words (66.7% of scene words)"));
+        assert!(rows.iter().any(|row| row == "Plotline · Unstarted Plot · 0/3 scenes (0.0%) · 0 associated words (0.0% of scene words)"));
+        assert!(rows.iter().any(|row| row == "Unassigned · 1/3 scenes"));
+        assert!(rows.iter().any(|row| row.contains("may exceed 100%")));
+        assert!(
+            analytics_plotline_coverage_rows(&[], &[("empty".into(), "Empty".into())])
+                .iter()
+                .any(|row| row.contains("0/0 scenes (n/a)"))
+        );
     }
 
     #[test]
