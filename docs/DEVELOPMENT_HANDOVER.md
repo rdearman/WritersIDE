@@ -1,6 +1,6 @@
 # Development handover
 
-## Current checkpoint — exploratory Alpha 105, 7 December 2026
+## Current checkpoint — exploratory Alpha 105 plus verified source correction, 7 December 2026
 
 Latest package is `test-builds/alpha-uat-105-595fc4f/`, frozen from pushed
 revision `595fc4fbb1d4aeb47b34f9beb1bb1e80b973a4f1`; launch with
@@ -26,6 +26,11 @@ while fuzzy subsequences search compact command IDs. Targeted tests pass:
 - Existing Spell Check origin-close production PTY and Grammar Settings
   persistence unit test.
 - Command Palette snippet-filter unit regression.
+- Alt+E now resolves through the typed Edit-menu command. Unit coverage checks
+  menu defaults and dispatch; the production PTY sends ESC then `e`, confirms
+  the visible Edit menu, and continues through its existing actions. This
+  verifies Linux xterm-compatible input only; Windows Terminal/SSH remains
+  subject to human UAT.
 - Terminal all-target warnings-denied Clippy, formatting, PTY Python syntax,
   and `git diff --check`.
 

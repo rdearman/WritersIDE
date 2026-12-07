@@ -25,13 +25,21 @@ Grammar Settings persistence unit test pass. Command Palette fuzzy matching
 no longer searches long descriptions as subsequences; the snippet filter
 regression test passes. Terminal Clippy, formatting and harness syntax pass.
 
+The approved Alt+E Edit-menu mnemonic was displayed but not registered as a
+default command shortcut. It now resolves through the typed menu command
+registry. Unit coverage verifies the menu defaults and dispatch; the existing
+production PTY workflow sends ESC then `e`, sees the Edit menu, and continues
+through menu actions. This confirms Linux PTY behavior only, not Windows
+Terminal-over-SSH delivery. Keybinding Manager visibility and other reported
+shortcut defects remain open.
+
 Unresolved: #105 104-018's reported unfocused Outline presentation/state
 change has not been reproduced or corrected; test selection/scroll retention
 through the activity lifecycle is not sufficient to claim the original UAT
 defect resolved. Chapter shortcut event delivery under Windows Terminal/SSH
-and the reported Alt+E mnemonic failure remain unverified outside Linux PTY.
-No full T4 was run. Alpha 104 is unchanged; next exploratory package must use a
-committed source revision and include these corrections.
+and Alt+E delivery remain unverified outside Linux PTY.
+No full T4 was run. Alpha 105 is unchanged; the next exploratory package must
+use a committed source revision and include these corrections.
 
 ## 7 December 2026 — exploratory Alpha 104
 

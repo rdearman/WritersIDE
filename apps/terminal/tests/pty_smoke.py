@@ -8087,6 +8087,18 @@ def main():
             os.write(master, b"\x1b")  # dismiss the first-run welcome/tutorial panel
             read_for(0.25)
             edit_start = len(output)
+            # xterm-compatible terminals encode Alt+E as ESC followed by `e`.
+            # Exercise the approved mnemonic through the production input loop.
+            os.write(master, b"\x1be")
+            if not wait_for_screen_fragments(
+                ("Edit · actions".encode("utf-8"),), edit_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Alt+E did not open the Edit menu through the production PTY; visible tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            os.write(master, b"\x1b")  # close the menu before the existing F10 workflow
+            read_for(0.15)
             os.write(master, b"\x1b[21~")  # F10
             read_for(0.15)
             os.write(master, b"\x1b[C")  # Edit menu

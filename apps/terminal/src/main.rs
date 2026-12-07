@@ -1511,6 +1511,22 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 14] = [
     "menu.buffer",
     "menu.analysis",
 ];
+const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 14] = [
+    &["Alt+F"],
+    &["Alt+E"],
+    &["Alt+I"],
+    &["Alt+O"],
+    &["Alt+N"],
+    &["Alt+V"],
+    &["Alt+R"],
+    &["Alt+P"],
+    &["Alt+T"],
+    &["Alt+H"],
+    &["Alt+U"],
+    &["Alt+S"],
+    &["Alt+B"],
+    &["Alt+Y"],
+];
 const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
     &[
         "file.new-project",
@@ -2887,7 +2903,7 @@ fn command_registry() -> Vec<CommandSpec> {
                 },
                 description: "Open this top-level menu directly",
                 category: "Menu",
-                default_shortcuts: &[],
+                default_shortcuts: MENU_CATEGORY_DEFAULT_SHORTCUTS[index],
                 mnemonic: if index == FORMAT_MENU_INDEX {
                     Some('o')
                 } else if index == RESEARCH_MENU_INDEX {
@@ -85492,7 +85508,19 @@ mod tests {
             let command = command_by_id(id).expect("each menu root has a registered command");
             assert_eq!(command.action, CommandAction::OpenMenuCategory(index));
             assert_eq!(command.category, "Menu");
+            assert_eq!(
+                effective_command_shortcuts(&state, command),
+                [MENU_CATEGORY_DEFAULT_SHORTCUTS[index][0]],
+                "menu mnemonic must resolve through the effective command registry"
+            );
         }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('e'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        assert_eq!(state.menu.map(|menu| menu.top), Some(1));
+        state.menu = None;
         state.command_bindings = vec![(
             KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
             "menu.file".into(),
@@ -85503,12 +85531,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.menu.map(|menu| menu.top), Some(0));
-        let bar = menu_bar_line(&state, 160)
+        let bar = menu_bar_line(&state, 300)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>();
-        assert!(bar.contains("File Alt+F"));
+        assert!(bar.contains("File Alt+F"), "{bar:?}");
 
         state.menu = Some(MenuState {
             top: 0,
