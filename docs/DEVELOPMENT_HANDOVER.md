@@ -34,6 +34,14 @@ policy. The latest historical T4 diagnostics remain in ignored local file
 `test-reports/alpha97-t4-e1d4606-20261206.txt`; its failures are not being
 reinvestigated absent a reproducible application/data-integrity defect.
 
+Latest pushed source is `7706b8090cd0592f8e6cfc952d54770fe7192e0e` (docs-only
+after the `c00ced4` code correction). The next outlining implementation item
+is the still-incomplete #68 typed custom-field applicability for chapters and
+applicable manuscript documents. Scene definitions, values, queries, sorting
+and columns currently work through the established scene metadata model. Any
+extension must reuse that typed schema and author workflow rather than add a
+parallel temporary metadata system. Keep #44/#68/#55 human acceptance open.
+
 ## Current source after Alpha 104 — synopsis display follow-up
 
 The selected outline inspector previously collapsed structural chapter and
