@@ -1,5 +1,39 @@
 # Development handover
 
+## Current checkpoint — 7 December 2026, exploratory Alpha 104
+
+Alpha 104 is frozen at pushed revision
+`c03a713183d6359399f17b076ac87ad0301a832b` in
+`test-builds/alpha-uat-104-c03a713/`; launch with
+`./test-builds/alpha-uat-104-c03a713/run.sh`. The clean, isolated locked
+workspace release build passed. The package's two generated sample databases
+passed SQLite integrity checks; immutable SHA-256 checks passed before and
+after relocation and again against the published bundle. Production package
+smokes passed before and after relocation: startup chooser, sample open, clean
+exit, pane create/restore, and diagnostic sidebar. An independent post-build
+check also passed SHA-256 verification and the bundle chooser/open/clean-exit
+smoke. No T4 suite was run. This is an exploratory snapshot, not a fully
+regression-verified release; human acceptance remains pending. The package
+manifest and limitations report are the source of its exact evidence and known
+defects.
+
+Alpha 104 includes the pushed #68 work from `98b0e76` through `c03a713`:
+typed custom scene-metadata sorting in Outline and Scene Cards; named custom
+metadata columns in both views; persisted per-pane column configuration;
+visible selected-row feedback in the column and sort choosers; and a production
+workflow that saves a custom column in a named view, hides it, reapplies the
+view through menus, and verifies restoration after reopening. Focused PTY
+evidence is recorded below; broader metadata applicability and remaining #68
+requirements are still open.
+
+Package numbering remains monotonic at 104; the managed retention list now
+keeps the latest three successful packages. No private regression corpus or
+author manuscript is included. Continue with visible outlining/metadata
+functionality, targeted T0–T3 verification, and the current no-routine-T4
+policy. The latest historical T4 diagnostics remain in ignored local file
+`test-reports/alpha97-t4-e1d4606-20261206.txt`; its failures are not being
+reinvestigated absent a reproducible application/data-integrity defect.
+
 ## Current checkpoint — 7 December 2026, Alpha 103 and custom outline sorting
 
 Per the updated author policy, exploratory Alpha 97 was already historical and

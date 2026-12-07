@@ -1,5 +1,28 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — exploratory Alpha 104
+
+Packaged Alpha 104 from exact pushed source revision
+`c03a713183d6359399f17b076ac87ad0301a832b` at
+`test-builds/alpha-uat-104-c03a713/`; launch with
+`./test-builds/alpha-uat-104-c03a713/run.sh`. The isolated locked release
+build, generated sample database integrity, immutable SHA-256 checks,
+startup/sample-open/clean-exit, pane create/restore, and diagnostic sidebar
+production journey passed. Independent post-package checksum and startup
+smoke checks also passed. No full T4 regression was run; this is an
+exploratory development snapshot and human acceptance remains pending. The
+manifest and `KNOWN-LIMITATIONS.md` inside the bundle record the exact
+verification and outstanding defects.
+
+The package contains the custom scene metadata Outliner/Scene Cards sorting,
+per-field columns, visible chooser selection, and saved-view restore journey
+implemented in commits `98b0e76` through `c03a713`. Their targeted storage,
+unit, and production PTY results are recorded in `DEVELOPMENT_HANDOVER.md`.
+Broader typed-field applicability and other v1.0 requirements remain open.
+Routine Alpha development follows T0–T3; full T4 is reserved for Beta
+preparation or a reproducible product/data-integrity issue. Historical T4
+diagnostics remain recorded locally.
+
 ## 7 December 2026 — Alpha 103 and custom metadata presentation sorting
 
 Packaged exploratory Alpha 103 from exact pushed revision
