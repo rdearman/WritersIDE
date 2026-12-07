@@ -4,10 +4,10 @@
 
 Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;
 `bf30607` adds numeric comparison operators (`>=`, `<=`, `!=`, `>`, `<`, `=`)
-to the existing integer/decimal saved-query flow. An unmarked number still
-means equality. Text, long-text and date/time remain contains-matched; enum
-fields use validated exact choice matching. Invalid values leave the prompt
-open with an explanation.
+to the existing integer/decimal saved-query flow; `bfb7740` changes enum
+metadata queries to validated exact-choice matching. An unmarked number still
+means equality. Text, long-text and date/time remain contains-matched. Invalid
+values leave the prompt open with an explanation.
 The production PTY creates and applies status, character, plotline, location,
 prose-text, custom-text, Boolean and integer filters, checks each selected
 query by its visible name, then reopens and verifies all eight earlier results
@@ -23,7 +23,7 @@ pty_smoke saved_scene_status_query_is_created_and_applied_through_production_men
 The prior PTY had been able to select the wrong query yet pass because all
 fixture filters returned the same scene; the harness now paces and verifies
 the visible selection. These were test-coverage/index defects, not demonstrated
-product failures. Full T4 was not run. This follow-up is not in Alpha 101.
+product failures. Full T4 was not run. These follow-ups are not in Alpha 101.
 The expanded PTY took 266.56 seconds. It uses 220 ms event-loop drains after
 navigation and bounded screen-state polls; this is expensive but no failure
 was observed. The separate ignored neighbor log documents the historical

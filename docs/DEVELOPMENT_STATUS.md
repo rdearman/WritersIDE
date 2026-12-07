@@ -19,7 +19,8 @@ one result. Strict terminal Clippy, formatting, test-target compile, Python
 syntax, diff checks and the focused saved-query unit test pass. Full T4 was not
 run. Custom metadata remains scene-only; combining predicates and
 chapter/document applicability remain open. Human acceptance is pending. Not
-included in Alpha 101; the current implementation is pushed at `bf30607`.
+included in Alpha 101; numeric comparisons and exact enum matching are pushed
+at `bf30607` and `bfb7740`, respectively.
 
 ## 7 December 2026 — Alpha 101 exploratory snapshot
 
