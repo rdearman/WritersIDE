@@ -2,28 +2,33 @@
 
 ## Current continuation — 7 December 2026
 
-An uncommitted author-facing saved-scene-query workflow reuses the existing
-query service: View > Save Scene Query… asks for a name and status, and the
-Outline saved-query filter applies it. Production PTY plus reopened-project
-assertions pass (1/1, 22.35 s); strict terminal Clippy, formatting, Python
-harness syntax and diff checks pass. No T4 was run. Next: check latest #68/#54
-comments, update the requirements register, commit and push this bounded
-change, then proceed to the next incomplete author-facing outlining task.
-Never stage user-owned `UAT/` or Python cache directories. Human acceptance
-remains open; this change is not in Alpha 99.
+Commit `7e1ba2d` adds an author-facing saved-scene-query workflow using the
+existing query service: View > Save Scene Query… asks for a name and status,
+and the Outline saved-query filter applies it. Production PTY plus reopened-
+project assertions pass (1/1, 22.35 s); strict terminal Clippy, formatting,
+Python harness syntax and diff checks pass. No T4 was run. Alpha 100 is
+packaged from exact pushed revision `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3`
+in `test-builds/alpha-uat-100-7e1ba2d/`; launch with
+`./test-builds/alpha-uat-100-7e1ba2d/run.sh`. Package build, sample, checksum,
+launch/exit and pane/diagnostic smokes passed. Human acceptance remains open.
+Next: continue incomplete #68 outlining, starting with practical metadata
+filtering/sorting consistency across Outline and Scene Cards. Never stage the
+user-owned `UAT/` or Python cache directories.
 
 ## Latest checkpoint — 7 December 2026, Alpha 99
 
-Alpha 99 is frozen at `72e840e3ea31018599703aef4485ed564063b98a` in
-`test-builds/alpha-uat-99-72e840e/`; launch with
-`./test-builds/alpha-uat-99-72e840e/run.sh`. Its isolated offline release
+Alpha 100 is frozen at `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3` in
+`test-builds/alpha-uat-100-7e1ba2d/`; launch with
+`./test-builds/alpha-uat-100-7e1ba2d/run.sh`. Its isolated offline release
 build, two generated sample SQLite integrity checks, immutable checksums,
 startup/sample-open/clean-exit, pane prefix create/restore regression, and
 production diagnostic-sidebar PTY all passed before and after bundle
-relocation. Full T4 was not run. Alpha 99 is exploratory, not release-verified;
-human acceptance is pending. Packaging retained 97, 98 and 99; it safely
-removed managed package 96, and deferred incomplete/missing older registered
-paths. The exact manifest and verification record are in the bundle.
+relocation. The saved scene-query production PTY also passed on this revision.
+Full T4 was not run. Alpha 100 is exploratory, not release-verified; human
+acceptance is pending. Packaging retained 98, 99 and 100; it safely removed
+managed package 97 after preserving its data, and deferred incomplete/missing
+older registered paths. The exact manifest and verification record are in the
+bundle.
 
 ## Bounded PTY failure investigation — 7 December 2026
 

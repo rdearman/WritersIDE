@@ -1,7 +1,7 @@
 # Current Alpha UAT limitations
 
 This file is copied into each package and should be updated before packaging.
-It describes the development source available on 6 December 2026; it is not a
+It describes the development source available on 7 December 2026; it is not a
 claim that every item is present or verified in every later bundle.
 
 ## Verification status
@@ -25,6 +25,12 @@ claim that every item is present or verified in every later bundle.
 - No full T4 run is part of Alpha 97 packaging. The incomplete/intermittent
   failure classification and follow-up commands are recorded in the local
   ignored `test-reports/alpha97-t4-e1d4606-20261206.txt` development record.
+- Alpha 100 is an exploratory package from `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3`.
+  Its release build, generated sample integrity, checksums, launch/sample-open/
+  clean-exit, pane create/restore and diagnostic-sidebar package smokes passed.
+  The author-facing saved scene-query journey passed a focused production PTY
+  on the exact source revision (1/1, 22.35 s). Full T4 was not run. See its
+  immutable manifest and verification record for package evidence.
 
 ## Outstanding author verification
 
@@ -35,5 +41,8 @@ claim that every item is present or verified in every later bundle.
   evidence, but still require author retest.
 - Full sustained outlining acceptance, including novel-scale hierarchy,
   planning metadata, filtering/sorting and bulk editing, is not established.
+- Named Outliner views restore columns/widths, presentation sort and saved
+  filters. Saved scene-query creation currently offers a named status filter;
+  the full advanced query expression remains an internal/advanced capability.
 - Pane, persistence, import and publication human acceptance gates remain
   open. Automated checks do not constitute human acceptance.

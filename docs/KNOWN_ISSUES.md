@@ -14,14 +14,13 @@ stale PTY success-message expectation for character participation. Four
 historical flaky PTY targets passed in a current serial neighbor group; this
 does not establish a root cause for the historical full-suite failures.
 
-The latest package is immutable exploratory Alpha 99 at `72e840e` under
-`test-builds/alpha-uat-99-72e840e/`. Its isolated offline build, sample DB
-integrity, checksums, launch/sample-open/clean-exit and pane/diagnostic PTY
-smokes passed; full T4 was not run. It contains named Outliner views. Human
-acceptance of the Alpha 96 outlining corrections and broader authoring/pane
-workflows remains open. See the package manifest, `KNOWN-LIMITATIONS.md` and
-`VERIFICATION.md` for exact evidence. Alpha 98 at `e6d085f` remains retained
-alongside 97 and 99.
+The latest package is immutable exploratory Alpha 100 at `7e1ba2d` under
+`test-builds/alpha-uat-100-7e1ba2d/`. Its isolated offline build, sample DB
+integrity, checksums, launch/sample-open/clean-exit, pane/diagnostic smoke, and
+saved-query PTY all passed; full T4 was not run. It contains named Outliner
+views and menu-driven saved status-query creation. Human acceptance remains
+open. See the package manifest, `KNOWN-LIMITATIONS.md` and `VERIFICATION.md`
+for evidence; Alpha 98 and 99 remain retained.
 
 Since Alpha 98, Outline scene presentation sorting adds Planned words, Synopsis
 and POV character; it is verified by a focused production PTY and is committed

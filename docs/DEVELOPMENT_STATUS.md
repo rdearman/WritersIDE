@@ -10,7 +10,21 @@ non-matching scene output, clean exit, and the persisted query after reopen
 (1/1, 22.35 s). Warnings-denied terminal all-target Clippy, formatting, PTY
 Python syntax and `git diff --check` pass. This is a common status-query path,
 not the full advanced query builder. Human acceptance and broader #68 work
-remain open; no full T4 was run. The implementation is not yet committed.
+remain open; no full T4 was run. The implementation is committed and pushed as
+`7e1ba2d`.
+
+## 7 December 2026 — Alpha 100 exploratory UAT package
+
+Packaged exact pushed revision `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3`
+at `test-builds/alpha-uat-100-7e1ba2d/`; launch with
+`./test-builds/alpha-uat-100-7e1ba2d/run.sh`. Clean isolated offline release
+build, generated sample database integrity, package checksums, launch/sample
+open/clean exit, pane create/restore regression, and diagnostic-sidebar PTY
+smokes passed before and after relocation. The targeted saved-query PTY also
+passed on that exact source revision before packaging (1/1, 22.35 s). Full T4
+was not run. This is exploratory; human acceptance is pending. The package
+manifest records the exact source and package checks, while its limitations
+file records historical T4 failures and open UAT items.
 
 ## 7 December 2026 — bounded PTY reliability investigation
 
