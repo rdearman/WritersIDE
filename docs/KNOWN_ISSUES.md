@@ -5,12 +5,10 @@ change to scope. “Automated evidence” is not author acceptance; #44 and othe
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
 
-After Alpha 98, a named Outliner-view workflow has been implemented but is
-currently uncommitted: save/apply a pane's columns, widths, presentation sort
-and saved-query filter; the production menu-driven close/reopen PTY passes
-(1/1, 93.77 s). Human acceptance remains pending. GitHub API retrieval of the
-latest #68 comments is currently unavailable from this environment; do not
-infer that the implementation closes #68.
+After Alpha 98, commit `82c4dc8` adds a named Outliner-view workflow: save/apply
+a pane's columns, widths, presentation sort and saved-query filter. The
+production menu-driven close/reopen PTY passes (1/1, 93.77 s). Human acceptance
+remains pending; this does not close #68.
 
 The latest pushed application changes are `508fce7`, `5bde91b` and `53818a1`; Alpha 98
 is an immutable exploratory package at `e6d085f` under
