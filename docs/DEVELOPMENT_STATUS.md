@@ -2,13 +2,16 @@
 
 ## 7 December 2026 — current source after Alpha 107
 
-Latest pushed commit is `2ea667e`. An uncommitted production PTY journey now
-exercises an Editor, an unfocused Outline and a temporary Grammar activity:
-it applies a grammar correction, verifies the Outline selection remains on
-the other scene, then saves, quits and checks both stored documents. This
-covers the reported pane combination but does not reproduce the author's
-precise UAT104-018 trigger; the finding remains open and human acceptance is
-pending.
+Latest pushed commit is `f6adecf`. Its focused production PTY exercises an
+Editor, an unfocused Outline and a Grammar activity: correcting the source
+preserves the Outline selection, and both documents persist after save/reopen.
+The author's exact UAT104-018 trigger remains unknown; the defect and human
+acceptance stay open.
+
+Current uncommitted UAT104-008 correction changes the character chooser's
+role label from `P` to `POV`. A production PTY cycles the actual control,
+confirms visible `[POV]`, saves and verifies the stored participation role.
+Human retest remains open.
 
 Commit `6ea1b14` preserves pending POV/participant and
 plotline edits across inline entity creation, immediately associates the new

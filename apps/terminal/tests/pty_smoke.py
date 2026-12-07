@@ -295,6 +295,7 @@ def main():
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
+    character_role_label = modes == ["character-role-label"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-suggestions"],
@@ -1090,6 +1091,49 @@ def main():
         return False
 
     try:
+        if character_role_label:
+            set_size(master, 40, 120)
+            screen_rows, screen_columns = 40, 120
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                raise AssertionError("Outline could not select the POV test scene")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Metadata",), menu_start, timeout=3.0):
+                raise AssertionError("scene metadata chooser did not open")
+            for _ in range(9):
+                os.write(master, b"\x1b[B")
+                read_for(0.15)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Characters", b"John Good"), menu_start, timeout=3.0):
+                raise AssertionError("character participation chooser did not open")
+            for _ in range(5):
+                os.write(master, b"r")  # Unassigned -> Major -> Minor -> Off-camera -> Mentioned -> POV.
+                read_for(0.12)
+            if not wait_for_screen_fragments((b"[POV] John Good",), menu_start, timeout=2.0):
+                raise AssertionError(
+                    "POV participation was not shown with its full label; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved character participation for 1 scene",), menu_start, timeout=3.0):
+                raise AssertionError("POV participation did not save")
+            if not request_saved_quit():
+                raise AssertionError("POV label workflow did not quit cleanly")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after POV label workflow")
+            print("PTY character role label passed: the participation chooser displays and saves POV explicitly.")
+            return
+
         if grammar_unfocused_outline:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180

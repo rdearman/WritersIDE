@@ -2923,6 +2923,46 @@ fn selected_scenes_receive_a_shared_pov_character_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn character_participation_picker_spells_out_pov_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("POV Label Project");
+    let mut app = WriterApp::create_project(&project, "POV Label").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    app.create_character("John Good").unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("character-role-label")
+        .output()
+        .expect("edit and save a POV role through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "POV label PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let roles = reopened.scene_character_analytics(scene).unwrap();
+    assert!(
+        roles
+            .iter()
+            .any(|(_, name, role)| name == "John Good" && role == "pov")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn selected_scenes_receive_start_and_end_locations_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

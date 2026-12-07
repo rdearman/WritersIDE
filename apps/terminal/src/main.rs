@@ -53972,7 +53972,7 @@ fn parse_participation_role(
 fn participation_role_label(role: Option<story_core::ParticipationRole>) -> &'static str {
     match role {
         None => "Unassigned",
-        Some(story_core::ParticipationRole::Pov) => "P",
+        Some(story_core::ParticipationRole::Pov) => "POV",
         Some(story_core::ParticipationRole::Major) => "Major",
         Some(story_core::ParticipationRole::Minor) => "Minor",
         Some(story_core::ParticipationRole::OffCamera) => "Off-camera",

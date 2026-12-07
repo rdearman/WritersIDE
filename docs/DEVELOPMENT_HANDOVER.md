@@ -30,7 +30,7 @@ including cross-pane clipboard, reorganization, shared-buffer undo and
 save/reopen. This is a harness correction, not an application change.
 Windows Terminal/SSH shortcut delivery and human acceptance remain open.
 
-The latest pushed source after Alpha 107 is `2ea667e`. `a40a484` reconciled the
+The latest pushed source after Alpha 107 is `f6adecf`. `a40a484` reconciled the
 7 December author workflow extension into `KNOWN_ISSUES.md`; `6ea1b14` fixes
 UAT 104-007's inline association-edit loss. The character
 and plotline association handlers cleared their pending editor models before
@@ -62,12 +62,19 @@ unassigned scenes and labels overlap. The calculation unit and author-menu
 production PTY pass. This is not the approved hierarchical browser, drill-down,
 configurable reports or exports.
 
-Current uncommitted #105-018 regression: a production PTY workflow now opens
+Commit `f6adecf` adds a #105-018 regression: a production PTY workflow opens
 Arrival in an Editor pane, creates an independent Outline pane selecting
 Later, opens Grammar Check in a third pane, applies a correction, and verifies
 the unfocused Outline remains selected on Later. It saves, quits and checks
 both persisted documents. The exact human trigger for UAT104-018 remains
 unknown, so this is representative evidence, not closure or human acceptance.
+
+Current uncommitted UAT104-008 correction changes the character participation
+chooser's `P` label to `POV`. A focused production PTY cycles an unassigned
+character through all roles, verifies the visible `[POV]` label, saves and
+reopens to confirm the stored role. The targeted PTY passed 1/1; strict
+terminal Clippy, format, Python syntax and diff checks pass. Human retest is
+still required.
 
 Commit `2ea667e` completes the #105-014 Keybinding Manager correction:
 it distinguishes
@@ -92,9 +99,9 @@ issues). It adds traceability, not a priority change or parallel subsystem.
 Implementation, automated evidence and human acceptance are explicitly
 separated there. Continue with the Post-UAT 104 corrective sequence below.
 
-Next: commit the focused #105-018 production regression and its accurate
-checkpoint record, then continue remaining UAT 104 keyboard,
-formatting/proofreading defects and #102 reporting in bounded increments.
+Next: commit the focused #105-008 correction and its verification record,
+then continue remaining UAT 104 keyboard, formatting/proofreading defects and
+#102 reporting in bounded increments.
 104-018 needs a concrete author trigger; retain it as an open acceptance gate
 and do not block independent work. Use targeted T0–T3 checks; routine full T4
 remains deferred under the author's policy.

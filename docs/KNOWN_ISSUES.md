@@ -2,6 +2,14 @@
 
 ## Current verification checkpoint — Alpha 107, 7 December 2026
 
+Current source is `f6adecf`. Targeted production PTY coverage for the Editor +
+Grammar + unfocused Outline combination passed 1/1, preserving the Outline
+selection and verifying both persisted documents after reopen. UAT104-018's
+exact trigger remains unknown and human acceptance remains open. The current
+uncommitted UAT104-008 change replaces the ambiguous `P` participation label
+with `POV`; its visible chooser/save/reopen PTY passed 1/1. This is automated
+evidence only; human retesting is outstanding.
+
 Alpha 107 is an exploratory package from exact pushed source
 `3b6cd8367c703ee4044f0b7de5508247db67c5ce`, at
 `test-builds/alpha-uat-107-3b6cd83/`. Its locked clean release build, fresh
