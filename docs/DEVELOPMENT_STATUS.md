@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — Alpha 108 preparation
+
+The current increment adds a focused spelling-review pane that keeps review
+focus while the manuscript follows the selected occurrence; it also includes
+plotline and character coverage in Analysis > Writing Progress. A targeted
+production PTY covers spelling actions and persisted corrections. Package
+retention preserves edited projects and diagnostic evidence, skips only
+verified fixture-identical projects, and keeps the newest three successful
+builds. The `current-test` reference helper is implemented, but Alpha 108
+packaging is blocked before build because the existing protected path is a real
+directory rather than a symlink; it was not changed. Package-state tests pass
+11/11. Full T4 was not run. See `DEVELOPMENT_HANDOVER.md` for the exact
+verification and remaining migration dependency.
+
 ## 7 December 2026 — current source after Alpha 107
 
 Latest pushed commit is `95a1395`. Its focused production PTY exercises an

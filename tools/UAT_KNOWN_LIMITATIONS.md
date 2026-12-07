@@ -1,5 +1,33 @@
 # Current Alpha UAT limitations
 
+## Alpha 108 candidate coverage
+
+This package includes source changes after Alpha 107: a compact Word-style
+spelling review that keeps focus in the checker while the manuscript follows
+the active error; the plotline and character coverage summaries in Writing
+Progress; and UAT retention that preserves edited author projects while
+recognising unchanged reproducible samples. Focused tests cover the visible
+spelling context/actions and selected-suggestion correction. Full T4 is not run
+by the package procedure.
+
+Human retest remains required for the reported Alpha 104 workflow defects:
+chapter/section shortcut delivery in the author's terminal, inline character
+and plot association editing, POV role presentation, formatting marks and
+paragraph indentation, interactive spell navigation/replacement, the exact
+Editor + Grammar + unfocused Outline trigger, and temporary activity-pane
+Escape lifecycle. Linux PTY input does not establish Windows Terminal-over-SSH
+shortcut delivery. Passing focused PTYs do not establish human acceptance.
+
+Character and plot coverage are compact reports, not the approved hierarchical
+analysis browser, drill-down, saved report definitions or CSV exports. Plot
+counts use distinct associated scenes divided by all manuscript scenes;
+associated words sum each associated scene's full word count divided by total
+scene words. Character coverage uses the same denominators and separately
+reports participation roles. Unassigned/no-character scenes are explicit.
+Associations overlap, so aggregate associated words can exceed 100%.
+Zero-denominator percentages display as n/a. These calculations are not a
+substitute for the remaining #102 Beta 1 analytical requirements.
+
 This file is copied into each package and should be updated before packaging.
 It describes the development source available on 7 December 2026; it is not a
 claim that every item is present or verified in every later bundle.

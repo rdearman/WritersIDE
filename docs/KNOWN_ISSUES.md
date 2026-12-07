@@ -1,5 +1,27 @@
 # Outstanding v1.0 requirements and known defects
 
+## Alpha 108 checkpoint update — 7 December 2026
+
+The in-progress checkpoint adds plotline and character coverage summaries for
+#102 and a focused interactive spell-review panel. Targeted production PTYs
+exercise the active finding/suggestion correction and preserve manuscript
+prose when ignoring an occurrence with no suggestions. Human retest remains
+open for the accumulated Alpha 104 findings, especially host-terminal shortcut
+delivery, formatting marks/indentation, the exact Editor + Grammar + Outline
+trigger, and activity-pane Escape lifecycle. Full T4 has not been run for this
+checkpoint. The package's UAT checklist and limitation record distinguish
+automated evidence from acceptance.
+
+UAT retention now aims to keep the latest three verified successful packages.
+Only clean generated samples are omitted from preservation; changed projects,
+preferences and diagnostic evidence are preserved. The old `current-test`
+directory was inspected and contains an empty sample plus tutorial state. A
+managed migration was rejected by the environment safety review, so it remains
+untouched; the package script fails early until safely migrated. Historical
+preserved sample projects were verified fixture-identical and removed; unique
+diagnostic logs and preference/state files remain. Alpha 89 is an incomplete
+cache-only directory, not a verified package, and awaits post-package cleanup.
+
 ## Current verification checkpoint — Alpha 107, 7 December 2026
 
 Current source is `95a1395`. Targeted production PTY coverage for the Editor +

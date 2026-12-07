@@ -18246,13 +18246,11 @@ impl AppState {
         self.refresh_selected_spelling_suggestions();
         self.focus_other_pane();
         self.set_spelling_review_notice(&format!(
-            "{} · {count} document(s) · N/P document · B scope · manuscript unchanged",
+            "{} · {count} doc(s) · N/P docs · B scope",
             unicode_scope_label(scope)
         ));
-        self.message = format!(
-            "Spell Check complete · {} · manuscript unchanged",
-            unicode_scope_label(scope)
-        );
+        self.message =
+            "Spell Check · ↑/↓ review errors · Enter follows manuscript · Esc closes".into();
         Ok(())
     }
 
@@ -18317,11 +18315,7 @@ impl AppState {
             (review.selected + review.occurrences.len() - 1) % review.occurrences.len()
         };
         pane.content = spelling_review_detail_text(review, None);
-        pane.scroll = if review.occurrences.is_empty() {
-            0
-        } else {
-            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
-        };
+        pane.scroll = 0;
         self.refresh_selected_spelling_suggestions();
         true
     }
@@ -19151,11 +19145,7 @@ impl AppState {
         review.choosing_suggestion = false;
         review.jumped_to_source = false;
         pane.content = spelling_review_detail_text(review, None);
-        pane.scroll = if review.occurrences.is_empty() {
-            0
-        } else {
-            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
-        };
+        pane.scroll = 0;
         self.refresh_selected_spelling_suggestions();
         true
     }
@@ -19189,11 +19179,7 @@ impl AppState {
         review.choosing_suggestion = false;
         review.jumped_to_source = false;
         pane.content = spelling_review_detail_text(review, None);
-        pane.scroll = if review.occurrences.is_empty() {
-            0
-        } else {
-            review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
-        };
+        pane.scroll = 0;
         self.refresh_selected_spelling_suggestions();
         true
     }
@@ -19554,11 +19540,7 @@ impl AppState {
             review.selected_suggestion = 0;
             review.choosing_suggestion = false;
             pane.content = spelling_review_detail_text(review, None);
-            pane.scroll = if review.occurrences.is_empty() {
-                0
-            } else {
-                review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
-            };
+            pane.scroll = 0;
         }
         if let Some(pane) = self.pane_states.get(review_pane_id) {
             self.focus_manual_pane(pane.pane_id);
@@ -44375,29 +44357,14 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     text.split('\n')
                         .enumerate()
                         .map(|(row, line)| {
-                            if let Some(review) = pane.spelling.as_ref()
-                                && row == review.selected + SPELLING_REVIEW_RESULT_LINE_OFFSET
-                                && let Some(occurrence) = review.occurrences.get(review.selected)
-                            {
-                                let context = review
-                                    .source_text
-                                    .lines()
-                                    .nth(occurrence.line - 1)
-                                    .unwrap_or("");
-                                let suggestions = if review.suggestions.is_empty() {
-                                    "press S for suggestions".to_owned()
-                                } else {
-                                    format!("suggestions: {}", review.suggestions.join(", "))
-                                };
-                                return Line::from(vec![
-                                    Span::styled(
-                                        format!("▸ {line}"),
-                                        Style::default().fg(Color::Black).bg(Color::Yellow),
-                                    ),
-                                    Span::raw(format!(
-                                        " · not in dictionary · {context} · {suggestions}"
-                                    )),
-                                ]);
+                            if pane.spelling.as_ref().is_some_and(|review| {
+                                review.occurrences.get(review.selected).is_some()
+                                    && row == SPELLING_REVIEW_ACTIVE_ERROR_LINE
+                            }) {
+                                return Line::from(Span::styled(
+                                    format!("▸ {line}"),
+                                    Style::default().fg(Color::Black).bg(Color::Yellow),
+                                ));
                             }
                             let prefix = if row == main_cursor.0 { "> " } else { "  " };
                             let mut spans = vec![Span::raw(prefix)];
@@ -47133,74 +47100,88 @@ fn spelling_occurrences(
     occurrences
 }
 
-fn spelling_review_text(occurrences: &[SpellCheckOccurrence]) -> String {
-    if occurrences.is_empty() {
-        return "No spelling candidates found or remaining in this review.".into();
-    }
-    occurrences
-        .iter()
-        .map(|occurrence| {
-            format!(
-                "{} · line {}, column {}",
-                occurrence.word, occurrence.line, occurrence.column
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-const SPELLING_REVIEW_RESULT_LINE_OFFSET: usize = 6;
+const SPELLING_REVIEW_ACTIVE_ERROR_LINE: usize = 4;
 
 fn spelling_review_pane_text(
     document_title: &str,
     language: &str,
     occurrences: &[SpellCheckOccurrence],
 ) -> String {
-    format!(
-        "Source document: {document_title}\nLanguage: {language}\n\n{}",
-        spelling_review_text(occurrences)
-    )
+    let mut review = format!(
+        "Spell Check · {document_title}\nLanguage: {language} · {} error(s) remaining",
+        occurrences.len()
+    );
+    if let Some(occurrence) = occurrences.first() {
+        review.push_str(&format!(
+            "\n\nNot in dictionary: {} · line {}, column {}",
+            occurrence.word, occurrence.line, occurrence.column
+        ));
+    } else {
+        review.push_str("\n\nNo spelling errors remaining");
+    }
+    review
 }
 
 fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) -> String {
     let remaining = review.occurrences.len();
-    let summary = if let Some(occurrence) = review.occurrences.get(review.selected) {
+    let progress = if review.occurrences.get(review.selected).is_some() {
         format!(
-            "Error {} of {remaining} · {remaining} remaining · Not in dictionary: {}",
+            "Error {}/{} · {remaining} remaining",
             review.selected + 1,
-            occurrence.word
+            remaining
         )
     } else {
         "No spelling errors remaining".into()
     };
-    let summary = match notice {
-        Some(notice) => format!("{summary} · {notice}"),
-        None => summary,
-    };
+    let status = notice
+        .unwrap_or("Ready")
+        .chars()
+        .take(38)
+        .collect::<String>();
     let suggestions = review
         .suggestions
         .iter()
         .enumerate()
         .map(|(index, candidate)| {
             if index == review.selected_suggestion {
-                format!("› {candidate}")
+                format!("  › {candidate}")
             } else {
-                candidate.clone()
+                format!("    {candidate}")
             }
         })
         .collect::<Vec<_>>();
     let suggestions = if suggestions.is_empty() {
-        "No spelling suggestions available".to_owned()
+        "  No spelling suggestions available".to_owned()
     } else {
-        format!("Suggested corrections: {}", suggestions.join(" · "))
+        format!("Suggested corrections\n{}", suggestions.join("\n"))
     };
+    let location_and_context = review
+        .occurrences
+        .get(review.selected)
+        .map(|occurrence| {
+            let context = review
+                .source_text
+                .lines()
+                .nth(occurrence.line.saturating_sub(1))
+                .unwrap_or("");
+            format!(
+                "Context: {context}\nLine {}, column {}",
+                occurrence.line, occurrence.column
+            )
+        })
+        .unwrap_or_else(|| "Context: —\nLocation: —".into());
     format!(
-        "Source document: {}\nLanguage: {}\n{}\n{}\nReplace (R) · Ignore once (I) · Ignore all (A) · Add to dictionary (D)\nPrevious/Next finding (↑/↓) · Follow text (Enter) · Close (Esc) · Scope (B)\n{}",
+        "Spell Check · {}\n{} · {}\nScope: {} document(s) · B change\n{status}\nNot in dictionary: {}\n{}\n{}\nC Replace · S Suggestions · R Custom\nI Ignore once · A Ignore all\nD Add to dictionary · ↑↓ Next/Prev\nEnter Follow · Esc Close · B Scope",
         review.document_title,
         review.language,
-        summary,
+        progress,
+        review.documents.len().max(1),
+        review
+            .occurrences
+            .get(review.selected)
+            .map_or("—", |item| item.word.as_str()),
+        location_and_context,
         suggestions,
-        spelling_review_text(&review.occurrences)
     )
 }
 
@@ -68532,13 +68513,20 @@ mod tests {
             );
         }
         let review_pane = state.pane_states.get(review_pane_id).unwrap();
-        assert!(review_pane.content.contains("Error 1 of 3"));
+        assert!(review_pane.content.contains("Error 1/3"));
         assert!(review_pane.content.contains("3 remaining"));
         assert!(review_pane.content.contains("Not in dictionary: spellling"));
-        assert!(review_pane.content.contains("Replace (R)"));
-        assert!(review_pane.content.contains("Ignore once (I)"));
-        assert!(review_pane.content.contains("Add to dictionary (D)"));
-        assert!(review_pane.content.contains("Previous/Next finding"));
+        assert!(
+            review_pane
+                .content
+                .contains("Context: This is a spellling mistace.")
+        );
+        assert!(review_pane.content.contains("Line 1, column 11"));
+        assert!(review_pane.content.contains("C Replace"));
+        assert!(review_pane.content.contains("I Ignore once"));
+        assert!(review_pane.content.contains("D Add to dictionary"));
+        assert!(review_pane.content.contains("Next/Prev"));
+        assert!(!review_pane.content.contains("mistace · line"));
         let review = state
             .focused_registered_pane_mut()
             .unwrap()
@@ -68569,6 +68557,13 @@ mod tests {
                 .source_text
                 .get(review.occurrences[0].byte_range.clone()),
             Some("mistace")
+        );
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .content
+                .contains("Not in dictionary: mistace")
         );
         let review = state
             .focused_registered_pane_mut()

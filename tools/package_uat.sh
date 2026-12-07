@@ -15,7 +15,8 @@ Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--d
 
 Build a numbered, isolated Linux Alpha UAT bundle from a committed Git revision.
 Synthetic sample projects are freshly generated from the committed inputs in
-tools/uat-fixtures. Existing bundles are never modified or deleted.
+tools/uat-fixtures. Retention runs only after package verification and keeps the
+three newest successful managed bundles.
 --diagnostic is a compatibility flag; all bundles run the navigation and
 diagnostic regression journeys.
 EOF
@@ -65,8 +66,13 @@ if ! flock -n 9; then
   echo "Another UAT package operation is already running in $OUTPUT_ROOT" >&2
   exit 1
 fi
+if [[ -e "$OUTPUT_ROOT/current-test" && ! -L "$OUTPUT_ROOT/current-test" ]]; then
+  echo "Refusing to package while current-test is a real data directory; inspect and safely migrate it to a verified-package reference first: $OUTPUT_ROOT/current-test" >&2
+  exit 1
+fi
 if python3 "$STATE_HELPER" existing --root "$OUTPUT_ROOT" --commit "$RESOLVED_COMMIT"; then
-  echo "Skipping duplicate verified revision $RESOLVED_COMMIT"
+  LATEST_PACKAGE=$(basename -- "$(python3 "$STATE_HELPER" latest --root "$OUTPUT_ROOT")")
+  python3 "$STATE_HELPER" point-current --root "$OUTPUT_ROOT" --name "$LATEST_PACKAGE"
   exit 0
 fi
 
@@ -86,7 +92,6 @@ BUNDLE="$OUTPUT_ROOT/alpha-uat-${NUMBER}-${SHORT_COMMIT}"
 if [[ -e "$BUNDLE" || -L "$BUNDLE" ]]; then
   echo "Refusing to overwrite existing UAT bundle: $BUNDLE" >&2; exit 1
 fi
-
 STAGING=$(mktemp -d "$OUTPUT_ROOT/.alpha-uat-${NUMBER}-${SHORT_COMMIT}.staging.XXXXXX")
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/wide-uat-${NUMBER}.XXXXXX")
 cleanup() {
@@ -197,6 +202,10 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
 - [ ] Compile a publication and inspect the generated output.
 - [ ] If Shift+Insert differs in your terminal, launch diagnostic mode with ./run.sh --debug, repeat the shortcut, then share the allowlisted diagnostic log path displayed by WIDE. It never records manuscript text or paste contents.
+- [ ] Retest UAT 104-002 chapter/section shortcuts, 104-007 inline character/plot editing, 104-008 POV role label, 104-012 formatting/indentation, 104-014–016 interactive spelling review, 104-018 Editor + Grammar + unfocused Outline, and 104-019 temporary activity-pane Escape lifecycle.
+- [ ] In Analysis > Writing Progress, verify plot coverage: scene and word counts per plot, unassigned scenes, explicit denominators, and overlapping assignments (totals can exceed 100%).
+- [ ] Verify character coverage: scenes/words per character, POV/major/minor/off-camera/mentioned role counts, absent characters, and scenes without character associations. Words count each associated scene in full, so overlapping totals can exceed the manuscript denominator.
+- [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF
 
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \
@@ -231,7 +240,7 @@ cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
   - Shell diagnostic production journey passed with legacy and enhanced keyboard events.
 EOF
 cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
-- Private manuscript fixtures and regression publications: not included
+  - Private manuscript fixtures and regression publications: not included
 - Human acceptance: pending
 EOF
 {
@@ -317,6 +326,7 @@ mv -- "$BUNDLE_STAGE" "$BUNDLE"
 python3 "$STATE_HELPER" record --root "$OUTPUT_ROOT" \
   --name "$(basename -- "$BUNDLE")" --timestamp "$PACKAGE_TIMESTAMP"
 python3 "$STATE_HELPER" adopt --root "$OUTPUT_ROOT"
+python3 "$STATE_HELPER" point-current --root "$OUTPUT_ROOT" --name "$(basename -- "$BUNDLE")"
 python3 "$STATE_HELPER" retain --root "$OUTPUT_ROOT" --keep 3
 echo "Packaged and checksum-verified: $BUNDLE"
 echo "Launch: $BUNDLE/run.sh"

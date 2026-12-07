@@ -60,16 +60,34 @@ distinction. Inspect SQLite databases separately with
 
 ## Retention and author data
 
-Packaging retains the three newest successful managed packages. It builds and
-verifies in staging before atomic publication and does not prune anything on
-build failure. Before deleting an older managed package, it copies its writable
-`data/` and `preferences/` trees to
-`test-builds/preserved-uat-data/<package-name>/`, verifies the copy, and writes
-`PRESERVED-SHA256.json`. It refuses symlinks, malformed package paths,
-incomplete packages or checksum failures. A package with a running process is
-retained and cleanup is reported as deferred. `current-test/`, `UAT/`, source
-manuscripts and all paths outside exact managed package names are not retention
-targets.
+Packaging retains only the three newest successful managed packages. It builds
+and verifies in staging before atomic publication, updates `current-test` to
+an atomic symlink to the newly verified package, then applies retention. No
+cleanup runs after a failed build or verification. Numbering remains monotonic
+after older packages are removed.
+
+Before deleting an older managed package, retention inspects its writable data.
+Unchanged fiction/non-fiction sample projects are recognised against the
+committed fixture contents and omitted because they are reproducible. Any
+sample project whose manuscript, synopsis, status, metadata or associations
+have changed is preserved. Author project data and preferences are copied to
+`test-builds/preserved-uat-data/<package-name>/`, verified, and recorded in
+`PRESERVED-SHA256.json`. Known disposable font and LibreOffice caches and
+SQLite shared-memory files are excluded; SQLite WAL files are retained.
+Diagnostic evidence is preserved. Symlinks, malformed paths, incomplete
+packages, checksum failures and packages with a running process are never
+deleted; cleanup is reported as deferred.
+
+`current-test` must be absent or a symlink to a verified package. The script
+refuses to replace a real directory so existing user data cannot be lost.
+Inspect and migrate such data before the next build. `UAT/`, source manuscripts
+and paths outside exact managed package names are never retention targets.
+
+The repository's existing `preserved-uat-data` was inspected before cleanup:
+its project manuscript text and default project/scene metadata match the
+committed synthetic fixtures; diagnostic JSONL logs are unique and are kept.
+The application binaries and generated sample projects are reproducible, not
+author manuscripts. See the current handover for the one-time cleanup record.
 
 Inspect preserved state before manually removing it; it may contain author
 work. The monotonically increasing version is stored outside numbered packages

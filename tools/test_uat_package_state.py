@@ -13,6 +13,8 @@ import unittest
 
 HELPER = pathlib.Path(__file__).with_name("uat_package_state.py")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+sys.path.insert(0, str(HELPER.parent))
+from uat_package_state import pristine_sample_projects
 
 
 def make_package(root: pathlib.Path, number: int, sample: str) -> pathlib.Path:
@@ -59,6 +61,29 @@ class UatPackageStateTests(unittest.TestCase):
         else:
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
+
+    def test_fixture_samples_are_classified_only_when_unmodified(self):
+        projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"
+        self.assertTrue(pristine_sample_projects(projects))
+        altered = pathlib.Path(self.temp.name) / "altered-projects"
+        shutil.copytree(projects, altered)
+        manuscript = next(altered.glob("The Lantern*/manuscript/*.md"))
+        manuscript.write_text(manuscript.read_text(encoding="utf-8") + "Author addition.\n", encoding="utf-8")
+        self.assertFalse(pristine_sample_projects(altered))
+
+    def test_current_test_reference_requires_verified_package_and_preserves_real_directory(self):
+        package = make_package(self.root, 1, "sample")
+        self.record(package)
+        current = self.root / "current-test"
+        current.mkdir()
+        (current / "author.txt").write_text("keep", encoding="utf-8")
+        self.run_tool("point-current", "--root", str(self.root), "--name", package.name, success=False)
+        self.assertEqual((current / "author.txt").read_text(encoding="utf-8"), "keep")
+        (current / "author.txt").unlink()
+        current.rmdir()
+        self.run_tool("point-current", "--root", str(self.root), "--name", package.name)
+        self.assertTrue(current.is_symlink())
+        self.assertEqual(current.resolve(), package.resolve())
 
     def record(self, package):
         self.run_tool(
@@ -166,6 +191,30 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertTrue(all(package.is_dir() for package in packages[1:]))
         listing = self.run_tool("list", "--root", str(self.root))
         self.assertIn(f"{incomplete.name} [unmanaged/preserved]", listing.stdout)
+
+    def test_retention_removes_only_recognized_obsolete_cache_only_bundle(self):
+        packages = [make_package(self.root, number, f"sample {number}") for number in range(2, 6)]
+        for package in packages:
+            self.record(package)
+        stale = self.root / f"alpha-uat-1-{COMMIT[:7]}"
+        cache = stale / "preferences/config/libreoffice/4/user/cache"
+        cache.mkdir(parents=True)
+        (cache / "generated.bin").write_bytes(b"disposable cache")
+        self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+        self.assertFalse(stale.exists())
+        self.assertTrue(all(package.is_dir() for package in packages[2:]))
+
+    def test_retention_leaves_unverified_old_manuscript_directory_untouched(self):
+        packages = [make_package(self.root, number, f"sample {number}") for number in range(2, 6)]
+        for package in packages:
+            self.record(package)
+        stale = self.root / f"alpha-uat-1-{COMMIT[:7]}"
+        manuscript = stale / "data/projects/book"
+        manuscript.mkdir(parents=True)
+        (manuscript / "manuscript.md").write_text("keep this", encoding="utf-8")
+        result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
+        self.assertIn("unverified author data; left untouched", result.stderr)
+        self.assertEqual((manuscript / "manuscript.md").read_text(encoding="utf-8"), "keep this")
 
     def test_corrupt_package_aborts_retention_without_deleting_any_bundle(self):
         packages = [make_package(self.root, number, f"data {number}")

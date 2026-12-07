@@ -5243,9 +5243,9 @@ def main():
                 )
             else:
                 expected_location = (
-                    b"line 1, column 1"
+                    b"column 1"
                     if review_spellcheck_suggestions or review_spellcheck_dictionary_add or review_spellcheck_no_suggestions or review_spellcheck_scope or review_spellcheck_origin_close
-                    else b"line 41, column 1"
+                    else b"column 1"
                 )
                 expected = (
                     b"Spell Check",
@@ -5268,7 +5268,7 @@ def main():
                     b"bead",
                     b"Ignore once",
                     b"Add to dictionary",
-                    b"Previous/Next finding",
+                    b"Next/Prev",
                 ),
                 menu_start,
                 timeout=3.0,
@@ -5297,6 +5297,21 @@ def main():
             if before_f6 and "Spell Check" not in after_f6:
                 raise AssertionError("F6 unexpectedly changed the active spelling view")
             if modes == ["spellcheck-current"]:
+                screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "Context: Baad word. Baad again." not in screen:
+                    raise AssertionError(
+                        "the active spelling error lacks its source context; screen: "
+                        + repr(screen.splitlines())
+                    )
+                if "Suggested corrections" not in screen or "bad" not in screen or "bead" not in screen:
+                    raise AssertionError(
+                        "ranked suggestions were not visible in the active review pane; screen: "
+                        + repr(screen.splitlines())
+                    )
+                if "Baad · line" in screen or "Baad again · line" in screen:
+                    raise AssertionError(
+                        "the review pane still lists every finding instead of presenting one at a time"
+                    )
                 os.write(master, b"\r")
                 if not wait_for_focused_pane(2, ("Spell Check",), timeout=3.0):
                     raise AssertionError(
@@ -5335,7 +5350,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 screen = "\n".join(terminal_snapshot(output, 24, 80))
-                if "Pane 2 · Spell Check" in screen or "Source document: Arrival" in screen or "Baad · line" in screen:
+                if "Pane 2 · Spell Check" in screen or "Spell Check · Arrival" in screen or "Baad · line" in screen:
                     raise AssertionError("stale spell-check state remained after its origin pane closed; screen: " + repr(screen.splitlines()))
                 request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
@@ -5365,7 +5380,7 @@ def main():
                 if not wait_for_screen_fragments((b"Entire manuscript", b"2 document(s)"), timeout=40.0):
                     raise AssertionError("explicit manuscript scope did not check both source documents; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 os.write(master, b"n")
-                if not wait_for_screen_fragments((b"Source document: Aftermath", b"Wrng"), timeout=3.0):
+                if not wait_for_screen_fragments((b"Spell Check", b"Aftermath", b"Wrng"), timeout=3.0):
                     raise AssertionError("next spelling document did not select the other source identity")
                 os.write(master, b"\r")
                 read_for(0.25)
@@ -5382,7 +5397,7 @@ def main():
                     if manuscript.read() != b"Right word.\n":
                         raise AssertionError("Save Project from review did not persist the selected source before exit")
                 os.write(master, b"p")
-                if not wait_for_screen_fragments((b"Source document: Arrival", b"Baad"), timeout=3.0):
+                if not wait_for_screen_fragments((b"Spell Check", b"Arrival", b"Baad"), timeout=3.0):
                     raise AssertionError("previous document did not return to the original findings")
                 os.write(master, b"r")
                 if not wait_for_screen_fragments((b"Replace", b"Baad"), timeout=3.0):
@@ -5419,7 +5434,7 @@ def main():
                 # earlier can deliver it to the editor behind the view.
                 read_for(0.3)
                 if not wait_for_screen_fragments(
-                    (b"Spell Check", b"Arrival", b"Baad", b"line 1, column 1"),
+                    (b"Spell Check", b"Arrival", b"Baad", b"column 1"),
                     timeout=1.0,
                 ):
                     raise AssertionError(
@@ -5427,7 +5442,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 os.write(master, b"d")
-                if not wait_for_screen_fragments((b"Added", b"manuscript unchanged", b"Source document: Arrival", b"Language: en-GB"), timeout=5.0):
+                if not wait_for_screen_fragments((b"Added", b"manuscript unchanged", b"Spell Check", b"Language: en-GB"), timeout=5.0):
                     raise AssertionError("Add to Project Dictionary did not confirm the update; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 if "Baad · line" in "\n".join(terminal_snapshot(output, 24, 80)):
                     raise AssertionError("adding a word did not remove its current spelling findings")
@@ -5437,11 +5452,14 @@ def main():
                     raise AssertionError("suggestion selector did not display multiple spelling candidates")
                 os.write(master, b"\x1b[B\r")  # choose and apply the second suggestion
                 if not wait_for_screen_fragments((b"Changed 'Baad' to 'bead'",), timeout=3.0):
-                    raise AssertionError("selected non-first spelling suggestion was not applied")
+                    raise AssertionError(
+                        "selected non-first spelling suggestion was not applied; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
             else:
                 os.write(master, b"i")  # ignore only this occurrence in the current review
                 if not wait_for_screen_fragments(
-                    (b"Error 1 of 1", b"line 41, column 12"),
+                    (b"Error 1/1", b"column 12"),
                     timeout=3.0,
                 ):
                     raise AssertionError(

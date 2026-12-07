@@ -1,5 +1,35 @@
 # Development handover
 
+## Current work checkpoint — Alpha 108 preparation, 7 December 2026
+
+Source begins at Alpha 107 commit `3b6cd8367c703ee4044f0b7de5508247db67c5ce`.
+The current uncommitted increment improves interactive spelling review,
+reports plotline and character coverage in Analysis > Writing Progress, and
+updates safe UAT retention. Alpha 108 is not yet built. Focused spelling,
+package-state, formatting, Python syntax, shell syntax and diff checks passed;
+the full T4 suite was not run and must not be described as passing.
+
+The package retention policy keeps the latest three verified successful Alpha
+packages, updates `current-test` only to a verified package, then prunes old
+managed bundles. It preserves edited projects and unique diagnostic evidence,
+but skips unchanged reproducible sample projects and excludes known caches.
+The existing `current-test` directory has been inspected: its only project is
+an empty “Sample Novel” shell with no manuscript, scenes or outline. Its
+preferences include tutorial progress. The environment safety reviewer
+rejected replacing the protected real directory; it remains untouched and the
+Alpha 108 package command now fails early until the reference can be migrated
+safely. Historical preserved projects were confirmed fixture-identical and
+removed; unique compressed diagnostic logs and WIDE preference/state files
+remain (2.9 MB total). Alpha 89 is an incomplete cache-only directory, not a
+verified package, and must only be removed after a successful new package.
+
+Next actions: commit and push the verified increment; obtain a safe migration
+of the inspected current-test directory while retaining its preferences;
+repoint it to verified Alpha 107; build Alpha 108 from the pushed commit;
+verify the manifest, checksums and launcher; then retain only Alphas 106–108,
+remove the inspected Alpha 89 cache, and record exact package evidence. Human
+acceptance remains open. Alpha 108 will be exploratory; no full T4 is planned.
+
 ## Current checkpoint — Alpha 107, 7 December 2026
 
 Latest frozen UAT package is Alpha 107 from
