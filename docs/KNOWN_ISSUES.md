@@ -1,9 +1,11 @@
 # Outstanding v1.0 requirements and known defects
 
-Status snapshot: 7 December 2026. This is an implementation handover, not a
-change to scope. “Automated evidence” is not author acceptance; #44 and other
-acceptance gates remain open until the author records acceptance. The GitHub
-issue is the source for full acceptance text and later amendments.
+Status snapshot: 7 December 2026. The current handover is
+[`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md); this is a requirements
+register, not a change to scope. “Automated evidence” is not author
+acceptance; #44 and other acceptance gates remain open until the author records
+acceptance. GitHub issues remain the source for full acceptance text and later
+amendments.
 
 After Alpha 98, commit `82c4dc8` adds a named Outliner-view workflow: save/apply
 a pane's columns, widths, presentation sort and saved-query filter. The
@@ -14,13 +16,16 @@ stale PTY success-message expectation for character participation. Four
 historical flaky PTY targets passed in a current serial neighbor group; this
 does not establish a root cause for the historical full-suite failures.
 
-The latest package is immutable exploratory Alpha 100 at `7e1ba2d` under
-`test-builds/alpha-uat-100-7e1ba2d/`. Its isolated offline build, sample DB
-integrity, checksums, launch/sample-open/clean-exit, pane/diagnostic smoke, and
-saved-query PTY all passed; full T4 was not run. It contains named Outliner
-views and menu-driven saved status-query creation. Human acceptance remains
-open. See the package manifest, `KNOWN-LIMITATIONS.md` and `VERIFICATION.md`
-for evidence; Alpha 98 and 99 remain retained.
+The latest package is immutable exploratory Alpha 104 from exact pushed
+revision `c03a713183d6359399f17b076ac87ad0301a832b` at
+`test-builds/alpha-uat-104-c03a713/`. Locked build, sample database
+integrity, package checksums, startup/sample-open/clean-exit, pane restore and
+diagnostic-sidebar smokes passed. Full T4 was not run and human acceptance is
+open. It contains custom scene-metadata sorting, individually named metadata
+columns in Outline and Scene Cards, and saved-view restoration for those
+columns. Current-source correction `c00ced4` after that freeze preserves
+paragraph breaks in the selected structural synopsis inspector; it is not in
+Alpha 104. See the handover and package verification/limitations records.
 
 Since Alpha 98, Outline scene presentation sorting adds Planned words, Synopsis
 and POV character; it is verified by a focused production PTY and is committed
