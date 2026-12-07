@@ -29,6 +29,45 @@ acceptance; #44 and other acceptance gates remain open until the author records
 acceptance. GitHub issues remain the source for full acceptance text and later
 amendments.
 
+## Author workflow extension — requirements reconciliation, 7 December 2026
+
+The author-supplied extension on backup/recovery, editorial exchange,
+analytics, publication and usability was reconciled against existing v1.0
+requirements and issue owners. It supplements the current SRS; it does not
+change the current implementation priority. No duplicate issues or parallel
+subsystems are needed. Requirement ranges below are grouped only where they
+share the same release classification and existing owner. A range marked
+partial still requires requirement-by-requirement acceptance evidence.
+
+| Extension requirements | Release | Existing owner / relationship | Current reconciliation |
+|---|---|---|---|
+| BAK-001–009 | B1 | #69, #70, #38, #42, #11 | Partial. Recovery journals, conflict checks and project protection exist, but complete automatic timestamped backups, configurable destination/frequency/retention, consistency/integrity verification, and pre-destructive checkpoints are not all established as author workflows. |
+| BAK-010, BAK-012 | V1 | #69, #70 | Outstanding/partial: non-disruptive backup execution and verifiable backup history remain requirements. |
+| BAK-011 | FUT | No v1.0 dependency | Multiple managed destinations remain future scope. |
+| REC-001–007 | B1 | #38, #70, #69, #11 | Partial. Journal recovery and project recovery protections exist; complete-project restore, alternate-location restore, corruption rejection and failure-safe restoration need explicit workflow evidence. |
+| REC-008–009 | V1 | #69, #18 | Outstanding: individual historical scene/metadata recovery and preview are not implied by project-level recovery. |
+| SYN-001–002, SYN-005 | B1 | #38, #42, #79 | Partial. Managed-text conflict detection and a Unix project writer lock exist; asset coverage and platform portability are not complete, and lock support is not universal. |
+| SYN-003–004, SYN-006 | V1 | #38, #53, #73 | Outstanding/partial: author conflict resolution and portable project transfer need end-to-end verification. |
+| SYN-007–009 | FUT | No v1.0 dependency | Multi-copy synchronization and its identity/conflict protocol remain future scope. |
+| REV-001–008 | V1 | #69, #11, #18, #19 | Partial. Git snapshots and recovery mechanisms are not equivalent to an author-facing scene revision history with named checkpoints, comparisons and nondestructive restore. |
+| REV-009–010 | FUT | No v1.0 dependency | Selective structural/metadata revision restoration remains future scope. |
+| EDT-001–020, EDT-023–038, EDT-042–043 | V1 | #19, #71, #7, #93, #18 | Incomplete. Existing DOCX import/export, revision and comment features do not by themselves provide immutable export baselines, deterministic comparison, persistent accept/reject/defer review, conflict handling, checkpoints and structural reconciliation. #19 remains the principal owner. |
+| EDT-021–022, EDT-039–041, EDT-044–047 | FUT | #19 | Formatting-change detection, additional editorial formats, automatic three-way merge, multi-review reconciliation and advanced relocation recognition remain future scope; manual V1 reconciliation remains required where specified above. |
+| ANA-001–005, ANA-011–018 | B1 | #102, with #68/#89 for metadata and structure | Partial/incomplete. Word counts, planning metadata and some progress/scene analysis exist; a coherent navigable report set, explicit counting denominators, multi-association handling, structural analysis and planned-versus-written reporting are not all verified. |
+| ANA-006–010, ANA-015, ANA-019–024, ANA-028–032 | V1 | #102, #9, #15, #68 | Outstanding/partial: configurable reports/thresholds, CSV and suitable visualizations, location/progress/absence/chronology/continuity analyses, drill-down and dashboard selection remain in scope. Observations must distinguish measured facts from heuristics. |
+| ANA-025–027, DEP-001–005 | FUT | #102, #9 | Future scope: impact analysis, cross-revision/series analysis and explicit dependency graphs are not v1.0 acceptance dependencies. |
+| PUB-001–008, PUB-011–012, PUB-015 | B1 | #7, #73, #53, #84, #93, #44 | Partial. The compiler, profiles, inclusion controls and output validation provide a base; defaults, saved-profile author journeys, non-mutating compilation, output fidelity, and inspectable effective inclusion remain subject to workflow verification and human acceptance. |
+| PUB-009–010, PUB-013–014, PUB-016–017 | V1 | #7, #73, #93 | Outstanding/partial: reproducibility, preview, preflight diagnostics and output comparison are not established by successful compilation alone. |
+| UX-001–012, UX-016–017 | B1 | #77, #79, #83, #76, #46, #52, #53, #61 | Partial. Temporary projects, lifecycle, menus and workflows exist, but recent UAT defects show that low-friction authoring, progressive disclosure, contextual discoverability and responsive/cancellable long operations still need acceptance evidence. |
+| UX-013–015 | V1 | #77, #79, #83, #20 | Outstanding/partial: retaining author position across navigation and reuse of project/methodology/profile configurations remain requirements. |
+| UX-018 | FUT | No v1.0 dependency | Configurable workflow sequences/macros remain future scope. |
+
+This is a crosswalk into existing owners, not a claim that those issue scopes
+are complete. Current implementation evidence, automated verification and
+human acceptance remain separate. The immediate development sequence is still
+the Post-UAT 104 corrective priorities recorded above; the extension is
+retained for subsequent workstream execution and Beta/v1.0 traceability.
+
 ## Alpha 104 findings — current corrective status
 
 Latest issue #105 comments were reconciled. 104-003 confirms human UAT pass

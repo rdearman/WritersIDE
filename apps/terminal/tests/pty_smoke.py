@@ -9102,7 +9102,9 @@ def main():
             if not wait_for_screen_fragments((b"Selected Outline Item", b"Scene: Arrival"), timeout=3.0):
                 raise AssertionError("the newly created scene was not selected in Outline")
 
-            def create_from_metadata_field(index, dialog_title, name, create_row_distance=1):
+            def create_from_metadata_field(
+                index, dialog_title, name, expected_focused_detail, create_row_distance=1
+            ):
                 menu_start = open_outline_menu()
                 select_visible_menu_item("Edit Metadata…")
                 os.write(master, b"\r")
@@ -9126,12 +9128,29 @@ def main():
                 os.write(master, name.encode("utf-8") + b"\r")
                 if not wait_for_screen_fragments((b"Created and associated", name.encode("utf-8")), menu_start, timeout=3.0):
                     raise AssertionError(f"new entity {name!r} was not associated with the selected scene")
+                focused_detail = expected_focused_detail.encode("utf-8")
+                if not wait_for_screen_fragments(
+                    (b"Selected Outline Item", b"\xe2\x86\x93 choose", focused_detail),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        f"creating {name!r} did not return focus to its originating metadata field; "
+                        "screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
 
-            create_from_metadata_field(5, "Choose POV Character", "Mara Vale")
-            create_from_metadata_field(6, "Choose Start Location", "North Station")
-            create_from_metadata_field(7, "Choose End Location", "Old Harbour", 2)
-            create_from_metadata_field(8, "Edit Plotlines", "The Investigation")
-            create_from_metadata_field(9, "Edit Characters", "Mara's Companion")
+            create_from_metadata_field(5, "Choose POV Character", "Mara Vale", "› POV: Mara Vale")
+            create_from_metadata_field(
+                6, "Choose Start Location", "North Station", "› Locations: North Station → —"
+            )
+            create_from_metadata_field(
+                7, "Choose End Location", "Old Harbour", "› Locations: North Station → Old Harbour", 2
+            )
+            create_from_metadata_field(8, "Edit Plotlines", "The Investigation", "› Plots: The Investigation")
+            create_from_metadata_field(
+                9, "Edit Characters", "Mara's Companion", "› Characters: Mara's Companion (major)"
+            )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
