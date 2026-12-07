@@ -29,6 +29,13 @@ editing. The filter selected this related 11-test group, not the full PTY
 suite. It confirms automated workflows for several Alpha 96 blockers; the
 author's reported human failure still requires retest and remains open.
 
+Two focused current-source clipboard journeys also passed: bracketed desktop
+paste of multiline prose persisted through close/reopen (1/1, 2.91 s), and
+copy from an external read-only text pane plus a different manuscript document
+into a third manuscript document passed (1/1, 26.44 s), preserving both source
+documents. These Linux PTY results do not verify the author's Windows
+Terminal-over-SSH clipboard path.
+
 ## Saved-query implementation history — 7 December 2026
 
 ## Alpha 102 package checkpoint — 7 December 2026

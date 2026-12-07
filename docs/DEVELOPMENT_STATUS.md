@@ -37,6 +37,12 @@ scene associations, status, participation, location, planned words and custom
 metadata. This is targeted coverage for Alpha 96 findings, not a full PTY
 regression; the author's UAT acceptance remains open.
 
+The current source also passes the production PTY for multiline terminal
+bracketed paste into a manuscript (1/1, 2.91 s) and the external-text /
+cross-document internal clipboard journey (1/1, 26.44 s), including source
+immutability and persistence after reopen. Windows Terminal over SSH remains
+unverified; these Linux PTY passes do not explain the human paste failure.
+
 ## 7 December 2026 — custom metadata saved-query filters
 
 View > Save Scene Query… now offers contains-text filters for compatible
