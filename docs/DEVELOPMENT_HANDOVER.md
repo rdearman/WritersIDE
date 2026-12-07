@@ -1,6 +1,17 @@
 # Development handover
 
-## Latest checkpoint — 7 December 2026, Alpha 98
+## Latest checkpoint — 7 December 2026, Alpha 99
+
+Alpha 99 is frozen at `72e840e3ea31018599703aef4485ed564063b98a` in
+`test-builds/alpha-uat-99-72e840e/`; launch with
+`./test-builds/alpha-uat-99-72e840e/run.sh`. Its isolated offline release
+build, two generated sample SQLite integrity checks, immutable checksums,
+startup/sample-open/clean-exit, pane prefix create/restore regression, and
+production diagnostic-sidebar PTY all passed before and after bundle
+relocation. Full T4 was not run. Alpha 99 is exploratory, not release-verified;
+human acceptance is pending. Packaging retained 97, 98 and 99; it safely
+removed managed package 96, and deferred incomplete/missing older registered
+paths. The exact manifest and verification record are in the bundle.
 
 Latest implementation after Alpha 98: named Outliner views can now save and
 restore each pane's visible columns, widths, presentation sort and saved-query

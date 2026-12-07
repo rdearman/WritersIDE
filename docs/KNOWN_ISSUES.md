@@ -10,15 +10,14 @@ a pane's columns, widths, presentation sort and saved-query filter. The
 production menu-driven close/reopen PTY passes (1/1, 93.77 s). Human acceptance
 remains pending; this does not close #68.
 
-The latest pushed application changes are `508fce7`, `5bde91b` and `53818a1`; Alpha 98
-is an immutable exploratory package at `e6d085f` under
-`test-builds/alpha-uat-98-e6d085f/`. It includes bulk typed scene metadata and
-configurable Outliner column order, but not the subsequent planning-field sort
-changes. Alpha 98 compilation, checksum/package verification, sample-project
-integrity and launch/sample-open/clean-exit, pane and diagnostic PTY smoke
-passed. No full T4 was run. Human acceptance of the Alpha 96 outlining fixes
-and the broader authoring/pane workflows remains open. See its package
-`KNOWN-LIMITATIONS.md` and `VERIFICATION.md` for exact evidence.
+The latest package is immutable exploratory Alpha 99 at `72e840e` under
+`test-builds/alpha-uat-99-72e840e/`. Its isolated offline build, sample DB
+integrity, checksums, launch/sample-open/clean-exit and pane/diagnostic PTY
+smokes passed; full T4 was not run. It contains named Outliner views. Human
+acceptance of the Alpha 96 outlining corrections and broader authoring/pane
+workflows remains open. See the package manifest, `KNOWN-LIMITATIONS.md` and
+`VERIFICATION.md` for exact evidence. Alpha 98 at `e6d085f` remains retained
+alongside 97 and 99.
 
 Since Alpha 98, Outline scene presentation sorting adds Planned words, Synopsis
 and POV character; it is verified by a focused production PTY and is committed

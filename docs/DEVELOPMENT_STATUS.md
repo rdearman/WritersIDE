@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — Alpha 99 exploratory UAT build
+
+Packaged pushed revision `72e840e3ea31018599703aef4485ed564063b98a` at
+`test-builds/alpha-uat-99-72e840e/`. Launch with
+`./test-builds/alpha-uat-99-72e840e/run.sh`. Isolated offline release build,
+two generated sample database integrity checks, package checksums, startup,
+sample opening, clean exit, pane prefix create/restore PTY regression and the
+diagnostic-sidebar PTY passed before and after relocation. Full T4 was not run;
+this is an exploratory snapshot and human acceptance is pending. Managed
+retention now keeps 97, 98 and 99; incomplete/missing older paths were left
+untouched. See its `BUILD-MANIFEST.md`, `VERIFICATION.md` and
+`KNOWN-LIMITATIONS.md` for evidence and limitations.
+
 ## 7 December 2026 — named Outliner views (implementation checkpoint)
 
 Outline > Save Outliner View… now stores the focused Outline/Scene Cards
