@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — saved scene-query author workflow
+
+View > Save Scene Query… now provides a named prompt and a chooser of enabled
+manuscript statuses, then stores a reusable status filter through the existing
+saved-query service. Outline > Filter Outline by Saved Query… applies it. A
+production Linux PTY verified menu/dialogue operation, matching and
+non-matching scene output, clean exit, and the persisted query after reopen
+(1/1, 22.35 s). Warnings-denied terminal all-target Clippy, formatting, PTY
+Python syntax and `git diff --check` pass. This is a common status-query path,
+not the full advanced query builder. Human acceptance and broader #68 work
+remain open; no full T4 was run. The implementation is not yet committed.
+
 ## 7 December 2026 — bounded PTY reliability investigation
 
 No full suite was active during this checkpoint. Read the retained Alpha 97

@@ -1,5 +1,17 @@
 # Development handover
 
+## Current continuation — 7 December 2026
+
+An uncommitted author-facing saved-scene-query workflow reuses the existing
+query service: View > Save Scene Query… asks for a name and status, and the
+Outline saved-query filter applies it. Production PTY plus reopened-project
+assertions pass (1/1, 22.35 s); strict terminal Clippy, formatting, Python
+harness syntax and diff checks pass. No T4 was run. Next: check latest #68/#54
+comments, update the requirements register, commit and push this bounded
+change, then proceed to the next incomplete author-facing outlining task.
+Never stage user-owned `UAT/` or Python cache directories. Human acceptance
+remains open; this change is not in Alpha 99.
+
 ## Latest checkpoint — 7 December 2026, Alpha 99
 
 Alpha 99 is frozen at `72e840e3ea31018599703aef4485ed564063b98a` in

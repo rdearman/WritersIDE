@@ -355,6 +355,13 @@ struct SceneStatusPicker {
     title: String,
     choices: Vec<story_core::ManuscriptStatusDefinition>,
     selected: usize,
+    purpose: SceneStatusPickerPurpose,
+}
+
+#[derive(Clone, Debug)]
+enum SceneStatusPickerPurpose {
+    EditScenes,
+    SaveQuery { name: String },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1572,6 +1579,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
     ],
     &[
         "view.cards",
+        "search.save-query",
         "window.switch-view",
         "view.formatting-marks",
         "view.rendered-markdown",
@@ -2753,6 +2761,7 @@ enum CommandAction {
     ConfigureOutlinerColumns,
     SortOutlineSceneRows,
     FilterOutlineByQuery,
+    SaveSceneQuery,
     SaveOutlinerView,
     ApplyOutlinerView,
     SetSelectedScenePlannedWords,
@@ -4546,6 +4555,21 @@ fn command_registry() -> Vec<CommandSpec> {
             advanced: false,
         },
         CommandSpec {
+            id: "search.save-query",
+            label: "Save Scene Query…",
+            description: "Create a reusable scene-status filter for Outline and Scene Cards",
+            category: "View",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["save scene query", "create outline filter"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SaveSceneQuery,
+            task_group: "Manuscript Structure",
+            menu_priority: 42,
+            advanced: false,
+        },
+        CommandSpec {
             id: "outline.save-view",
             label: "Save Outliner View…",
             description: "Save visible columns, widths, sort and filter as a named view",
@@ -4928,14 +4952,6 @@ fn command_registry() -> Vec<CommandSpec> {
             "Open a saved dynamic scene collection",
             "View",
             "query",
-            true,
-        ),
-        legacy_command(
-            "search.save-query",
-            "Save Scene Query",
-            "Save structured scene filters",
-            "View",
-            "query-save",
             true,
         ),
         legacy_command(
@@ -6866,7 +6882,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         )
     {
         "Buffer"
-    } else if id == "view.cards"
+    } else if id == "search.save-query"
+        || id == "view.cards"
         || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
         || id.starts_with("view.reference-")
         || matches!(id, "view.follow-scene-card" | "view.pin-reference")
@@ -21612,7 +21629,50 @@ impl AppState {
             title,
             choices,
             selected,
+            purpose: SceneStatusPickerPurpose::EditScenes,
         });
+        Ok(())
+    }
+
+    fn start_save_scene_query(&mut self) {
+        self.mode = Some('g');
+        self.prompt.clear();
+        self.prompt_cursor = 0;
+        self.prompt_selection_anchor = None;
+        self.message =
+            "Save Scene Query · enter a name · Enter chooses a status · Esc cancels".into();
+    }
+
+    fn open_save_scene_query_status_picker(
+        &mut self,
+        requested_name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let name = requested_name.trim();
+        if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+            self.message = "Query name must be 1–100 characters · no query was saved".into();
+            return Ok(());
+        }
+        let choices = self
+            .app
+            .list_manuscript_statuses()?
+            .into_iter()
+            .filter(|definition| definition.enabled)
+            .collect::<Vec<_>>();
+        if choices.is_empty() {
+            self.message = "No enabled manuscript statuses are available for a query".into();
+            return Ok(());
+        }
+        self.scene_status_picker = Some(SceneStatusPicker {
+            scenes: Vec::new(),
+            title: format!("Query · {name}"),
+            choices,
+            selected: 0,
+            purpose: SceneStatusPickerPurpose::SaveQuery {
+                name: name.to_owned(),
+            },
+        });
+        self.message =
+            "Choose a scene status for this saved query · Enter saves · Esc cancels".into();
         Ok(())
     }
 
@@ -21624,6 +21684,18 @@ impl AppState {
             self.message = "No manuscript statuses are available".into();
             return Ok(());
         };
+        let purpose = picker.purpose.clone();
+        if let SceneStatusPickerPurpose::SaveQuery { name } = purpose {
+            self.app.save_scene_query(&story_core::SavedSceneQuery {
+                id: story_core::QueryId::new(),
+                name: name.clone(),
+                description: format!("Scenes with status {}", choice.label),
+                filters: vec![story_core::SceneQueryFilter::Status(choice.status)],
+            })?;
+            self.scene_status_picker = None;
+            self.message = format!("Saved scene query “{name}” · status {}", choice.label);
+            return Ok(());
+        }
         let scenes = picker.scenes.clone();
         let title = picker.title.clone();
         self.app.update_scene_statuses(&scenes, choice.status)?;
@@ -29476,6 +29548,7 @@ impl AppState {
             CommandAction::ConfigureOutlinerColumns => self.open_outliner_columns_dialog(),
             CommandAction::SortOutlineSceneRows => self.open_scene_presentation_sort_dialog(),
             CommandAction::FilterOutlineByQuery => self.open_outline_filter_dialog(),
+            CommandAction::SaveSceneQuery => self.start_save_scene_query(),
             CommandAction::SaveOutlinerView => self.start_save_outliner_view(),
             CommandAction::ApplyOutlinerView => self.open_outliner_view_picker(),
             CommandAction::SetSelectedScenePlannedWords => {
@@ -30026,6 +30099,14 @@ impl AppState {
                 Ok(message) => message,
                 Err(error) => format!("Outliner view was not saved: {error}"),
             };
+            return Ok(());
+        }
+        if mode == Some('g') {
+            if cmd.is_empty() {
+                self.message = "Enter a name for the scene query; no query was saved".into();
+            } else {
+                self.open_save_scene_query_status_picker(&cmd)?;
+            }
             return Ok(());
         }
         if matches!(mode, Some('L' | 'l')) {

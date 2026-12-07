@@ -203,6 +203,7 @@ def main():
     outliner_columns_restore = modes == ["outliner-columns-restore"]
     outliner_saved_view = modes == ["outliner-saved-view"]
     outliner_saved_view_restore = modes == ["outliner-saved-view-restore"]
+    save_scene_query_dialogue = modes == ["save-scene-query-dialogue"]
     outline_sort = modes == ["outline-sort"]
     outline_sort_restore = modes == ["outline-sort-restore"]
     outline_sort_planned = modes == ["outline-sort-planned"]
@@ -8573,6 +8574,46 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after filtering the Outline")
             print("PTY Outline query filter passed: a saved metadata query retained the matching scene and ancestors only.")
+            return
+
+        if save_scene_query_dialogue:
+            show_outline_tree_presentation()
+            view_start = open_global_menu_category("View")
+            select_visible_menu_item("Save Scene Query…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save Scene Query", b"enter a name"), view_start, timeout=3.0):
+                raise AssertionError("Save Scene Query did not open its named author-facing prompt")
+            os.write(master, b"Drafting scenes\r")
+            if not wait_for_screen_fragments((b"Status", b"First Draft"), view_start, timeout=3.0):
+                raise AssertionError("the status chooser did not open after naming the query; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            for _ in range(20):
+                if wait_for_screen_fragments(("▸ First Draft".encode("utf-8"),), view_start, timeout=0.05):
+                    break
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            else:
+                raise AssertionError("the status chooser did not offer First Draft; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Saved scene query “Drafting scenes”".encode("utf-8"), b"status First Draft"), view_start, timeout=3.0):
+                raise AssertionError("the status-based scene query was not saved")
+            outline_start = open_outline_menu()
+            select_visible_menu_item("Filter Outline by Saved Query…")
+            os.write(master, b"\r\x1b[B\r")
+            if not wait_for_screen_fragments((b"1 matching scenes", b"Arrival"), outline_start, timeout=3.0):
+                raise AssertionError("the newly created query did not filter the production Outline")
+            rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Finished" in rendered:
+                raise AssertionError("the query included a scene whose status does not match")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after creating a scene query")
+            print("PTY scene-query dialogue passed: a named status query was created through menus and applied to Outline.")
             return
 
         if outline_filter_restore:
