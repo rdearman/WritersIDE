@@ -739,6 +739,7 @@ pub(super) enum OutlinerColumn {
     Locations,
     StoryTime,
     CustomMetadata,
+    CustomMetadataField(story_core::FieldId),
 }
 
 /// Presentation-only scene ordering for Outliner and Scene Cards. This never
@@ -796,19 +797,20 @@ impl OutlinerColumn {
         Self::CustomMetadata,
     ];
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> String {
         match self {
-            Self::Inclusion => "Inclusion (always visible)",
-            Self::Status => "Status",
-            Self::ActualWords => "Actual words",
-            Self::PlannedWords => "Planned words",
-            Self::Synopsis => "Synopsis",
-            Self::PovCharacter => "POV character",
-            Self::Characters => "Characters",
-            Self::Plotlines => "Plotlines",
-            Self::Locations => "Locations",
-            Self::StoryTime => "Story time",
-            Self::CustomMetadata => "Custom metadata",
+            Self::Inclusion => "Inclusion (always visible)".into(),
+            Self::Status => "Status".into(),
+            Self::ActualWords => "Actual words".into(),
+            Self::PlannedWords => "Planned words".into(),
+            Self::Synopsis => "Synopsis".into(),
+            Self::PovCharacter => "POV character".into(),
+            Self::Characters => "Characters".into(),
+            Self::Plotlines => "Plotlines".into(),
+            Self::Locations => "Locations".into(),
+            Self::StoryTime => "Story time".into(),
+            Self::CustomMetadata => "Custom metadata".into(),
+            Self::CustomMetadataField(_) => "Custom field".into(),
         }
     }
 

@@ -26,6 +26,14 @@ do not run full T4 until Beta release preparation unless a reproducible
 application defect or credible data-integrity risk justifies focused
 investigation.
 
+Pushed commit `98b0e76` contains the custom-field sorter. Current working
+changes add individually named custom scene-metadata columns while preserving
+the aggregate column. The new production PTY verifies display, persistence
+after reopen and metadata value preservation. Existing Planning-preset and
+aggregate Custom Metadata PTYs also pass. Exact timings and the two corrected
+test-harness expectation mistakes are recorded in `DEVELOPMENT_HANDOVER.md`;
+this second increment remains uncommitted and is absent from Alpha 103.
+
 ## 7 December 2026 — terminal Insert-key diagnostic for next UAT
 
 The pane-input diagnostic relay now captures allowlisted raw encodings for

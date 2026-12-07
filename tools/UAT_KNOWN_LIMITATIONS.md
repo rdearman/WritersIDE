@@ -98,8 +98,8 @@ claim that every item is present or verified in every later bundle.
   filters. Alpha 102 adds compound conditions and typed custom-metadata query
   predicates. Custom metadata applicability remains scene-only; chapters and
   applicable documents, reusable schemas and broad bulk metadata workflows
-  remain incomplete. A later working-tree increment adds typed presentation
-  sorting for scalar scene custom fields, but it is not in Alpha 103 and has
-  not yet been packaged.
+  remain incomplete. Changes after Alpha 103 add typed presentation sorting
+  and individually named columns for scalar scene custom fields, but neither
+  change is in this frozen package; see `DEVELOPMENT_HANDOVER.md` in source.
 - Pane, persistence, import and publication human acceptance gates remain
   open. Automated checks do not constitute human acceptance.

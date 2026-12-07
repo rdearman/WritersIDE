@@ -201,6 +201,8 @@ def main():
     empty_scene_associations = modes == ["empty-scene-associations"]
     outliner_columns = modes == ["outliner-columns"]
     outliner_columns_restore = modes == ["outliner-columns-restore"]
+    outliner_custom_column = modes == ["outliner-custom-column"]
+    outliner_custom_column_restore = modes == ["outliner-custom-column-restore"]
     outliner_saved_view = modes == ["outliner-saved-view"]
     outliner_saved_view_restore = modes == ["outliner-saved-view-restore"]
     save_scene_query_dialogue = modes == ["save-scene-query-dialogue"]
@@ -373,6 +375,8 @@ def main():
         or scene_planning_fields
         or outliner_columns
         or outliner_columns_restore
+        or outliner_custom_column
+        or outliner_custom_column_restore
         or outline_sort
         or outline_sort_restore
         or outline_sort_planned
@@ -8489,6 +8493,54 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after restoring Outliner columns")
             print("PTY Outliner persistence passed: column preset and synopsis remained visible after reopening the project.")
+            return
+
+        if outliner_custom_column or outliner_custom_column_restore:
+            show_outline_tree_presentation()
+            screen_rows, screen_columns = 45, 180
+            set_size(master, screen_rows, screen_columns)
+            read_for(0.3)
+            if outliner_custom_column:
+                menu_start = open_named_menu("Outline")
+                select_visible_menu_item("Configure Outliner Columns…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Outliner Columns", b"Story priority (custom field)"),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("the custom field was not available as a named Outliner column")
+                # Four introductory rows precede eleven standard columns.
+                os.write(master, b"\x1b[B" * 15 + b" ")
+                if not wait_for_screen_fragments(
+                    (b"Story priority (custom field) column shown",),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "the custom field Outliner column could not be enabled; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments(
+                    (b"Story priority 30",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError("the selected custom metadata value was not rendered in the scene row")
+            else:
+                if not wait_for_screen_fragments(
+                    (b"Story priority 30",), timeout=3.0
+                ):
+                    raise AssertionError("the named custom Outliner column did not restore after reopening")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after custom Outliner column verification")
+            print("PTY custom Outliner column passed: named scene metadata was rendered and persisted after reopening.")
             return
 
         if (

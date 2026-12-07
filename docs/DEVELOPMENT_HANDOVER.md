@@ -17,20 +17,33 @@ unverified author workflows. Retention kept managed 101–103 and removed 100
 after verified user-data preservation; incomplete or missing unmanaged paths
 were deferred untouched.
 
-The current uncommitted functional increment extends the existing
-presentation-only Outliner/Scene Cards sorting to active scalar scene custom
-metadata, using one bulk storage query per rendered scene group. Numeric,
-Boolean, date/text and configured enum order are typed; unset values sort
-first; only presentation order changes. Targeted storage and comparator tests
-pass, as does the production Linux PTY journey
-`scene_rows_can_be_sorted_by_custom_numeric_metadata_in_a_real_pty` (1/1,
-26.31 s), including both views, reopen restoration, and assertions that
-canonical placement and metadata values remain unchanged. Relevant-crate
-warnings-denied Clippy, terminal `cargo check`, formatting, Python syntax and
-diff checks pass. This work is not included in Alpha 103. Next: finish issue
-#68 evidence/status, commit and push this increment, then continue the typed
-metadata/outliner requirements. Do not run T4 during routine Alpha work; use
-targeted tiers and reserve full regression for Beta release preparation.
+Two successive #68 increments extend custom metadata in the Outliner. The
+first was committed/pushed as `98b0e76`: Outline and Scene Cards can sort rows by active scalar scene
+fields, using one bulk storage query per scene group. Numeric, Boolean,
+date/text and configured enum order are typed; unset values sort first; only
+presentation order changes. Its focused storage/comparator tests and custom
+numeric sorting PTY pass (1/1, 26.38 s), including both views, reopen
+restoration, and unchanged canonical positions/metadata.
+
+The current uncommitted increment makes the column selector offer named columns for each active custom
+field, alongside the existing aggregate Custom Metadata column. Values render
+in the chosen columns; widths, order and visibility use the existing per-pane
+configuration and restore after reopening. The new production PTY passed
+(1/1, 23.14 s). The existing Planning preset PTY (1/1, 124.23 s) and aggregate
+custom-metadata PTY (1/1, 266.94 s) also passed, protecting prior presentation
+behavior. Initial attempts at the new PTY exposed harness expectation defects:
+one passed a bytes object instead of a one-item tuple, and another expected a
+checkbox line although the UI had moved its selected item out of the visible
+slice and reported success in its status line. The harness now checks that
+user-visible success confirmation and the rendered scene value; the final
+workflow passed. No product defect was established by these attempts.
+
+Storage and terminal targeted tests, warnings-denied relevant-crate Clippy,
+terminal `cargo check`, formatting, PTY Python syntax and diff checks pass.
+These changes are not in frozen Alpha 103. Next: finish this incremental
+verification, commit and push, update #68, then continue typed metadata
+applicability and the remaining outlining requirements. Do not run T4 during
+routine Alpha work; reserve the full regression for Beta preparation.
 
 ## Current task — capture Shift+Insert transport safely
 

@@ -3145,6 +3145,59 @@ fn new_plotline_can_be_created_for_selected_scenes_through_the_production_pty() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn individual_custom_scene_metadata_columns_render_and_restore_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{CustomFieldDefinition, FieldId, FieldType, FieldValue};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Custom Outliner Column Project");
+    let mut app = WriterApp::create_project(&project, "Custom Outliner Column").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let field = FieldId::new();
+    app.define_custom_field(&CustomFieldDefinition {
+        id: field,
+        name: "Story priority".into(),
+        field_type: FieldType::Integer,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    })
+    .unwrap();
+    app.set_custom_field(scene, field, &FieldValue::Integer(30))
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["outliner-custom-column", "outliner-custom-column-restore"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("configure custom Outliner columns through the production Linux PTY");
+        assert!(
+            result.status.success(),
+            "custom Outliner column PTY workflow ({mode}) failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.scene_custom_field_values(scene).unwrap()[0].1,
+        Some(FieldValue::Integer(30))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_row_sort_is_shared_by_outline_and_cards_without_reordering_the_manuscript() {
     let _guard = lock_pty_test();
     use std::process::Command;

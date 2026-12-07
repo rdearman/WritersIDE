@@ -27293,8 +27293,9 @@ impl AppState {
             .unwrap_or_default();
         let mut order = visible.clone();
         order.extend(
-            OutlinerColumn::ALL
+            outliner_column_choices(&self.app)
                 .into_iter()
+                .map(|(column, _)| column)
                 .filter(|column| !visible.contains(column)),
         );
         order
@@ -27302,6 +27303,9 @@ impl AppState {
 
     fn outliner_column_picker_lines(&self) -> Vec<String> {
         let columns = self.outliner_column_picker_order();
+        let labels = outliner_column_choices(&self.app)
+            .into_iter()
+            .collect::<BTreeMap<_, _>>();
         let mut lines = vec![
             "Apply preset: Compact".into(),
             "Apply preset: Planning".into(),
@@ -27326,7 +27330,13 @@ impl AppState {
                         .map(|(_, width)| format!("{width} cells"))
                 })
                 .unwrap_or_else(|| "auto".into());
-            format!("{marker} {} · {width}", column.label())
+            format!(
+                "{marker} {} · {width}",
+                labels
+                    .get(&column)
+                    .cloned()
+                    .unwrap_or_else(|| outliner_column_label(&self.app, column))
+            )
         }));
         lines
     }
@@ -27515,10 +27525,11 @@ impl AppState {
                 .position(|candidate| *candidate == column)
             {
                 pane.outliner_columns.remove(position);
-                self.message = format!("{} column hidden", column.label());
+                self.message =
+                    format!("{} column hidden", outliner_column_label(&self.app, column));
             } else {
                 pane.outliner_columns.push(column);
-                self.message = format!("{} column shown", column.label());
+                self.message = format!("{} column shown", outliner_column_label(&self.app, column));
             }
         }
         let lines = self.outliner_column_picker_lines();
@@ -27561,11 +27572,14 @@ impl AppState {
             }
         }
         self.message = if moved {
-            format!("{} column order changed", column.label())
+            format!(
+                "{} column order changed",
+                outliner_column_label(&self.app, column)
+            )
         } else {
             format!(
                 "{} is already at that end of the visible column order",
-                column.label()
+                outliner_column_label(&self.app, column)
             )
         };
         let lines = self.outliner_column_picker_lines();
@@ -27610,7 +27624,10 @@ impl AppState {
             width = Some(*value);
         }
         if let Some(width) = width {
-            self.message = format!("{} display width set to {width} cells", column.label());
+            self.message = format!(
+                "{} display width set to {width} cells",
+                outliner_column_label(&self.app, column)
+            );
         }
         let lines = self.outliner_column_picker_lines();
         if let Some(panel) = self.help_panel.as_mut() {
@@ -27630,7 +27647,10 @@ impl AppState {
             pane.outliner_column_widths
                 .retain(|(candidate, _)| *candidate != column);
         }
-        self.message = format!("{} display width restored to automatic", column.label());
+        self.message = format!(
+            "{} display width restored to automatic",
+            outliner_column_label(&self.app, column)
+        );
         let lines = self.outliner_column_picker_lines();
         if let Some(panel) = self.help_panel.as_mut() {
             panel.lines = lines;
@@ -51276,6 +51296,38 @@ fn scene_presentation_sort_choices(app: &WriterApp) -> Vec<(ScenePresentationSor
     choices
 }
 
+fn outliner_column_choices(app: &WriterApp) -> Vec<(OutlinerColumn, String)> {
+    let mut choices = OutlinerColumn::ALL
+        .into_iter()
+        .map(|column| (column, column.label()))
+        .collect::<Vec<_>>();
+    if let Ok(definitions) = app.list_custom_field_definitions() {
+        choices.extend(definitions.into_iter().map(|definition| {
+            (
+                OutlinerColumn::CustomMetadataField(definition.id),
+                format!("{} (custom field)", definition.name),
+            )
+        }));
+    }
+    choices
+}
+
+fn outliner_column_label(app: &WriterApp, column: OutlinerColumn) -> String {
+    match column {
+        OutlinerColumn::CustomMetadataField(field) => app
+            .list_custom_field_definitions()
+            .ok()
+            .and_then(|definitions| {
+                definitions
+                    .into_iter()
+                    .find(|definition| definition.id == field)
+            })
+            .map(|definition| format!("{} (custom field)", definition.name))
+            .unwrap_or_else(|| "Unavailable custom field".into()),
+        _ => column.label(),
+    }
+}
+
 fn compare_custom_field_sort_values(
     first: Option<&story_core::FieldValue>,
     second: Option<&story_core::FieldValue>,
@@ -51606,49 +51658,52 @@ fn outline_structural_column_suffix(
     columns: &[OutlinerColumn],
     widths: &[(OutlinerColumn, u16)],
 ) -> String {
-    let mut values = Vec::new();
+    let mut values: Vec<(OutlinerColumn, String)> = Vec::new();
     if columns.contains(&OutlinerColumn::PlannedWords) {
-        values.push(format!(
-            "Planned {} words",
-            node.target_words
-                .map_or_else(|| "—".into(), |words| words.to_string())
+        values.push((
+            OutlinerColumn::PlannedWords,
+            format!(
+                "Planned {} words",
+                node.target_words
+                    .map_or_else(|| "—".into(), |words| words.to_string())
+            ),
         ));
     }
     if columns.contains(&OutlinerColumn::Synopsis) {
-        values.push(format!(
-            "Synopsis {}",
-            if node.synopsis.trim().is_empty() {
-                "—".into()
-            } else {
-                node.synopsis
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            }
+        values.push((
+            OutlinerColumn::Synopsis,
+            format!(
+                "Synopsis {}",
+                if node.synopsis.trim().is_empty() {
+                    "—".into()
+                } else {
+                    node.synopsis
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }
+            ),
         ));
     }
-    values.sort_by_key(|value| {
-        let column = if value.starts_with("Planned ") {
-            OutlinerColumn::PlannedWords
-        } else {
-            OutlinerColumn::Synopsis
-        };
+    values.sort_by_key(|(column, _)| {
         columns
             .iter()
-            .position(|candidate| *candidate == column)
+            .position(|candidate| candidate == column)
             .unwrap_or(usize::MAX)
     });
     format_outliner_column_values(values, widths)
 }
 
-fn format_outliner_column_values(values: Vec<String>, widths: &[(OutlinerColumn, u16)]) -> String {
+fn format_outliner_column_values(
+    values: Vec<(OutlinerColumn, String)>,
+    widths: &[(OutlinerColumn, u16)],
+) -> String {
     if values.is_empty() {
         return String::new();
     }
     let values = values
         .into_iter()
-        .map(|value| {
-            let column = outliner_column_for_value(&value);
+        .map(|(column, value)| {
             let width = widths
                 .iter()
                 .find(|(candidate, _)| *candidate == column)
@@ -51659,26 +51714,6 @@ fn format_outliner_column_values(values: Vec<String>, widths: &[(OutlinerColumn,
         })
         .collect::<Vec<_>>();
     format!(" · {}", values.join(" · "))
-}
-
-fn outliner_column_for_value(value: &str) -> OutlinerColumn {
-    if value.starts_with("Planned ") {
-        OutlinerColumn::PlannedWords
-    } else if value.starts_with("Synopsis ") {
-        OutlinerColumn::Synopsis
-    } else if value.starts_with("POV ") {
-        OutlinerColumn::PovCharacter
-    } else if value.starts_with("Characters ") {
-        OutlinerColumn::Characters
-    } else if value.starts_with("Plotlines ") {
-        OutlinerColumn::Plotlines
-    } else if value.starts_with("Locations ") {
-        OutlinerColumn::Locations
-    } else if value.starts_with("Story time ") {
-        OutlinerColumn::StoryTime
-    } else {
-        OutlinerColumn::CustomMetadata
-    }
 }
 
 fn truncate_outliner_value(value: &str, width: usize) -> String {
@@ -51718,6 +51753,7 @@ fn outline_scene_column_suffix(
                 | OutlinerColumn::Locations
                 | OutlinerColumn::StoryTime
                 | OutlinerColumn::CustomMetadata
+                | OutlinerColumn::CustomMetadataField(_)
         )
     }) {
         return String::new();
@@ -51725,27 +51761,33 @@ fn outline_scene_column_suffix(
     let Ok(scene) = state.app.get_scene_metadata(scene_id) else {
         return " · Metadata unavailable".into();
     };
-    let mut values = Vec::new();
+    let mut values: Vec<(OutlinerColumn, String)> = Vec::new();
     if columns.contains(&OutlinerColumn::PlannedWords) {
-        values.push(format!(
-            "Planned {} words",
-            scene
-                .target_words
-                .map_or_else(|| "—".into(), |words| words.to_string())
+        values.push((
+            OutlinerColumn::PlannedWords,
+            format!(
+                "Planned {} words",
+                scene
+                    .target_words
+                    .map_or_else(|| "—".into(), |words| words.to_string())
+            ),
         ));
     }
     if columns.contains(&OutlinerColumn::Synopsis) {
-        values.push(format!(
-            "Synopsis {}",
-            if scene.synopsis.trim().is_empty() {
-                "—".into()
-            } else {
-                scene
-                    .synopsis
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            }
+        values.push((
+            OutlinerColumn::Synopsis,
+            format!(
+                "Synopsis {}",
+                if scene.synopsis.trim().is_empty() {
+                    "—".into()
+                } else {
+                    scene
+                        .synopsis
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }
+            ),
         ));
     }
     if columns.contains(&OutlinerColumn::PovCharacter) {
@@ -51758,7 +51800,10 @@ fn outline_scene_column_suffix(
                 .find(|character| character.id == id)
                 .map(|character| character.name)
         });
-        values.push(format!("POV {}", name.as_deref().unwrap_or("—")));
+        values.push((
+            OutlinerColumn::PovCharacter,
+            format!("POV {}", name.as_deref().unwrap_or("—")),
+        ));
     }
     if columns.contains(&OutlinerColumn::Characters) {
         let names = state
@@ -51772,9 +51817,9 @@ fn outline_scene_column_suffix(
                     .join(", ")
             })
             .unwrap_or_default();
-        values.push(format!(
-            "Characters {}",
-            if names.is_empty() { "—" } else { &names }
+        values.push((
+            OutlinerColumn::Characters,
+            format!("Characters {}", if names.is_empty() { "—" } else { &names }),
         ));
     }
     if columns.contains(&OutlinerColumn::Plotlines) {
@@ -51798,9 +51843,9 @@ fn outline_scene_column_suffix(
                 )
             })
             .unwrap_or_default();
-        values.push(format!(
-            "Plotlines {}",
-            if names.is_empty() { "—" } else { &names }
+        values.push((
+            OutlinerColumn::Plotlines,
+            format!("Plotlines {}", if names.is_empty() { "—" } else { &names }),
         ));
     }
     if columns.contains(&OutlinerColumn::Locations) {
@@ -51815,61 +51860,74 @@ fn outline_scene_column_suffix(
             .and_then(|id| locations.iter().find(|location| location.id == id))
             .map(|location| location.name.as_str())
             .unwrap_or("—");
-        values.push(format!("Locations {start} → {end}"));
-    }
-    if columns.contains(&OutlinerColumn::StoryTime) {
-        values.push(format!(
-            "Story time {} → {}",
-            format_story_interval(scene.start_time),
-            format_story_interval(scene.end_time)
+        values.push((
+            OutlinerColumn::Locations,
+            format!("Locations {start} → {end}"),
         ));
     }
-    if columns.contains(&OutlinerColumn::CustomMetadata) {
+    if columns.contains(&OutlinerColumn::StoryTime) {
+        values.push((
+            OutlinerColumn::StoryTime,
+            format!(
+                "Story time {} → {}",
+                format_story_interval(scene.start_time),
+                format_story_interval(scene.end_time)
+            ),
+        ));
+    }
+    if columns.contains(&OutlinerColumn::CustomMetadata)
+        || columns
+            .iter()
+            .any(|column| matches!(column, OutlinerColumn::CustomMetadataField(_)))
+    {
         let fields = state
             .app
             .scene_custom_field_values(scene_id)
-            .map(|fields| {
-                fields
-                    .into_iter()
-                    .filter_map(|(definition, value)| {
-                        value.map(|value| {
-                            format!(
-                                "{}: {}",
-                                definition.name,
-                                custom_field_display_value(state, &definition, Some(value))
-                            )
-                        })
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
             .unwrap_or_default();
-        values.push(format!(
-            "Custom {}",
-            if fields.is_empty() { "—" } else { &fields }
-        ));
+        if columns.contains(&OutlinerColumn::CustomMetadata) {
+            let all_fields = fields
+                .iter()
+                .filter_map(|(definition, value)| {
+                    value.as_ref().map(|value| {
+                        format!(
+                            "{}: {}",
+                            definition.name,
+                            custom_field_display_value(state, definition, Some(value.clone()))
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            values.push((
+                OutlinerColumn::CustomMetadata,
+                format!(
+                    "Custom {}",
+                    if all_fields.is_empty() {
+                        "—"
+                    } else {
+                        &all_fields
+                    }
+                ),
+            ));
+        }
+        for (definition, value) in fields {
+            let column = OutlinerColumn::CustomMetadataField(definition.id);
+            if columns.contains(&column) {
+                values.push((
+                    column,
+                    format!(
+                        "{} {}",
+                        definition.name,
+                        custom_field_display_value(state, &definition, value),
+                    ),
+                ));
+            }
+        }
     }
-    values.sort_by_key(|value| {
-        let column = if value.starts_with("Planned ") {
-            OutlinerColumn::PlannedWords
-        } else if value.starts_with("Synopsis ") {
-            OutlinerColumn::Synopsis
-        } else if value.starts_with("POV ") {
-            OutlinerColumn::PovCharacter
-        } else if value.starts_with("Characters ") {
-            OutlinerColumn::Characters
-        } else if value.starts_with("Plotlines ") {
-            OutlinerColumn::Plotlines
-        } else if value.starts_with("Locations ") {
-            OutlinerColumn::Locations
-        } else if value.starts_with("Story time ") {
-            OutlinerColumn::StoryTime
-        } else {
-            OutlinerColumn::CustomMetadata
-        };
+    values.sort_by_key(|(column, _)| {
         columns
             .iter()
-            .position(|candidate| *candidate == column)
+            .position(|candidate| candidate == column)
             .unwrap_or(usize::MAX)
     });
     format_outliner_column_values(values, widths)
