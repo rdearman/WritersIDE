@@ -8759,7 +8759,7 @@ def main():
             apply_query_from_outline("Uneasy scenes", 6)
             create_query("Revision scenes", 5, "Custom Metadata", b"Needs revision", custom_field_row=1, custom_value="yes")
             apply_query_from_outline("Revision scenes", 6)
-            create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=2, custom_value="42")
+            create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=2, custom_value=">40")
             apply_query_from_outline("Target scenes", 7)
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0

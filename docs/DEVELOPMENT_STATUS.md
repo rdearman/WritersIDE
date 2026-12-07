@@ -3,19 +3,22 @@
 ## 7 December 2026 — custom metadata saved-query filters
 
 View > Save Scene Query… now offers contains-text filters for compatible
-custom text, long-text, enum and date/time fields, plus exact Boolean, integer
-and decimal matches. Invalid values keep the prompt open with a useful error.
+custom text, long-text, enum and date/time fields, exact Boolean matches, and
+integer/decimal numeric comparisons. Numeric values may be prefixed with `>=`,
+`<=`, `!=`, `>`, `<` or `=`; an unprefixed value remains exact equality.
+Invalid values keep the prompt open with a useful error.
 Saved-query pickers visibly mark the current selection. Production PTY creates
 and applies status, character, plotline, location, manuscript text, custom
 text, Boolean and integer filters, verifies each selected query name, then
-reopens and checks all eight query results (1/1, 224.54 s). Decimal support is
-implemented but not separately exercised. This also corrected a previous PTY
+reopens and checks all eight query results (1/1, 224.54 s). The follow-up
+production PTY enters `>40` against a stored integer value 42 and checks the
+actual filtered scene and reopened query result. This also corrected a previous PTY
 gap where wrong saved-query indexes could pass because fixture queries shared
 one result. Strict terminal Clippy, formatting, test-target compile, Python
 syntax, diff checks and the focused saved-query unit test pass. Full T4 was not
 run. Custom metadata remains scene-only; combining predicates and
 chapter/document applicability remain open. Human acceptance is pending. Not
-included in Alpha 101.
+included in Alpha 101; this numeric-comparison increment remains uncommitted.
 
 ## 7 December 2026 — Alpha 101 exploratory snapshot
 

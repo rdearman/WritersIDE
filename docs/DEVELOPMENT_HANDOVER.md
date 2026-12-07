@@ -2,22 +2,24 @@
 
 ## Latest implementation checkpoint — 7 December 2026
 
-Pushed `fbdc240` introduced custom text metadata contains filters. Its follow-up
-adds exact Boolean, integer and decimal filters, parsed with the existing
-custom-field value parser; text, long-text, enum and date/time remain
+Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters. The
+current follow-up adds numeric comparison operators (`>=`, `<=`, `!=`, `>`,
+`<`, `=`) to the existing integer/decimal saved-query flow; an unmarked number
+still means equality. Text, long-text, enum and date/time remain
 contains-matched. Invalid values leave the prompt open with an explanation.
 The production PTY creates and applies status, character, plotline, location,
 prose-text, custom-text, Boolean and integer filters, checks each selected
 query by its visible name, then reopens and verifies all eight results (1/1,
-224.54 s). Decimal support is implemented but was not separately exercised.
+224.54 s). The follow-up PTY exercises a `>40` integer comparison against a
+stored value of 42 and verifies its persisted result after reopen.
 The prior PTY had been able to select the wrong query yet pass because all
 fixture filters returned the same scene; the harness now paces and verifies
 the visible selection. These were test-coverage/index defects, not demonstrated
 product failures. Terminal warnings-denied Clippy, formatting, compile,
 Python syntax and diff checks pass. Full T4 was not run. This follow-up is not
-in Alpha 101. Next: commit/push it, then continue #68 typed metadata
-applicability on structural documents and advanced queries. Human acceptance
-remains open.
+in Alpha 101. Next: commit/push the numeric-comparison follow-up, then
+continue #68 typed metadata applicability on structural documents and
+advanced queries. Human acceptance remains open.
 
 ## Current checkpoint — 7 December 2026
 

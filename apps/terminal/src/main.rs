@@ -21858,11 +21858,11 @@ impl AppState {
                     field.name
                 ),
                 story_core::FieldType::Integer => format!(
-                    "Enter an exact whole-number value for ‘{}’ · Enter saves query · Esc cancels",
+                    "Enter an integer or comparison (>=, <=, !=, >, <) and value for ‘{}’ · Enter saves query · Esc cancels",
                     field.name
                 ),
                 story_core::FieldType::Decimal => format!(
-                    "Enter an exact numeric value for ‘{}’ · Enter saves query · Esc cancels",
+                    "Enter a number or comparison (>=, <=, !=, >, <) and value for ‘{}’ · Enter saves query · Esc cancels",
                     field.name
                 ),
                 _ => format!(
@@ -30401,17 +30401,6 @@ impl AppState {
                                 .into();
                         return Ok(());
                     };
-                    let value = match custom_field_value_from_input(self, &definition, cmd.trim()) {
-                        Ok(value) => value,
-                        Err(error) => {
-                            self.mode = Some('a');
-                            self.message = format!(
-                                "Invalid value for ‘{}’: {error} · try again or Esc to cancel",
-                                definition.name
-                            );
-                            return Ok(());
-                        }
-                    };
                     match definition.field_type {
                         story_core::FieldType::Text
                         | story_core::FieldType::LongText
@@ -30422,7 +30411,58 @@ impl AppState {
                                 text: cmd.trim().to_owned(),
                             }
                         }
-                        _ => story_core::SceneQueryFilter::CustomMetadataEquals { field_id, value },
+                        story_core::FieldType::Integer | story_core::FieldType::Decimal => {
+                            let (comparison, operand) = match parse_custom_numeric_query_operand(
+                                cmd.trim(),
+                            ) {
+                                Ok(parsed) => parsed,
+                                Err(error) => {
+                                    self.mode = Some('a');
+                                    self.message = format!(
+                                        "Invalid numeric query: {error} · try again or Esc to cancel"
+                                    );
+                                    return Ok(());
+                                }
+                            };
+                            let value = match custom_field_value_from_input(
+                                self,
+                                &definition,
+                                operand,
+                            ) {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    self.mode = Some('a');
+                                    self.message = format!(
+                                        "Invalid value for ‘{}’: {error} · try again or Esc to cancel",
+                                        definition.name
+                                    );
+                                    return Ok(());
+                                }
+                            };
+                            story_core::SceneQueryFilter::CustomMetadataNumberCompare {
+                                field_id,
+                                comparison,
+                                value,
+                            }
+                        }
+                        _ => {
+                            let value = match custom_field_value_from_input(
+                                self,
+                                &definition,
+                                cmd.trim(),
+                            ) {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    self.mode = Some('a');
+                                    self.message = format!(
+                                        "Invalid value for ‘{}’: {error} · try again or Esc to cancel",
+                                        definition.name
+                                    );
+                                    return Ok(());
+                                }
+                            };
+                            story_core::SceneQueryFilter::CustomMetadataEquals { field_id, value }
+                        }
                     }
                 } else {
                     story_core::SceneQueryFilter::TextContains(cmd.trim().to_owned())
@@ -41991,6 +42031,33 @@ fn custom_field_value_from_input(
         .validate(&value)
         .map_err(|error| error.to_string())?;
     Ok(value)
+}
+
+fn parse_custom_numeric_query_operand(
+    input: &str,
+) -> Result<(story_core::MetadataComparison, &str), Box<dyn std::error::Error>> {
+    use story_core::MetadataComparison as Comparison;
+
+    for (prefix, comparison) in [
+        (">=", Comparison::GreaterThanOrEqual),
+        ("<=", Comparison::LessThanOrEqual),
+        ("!=", Comparison::NotEqual),
+        (">", Comparison::GreaterThan),
+        ("<", Comparison::LessThan),
+        ("=", Comparison::Equal),
+    ] {
+        if let Some(operand) = input.strip_prefix(prefix) {
+            let operand = operand.trim();
+            if operand.is_empty() {
+                return Err("enter a number after the comparison operator".into());
+            }
+            return Ok((comparison, operand));
+        }
+    }
+    if input.trim().is_empty() {
+        return Err("enter a numeric value".into());
+    }
+    Ok((Comparison::Equal, input.trim()))
 }
 
 fn resolve_custom_metadata_entity_id(
@@ -58368,6 +58435,28 @@ fn handle_wordstar_editor_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_numeric_query_input_parses_comparison_prefixes() {
+        use story_core::MetadataComparison as Comparison;
+
+        for (input, expected, operand) in [
+            (">= 12", Comparison::GreaterThanOrEqual, "12"),
+            ("<=12", Comparison::LessThanOrEqual, "12"),
+            ("!=12", Comparison::NotEqual, "12"),
+            (">12", Comparison::GreaterThan, "12"),
+            ("<12", Comparison::LessThan, "12"),
+            ("=12", Comparison::Equal, "12"),
+            ("12", Comparison::Equal, "12"),
+        ] {
+            assert_eq!(
+                parse_custom_numeric_query_operand(input).unwrap(),
+                (expected, operand)
+            );
+        }
+        assert!(parse_custom_numeric_query_operand(">=").is_err());
+        assert!(parse_custom_numeric_query_operand("").is_err());
+    }
 
     #[test]
     fn imported_unicode_feedback_accepts_json_and_scrivener_warning_summaries() {
