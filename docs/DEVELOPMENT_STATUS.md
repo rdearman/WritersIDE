@@ -14,6 +14,13 @@ does not resolve the author's Windows Terminal/SSH report. Warnings-denied
 terminal Clippy, format check, Python harness syntax and diff checks pass. No
 full T4 regression or human acceptance is claimed.
 
+Follow-up optimization moves the added sort keys to one lightweight metadata
+projection query rather than issuing one lookup per scene or reading prose
+files. The projection is covered by the text-independent metadata projection
+test, and the production sort PTY passes after this change. Strict Clippy across
+Storage/App/Terminal and formatting pass. This optimization is committed
+separately from the initial sort interaction.
+
 ## 7 December 2026 — Alpha 98 exploratory UAT snapshot
 
 Packaged the exact pushed revision `e6d085f37c99313e076ba40c4043122ecc5f0b60`

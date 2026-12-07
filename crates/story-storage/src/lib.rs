@@ -708,6 +708,15 @@ pub struct SceneRecord {
     pub actual_words: u32,
     pub content_hash: String,
 }
+/// Lightweight metadata projection used for presentation sorting. It avoids
+/// opening manuscript files or doing one database lookup per scene.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SceneOutlinerSortMetadata {
+    pub scene_id: SceneId,
+    pub target_words: Option<u64>,
+    pub synopsis: String,
+    pub pov_character: Option<CharacterId>,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StructuralNodeSummary {
     pub id: NodeId,
@@ -4997,6 +5006,36 @@ impl ProjectStore {
                 .map(SceneId)
                 .map_err(|error| StorageError::Invalid(error.to_string()))?;
             Ok((id, synopsis))
+        })
+        .collect()
+    }
+    pub fn list_scene_outliner_sort_metadata(&self) -> Result<Vec<SceneOutlinerSortMetadata>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id,target_words,synopsis,pov_character_id FROM scene WHERE archived=0 ORDER BY created_at,id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<u64>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (scene_id, target_words, synopsis, pov_character) = row?;
+            let scene_id = Uuid::parse_str(&scene_id)
+                .map(SceneId)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            let pov_character = pov_character
+                .map(|id| Uuid::parse_str(&id).map(CharacterId))
+                .transpose()
+                .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            Ok(SceneOutlinerSortMetadata {
+                scene_id,
+                target_words,
+                synopsis,
+                pov_character,
+            })
         })
         .collect()
     }
@@ -15316,6 +15355,9 @@ mod tests {
         for (id, synopsis) in [(scene, "Active synopsis"), (archived, "Archived synopsis")] {
             let mut record = store.get_scene(id).unwrap().scene;
             record.synopsis = synopsis.into();
+            if id == scene {
+                record.target_words = Some(120);
+            }
             store.update_scene(&record).unwrap();
         }
         store.archive_scene(archived).unwrap();
@@ -15328,6 +15370,15 @@ mod tests {
         assert_eq!(
             store.list_scene_synopses(false).unwrap(),
             vec![(scene, "Active synopsis".into())]
+        );
+        assert_eq!(
+            store.list_scene_outliner_sort_metadata().unwrap(),
+            vec![SceneOutlinerSortMetadata {
+                scene_id: scene,
+                target_words: Some(120),
+                synopsis: "Active synopsis".into(),
+                pov_character: None,
+            }]
         );
         assert_eq!(
             store

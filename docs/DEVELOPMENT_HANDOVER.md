@@ -32,14 +32,15 @@ infer author acceptance from these focused PTYs.
 
 After Alpha 98, the next implementation increment extends the existing
 presentation-only scene sorter with Planned words, Synopsis and POV character.
-It uses metadata lookups only for these added sort modes; older title/status/
-actual-word modes keep their existing lightweight keys. The planned-word
+It uses one lightweight batch metadata projection only for these added sort
+modes; older title/status/actual-word modes keep their existing lightweight
+keys. The projection does not read/count manuscript files. The planned-word
 production PTY navigates the actual Outline menu, verifies Outline and Scene
 Cards order, saves/reopens and verifies saved scene positions remain unchanged
 (1/1, 26.65 s). The previously reported chapter/section insertion key routes
 were also rerun via their focused production PTYs on Linux and passed; Windows
-Terminal over SSH remains author-unverified. Strict terminal Clippy, format,
-Python harness syntax and diff checks pass. Continue the approved
+Terminal over SSH remains author-unverified. Strict Storage/App/Terminal
+Clippy, format, Python harness syntax and diff checks pass. Continue the approved
 metadata/outlining workflow; do not package this increment until a later
 coherent checkpoint. No full T4 run.
 

@@ -50372,6 +50372,22 @@ fn sort_scene_ids_for_presentation(
     scene_ids: &mut [SceneId],
 ) {
     if sort != ScenePresentationSort::ManuscriptOrder {
+        let sort_metadata = if matches!(
+            sort,
+            ScenePresentationSort::PlannedWords
+                | ScenePresentationSort::Synopsis
+                | ScenePresentationSort::PovCharacter
+        ) {
+            state
+                .app
+                .list_scene_outliner_sort_metadata()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|metadata| (metadata.scene_id, metadata))
+                .collect::<BTreeMap<_, _>>()
+        } else {
+            BTreeMap::new()
+        };
         let character_names = if sort == ScenePresentationSort::PovCharacter {
             state
                 .app
@@ -50387,16 +50403,8 @@ fn sort_scene_ids_for_presentation(
             .scenes
             .iter()
             .map(|(id, title, status, stored_words)| {
-                let metadata = matches!(
-                    sort,
-                    ScenePresentationSort::PlannedWords
-                        | ScenePresentationSort::Synopsis
-                        | ScenePresentationSort::PovCharacter
-                )
-                .then(|| state.app.get_scene_metadata(*id).ok())
-                .flatten();
+                let metadata = sort_metadata.get(id);
                 let pov = metadata
-                    .as_ref()
                     .and_then(|scene| scene.pov_character)
                     .and_then(|character_id| character_names.get(&character_id).cloned())
                     .unwrap_or_default();
@@ -50406,9 +50414,8 @@ fn sort_scene_ids_for_presentation(
                         title.to_lowercase(),
                         status.as_str().to_owned(),
                         state.displayed_scene_words(*id, *stored_words),
-                        metadata.as_ref().and_then(|scene| scene.target_words),
+                        metadata.and_then(|scene| scene.target_words),
                         metadata
-                            .as_ref()
                             .map(|scene| scene.synopsis.to_lowercase())
                             .unwrap_or_default(),
                         pov,
