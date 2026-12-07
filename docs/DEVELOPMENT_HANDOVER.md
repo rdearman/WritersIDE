@@ -14,8 +14,15 @@ in `test-builds/alpha-uat-100-7e1ba2d/`; launch with
 `./test-builds/alpha-uat-100-7e1ba2d/run.sh`. Package build, sample, checksum,
 launch/exit and pane/diagnostic smokes passed. Human acceptance remains open.
 Next: continue incomplete #68 outlining, starting with practical metadata
-filtering/sorting consistency across Outline and Scene Cards. Never stage the
-user-owned `UAT/` or Python cache directories.
+filtering/sorting consistency across Outline and Scene Cards. Current
+uncommitted expansion lets the query dialogue create status, character,
+plotline, location and text filters; its production PTY covers all five,
+cross-view filtering and reopened stored results (1/1, 116.70 s). The test
+exposed and fixed a mode collision with project Quit. Strict Clippy, formatting,
+Python syntax and diff checks pass. Next: checkpoint this increment, update
+#68 evidence, then advance to typed metadata applicability for structural
+nodes, reusing the approved field architecture rather than adding a parallel
+store. Never stage user-owned `UAT/` or Python caches.
 
 ## Latest checkpoint — 7 December 2026, Alpha 100
 

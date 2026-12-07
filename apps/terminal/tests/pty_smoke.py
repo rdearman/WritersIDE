@@ -8578,12 +8578,58 @@ def main():
 
         if save_scene_query_dialogue:
             show_outline_tree_presentation()
+
+            def create_query(name, filter_row, chooser_title, value):
+                value_bytes = value.encode("utf-8") if isinstance(value, str) else value
+                start = open_global_menu_category("View")
+                select_visible_menu_item("Save Scene Query…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"enter a name",), start, timeout=3.0):
+                    raise AssertionError("the saved query name prompt did not open")
+                os.write(master, name.encode("utf-8") + b"\r")
+                chooser_start = len(output)
+                if not wait_for_screen_fragments((b"Save Scene Query Filter",), chooser_start, timeout=3.0):
+                    raise AssertionError("the saved query filter chooser did not open")
+                for _ in range(filter_row):
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                os.write(master, b"\r")
+                selection_start = len(output)
+                if chooser_title == "Text contains":
+                    if not wait_for_screen_fragments((b"Enter text to find in scenes",), selection_start, timeout=3.0):
+                        raise AssertionError("the saved query text prompt did not open")
+                    os.write(master, value_bytes + b"\r")
+                else:
+                    title = ("Query by " + chooser_title).encode("utf-8")
+                    if not wait_for_screen_fragments((title, value_bytes), selection_start, timeout=3.0):
+                        raise AssertionError(f"the {chooser_title} chooser did not open with its entity")
+                    os.write(master, b"\r")
+                if not wait_for_screen_fragments((f"Saved scene query “{name}”".encode("utf-8"),), selection_start, timeout=3.0):
+                    raise AssertionError(
+                        f"the saved query {name!r} was not created; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+            def apply_query_from_outline(name, sorted_index):
+                show_outline_tree_presentation()
+                start = open_outline_menu()
+                select_visible_menu_item("Filter Outline by Saved Query…")
+                os.write(master, b"\r" + b"\x1b[B" * sorted_index + b"\r")
+                if not wait_for_screen_fragments((b"1 matching scenes", b"Arrival"), start, timeout=3.0):
+                    raise AssertionError(f"saved query {name!r} did not show its matching scene")
+                rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Finished" in rendered:
+                    raise AssertionError(f"saved query {name!r} included the nonmatching scene")
+
             view_start = open_global_menu_category("View")
             select_visible_menu_item("Save Scene Query…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Save Scene Query", b"enter a name"), view_start, timeout=3.0):
                 raise AssertionError("Save Scene Query did not open its named author-facing prompt")
             os.write(master, b"Drafting scenes\r")
+            if not wait_for_screen_fragments((b"Save Scene Query Filter", b"Manuscript status"), view_start, timeout=3.0):
+                raise AssertionError("the saved query did not offer author-facing filter types")
+            os.write(master, b"\r")  # Manuscript status.
             if not wait_for_screen_fragments((b"Status", b"First Draft"), view_start, timeout=3.0):
                 raise AssertionError("the status chooser did not open after naming the query; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
             for _ in range(20):
@@ -8614,6 +8660,18 @@ def main():
             rendered_cards = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
             if "Finished" in rendered_cards:
                 raise AssertionError("Scene Cards included a nonmatching scene")
+
+            # Create metadata and text filters from the same menu. Each is
+            # selected against distinct persisted scenario data, then executed
+            # through the Outline filter chooser.
+            create_query("Mara scenes", 1, "Character Association", b"Mara Vale")
+            apply_query_from_outline("Mara scenes", 2)
+            create_query("Investigation scenes", 2, "Plotline", b"The Investigation")
+            apply_query_from_outline("Investigation scenes", 2)
+            create_query("Harbour scenes", 3, "Location", b"North Harbour")
+            apply_query_from_outline("Harbour scenes", 2)
+            create_query("Compass scenes", 4, "Text contains", b"glass compass")
+            apply_query_from_outline("Compass scenes", 1)
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -8623,7 +8681,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after creating a scene query")
-            print("PTY scene-query dialogue passed: a named status query was created through menus and filters Outline and Scene Cards.")
+            print("PTY scene-query dialogue passed: status, character, plotline, location and text queries were created through menus; saved filters matched in Outline and Scene Cards.")
             return
 
         if outline_filter_restore:

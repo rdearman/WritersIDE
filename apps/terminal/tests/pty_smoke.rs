@@ -2017,6 +2017,34 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
     let mut finished_metadata = app.get_scene(finished).unwrap().scene;
     finished_metadata.status = story_core::SceneStatus::Complete;
     app.update_scene_metadata(&finished_metadata).unwrap();
+    let character = app.create_character("Mara Vale").unwrap();
+    app.set_scene_characters(
+        drafting,
+        &[(character, story_core::ParticipationRole::Major)],
+    )
+    .unwrap();
+    let location = app.create_location("North Harbour").unwrap();
+    let mut drafting_metadata = app.get_scene(drafting).unwrap().scene;
+    drafting_metadata.start_location = Some(location);
+    app.update_scene_metadata(&drafting_metadata).unwrap();
+    let plotline = app.create_plotline("The Investigation").unwrap();
+    app.set_scene_plotlines(
+        drafting,
+        &[story_core::ScenePlotline {
+            plotline_id: plotline,
+            role: "subplot".into(),
+            share_basis_points: None,
+        }],
+        story_core::WordAttributionPolicy::Overlap,
+    )
+    .unwrap();
+    let (_, initial_hash) = app.load_scene_text(drafting).unwrap();
+    app.save_scene_text(
+        drafting,
+        Some(&initial_hash),
+        "Mara discovers the glass compass.",
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -2037,9 +2065,44 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let queries = reopened.list_saved_queries().unwrap();
-    assert_eq!(queries.len(), 1);
-    assert_eq!(queries[0].name, "Drafting scenes");
-    assert_eq!(reopened.run_scene_query(queries[0].id).unwrap(), [drafting]);
+    assert_eq!(queries.len(), 5);
+    let drafting_query = queries
+        .iter()
+        .find(|query| query.name == "Drafting scenes")
+        .unwrap();
+    let character_query = queries
+        .iter()
+        .find(|query| query.name == "Mara scenes")
+        .unwrap();
+    let plotline_query = queries
+        .iter()
+        .find(|query| query.name == "Investigation scenes")
+        .unwrap();
+    let location_query = queries
+        .iter()
+        .find(|query| query.name == "Harbour scenes")
+        .unwrap();
+    let text_query = queries
+        .iter()
+        .find(|query| query.name == "Compass scenes")
+        .unwrap();
+    assert_eq!(
+        reopened.run_scene_query(drafting_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(
+        reopened.run_scene_query(character_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(
+        reopened.run_scene_query(plotline_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(
+        reopened.run_scene_query(location_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(reopened.run_scene_query(text_query.id).unwrap(), [drafting]);
     assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
 }
 

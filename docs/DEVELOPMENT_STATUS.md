@@ -3,15 +3,20 @@
 ## 7 December 2026 — saved scene-query author workflow
 
 View > Save Scene Query… now provides a named prompt and a chooser of enabled
-manuscript statuses, then stores a reusable status filter through the existing
-saved-query service. Outline > Filter Outline by Saved Query… applies it. A
-production Linux PTY verified menu/dialogue operation, matching and
-non-matching scene output, clean exit, and the persisted query after reopen
-(1/1, 22.35 s). Warnings-denied terminal all-target Clippy, formatting, PTY
-Python syntax and `git diff --check` pass. This is a common status-query path,
-not the full advanced query builder. Human acceptance and broader #68 work
-remain open; no full T4 was run. The implementation is committed and pushed as
-`7e1ba2d`.
+manuscript statuses, character associations, plotlines, locations or text
+terms, then stores reusable filters through the existing saved-query service.
+Outline > Filter Outline by Saved Query… applies each one, and a pane-local
+filter follows when switching between Outline and Scene Cards. The production
+Linux PTY creates and applies all five filter types, verifies matching and
+nonmatching scenes in both views, exits cleanly, reopens and checks exact
+stored query results (1/1, 116.70 s). Warnings-denied terminal all-target
+Clippy, formatting, PTY Python syntax and `git diff --check` pass. The PTY
+found and corrected a mode collision: text-query input had reused `q`, which
+is the project-quit workflow; its own prompt mode now receives the text.
+Advanced combinations and custom metadata predicates still lack an ordinary
+query-builder dialogue. Human acceptance and broader #68 work remain open; no
+full T4 was run. The original status-only workflow is committed as `7e1ba2d`;
+the criteria expansion is the current uncommitted increment.
 
 ## 7 December 2026 — Alpha 100 exploratory UAT package
 
