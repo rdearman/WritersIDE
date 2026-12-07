@@ -1,5 +1,25 @@
 # Outstanding v1.0 requirements and known defects
 
+## Current verification checkpoint — Alpha 107, 7 December 2026
+
+Alpha 107 is an exploratory package from exact pushed source
+`3b6cd8367c703ee4044f0b7de5508247db67c5ce`, at
+`test-builds/alpha-uat-107-3b6cd83/`. Its locked clean release build, fresh
+synthetic sample integrity, checksums, launch/sample-open/clean-exit and pane/
+diagnostic production smokes passed. Full T4 was not run; human acceptance is
+pending. Alpha 106's malformed checklist instruction is corrected in Alpha
+107 without mutating Alpha 106.
+
+Alt+E now opens Edit through its registered default mnemonic and passed focused
+Linux PTY verification. Inactive Outline selection/viewport remapping passed
+a focused production PTY with structural row changes and save/reopen. The
+exact 104-018 Editor + Grammar + Outline case remains unverified. One existing
+three-pane PTY failed at Edit > Copy Selection because the menu was not open;
+cause and relationship to the mnemonic correction remain unknown. Do not
+report this journey as passed. Windows Terminal/SSH delivery and human
+acceptance remain open. See `DEVELOPMENT_HANDOVER.md` for the next focused
+actions and detailed test status.
+
 Status snapshot: 7 December 2026. The current handover is
 [`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md); this is a requirements
 register, not a change to scope. “Automated evidence” is not author

@@ -1,5 +1,28 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — Alpha 107 delivered
+
+Frozen Alpha 107 from exact pushed revision
+`3b6cd8367c703ee4044f0b7de5508247db67c5ce` at
+`test-builds/alpha-uat-107-3b6cd83/`; launch with
+`./test-builds/alpha-uat-107-3b6cd83/run.sh`. Clean isolated offline locked
+release build, synthetic sample integrity, checksums, startup/sample-open/
+clean-exit, pane restoration and diagnostic production PTY checks passed.
+Alpha 107 fixes the malformed Shift+Insert checklist instruction in Alpha
+106; Alpha 106 remains immutable. No full T4 was run. Human acceptance is
+pending. See the current handover and package verification/limitations for
+exact evidence.
+
+Current implementation corrections include registered Alt+E Edit menu
+dispatch and stable row/viewport preservation for unfocused Outline panes.
+The exact UAT 104-018 Editor + Grammar + Outline sequence remains unverified.
+An existing three-pane production PTY failed at Edit > Copy Selection; the
+menu was not open and cause is unknown. Next priority is reproducing and
+correcting that author-facing command dispatch failure, then completing the
+remaining UAT 104 P1 keyboard, entity, formatting and proofreading items.
+Routine T4 remains deferred; use targeted T0–T3 checks. Human UAT is not
+implied by automated package checks.
+
 ## 7 December 2026 — exploratory Alpha 105 delivered
 
 Packaged and verified isolated Alpha 105 from pushed commit

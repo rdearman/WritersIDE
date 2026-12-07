@@ -1,5 +1,35 @@
 # Development handover
 
+## Current checkpoint — Alpha 107, 7 December 2026
+
+Latest pushed source is `3b6cd8367c703ee4044f0b7de5508247db67c5ce`.
+Alpha 107 is frozen at that revision in
+`test-builds/alpha-uat-107-3b6cd83/`; launch with
+`./test-builds/alpha-uat-107-3b6cd83/run.sh`. Packaging used a clean isolated
+Git worktree and locked offline release build. Fresh synthetic sample database
+integrity, checksum verification before/after relocation, startup/sample-open/
+clean-exit, pane create/restore, diagnostic-sidebar and production diagnostic
+journeys passed. The package checklist template no longer performs shell
+expansion; the malformed Alpha 106 instruction is preserved in that immutable
+package and corrected in Alpha 107. Full T4 was not run; this is exploratory,
+not release verification. Human acceptance is pending.
+
+Recent source evidence: Alt+E top-level Edit menu dispatch was corrected and
+verified in unit and Linux production PTY tests. The inactive Outline stable
+selection/viewport mapping was corrected for row shifts and verified by a
+two-Outline production workflow including save/reopen. The exact Alpha 104
+Editor + Grammar + Outline trigger is still not reproduced. An existing
+three-pane PTY failed at Edit > Copy Selection after 105.61 seconds; its menu
+was not open, and cause remains unestablished. Do not claim that journey passed.
+Windows Terminal/SSH shortcut delivery and all human acceptance remain open.
+
+Next: reproduce and repair the three-pane contextual/menu dispatch failure;
+then continue the remaining UAT 104 P1 keyboard, entity, formatting and
+proofreading defects, followed by #102 hierarchical analytics. Use targeted
+T0–T3 checks; routine full T4 remains deferred under the author's policy.
+Preserve the untracked author-owned `UAT/` and test cache directories; do not
+stage them. Do not modify frozen UAT packages.
+
 ## Current checkpoint — exploratory Alpha 105 plus verified source correction, 7 December 2026
 
 Current pushed source is `c45464c` (Alt mnemonic correction); the next
