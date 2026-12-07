@@ -27,9 +27,10 @@ restoration, and unchanged canonical positions/metadata.
 
 The second increment was committed/pushed as `5e53199`; the column selector
 offers named columns for each active custom field, alongside the existing
-aggregate Custom Metadata column. Values render in the chosen columns; widths,
-order and visibility use the existing per-pane configuration and restore
-after reopening. The new production PTY passed (1/1, 23.14 s). The existing
+aggregate Custom Metadata column. Values render in the chosen columns in both
+Outline and Scene Cards; widths, order and visibility use the existing
+per-pane configuration and restore after reopening. The expanded production
+PTY passed (1/1, 26.10 s). The existing
 Planning preset PTY (1/1, 124.23 s) and aggregate custom-metadata PTY (1/1,
 266.94 s) also passed, protecting prior presentation behavior. Initial
 attempts at the new PTY exposed harness expectation defects:

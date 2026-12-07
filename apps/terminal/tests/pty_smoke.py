@@ -8526,6 +8526,15 @@ def main():
                     (b"Story priority 30",), menu_start, timeout=3.0
                 ):
                     raise AssertionError("the selected custom metadata value was not rendered in the scene row")
+                view_start = open_global_menu_category("View")
+                select_visible_menu_item("Show Scene Cards")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Scene Cards", b"Story priority 30"),
+                    view_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("Scene Cards did not show the configured custom metadata column")
             else:
                 if not wait_for_screen_fragments(
                     (b"Story priority 30",), timeout=3.0

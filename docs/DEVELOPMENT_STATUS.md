@@ -30,9 +30,11 @@ Pushed commits `98b0e76` and `5e53199` add typed scene custom-field sorting
 and individually named custom-metadata columns while preserving the aggregate
 column. Focused production PTYs verify sorting and rendering in Outline and
 Scene Cards, persistence after reopen, and unchanged canonical metadata and
-positions. Existing Planning-preset and aggregate Custom Metadata PTYs also
-pass. Exact timings and two corrected harness expectation mistakes are
-recorded in `DEVELOPMENT_HANDOVER.md`. These commits are not in Alpha 103.
+positions. The expanded custom-column journey also verifies both views and
+passed 1/1 in 26.10 seconds. Existing Planning-preset and aggregate
+Custom Metadata PTYs also pass. Exact timings and two corrected harness
+expectation mistakes are recorded in `DEVELOPMENT_HANDOVER.md`. These commits
+are not in Alpha 103.
 
 ## 7 December 2026 — terminal Insert-key diagnostic for next UAT
 
