@@ -13,16 +13,15 @@ packaged from exact pushed revision `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3`
 in `test-builds/alpha-uat-100-7e1ba2d/`; launch with
 `./test-builds/alpha-uat-100-7e1ba2d/run.sh`. Package build, sample, checksum,
 launch/exit and pane/diagnostic smokes passed. Human acceptance remains open.
-Next: continue incomplete #68 outlining, starting with practical metadata
-filtering/sorting consistency across Outline and Scene Cards. Current
-uncommitted expansion lets the query dialogue create status, character,
-plotline, location and text filters; its production PTY covers all five,
+Next: continue incomplete #68 outlining, starting with typed metadata
+applicability for structural nodes. Commit `be1d7c6` extends the query dialogue
+to create status, character, plotline, location and text filters; its production PTY covers all five,
 cross-view filtering and reopened stored results (1/1, 116.70 s). The test
 exposed and fixed a mode collision with project Quit. Strict Clippy, formatting,
-Python syntax and diff checks pass. Next: checkpoint this increment, update
-#68 evidence, then advance to typed metadata applicability for structural
-nodes, reusing the approved field architecture rather than adding a parallel
-store. Never stage user-owned `UAT/` or Python caches.
+Python syntax and diff checks pass. Alpha 100 is frozen at `7e1ba2d` and
+contains only the status-filter version; the five-criteria expansion is current
+source but not yet in a package. Reuse the approved field architecture rather
+than adding a parallel store. Never stage user-owned `UAT/` or Python caches.
 
 ## Latest checkpoint — 7 December 2026, Alpha 100
 
