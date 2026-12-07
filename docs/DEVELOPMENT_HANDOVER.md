@@ -55,15 +55,26 @@ tests pass individually after correction. Do not claim a rerun of the full
 unit suite. Strict affected-crate Clippy, formatting, PTY Python syntax and
 diff checks pass.
 
-The next #102 increment is also in progress: Analysis now includes plotline
-scene and associated-word coverage for every defined plotline, including
-plotlines with no scene associations. It states scene and scene-word
-denominators, counts unassigned scenes, and explicitly labels overlapping
-word attribution. The calculation unit and author-menu production PTY both
-pass. This is a useful report row, not completion of the approved hierarchical
-analysis browser, drill-down, configurable reports or exports. Exact UAT
-104-018 remains untriggered and unresolved; do not claim the two-Outline
-structural test reproduces it.
+Commit `c42f409` begins #102 with plotline scene/associated-word coverage in
+Analysis > Writing Progress. It includes every defined plotline, even those
+without appearances, states scene and scene-word denominators, counts
+unassigned scenes and labels overlap. The calculation unit and author-menu
+production PTY pass. This is not the approved hierarchical browser, drill-down,
+configurable reports or exports.
+
+Current uncommitted #105-014 correction: Keybinding Manager now distinguishes
+"no direct shortcut" from the registered menu route for commands. It derives
+routes from the menu registry, reports a mnemonic only when unique within that
+menu, and labels arrow/Enter navigation where no unique mnemonic exists. The
+Show Source route is now `Alt+V`, release, `s`; Compile / Export is `Alt+P`,
+release, `e`, resolving its conflict with Compile. Unit tests verify displayed
+routes and dispatch. Production PTY opens Keybinding Manager from Tools,
+inspects the Compile / Export route, then uses the advertised sequence to open
+the destination browser. The proposed Standard profile is not activated.
+
+Exact UAT 104-018 remains untriggered and unresolved; do not claim the
+two-Outline structural test reproduces it. Continue with remaining UAT 104
+formatting/proofreading defects and #102 reporting in bounded increments.
 
 The 7 December author workflow extension has been reconciled into the existing
 requirements register in `KNOWN_ISSUES.md`, mapped to current owners (#69,

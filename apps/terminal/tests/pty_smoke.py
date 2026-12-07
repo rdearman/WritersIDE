@@ -293,6 +293,7 @@ def main():
     review_spellcheck_scope = modes == ["spellcheck-scope"]
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
+    keybinding_menu_route = modes == ["keybinding-menu-route"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-suggestions"],
@@ -1085,6 +1086,69 @@ def main():
         return False
 
     try:
+        if keybinding_menu_route:
+            set_size(master, 50, 180)
+            screen_rows, screen_columns = 50, 180
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            menu_start = open_global_menu_category("Tools")
+            select_visible_menu_item("Keybinding Manager")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Keybinding Manager", b"Project", b"global"), menu_start, timeout=3.0
+            ):
+                raise AssertionError("Tools > Keybinding Manager did not open")
+            os.write(master, b"/compile.format")
+            read_for(0.3)
+            os.write(master, b"\r")  # finish filter entry, preserving the query
+            if not wait_for_screen_fragments(
+                (
+                    "Compile / Export…".encode("utf-8"),
+                    b"no direct shortcut",
+                    b"Menu route: Publish",
+                    b"Alt+P, e",
+                ),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Keybinding Manager did not distinguish direct and menu routes; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence(b"Menu route: Publish", timeout=3.0):
+                raise AssertionError(
+                    "Escape did not close Keybinding Manager; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            route_start = len(output)
+            os.write(master, b"\x1bp")  # Alt+P opens Publish; the comma means release before `e`.
+            if not wait_for_screen_fragments((b"Compile / Export",), route_start, timeout=3.0):
+                raise AssertionError("Alt+P did not open the Publish menu")
+            os.write(master, b"e")
+            if not wait_for_screen_fragments(("Compile · DOCX".encode("utf-8"),), route_start, timeout=3.0):
+                raise AssertionError(
+                    "the documented Publish menu mnemonic did not open Compile / Export; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")  # cancel output selection without changing project data
+            if not wait_for_screen_absence("Compile · DOCX".encode("utf-8"), timeout=3.0):
+                raise AssertionError("Escape did not cancel the compile destination browser")
+            if not request_saved_quit():
+                raise AssertionError(
+                    "quit workflow did not complete after Keybinding Manager; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Keybinding Manager inspection")
+            print("PTY Keybinding Manager passed: direct shortcuts and named menu routes are distinct and visible.")
+            return
+
         if analytics_plot_coverage:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180

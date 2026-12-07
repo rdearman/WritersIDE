@@ -1542,6 +1542,33 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_keybinding_manager_shows_direct_and_menu_routes() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Keyboard Route Manager");
+    drop(story_app::WriterApp::create_project(&project, "Keyboard Route Manager").unwrap());
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("keybinding-menu-route")
+        .output()
+        .expect("inspect menu access routes through the production Keybinding Manager");
+    assert!(
+        result.status.success(),
+        "Keybinding Manager PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane() {
     let _guard = lock_pty_test();
     use std::process::Command;

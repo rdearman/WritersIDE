@@ -3384,7 +3384,7 @@ fn command_registry() -> Vec<CommandSpec> {
             description: "Switch this pane between formatted prose and its canonical Markdown source",
             category: "View",
             default_shortcuts: &[],
-            mnemonic: None,
+            mnemonic: Some('s'),
             palette_aliases: &["wysiwym", "render markdown", "source view", "Show Rendered Markdown", "Show Markdown Source"],
             palette_prefix: None,
             takes_arguments: false,
@@ -3399,7 +3399,7 @@ fn command_registry() -> Vec<CommandSpec> {
             description: "Choose an output format and destination, then compile the manuscript",
             category: "Publish",
             default_shortcuts: &[],
-            mnemonic: Some('c'),
+            mnemonic: Some('e'),
             palette_aliases: &["compile-format", "export manuscript"],
             palette_prefix: None,
             takes_arguments: false,
@@ -7020,6 +7020,37 @@ fn keybinding_manager_commands(manager: &KeybindingManagerState) -> Vec<CommandS
                 || command.id.to_ascii_lowercase().contains(&needle)
         })
         .collect()
+}
+
+fn command_menu_route(state: &AppState, command: CommandSpec) -> Option<String> {
+    let menu_index = MENU_COMMON_COMMANDS
+        .iter()
+        .position(|ids| ids.contains(&command.id))?;
+    let menu_shortcut = command_by_id(MENU_CATEGORY_COMMAND_IDS[menu_index])
+        .and_then(|menu| effective_command_shortcuts(state, menu).into_iter().next());
+    let menu_shortcut = menu_shortcut
+        .map(|shortcut| format!("{shortcut}, "))
+        .unwrap_or_default();
+    let unique_mnemonic = command.mnemonic.filter(|mnemonic| {
+        MENU_COMMON_COMMANDS[menu_index]
+            .iter()
+            .filter_map(|id| command_by_id(id))
+            .filter(|sibling| {
+                sibling
+                    .mnemonic
+                    .is_some_and(|candidate| candidate.eq_ignore_ascii_case(mnemonic))
+            })
+            .count()
+            == 1
+    });
+    let suffix = unique_mnemonic.map_or_else(
+        || "select with arrows, then Enter".to_owned(),
+        |mnemonic| mnemonic.to_ascii_lowercase().to_string(),
+    );
+    Some(format!(
+        "Menu route: {} · {}{}",
+        MENU_CATEGORIES[menu_index], menu_shortcut, suffix
+    ))
 }
 
 fn manuscript_editor_lines(text: &str) -> Vec<String> {
@@ -50415,7 +50446,15 @@ fn draw_keybinding_manager_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                         .collect::<Vec<_>>()
                         .join(", ")
                 };
-                ListItem::new(format!("{}  [{}]", command.label, binding))
+                let binding = if binding.is_empty() {
+                    "no direct shortcut".to_owned()
+                } else {
+                    binding
+                };
+                let route = command_menu_route(s, *command)
+                    .map(|route| format!("  ·  {route}"))
+                    .unwrap_or_default();
+                ListItem::new(format!("{}  [{binding}]{route}", command.label))
             })
             .collect()
     };
@@ -63667,6 +63706,76 @@ mod tests {
             .collect::<String>();
         assert!(screen.contains("Timeline"));
         assert!(!screen.contains("view.timeline"), "{screen:?}");
+    }
+
+    #[test]
+    fn keybinding_manager_discloses_menu_routes_separately_from_direct_bindings() {
+        let root = tempfile::tempdir().unwrap();
+        let project = WriterApp::create_project(root.path().join("Keys"), "Keys").unwrap();
+        let state = AppState::new(project, default_bindings());
+        let compile = command_by_id("compile.format").unwrap();
+        assert_eq!(
+            command_menu_route(&state, compile).as_deref(),
+            Some("Menu route: Publish · Alt+P, e")
+        );
+        let show_source = command_by_id("view.rendered-markdown").unwrap();
+        assert_eq!(
+            command_menu_route(&state, show_source).as_deref(),
+            Some("Menu route: View · Alt+V, s")
+        );
+        let compile_configuration = command_by_id("compile.configuration").unwrap();
+        assert_eq!(
+            command_menu_route(&state, compile_configuration).as_deref(),
+            Some("Menu route: Publish · Alt+P, select with arrows, then Enter")
+        );
+    }
+
+    #[test]
+    fn displayed_menu_routes_dispatch_show_source_and_compile_export() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "A short scene.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let view_menu = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "View")
+            .unwrap();
+        state.menu = Some(MenuState {
+            top: view_menu,
+            selected: 0,
+        });
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            !state
+                .focused_registered_pane()
+                .unwrap()
+                .display
+                .rendered_markdown
+        );
+
+        let publish_menu = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Publish")
+            .unwrap();
+        state.menu = Some(MenuState {
+            top: publish_menu,
+            selected: 0,
+        });
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .unwrap();
+        assert!(matches!(
+            state.file_browser.as_ref().map(|browser| &browser.purpose),
+            Some(FileBrowserPurpose::Compile(_))
+        ));
     }
 
     #[test]

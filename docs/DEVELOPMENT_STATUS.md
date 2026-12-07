@@ -11,11 +11,15 @@ also passes. The affected terminal unit checkpoint had 686 passes, 4 failures
 and 4 ignored; each failure was classified and its targeted rerun passed. The
 full unit suite was not repeated.
 
-Current uncommitted #102 increment adds explicit plotline scene/word coverage
-and overlap denominators to Analysis > Writing Progress. Its calculation and
-production menu PTY pass. The complete hierarchical browser, drill-down and
-report exports remain outstanding. Exact UAT 104-018 remains untriggered and
-open; no human acceptance is claimed. Alpha 107 remains immutable.
+Commit `c42f409` adds explicit plotline scene/word coverage and overlap
+denominators to Analysis > Writing Progress; its calculation and production
+menu PTY pass. Current uncommitted #105-014 change distinguishes direct
+shortcuts from named menu access in Keybinding Manager. Unit tests cover
+route construction and actual mnemonic dispatch; a production PTY opens the
+manager, checks Compile / Export, and uses `Alt+P`, release, `e` to open its
+destination browser. The full #102 hierarchical browser, drill-down and
+exports remain outstanding. Exact UAT 104-018 is still untriggered; no human
+acceptance is claimed. Alpha 107 remains immutable.
 
 ## 7 December 2026 — Alpha 107 delivered
 

@@ -102,6 +102,20 @@ rendered report. The hierarchical analysis browser, plot/subplot drill-down,
 configurable report definitions, exports, and broader analytics acceptance
 remain outstanding. Automated verification is not human acceptance.
 
+## Keybinding Manager menu routes — UAT 104-014
+
+Current uncommitted source distinguishes a direct shortcut from a keyboard
+menu route instead of showing `[]` for a command that remains available
+through a named menu. Routes are derived from the live menu registry; unique
+mnemonics are shown as sequential keys and ambiguous entries direct authors to
+arrow/Enter navigation. Compile / Export now has a unique Publish mnemonic;
+Show Source has a View mnemonic. Focused unit tests verify both routes and
+dispatch, and a production PTY opens Keybinding Manager, reads the route, and
+uses it to open the compile destination browser. This does not activate the
+proposed Standard keymap profile or establish Windows Terminal/SSH delivery.
+The rest of 104-014's effective-binding presentation and human UAT remain
+open.
+
 ## Alpha 104 findings — current corrective status
 
 Latest issue #105 comments were reconciled. 104-003 confirms human UAT pass
