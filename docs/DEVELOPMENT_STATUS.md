@@ -41,9 +41,11 @@ Sort Scene Rows visibly highlight the selected row instead of treating its
 index only as a scroll offset. Production PTYs assert the marker before
 applying the custom field/sort; both journeys pass. One initial test attempt
 caught a Python bytes-literal syntax error in the harness, not an application
-failure; the marker assertion now encodes UTF-8 explicitly. The current
-uncommitted addition tests that named Outliner views preserve custom metadata
-field IDs for columns, widths and sorting.
+failure; the marker assertion now encodes UTF-8 explicitly. Current uncommitted
+work exercises saving a custom-field Outliner column in a named view, hiding
+it and applying the view to restore it through production menus. The PTY passed
+1/1 in 91.49 seconds; a focused unit test verifies field IDs persist in the
+view's column, width and sort.
 
 ## 7 December 2026 — terminal Insert-key diagnostic for next UAT
 

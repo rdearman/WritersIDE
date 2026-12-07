@@ -49,12 +49,14 @@ Production PTYs assert the selected row is highlighted before applying;
 custom column and custom sort journeys passed (1/1, 25.57 s and 26.23 s). A
 first rerun exposed a harness-only Python syntax error from a non-ASCII bytes
 literal; the marker is now UTF-8 encoded explicitly. The current uncommitted
-addition verifies a named Outliner view round-trips its custom field IDs for
-column, width and sort. Its focused unit test passes. These changes are not in
-Alpha 103. Next: finish focused verification, commit/push and update the
-relevant issue, then continue typed metadata applicability and remaining
-outlining requirements. Do not run T4 during routine Alpha work; reserve full
-regression for Beta preparation.
+addition extends the custom-column PTY to save a named view containing that
+field, hide the column, reapply the view through the menu and verify it returns;
+reopen also retains the active pane configuration. This author journey passed
+1/1 in 91.49 s. A focused unit test round-trips the stable field identity in a
+named view's column, width and sort. These changes are not in Alpha 103. Next:
+finish verification, commit/push, update #68 and continue typed metadata
+applicability and remaining outlining requirements. Do not run T4 during
+routine Alpha work; reserve full regression for Beta preparation.
 
 ## Current task — capture Shift+Insert transport safely
 

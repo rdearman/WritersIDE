@@ -8542,6 +8542,41 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("Scene Cards did not show the configured custom metadata column")
+                show_outline_tree_presentation()
+                menu_start = open_named_menu("Outline")
+                select_visible_menu_item("Save Outliner View…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Save Outliner View",), menu_start, timeout=2.0):
+                    raise AssertionError("the named Outliner view dialogue did not open")
+                os.write(master, b"Custom Planning\r")
+                if not wait_for_screen_fragments(
+                    ("Saved Outliner view “Custom Planning”".encode("utf-8"),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("the view containing the custom column was not saved")
+                menu_start = open_named_menu("Outline")
+                select_visible_menu_item("Configure Outliner Columns…")
+                os.write(master, b"\r" + b"\x1b[B" * 7 + b" ")
+                if not wait_for_screen_fragments(
+                    (b"Story priority (custom field) column hidden",),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("the custom column could not be hidden before applying its saved view")
+                os.write(master, b"\x1b")
+                menu_start = open_named_menu("Outline")
+                select_visible_menu_item("Apply Saved Outliner View…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Saved Outliner Views", b"Custom Planning"), menu_start, timeout=3.0):
+                    raise AssertionError("the saved view containing the custom column was unavailable")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Applied Outliner view", b"Story priority 30"),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("applying the named view did not restore its custom field column")
             else:
                 if not wait_for_screen_fragments(
                     (b"Story priority 30",), timeout=3.0
