@@ -2081,6 +2081,23 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         story_core::WordAttributionPolicy::Overlap,
     )
     .unwrap();
+    let character_only = app.create_scene(chapter, "Character only", 2).unwrap();
+    app.set_scene_characters(
+        character_only,
+        &[(character, story_core::ParticipationRole::Major)],
+    )
+    .unwrap();
+    let plot_only = app.create_scene(chapter, "Plot only", 3).unwrap();
+    app.set_scene_plotlines(
+        plot_only,
+        &[story_core::ScenePlotline {
+            plotline_id: plotline,
+            role: "subplot".into(),
+            share_basis_points: None,
+        }],
+        story_core::WordAttributionPolicy::Overlap,
+    )
+    .unwrap();
     let tone = story_core::FieldId::new();
     app.define_custom_field(&story_core::CustomFieldDefinition {
         id: tone,
@@ -2169,7 +2186,7 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let queries = reopened.list_saved_queries().unwrap();
-    assert_eq!(queries.len(), 9);
+    assert_eq!(queries.len(), 10);
     let drafting_query = queries
         .iter()
         .find(|query| query.name == "Drafting scenes")
@@ -2206,17 +2223,21 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         .iter()
         .find(|query| query.name == "Mood scenes")
         .unwrap();
+    let combined_query = queries
+        .iter()
+        .find(|query| query.name == "Planning matches")
+        .unwrap();
     assert_eq!(
         reopened.run_scene_query(drafting_query.id).unwrap(),
         [drafting]
     );
     assert_eq!(
         reopened.run_scene_query(character_query.id).unwrap(),
-        [drafting]
+        [drafting, character_only]
     );
     assert_eq!(
         reopened.run_scene_query(plotline_query.id).unwrap(),
-        [drafting]
+        [drafting, plot_only]
     );
     assert_eq!(
         reopened.run_scene_query(location_query.id).unwrap(),
@@ -2239,7 +2260,11 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         reopened.run_scene_query(enum_metadata_query.id).unwrap(),
         [drafting]
     );
-    assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
+    assert_eq!(
+        reopened.run_scene_query(combined_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(reopened.list_scenes(false).unwrap().len(), 4);
 }
 
 #[cfg(target_os = "linux")]

@@ -8636,7 +8636,7 @@ def main():
         if save_scene_query_dialogue:
             show_outline_tree_presentation()
 
-            def create_query(name, filter_row, chooser_title, value, custom_field_row=0, custom_value="uneasy anticipation", custom_enum_choice=None):
+            def create_query(name, filter_row, chooser_title, value, custom_field_row=0, custom_value="uneasy anticipation", custom_enum_choice=None, additional_filter=None):
                 value_bytes = value.encode("utf-8") if isinstance(value, str) else value
                 start = open_global_menu_category("View")
                 select_visible_menu_item("Save Scene Query…")
@@ -8683,6 +8683,27 @@ def main():
                     if not wait_for_screen_fragments((title, value_bytes), selection_start, timeout=3.0):
                         raise AssertionError(f"the {chooser_title} chooser did not open with its entity")
                     os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Save Scene Query Conditions", b"Save query"), selection_start, timeout=3.0):
+                    raise AssertionError("the query condition review did not open")
+                if additional_filter is not None:
+                    add_filter_start = len(output)
+                    os.write(master, b"\x1b[A\r")  # Add another condition.
+                    if not wait_for_screen_fragments((b"Save Scene Query Filter",), add_filter_start, timeout=3.0):
+                        raise AssertionError("the additional query filter chooser did not open")
+                    extra_row, extra_title, extra_value = additional_filter
+                    for _ in range(extra_row):
+                        os.write(master, b"\x1b[B")
+                        read_for(0.22)
+                    os.write(master, b"\r")
+                    extra_start = len(output)
+                    extra_title_bytes = ("Query by " + extra_title).encode("utf-8")
+                    extra_value_bytes = extra_value.encode("utf-8") if isinstance(extra_value, str) else extra_value
+                    if not wait_for_screen_fragments((extra_title_bytes, extra_value_bytes), extra_start, timeout=3.0):
+                        raise AssertionError("the additional query filter did not open with the requested value")
+                    os.write(master, b"\r")
+                    if not wait_for_screen_fragments((b"Save Scene Query Conditions",), extra_start, timeout=3.0):
+                        raise AssertionError("the combined query conditions were not shown")
+                os.write(master, b"\r")  # Save query (selected by default).
                 if not wait_for_screen_fragments((f"Saved scene query “{name}”".encode("utf-8"),), selection_start, timeout=3.0):
                     raise AssertionError(
                         f"the saved query {name!r} was not created; screen: "
@@ -8707,11 +8728,16 @@ def main():
                 if not wait_for_screen_fragments((expected_choice,), start, timeout=3.0):
                     raise AssertionError(f"saved query {name!r} was not visibly selected before confirmation; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
                 os.write(master, b"\r")
-                if not wait_for_screen_fragments((f"Outline filtered by ‘{name}’".encode("utf-8"), b"1 matching scenes", b"Arrival"), start, timeout=3.0):
+                expected_count = 2 if name in ("Mara scenes", "Investigation scenes") else 1
+                if not wait_for_screen_fragments((f"Outline filtered by ‘{name}’".encode("utf-8"), f"{expected_count} matching scenes".encode("utf-8"), b"Arrival"), start, timeout=3.0):
                     raise AssertionError(f"saved query {name!r} was not the query applied to the outline; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
                 rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
                 if "Finished" in rendered:
                     raise AssertionError(f"saved query {name!r} included the nonmatching scene")
+                if name == "Mara scenes" and "Character only" not in rendered:
+                    raise AssertionError("the character query omitted its character-only scene")
+                if name == "Investigation scenes" and "Plot only" not in rendered:
+                    raise AssertionError("the plotline query omitted its plot-only scene")
 
             view_start = open_global_menu_category("View")
             select_visible_menu_item("Save Scene Query…")
@@ -8732,7 +8758,10 @@ def main():
             else:
                 raise AssertionError("the status chooser did not offer First Draft; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
             os.write(master, b"\r")
-            if not wait_for_screen_fragments(("Saved scene query “Drafting scenes”".encode("utf-8"), b"status First Draft"), view_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Save Scene Query Conditions",), view_start, timeout=3.0):
+                raise AssertionError("the first status filter condition was not shown")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Saved scene query “Drafting scenes”".encode("utf-8"),), view_start, timeout=3.0):
                 raise AssertionError("the status-based scene query was not saved")
             outline_start = open_outline_menu()
             select_visible_menu_item("Filter Outline by Saved Query…")
@@ -8772,6 +8801,8 @@ def main():
             apply_query_from_outline("Mood scenes", 6)
             create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=3, custom_value=">40")
             apply_query_from_outline("Target scenes", 8)
+            create_query("Planning matches", 1, "Character Association", b"Mara Vale", additional_filter=(2, "Plotline", b"The Investigation"))
+            apply_query_from_outline("Planning matches", 7)
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

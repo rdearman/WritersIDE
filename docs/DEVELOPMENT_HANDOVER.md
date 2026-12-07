@@ -1,5 +1,25 @@
 # Development handover
 
+## Current checkpoint — 7 December 2026, multi-condition saved scene queries
+
+The saved-query dialogue now collects multiple conditions before saving; the
+existing storage service evaluates all conditions together. Authors can add
+another condition or save after each filter. A production PTY creates and
+applies character-only, plotline-only and combined character-plus-plotline
+queries; distinct fixture scenes prove that each individual query matches two
+scenes while the combined query matches only the scene satisfying both. It
+reopens the project and verifies all ten query results. Focused PTY passed
+1/1 in 317.88 s. A prior attempt failed in the Python test helper before the
+second condition was exercised (`bytes` was incorrectly treated as `str`);
+the conversion was corrected and the same PTY passed. This was a harness
+defect, not a demonstrated application failure. Storage saved-query coverage,
+terminal test-target compilation, warnings-denied Clippy, formatting, PTY
+Python syntax and diff checks pass. Full T4 is intentionally deferred under the
+author's revised Alpha testing policy; historical T4 failures and diagnostics
+remain in `test-reports/alpha97-t4-e1d4606-20261206.txt`. Human acceptance is
+open. Continue #68 typed metadata applicability and query management using the
+existing metadata/query model. Do not stage `UAT/` or Python caches.
+
 ## Latest implementation checkpoint — 7 December 2026
 
 Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;

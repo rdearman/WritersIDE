@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — compound saved scene queries
+
+Save Scene Query now supports multiple conditions through a visible
+Add-another/Save choice; every condition must match. Production PTY exercised
+the real menu and dialogue, proving character-only and plotline-only queries
+match distinct pairs and the combined query matches only their intersection.
+After closing and reopening, all ten saved query results remained correct.
+Focused PTY passed 1/1 (317.88 s). The first attempt failed in its Python
+helper before the second condition was sent because it called `.encode()` on
+an already-byte value. The helper now accepts both text and bytes; no product
+failure was established by that attempt. The focused storage saved-query test,
+terminal test-target compile, strict terminal Clippy, formatting, PTY harness
+syntax and diff checks pass. Full T4 remains deferred; do not represent this
+as a full regression or human acceptance. Details and reproduction command are
+in `DEVELOPMENT_HANDOVER.md`.
+
 ## 7 December 2026 — custom metadata saved-query filters
 
 View > Save Scene Query… now offers contains-text filters for compatible

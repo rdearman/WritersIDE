@@ -361,7 +361,7 @@ struct SceneStatusPicker {
 #[derive(Clone, Debug)]
 enum SceneStatusPickerPurpose {
     EditScenes,
-    SaveQuery { name: String },
+    SaveQuery,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -545,6 +545,7 @@ struct AppState {
     pending_scene_association_creation: Option<SceneAssociationCreation>,
     pending_scene_query_name: Option<String>,
     pending_scene_query_custom_field: Option<story_core::FieldId>,
+    pending_scene_query_filters: Vec<story_core::SceneQueryFilter>,
     pending_bulk_scene_association: Option<PendingBulkSceneAssociationEdit>,
     escape_return_context: Option<OutlineReturnContext>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
@@ -10423,6 +10424,7 @@ impl AppState {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -21639,6 +21641,8 @@ impl AppState {
     }
 
     fn start_save_scene_query(&mut self) {
+        self.pending_scene_query_filters.clear();
+        self.pending_scene_query_custom_field = None;
         self.mode = Some('g');
         self.prompt.clear();
         self.prompt_cursor = 0;
@@ -21672,9 +21676,7 @@ impl AppState {
             title: format!("Query · {name}"),
             choices,
             selected: 0,
-            purpose: SceneStatusPickerPurpose::SaveQuery {
-                name: name.to_owned(),
-            },
+            purpose: SceneStatusPickerPurpose::SaveQuery,
         });
         self.message =
             "Choose a scene status for this saved query · Enter saves · Esc cancels".into();
@@ -21792,6 +21794,7 @@ impl AppState {
             self.help_panel = None;
             self.pending_scene_query_name = None;
             self.pending_scene_query_custom_field = None;
+            self.pending_scene_query_filters.clear();
             self.message = if kind == "Custom Metadata" {
                 "No query-compatible custom metadata fields exist · no query was saved".into()
             } else {
@@ -21817,11 +21820,11 @@ impl AppState {
         selected: usize,
         kind: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(name) = self.pending_scene_query_name.clone() else {
+        if self.pending_scene_query_name.is_none() {
             self.help_panel = None;
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
-        };
+        }
         if kind == "Custom Metadata" {
             let mut fields = self
                 .app
@@ -21912,18 +21915,18 @@ impl AppState {
             self.message = "Select an available item · no query was saved".into();
             return Ok(());
         };
-        self.finish_save_scene_query(&name, filter)
+        self.finish_save_scene_query(filter)
     }
 
     fn select_save_scene_query_enum_choice(
         &mut self,
         selected: usize,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(name) = self.pending_scene_query_name.clone() else {
+        if self.pending_scene_query_name.is_none() {
             self.help_panel = None;
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
-        };
+        }
         let Some(field_id) = self.pending_scene_query_custom_field else {
             self.help_panel = None;
             self.message = "The selected metadata field is unavailable · no query was saved".into();
@@ -21940,49 +21943,75 @@ impl AppState {
             return Ok(());
         };
         self.help_panel = None;
-        self.finish_save_scene_query(
-            &name,
-            story_core::SceneQueryFilter::CustomMetadataEquals {
-                field_id,
-                value: story_core::FieldValue::Enum(choice.clone()),
-            },
-        )
+        self.finish_save_scene_query(story_core::SceneQueryFilter::CustomMetadataEquals {
+            field_id,
+            value: story_core::FieldValue::Enum(choice.clone()),
+        })
     }
 
     fn finish_save_scene_query(
         &mut self,
-        name: &str,
         filter: story_core::SceneQueryFilter,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let description = match &filter {
-            story_core::SceneQueryFilter::Status(status) => {
-                format!("Scenes with status {}", status.as_str())
+        self.pending_scene_query_filters.push(filter);
+        self.help_panel = Some(HelpPanel {
+            title: "Save Scene Query Conditions".into(),
+            lines: vec!["Add another condition".into(), "Save query".into()],
+            scroll: 1,
+        });
+        self.mode = None;
+        self.message = format!(
+            "{} condition{} · add another or save · all conditions must match",
+            self.pending_scene_query_filters.len(),
+            if self.pending_scene_query_filters.len() == 1 {
+                ""
+            } else {
+                "s"
             }
-            story_core::SceneQueryFilter::Character(_) => {
-                "Scenes associated with the selected character".into()
-            }
-            story_core::SceneQueryFilter::Plotline(_) => {
-                "Scenes associated with the selected plotline".into()
-            }
-            story_core::SceneQueryFilter::Location(_) => {
-                "Scenes associated with the selected location".into()
-            }
-            story_core::SceneQueryFilter::TextContains(text) => {
-                format!("Scenes containing “{text}”")
-            }
-            story_core::SceneQueryFilter::CustomMetadataTextContains { text, .. } => {
-                format!("Scenes whose custom text metadata contains “{text}”")
-            }
-            _ => "Saved scene filter".into(),
+        );
+        Ok(())
+    }
+
+    fn select_save_scene_query_condition(
+        &mut self,
+        selected: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(name) = self.pending_scene_query_name.clone() else {
+            self.help_panel = None;
+            self.pending_scene_query_filters.clear();
+            self.message = "Scene-query creation expired · no query was saved".into();
+            return Ok(());
         };
+        match selected {
+            0 => self.open_save_scene_query_filter_picker(&name),
+            1 => self.save_pending_scene_query(&name),
+            _ => {
+                self.message = "Choose Add another condition or Save query".into();
+                Ok(())
+            }
+        }
+    }
+
+    fn save_pending_scene_query(&mut self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        if self.pending_scene_query_filters.is_empty() {
+            self.message = "Add a condition before saving this query".into();
+            return Ok(());
+        }
+        let filters = self.pending_scene_query_filters.clone();
+        let description = format!(
+            "Scenes matching all {} saved condition{}",
+            filters.len(),
+            if filters.len() == 1 { "" } else { "s" }
+        );
         self.app.save_scene_query(&story_core::SavedSceneQuery {
             id: story_core::QueryId::new(),
             name: name.to_owned(),
             description,
-            filters: vec![filter],
+            filters,
         })?;
         self.pending_scene_query_name = None;
         self.pending_scene_query_custom_field = None;
+        self.pending_scene_query_filters.clear();
         self.help_panel = None;
         self.mode = None;
         self.message = format!("Saved scene query “{name}”");
@@ -21998,13 +22027,13 @@ impl AppState {
             return Ok(());
         };
         let purpose = picker.purpose.clone();
-        if let SceneStatusPickerPurpose::SaveQuery { name } = purpose {
+        if matches!(purpose, SceneStatusPickerPurpose::SaveQuery) {
             self.scene_status_picker = None;
-            self.finish_save_scene_query(
-                &name,
-                story_core::SceneQueryFilter::Status(choice.status),
-            )?;
-            self.message = format!("Saved scene query “{name}” · status {}", choice.label);
+            self.finish_save_scene_query(story_core::SceneQueryFilter::Status(choice.status))?;
+            self.message = format!(
+                "Added status condition {} · add another or save query",
+                choice.label
+            );
             return Ok(());
         }
         let scenes = picker.scenes.clone();
@@ -30421,10 +30450,10 @@ impl AppState {
             return Ok(());
         }
         if mode == Some('a') {
-            let Some(name) = self.pending_scene_query_name.clone() else {
+            if self.pending_scene_query_name.is_none() {
                 self.message = "Scene-query creation expired · no query was saved".into();
                 return Ok(());
-            };
+            }
             if cmd.trim().is_empty() {
                 self.mode = Some('a');
                 self.message = if self.pending_scene_query_custom_field.is_some() {
@@ -30530,7 +30559,7 @@ impl AppState {
                 } else {
                     story_core::SceneQueryFilter::TextContains(cmd.trim().to_owned())
                 };
-                self.finish_save_scene_query(&name, filter)?;
+                self.finish_save_scene_query(filter)?;
             }
             return Ok(());
         }
@@ -54341,12 +54370,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         match k.code {
             KeyCode::Esc => {
                 let saving_query = s.scene_status_picker.as_ref().is_some_and(|picker| {
-                    matches!(picker.purpose, SceneStatusPickerPurpose::SaveQuery { .. })
+                    matches!(picker.purpose, SceneStatusPickerPurpose::SaveQuery)
                 });
                 s.scene_status_picker = None;
                 if saving_query {
                     s.pending_scene_query_name = None;
                     s.pending_scene_query_custom_field = None;
+                    s.pending_scene_query_filters.clear();
                     s.message = "Scene-query creation cancelled · no query was saved".into();
                 } else {
                     s.message = "Scene status unchanged".into();
@@ -54869,11 +54899,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
         let save_query_filter_picker = panel_title == Some("Save Scene Query Filter");
         let save_query_enum_choice_picker = panel_title == Some("Query by Enum Choice");
+        let save_query_condition_picker = panel_title == Some("Save Scene Query Conditions");
         let save_query_entity_kind = panel_title
             .and_then(|title| title.strip_prefix("Query by "))
             .map(str::to_owned);
         if save_query_filter_picker
             || save_query_enum_choice_picker
+            || save_query_condition_picker
             || save_query_entity_kind.is_some()
         {
             match k.code {
@@ -54881,6 +54913,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.help_panel = None;
                     s.pending_scene_query_name = None;
                     s.pending_scene_query_custom_field = None;
+                    s.pending_scene_query_filters.clear();
                     s.message = "Scene-query creation cancelled · no query was saved".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -54901,6 +54934,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.select_save_scene_query_filter(selected)?;
                     } else if save_query_enum_choice_picker {
                         s.select_save_scene_query_enum_choice(selected)?;
+                    } else if save_query_condition_picker {
+                        s.select_save_scene_query_condition(selected)?;
                     } else {
                         s.select_save_scene_query_entity(
                             selected,
@@ -56209,6 +56244,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.prompt_selection_anchor = None;
             s.pending_scene_query_name = None;
             s.pending_scene_query_custom_field = None;
+            s.pending_scene_query_filters.clear();
             s.message = "Scene-query creation cancelled · no query was saved".into();
             return Ok(false);
         }
@@ -70965,6 +71001,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82347,6 +82384,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82494,6 +82532,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82761,6 +82800,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82912,6 +82952,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -83217,6 +83258,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -83368,6 +83410,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -85514,6 +85557,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -85882,6 +85926,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -87783,6 +87828,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -87944,6 +87990,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -88157,6 +88204,7 @@ mod tests {
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
             pending_scene_query_custom_field: None,
+            pending_scene_query_filters: Vec::new(),
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
