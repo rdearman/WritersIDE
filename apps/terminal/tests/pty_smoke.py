@@ -258,6 +258,7 @@ def main():
     prefix_startup = modes == ["prefix-startup"]
     input_diagnostic = modes == ["input-diagnostic"]
     edit_menu = modes == ["edit-menu"]
+    outline_unfocused_selection = modes == ["outline-unfocused-selection"]
     format_menu = modes == ["format-menu"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
@@ -3382,6 +3383,13 @@ def main():
             os.write(master, b"Interlude\r")
             if not wait_for_screen_fragments((b"Interlude",), insertion_start, timeout=3.0):
                 raise AssertionError("inserted scene did not appear in the primary outline")
+            if not wait_for_pane_fragments(
+                2, ("[ ] Later", "Scene: Later"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "inserting a row in the focused Outline changed the unfocused Outline's "
+                    "selected item before focus returned"
+                )
             reorder_start = len(output)
             menu_start = open_outline_menu()
             select_visible_menu_item("Move Item Earlier")
@@ -8081,6 +8089,65 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Format-menu action")
             print("PTY Format menu passed: visible menu action indented and saved the manuscript paragraph.")
+            return
+
+        if outline_unfocused_selection:
+            set_size(master, 50, 160)
+            screen_rows, screen_columns = 50, 160
+            wait_for_authoring_pane(1, ("Arrival",))
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down"
+            ):
+                raise AssertionError("pane 1 could not select Arrival in the Outline")
+            os.write(master, b"\x1cV")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("splitting the Outline did not create pane 2")
+            os.write(master, b"\x1c2")
+            choose_pane_view(2, "Outline")
+            if not move_outline_selection_until_in_pane(
+                2, lambda row: "Later" in row, "down"
+            ):
+                raise AssertionError("pane 2 could not select Later before becoming unfocused")
+
+            os.write(master, b"\x1c1")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down"
+            ):
+                raise AssertionError("pane 1 did not retain the Arrival insertion target")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New scene",), menu_start, timeout=3.0):
+                raise AssertionError("the author-facing New Scene title field did not open")
+            os.write(master, b"Interlude\r")
+            if not wait_for_pane_fragments(1, ("Interlude",), timeout=3.0):
+                raise AssertionError("the new scene was not rendered in pane 1")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Move Item Earlier")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Moved", b"Interlude"), menu_start, timeout=3.0):
+                raise AssertionError("the new scene could not be moved before Later")
+            if not wait_for_pane_fragments(2, ("▸ [ ] Later",), timeout=3.0):
+                raise AssertionError(
+                    "reordering a scene changed the unfocused Outline selection in pane 2; "
+                    "the same selected manuscript identity must remain visible before refocusing"
+                )
+            save_start = open_global_menu_category("File")
+            select_visible_menu_item("Save Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"[SAVED]",), save_start, timeout=4.0):
+                raise AssertionError("the independent Outline selections could not be saved")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("the unfocused Outline workflow did not exit cleanly")
+            print("PTY unfocused Outline selection passed: structural insertion preserved peer selection and content.")
             return
 
         if edit_menu:

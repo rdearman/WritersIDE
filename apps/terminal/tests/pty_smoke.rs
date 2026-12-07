@@ -1420,6 +1420,58 @@ fn production_pty_independent_pane_buffers_external_reference_and_focus_workflow
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_structural_insert_preserves_unfocused_outline_selection() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Unfocused Outline Selection");
+    let mut app = WriterApp::create_project(&project, "Unfocused Outline Selection").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let arrival = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let later = app.create_scene(chapter, "Later", 1).unwrap();
+    for (scene, text) in [(arrival, "Arrival prose."), (later, "Later prose.")] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("home"))
+        .arg("outline-unfocused-selection")
+        .output()
+        .expect("run the unfocused Outline production workflow");
+    assert!(
+        result.status.success(),
+        "unfocused Outline PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .map(|record| record.scene.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Arrival", "Interlude", "Later"],
+        "the author-facing insertion must create between the original scenes"
+    );
+    assert_eq!(
+        reopened.load_scene_text(arrival).unwrap().0,
+        "Arrival prose."
+    );
+    assert_eq!(reopened.load_scene_text(later).unwrap().0, "Later prose.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -13083,6 +13083,24 @@ impl AppState {
         Ok(())
     }
     fn refresh(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let unfocused_outline_anchors = self
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| {
+                pane.workspace == Workspace::Outline && pane.pane_id != self.pane_states.focused_id
+            })
+            .map(|pane| {
+                let rows = outline_rows_for_pane(self, pane);
+                (
+                    pane.pane_id,
+                    rows.get(pane.selected).map(outline_row_selection_key),
+                    rows.get(pane.scroll).map(outline_row_selection_key),
+                    pane.selected,
+                    pane.scroll,
+                )
+            })
+            .collect::<Vec<_>>();
         let selected_outline_row = (self.workspace == Workspace::Outline)
             .then(|| outline_rows(self).get(self.selected).cloned())
             .flatten();
@@ -13114,6 +13132,36 @@ impl AppState {
             }
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
+        }
+        // Structural changes can shift rows while another pane owns focus.
+        // Preserve every unfocused Outline pane's selected identity and
+        // viewport anchor instead of leaving stale numeric row offsets that
+        // silently select a different manuscript item.
+        let outline_view_updates = unfocused_outline_anchors
+            .into_iter()
+            .filter_map(|(pane_id, selected_key, scroll_key, selected, scroll)| {
+                let pane = self.pane_states.get(pane_id)?;
+                let rows = outline_rows_for_pane(self, pane);
+                let selected = selected_key
+                    .and_then(|key| {
+                        rows.iter()
+                            .position(|row| outline_row_selection_key(row) == key)
+                    })
+                    .unwrap_or_else(|| selected.min(rows.len().saturating_sub(1)));
+                let scroll = scroll_key
+                    .and_then(|key| {
+                        rows.iter()
+                            .position(|row| outline_row_selection_key(row) == key)
+                    })
+                    .unwrap_or_else(|| scroll.min(rows.len().saturating_sub(1)));
+                Some((pane_id, selected, scroll))
+            })
+            .collect::<Vec<_>>();
+        for (pane_id, selected, scroll) in outline_view_updates {
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.selected = selected;
+                pane.scroll = scroll;
+            }
         }
         if self
             .pane_states
@@ -94569,7 +94617,7 @@ mod tests {
             editor_viewport_width: 78,
             editor_viewport_height: 18,
             editor_screen_area: Rect::default(),
-            scroll: 0,
+            scroll: 2,
             follow_context: false,
             shared_scene: false,
             cursor: (0, 0),
@@ -94622,6 +94670,16 @@ mod tests {
             .create_scene(chapter, "Inserted Ahead", 1)
             .unwrap();
         state.refresh().unwrap();
+        let unfocused_outline = state.pane_states.get(second_pane).unwrap();
+        assert_eq!(
+            selected_scene_for_pane(&state, unfocused_outline),
+            Some(later),
+            "refresh must preserve the unfocused Outline selection by identity"
+        );
+        assert_eq!(
+            unfocused_outline.scroll, 3,
+            "refresh must keep the Outline viewport anchored to the same row"
+        );
         assert!(state.focus_manual_pane(second_pane));
 
         assert_eq!(state.workspace, Workspace::Outline);

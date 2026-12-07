@@ -24,8 +24,14 @@ PTY tests pass; human acceptance remains open. Command Palette fuzzy matching
 was narrowed after the `snippet` query returned unrelated actions; its
 focused regression passes.
 
-Still open: 104-018's unfocused Outline state/presentation change has not been
-reproduced or corrected; 104-002's Shift+Insert is received in Linux PTY but
+Still open: 104-018's exact Editor + Grammar + Outline trigger has not been
+reproduced. A common mechanism was found: refresh previously remapped row
+identity only for the focused Outliner, leaving an unfocused Outliner on a
+stale index when rows shifted. Current source remaps selection and viewport
+anchors for unfocused Outline panes. Unit and focused production PTY tests
+pass, including immediate visible selection retention before refocusing and
+Save/reopen content/order checks. This is partial implementation; exact
+trigger and human acceptance remain open. 104-002's Shift+Insert is received in Linux PTY but
 the author's Windows Terminal/SSH event delivery is unverified, and Alt+Insert
 remains a proposal rather than an approved replacement. 104-014's Alt+E was
 missing from the typed command defaults; current source now registers it and
@@ -33,8 +39,10 @@ the Linux production PTY visibly opens Edit using ESC-then-`e`. Windows
 Terminal/SSH delivery remains unverified, as does effective-binding visibility
 across the Keybinding Manager. 104-007 pending character assignments are not
 yet verified after nested creation. #102's hierarchical analytics browser/report
-remains in scope but deferred behind these corrections. No T4 or human
-acceptance is claimed.
+remains in scope but deferred behind these corrections. An existing full
+three-pane PTY failed after 105.61s at Edit > Copy Selection because the menu
+did not open; it stopped before the new Outline regression. Cause is
+unestablished. No T4 or human acceptance is claimed.
 
 After Alpha 98, commit `82c4dc8` adds a named Outliner-view workflow: save/apply
 a pane's columns, widths, presentation sort and saved-query filter. The

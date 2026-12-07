@@ -33,11 +33,29 @@ through menu actions. This confirms Linux PTY behavior only, not Windows
 Terminal-over-SSH delivery. Keybinding Manager visibility and other reported
 shortcut defects remain open.
 
-Unresolved: #105 104-018's reported unfocused Outline presentation/state
-change has not been reproduced or corrected; test selection/scroll retention
-through the activity lifecycle is not sufficient to claim the original UAT
-defect resolved. Chapter shortcut event delivery under Windows Terminal/SSH
-and Alt+E delivery remain unverified outside Linux PTY.
+Current source also corrects a concrete inactive-Outliner selection defect:
+`refresh()` previously preserved row identity only for the focused Outline;
+unfocused panes retained numeric indexes when another view changed row order.
+It now remaps the selected item and viewport anchor for every registered
+unfocused Outline. The focused unit and production PTY tests pass; the PTY
+creates/moves a scene in one Outline and verifies the other still selects Later
+before focus returns, then saves/reopens and checks manuscript order and prose.
+The stale-index mechanism is fixed, but the author's exact Editor + Grammar +
+Outline trigger is not reproduced, so 104-018 remains partially implemented
+pending UAT.
+
+A separate existing full three-pane PTY failed after 105.61s at its Edit >
+Copy Selection step: it could not find the menu item and the visible screen
+had no menu open. It stopped before the added row-shift assertion. Cause and
+relation to the mnemonic change are unestablished; no full three-pane pass is
+claimed.
+
+Unresolved: #105 104-018's exact reported trigger has not been reproduced.
+The stale-row-index mechanism is corrected, but acceptance remains pending.
+Chapter shortcut event delivery under Windows Terminal/SSH and Alt+E delivery
+remain unverified outside Linux PTY. The existing full three-pane PTY has a
+recorded clipboard-menu failure; investigate before declaring that author
+journey verified.
 No full T4 was run. Alpha 105 is unchanged; the next exploratory package must
 use a committed source revision and include these corrections.
 

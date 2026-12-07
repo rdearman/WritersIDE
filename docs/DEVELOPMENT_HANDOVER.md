@@ -2,6 +2,11 @@
 
 ## Current checkpoint — exploratory Alpha 105 plus verified source correction, 7 December 2026
 
+Current pushed source is `c45464c` (Alt mnemonic correction); the next
+uncommitted increment remaps selection and viewport anchors for unfocused
+Outline panes during refresh. Alpha 105 remains frozen at its earlier source
+revision.
+
 Latest package is `test-builds/alpha-uat-105-595fc4f/`, frozen from pushed
 revision `595fc4fbb1d4aeb47b34f9beb1bb1e80b973a4f1`; launch with
 `./test-builds/alpha-uat-105-595fc4f/run.sh`. Its clean isolated workspace
@@ -31,17 +36,28 @@ while fuzzy subsequences search compact command IDs. Targeted tests pass:
   the visible Edit menu, and continues through its existing actions. This
   verifies Linux xterm-compatible input only; Windows Terminal/SSH remains
   subject to human UAT.
+- The unfocused Outline correction remaps stable row selection and viewport
+  anchors for every registered Outline pane during refresh. A focused PTY
+  creates two Outline panes, selects Later in the unfocused pane, creates and
+  moves a scene in the other pane, then verifies Later stays selected before
+  refocusing. Save/reopen verifies the resulting manuscript order and original
+  texts.
 - Terminal all-target warnings-denied Clippy, formatting, PTY Python syntax,
   and `git diff --check`.
 
-No full T4 was run. 104-018 (unfocused Outline presentation/state changes) is
-still not reproduced or resolved; the lifecycle test checks the origin
-pane's selection/scroll/identity through activity dismissal but is not proof
-of the reported trigger. Windows Terminal/SSH delivery for Shift+Insert and
-Alt+E remains unverified. The 104 shortcut proposal to use Alt+Insert is not
-author-approved; do not activate it. Next work: reproduce 104-018 via a
-focused production multi-pane journey; then continue the P1 menu/keybinding
-and inline-entity/formatting/proofreading findings before #102 analytics.
+No full T4 was run. The exact 104-018 Editor + Grammar + Outline trigger is
+still unreproduced. The stale-row-index mechanism is confirmed and corrected
+by the two-Outline journey; consider the finding partially implemented pending
+exact reproduction and human acceptance. A separate full three-pane PTY run
+failed after 105.61 seconds at Edit > Copy Selection: the menu did not open,
+and execution stopped before its row-shift assertion. Its cause and relation
+to the mnemonic correction are unestablished; retain the failure diagnostic.
+Windows Terminal/SSH delivery for Shift+Insert and Alt+E remains unverified.
+The 104 shortcut proposal to use Alt+Insert is not author-approved; do not
+activate it. Next work: continue P1 keybinding visibility, inline-entity,
+formatting and proofreading findings before #102 analytics. Preserve the
+untracked author-owned `UAT/` directory; do not stage or inspect its contents
+without need. No private fixture is part of Alpha 105.
 Preserve the untracked author-owned `UAT/` directory; do not stage or inspect
 its contents without need. No private fixture is part of Alpha 105.
 
