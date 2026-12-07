@@ -6766,7 +6766,12 @@ fn command_palette_candidates(query: &str) -> Vec<CommandSpec> {
                 command.palette_prefix.unwrap_or_default()
             )
             .to_lowercase();
-            let compact = searchable
+            // Exact words remain searchable across the full command help,
+            // while fuzzy matching is limited to short identifying fields.
+            // Running subsequence matching over long descriptions made a
+            // query such as "snippet" match unrelated commands by chance.
+            let compact_id = command
+                .id
                 .chars()
                 .filter(|character| character.is_alphanumeric())
                 .collect::<String>();
@@ -6779,7 +6784,7 @@ fn command_palette_candidates(query: &str) -> Vec<CommandSpec> {
                         .filter(|character| character.is_alphanumeric())
                         .collect::<String>();
                     !compact_token.is_empty()
-                        && subsequence_matches(compact_token.chars(), compact.chars())
+                        && subsequence_matches(compact_token.chars(), compact_id.chars())
                 }
             })
         })
@@ -16943,6 +16948,47 @@ impl AppState {
         self.retire_temporary_pane_ids(retiring)
     }
 
+    /// Escape ends the activity shown in the focused application-owned pane.
+    /// Lifecycle is resolved here, once, before view-specific key routing;
+    /// author-owned panes are never candidates. If the activity contains an
+    /// unbacked dirty buffer, retain it as an author pane rather than losing
+    /// the only visible route to that text.
+    fn dismiss_focused_temporary_activity(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
+        let pane_id = self.pane_states.focused_id;
+        let Some(pane) = self.pane_states.get(pane_id) else {
+            return Ok(false);
+        };
+        let PaneOwnership::ApplicationTemporary { origin_pane_id, .. } = &pane.ownership else {
+            return Ok(false);
+        };
+        let origin_pane_id = *origin_pane_id;
+        let source_key = pane.source_key.clone();
+        let dirty_unbacked = self.editor.get_buffer(&source_key).is_some_and(|buffer| {
+            buffer.dirty
+                && !source_key.starts_with("scene:")
+                && !source_key.starts_with("content-unit:")
+        });
+        if dirty_unbacked {
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.ownership = PaneOwnership::Author;
+            }
+            self.message = "Activity closed safely · unsaved text kept open in this pane".into();
+            return Ok(true);
+        }
+
+        self.retire_temporary_pane_ids(vec![pane_id])?;
+        if let Some(origin) = origin_pane_id
+            && self.pane_states.get(origin).is_some()
+            && self.pane_states.focused_id != origin
+            && !self.focus_manual_pane(origin)
+        {
+            self.message = "Activity closed · return pane could not be focused".into();
+        } else {
+            self.message = "Activity closed · author panes and manuscript buffers retained".into();
+        }
+        Ok(true)
+    }
+
     fn retire_temporary_pane_ids(
         &mut self,
         mut retiring: Vec<u64>,
@@ -18555,7 +18601,13 @@ impl AppState {
         let findings = unicode_findings(&documents);
         let title = format!("Unicode Inspection · {}", unicode_scope_label(scope));
         let body = unicode_review_text(&documents, &findings, 0);
-        self.open_reference_buffer("unicode:scope".into(), None, title.clone(), body);
+        self.open_temporary_activity_buffer(
+            "review-language-tools",
+            "unicode:scope".into(),
+            None,
+            title.clone(),
+            body,
+        );
         if self.pane_layout.is_none() {
             self.ensure_manual_pane_layout()?;
         }
@@ -35704,7 +35756,8 @@ impl AppState {
                     ))
                     .collect::<Vec<_>>()
                     .join("\n");
-                self.open_reference_buffer(
+                self.open_temporary_activity_buffer(
+                    "review-language-tools",
                     "proofreading-settings".into(),
                     None,
                     "Grammar Settings".into(),
@@ -55040,6 +55093,31 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
+    // Application-created panes represent scoped activities (proofreading,
+    // Unicode review, and similar tools). Resolve Escape centrally so every
+    // activity uses the same lifecycle rule before its view handler sees the
+    // key. Modal controls and menus retain their own cancellation semantics.
+    if k.code == KeyCode::Esc
+        && k.modifiers.is_empty()
+        && s.menu.is_none()
+        && s.mode.is_none()
+        && s.help_panel.is_none()
+        && s.command_palette.is_none()
+        && s.keybinding_manager.is_none()
+        && s.find_panel.is_none()
+        && !s.focused_registered_pane().is_some_and(|pane| {
+            pane.unicode
+                .as_ref()
+                .is_some_and(|review| review.preview.is_some())
+                || pane
+                    .spelling
+                    .as_ref()
+                    .is_some_and(|review| review.choosing_scope || review.choosing_suggestion)
+        })
+        && s.dismiss_focused_temporary_activity()?
+    {
+        return Ok(false);
+    }
     if s.workspace == Workspace::Editor
         && s.menu.is_none()
         && s.find_panel.is_none()
@@ -63819,6 +63897,22 @@ mod tests {
                 .iter()
                 .any(|command| command.id == "view.timeline")
         );
+        let snippet_results = command_palette_candidates("snippet");
+        assert!(
+            snippet_results
+                .iter()
+                .any(|command| command.id == "edit.snippet-list")
+        );
+        assert!(
+            snippet_results
+                .iter()
+                .all(|command| { command.id.starts_with("edit.snippet-") }),
+            "snippet search returned unrelated commands: {:?}",
+            snippet_results
+                .iter()
+                .map(|command| command.id)
+                .collect::<Vec<_>>()
+        );
         let backend = ratatui::backend::TestBackend::new(80, 24);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
@@ -69537,6 +69631,61 @@ mod tests {
                 activity_id: "review-language-tools".into(),
                 origin_pane_id: None,
             }
+        );
+    }
+
+    #[test]
+    fn escape_dismisses_focused_activity_and_returns_to_its_author_pane() {
+        let directory = tempfile::tempdir().unwrap();
+        let app =
+            WriterApp::create_project(directory.path().join("ActivityEsc"), "ActivityEsc").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let origin = state.pane_states.focused_id;
+        let origin_pane = state.pane_states.get_mut(origin).unwrap();
+        origin_pane.workspace = Workspace::Outline;
+        origin_pane.selected = 7;
+        origin_pane.scroll = 3;
+        origin_pane.title = "Author outline".into();
+
+        let mut layout = pane_layout::PaneLayout::single(origin).unwrap();
+        let activity_id = layout
+            .split(
+                origin,
+                pane_layout::Orientation::Vertical,
+                5_000,
+                pane_layout::PaneRect {
+                    x: 0,
+                    y: 0,
+                    width: 120,
+                    height: 40,
+                },
+                18,
+                6,
+            )
+            .unwrap();
+        let mut activity = PaneState::new(activity_id);
+        activity.workspace = Workspace::Research;
+        activity.title = "Grammar Check".into();
+        activity.ownership = PaneOwnership::ApplicationTemporary {
+            activity_id: "grammar-review".into(),
+            origin_pane_id: Some(origin),
+        };
+        state.pane_states.push(activity);
+        state.pane_layout = Some(layout);
+        assert!(state.focus_manual_pane(activity_id));
+
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+
+        assert!(state.pane_states.get(activity_id).is_none());
+        assert_eq!(state.pane_states.focused_id, origin);
+        let origin = state.pane_states.get(origin).unwrap();
+        assert_eq!(origin.workspace, Workspace::Outline);
+        assert_eq!(origin.selected, 7);
+        assert_eq!(origin.scroll, 3);
+        assert_eq!(origin.title, "Author outline");
+        assert_eq!(
+            state.pane_layout.as_ref().unwrap().panes(),
+            [origin.pane_id]
         );
     }
 
@@ -90152,6 +90301,10 @@ mod tests {
             .execute_legacy_palette_command("grammar-settings")
             .unwrap();
         assert!(state.pane_states.focused_id != 1);
+        assert!(state.focused_registered_pane().is_some_and(|pane| matches!(
+            pane.ownership,
+            PaneOwnership::ApplicationTemporary { .. }
+        )));
         assert!(
             state.pane_states.additional()[0]
                 .content

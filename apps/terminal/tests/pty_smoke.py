@@ -273,8 +273,9 @@ def main():
     duplicate_outline_scene = modes == ["duplicate-outline-scene"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     duplicate_outline_branch = modes == ["duplicate-outline-branch"]
-    inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"])
+    inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"], ["activity-escape"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
+    activity_escape = modes == ["activity-escape"]
     external_unicode_review = modes == ["external-unicode-review"]
     external_unicode_adopt = modes == ["external-unicode-adopt"]
     seed_session = modes == ["seed-session"]
@@ -7868,6 +7869,29 @@ def main():
                 return
             if not wait_for_screen_fragments((b"Unicode Inspection", b"U+00A0", b"U+200B"), menu_start, timeout=5.0):
                 raise AssertionError("Tools > Inspect Unicode did not show findings: " + repr(terminal_snapshot(output, 24, 80)))
+            if activity_escape:
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Unicode Inspection",), timeout=3.0):
+                    raise AssertionError("could not focus the temporary Unicode activity pane")
+                os.write(master, b"\x1b")
+                if not wait_for_screen_absence(b"Pane 2", timeout=3.0):
+                    raise AssertionError("Escape did not return focus from Unicode Inspection to its author pane: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+                rows = terminal_snapshot(output, screen_rows, screen_columns)
+                if not any("Pane 1 · Editor" in row for row in rows):
+                    raise AssertionError("the surviving author pane was not visible after Escape: " + repr(rows))
+                if pane_frame_bounds(2, rows)[0] is not None:
+                    raise AssertionError("Escape left the temporary Unicode activity pane open: " + repr(rows))
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("Unicode activity dismissal did not exit cleanly")
+                print("PTY activity lifecycle passed: Escape closes the temporary Unicode pane and returns to its author pane.")
+                return
             os.write(master, b"\x1c")
             if not wait_for_screen_fragments((b"Pane prefix", "1–4".encode(), b"Tab/Shift+Tab"), timeout=3.0):
                 raise AssertionError("review actions hid the pending pane-prefix controls")

@@ -7,6 +7,32 @@ acceptance; #44 and other acceptance gates remain open until the author records
 acceptance. GitHub issues remain the source for full acceptance text and later
 amendments.
 
+## Alpha 104 findings — current corrective status
+
+Latest issue #105 comments were reconciled. 104-003 confirms human UAT pass
+for outline collapse and same-parent chapter movement with scenes; initial
+Scrivener import-to-EPUB also passed, without edits, but broader fidelity is
+open. Multi-book outlining is explicitly deferred from v1.0; retain the
+single selectable Book root and book-level target/metadata requirement.
+
+Current-source activity-lifecycle correction: Grammar Settings and Unicode
+Inspection had been created via the author-owned reference-pane path, so
+Escape did not retire them. They now share the language-tool temporary-pane
+lifecycle, and the common Escape dispatcher preserves nested preview/chooser
+Escape behavior and dirty unbacked buffers. Focused unit and production Unicode
+PTY tests pass; human acceptance remains open. Command Palette fuzzy matching
+was narrowed after the `snippet` query returned unrelated actions; its
+focused regression passes.
+
+Still open: 104-018's unfocused Outline state/presentation change has not been
+reproduced or corrected; 104-002's Shift+Insert is received in Linux PTY but
+the author's Windows Terminal/SSH event delivery is unverified, and Alt+Insert
+remains a proposal rather than an approved replacement; 104-014's Alt+E
+mnemonic and effective keybinding visibility remain human-unverified.
+104-007 pending character assignments are not yet verified after nested
+creation. #102's hierarchical analytics browser/report remains in scope but
+deferred behind these corrections. No T4 or human acceptance is claimed.
+
 After Alpha 98, commit `82c4dc8` adds a named Outliner-view workflow: save/apply
 a pane's columns, widths, presentation sort and saved-query filter. The
 production menu-driven close/reopen PTY passes (1/1, 124.12 s including saved

@@ -26,6 +26,41 @@ view through menus, and verifies restoration after reopening. Focused PTY
 evidence is recorded below; broader metadata applicability and remaining #68
 requirements are still open.
 
+## Post-UAT 104 targeted corrections (current working tree)
+
+Latest UAT comments were reviewed on #105 and owner issues #79, #31, #102,
+#55 and #33. Alpha 104 confirms hierarchy collapse/movement and initial
+Scrivener import-to-EPUB workflows, but these bounded passes do not establish
+broader acceptance.
+
+Two activity views were incorrectly opened as author-owned reference panes:
+Grammar Settings and Unicode Inspection. They now use the shared
+`review-language-tools` temporary activity lifecycle, like Grammar Check and
+Spell Check. The common dispatcher handles Escape for a focused temporary
+activity, retires only that pane, returns to its recorded author pane, and
+keeps dirty unbacked text visible by converting its pane to author-owned.
+Nested Unicode normalization previews and spelling chooser states still get
+their first Escape for the preview/chooser; a subsequent Escape dismisses the
+activity. Targeted unit tests, the production Unicode Escape PTY, the existing
+Unicode normalize/cancel/apply PTY, and Grammar Settings persistence test pass.
+
+Command Palette fuzzy matching was also over-broad: subsequence matching
+searched long help text and concatenated aliases, causing unrelated commands
+to appear for `snippet`. Exact words still search command help, but fuzzy
+matching is now limited to compact command IDs. The palette registry/action
+PTY-backed unit test passes and asserts snippet results contain no unrelated
+commands.
+
+Formatting, PTY Python syntax, `git diff --check` and warnings-denied terminal
+Clippy pass. No full T4 was run. The focused #79 concern that an unfocused
+Outliner changes view/presentation state has not been reproduced or resolved;
+the activity-return regression asserts author Outline selection, scroll,
+identity and title remain unchanged. Chapter shortcut delivery in Windows
+Terminal/SSH and Alt+E mnemonic delivery remain unverified beyond Linux PTY.
+Issue #102's hierarchical analytics remains actionable and is behind these
+P0/P1 corrections. Alpha 104 remains immutable; package the next candidate
+from a committed revision for human retest.
+
 Package numbering remains monotonic at 104; the managed retention list now
 keeps the latest three successful packages. No private regression corpus or
 author manuscript is included. Continue with visible outlining/metadata

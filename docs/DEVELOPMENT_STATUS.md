@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## Post-UAT 104 targeted source corrections
+
+Current source (not yet packaged) now treats Grammar Settings and Unicode
+Inspection as temporary language-tool activities. Central Escape closes only
+the focused temporary activity and returns to its originating author pane;
+dirty unbacked content is kept visible. Nested Unicode previews and spelling
+choosers retain their own first Escape. The production Unicode activity
+Escape PTY, existing Unicode preview/cancel/apply PTY, lifecycle unit test and
+Grammar Settings persistence unit test pass. Command Palette fuzzy matching
+no longer searches long descriptions as subsequences; the snippet filter
+regression test passes. Terminal Clippy, formatting and harness syntax pass.
+
+Unresolved: #105 104-018's reported unfocused Outline presentation/state
+change has not been reproduced or corrected; test selection/scroll retention
+through the activity lifecycle is not sufficient to claim the original UAT
+defect resolved. Chapter shortcut event delivery under Windows Terminal/SSH
+and the reported Alt+E mnemonic failure remain unverified outside Linux PTY.
+No full T4 was run. Alpha 104 is unchanged; next exploratory package must use a
+committed source revision and include these corrections.
+
 ## 7 December 2026 — exploratory Alpha 104
 
 Packaged Alpha 104 from exact pushed source revision
