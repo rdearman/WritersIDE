@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — Alpha 101 exploratory snapshot
+
+Packaged exact pushed revision `a5e30db50c579b54a96aab1e714d3d940b463c70` at
+`test-builds/alpha-uat-101-a5e30db/`; launch with
+`./test-builds/alpha-uat-101-a5e30db/run.sh`. The isolated offline locked
+release build, generated sample integrity, SHA-256 verification, startup,
+sample opening, clean exit, pane create/restore and diagnostic-sidebar
+production smoke checks passed. The production save-state PTY passed on this
+exact revision (1/1, 14.70 s). The all-five saved-query workflow passed on
+ancestor `be1d7c6` (1/1, 116.70 s); it was not rerun on the package revision.
+Full T4 was not run and human acceptance is pending. The package's copied
+limitations file contains an outdated status-only description; source
+documentation is being corrected, without altering this frozen bundle.
+
 ## 7 December 2026 — project saved-state PTY journey
 
 A new production PTY journey verifies that creating a chapter and scene marks
@@ -12,8 +26,7 @@ was inspected and the test now matches the actual author-facing text. No
 product defect was established by that first failure. The historical Alpha 89
 human observation remains unresolved for other project states and Windows/SSH
 UAT. Formatting, Python harness syntax and diff checks pass; full T4 was not
-run under the revised Alpha policy. This verification is not yet packaged or
-human-accepted.
+run under the revised Alpha policy. This verification is included in exploratory Alpha 101 but remains unaccepted by the author.
 
 ## 7 December 2026 — saved scene-query author workflow
 

@@ -2,6 +2,23 @@
 
 ## Current checkpoint — 7 December 2026
 
+Exploratory Alpha 101 is frozen at `a5e30db50c579b54a96aab1e714d3d940b463c70`
+in `test-builds/alpha-uat-101-a5e30db/`; launch with
+`./test-builds/alpha-uat-101-a5e30db/run.sh`. Its isolated locked release
+build, sample DB integrity, checksums, launch/sample-open/clean-exit, pane
+create/restore, and diagnostic-sidebar smokes passed. It includes the five
+saved-query criteria and the truthful save-state behavior. The exact-source
+save-state PTY passed; all-five-query PTY passed on ancestor `be1d7c6`, not
+rerun on this package revision. Full T4 was not run. Package 101 retained the
+latest three verified managed builds (99–101); incomplete/unavailable older
+directories were deferred without deletion. Its copied limitations document
+did not yet describe the five criteria accurately; a documentation correction
+is being prepared for the next package rather than modifying this frozen
+bundle. Alpha 101's limitations text is not authoritative for those five
+filters; this handover and manifest record them. Numbering is already at 101,
+so the requested Alpha 97 is historical;
+do not overwrite or recreate it.
+
 The saved-scene-query production PTY is committed as `be1d7c6`; it verifies
 status, character, plot, location and text filters, Outline/Scene Cards parity,
 and reopened results (1/1, 116.70 s). A new targeted production journey now
@@ -12,11 +29,11 @@ test prompt expectation (`Enter creates` for the scene); the application
 actually displays `New scene in selected chapter · enter a title`, and the
 assertion was corrected without changing product behaviour. This does not
 independently establish the older Alpha 89 human report; Windows/SSH acceptance
-remains open. The PTY additions and handover update are currently uncommitted.
-Run `cargo test --offline -p writers-ide-terminal --test pty_smoke production_project_save_indicator_tracks_structural_changes_and_autosaved_prose -- --exact --nocapture`
-to reproduce. Next: commit this bounded verification, then continue #68 typed
-metadata applicability using the approved shared field model. No full T4 was
-run, per the current Alpha policy.
+remains open. This PTY and handover checkpoint is committed and pushed as
+`a5e30db`. Reproduce it with `cargo test --offline -p writers-ide-terminal --test pty_smoke production_project_save_indicator_tracks_structural_changes_and_autosaved_prose -- --exact --nocapture`.
+Next: correct the copied Alpha limitations, then continue #68 typed metadata
+applicability using the approved shared field model. No full T4 was run, per
+the current Alpha policy.
 
 ## Current continuation — 7 December 2026
 

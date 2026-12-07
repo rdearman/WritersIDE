@@ -32,6 +32,23 @@ claim that every item is present or verified in every later bundle.
   on the exact source revision (1/1, 22.35 s). Full T4 was not run. See its
   immutable manifest and verification record for package evidence.
 
+## Alpha 101 — exploratory package
+
+- Alpha 101 is frozen from `a5e30db50c579b54a96aab1e714d3d940b463c70`.
+  Its isolated locked release build, generated sample database checks,
+  checksums, launcher/sample-open/clean-exit, pane create/restore, and
+  diagnostic-sidebar package smokes passed. The production PTY for project
+  saved-state behavior passed on this exact source revision (1/1, 14.70 s).
+- Alpha 101 includes the five saved scene-query criteria (status, character,
+  plotline, location, and text) added after Alpha 100. The full production PTY
+  exercising all five criteria, cross-view results and reopen persistence
+  passed on ancestor revision `be1d7c6` (1/1, 116.70 s); that exact test was
+  not rerun on Alpha 101. Full T4 was not run. Human acceptance remains open.
+- The Alpha 89 saved-status concern has not been independently resolved by
+  human retest. The focused Alpha 101 journey verifies structural and prose
+  changes plus explicit Save in a fresh synthetic project; other project
+  states and Windows Terminal/SSH remain unverified.
+
 ## Outstanding author verification
 
 - Alpha 96's human outlining UAT failed. Targeted corrections for advertised
@@ -42,7 +59,8 @@ claim that every item is present or verified in every later bundle.
 - Full sustained outlining acceptance, including novel-scale hierarchy,
   planning metadata, filtering/sorting and bulk editing, is not established.
 - Named Outliner views restore columns/widths, presentation sort and saved
-  filters. Saved scene-query creation currently offers a named status filter;
-  the full advanced query expression remains an internal/advanced capability.
+  filters. Alpha 101 adds one filter at a time for status, character, plot,
+  location or text. Combining predicates and custom metadata query creation
+  remain incomplete.
 - Pane, persistence, import and publication human acceptance gates remain
   open. Automated checks do not constitute human acceptance.
