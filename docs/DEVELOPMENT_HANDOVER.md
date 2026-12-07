@@ -25,13 +25,14 @@ presentation order changes. Its focused storage/comparator tests and custom
 numeric sorting PTY pass (1/1, 26.38 s), including both views, reopen
 restoration, and unchanged canonical positions/metadata.
 
-The current uncommitted increment makes the column selector offer named columns for each active custom
-field, alongside the existing aggregate Custom Metadata column. Values render
-in the chosen columns; widths, order and visibility use the existing per-pane
-configuration and restore after reopening. The new production PTY passed
-(1/1, 23.14 s). The existing Planning preset PTY (1/1, 124.23 s) and aggregate
-custom-metadata PTY (1/1, 266.94 s) also passed, protecting prior presentation
-behavior. Initial attempts at the new PTY exposed harness expectation defects:
+The second increment was committed/pushed as `5e53199`; the column selector
+offers named columns for each active custom field, alongside the existing
+aggregate Custom Metadata column. Values render in the chosen columns; widths,
+order and visibility use the existing per-pane configuration and restore
+after reopening. The new production PTY passed (1/1, 23.14 s). The existing
+Planning preset PTY (1/1, 124.23 s) and aggregate custom-metadata PTY (1/1,
+266.94 s) also passed, protecting prior presentation behavior. Initial
+attempts at the new PTY exposed harness expectation defects:
 one passed a bytes object instead of a one-item tuple, and another expected a
 checkbox line although the UI had moved its selected item out of the visible
 slice and reported success in its status line. The harness now checks that
@@ -40,10 +41,10 @@ workflow passed. No product defect was established by these attempts.
 
 Storage and terminal targeted tests, warnings-denied relevant-crate Clippy,
 terminal `cargo check`, formatting, PTY Python syntax and diff checks pass.
-These changes are not in frozen Alpha 103. Next: finish this incremental
-verification, commit and push, update #68, then continue typed metadata
-applicability and the remaining outlining requirements. Do not run T4 during
-routine Alpha work; reserve the full regression for Beta preparation.
+These changes are not in frozen Alpha 103. Next: update #68 with exact evidence,
+then continue typed metadata applicability and remaining outlining
+requirements. Do not run T4 during routine Alpha work; reserve the full
+regression for Beta preparation.
 
 ## Current task — capture Shift+Insert transport safely
 
