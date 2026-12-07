@@ -1,9 +1,33 @@
 # Outstanding v1.0 requirements and known defects
 
-Status snapshot: 5 December 2026. This is an implementation handover, not a
+Status snapshot: 7 December 2026. This is an implementation handover, not a
 change to scope. “Automated evidence” is not author acceptance; #44 and other
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
+
+The latest pushed application changes are `5bde91b` and `53818a1`; Alpha 98
+is an immutable exploratory package at `e6d085f` under
+`test-builds/alpha-uat-98-e6d085f/`. It includes bulk typed scene metadata and
+configurable Outliner column order, but not the subsequent planning-field sort
+changes. Alpha 98 compilation, checksum/package verification, sample-project
+integrity and launch/sample-open/clean-exit, pane and diagnostic PTY smoke
+passed. No full T4 was run. Human acceptance of the Alpha 96 outlining fixes
+and the broader authoring/pane workflows remains open. See its package
+`KNOWN-LIMITATIONS.md` and `VERIFICATION.md` for exact evidence.
+
+Since Alpha 98, Outline scene presentation sorting adds Planned words, Synopsis
+and POV character; it is verified by a focused production PTY and is committed
+in `53818a1`. A follow-up lightweight Storage projection (no prose reads and no
+per-scene query loop) is committed in `5bde91b`, with strict affected-crate
+Clippy and the targeted PTY passing. The Linux PTY insertion shortcut journeys
+also pass; Windows Terminal over SSH remains unverified and human acceptance
+is not implied. These commits are not in Alpha 98.
+
+The last complete T4 evidence remains the two `e1d4606` runs recorded below;
+run 2 had 4 intermittent PTY failures and each passed when rerun individually
+on that revision. They were not shown to be application defects. Under the
+current policy, do not start another full T4 during routine Alpha development;
+retain the failures and reproduction commands for Beta/integration follow-up.
 
 Current #79 implementation increment: new split panes and the restored
 Outline pane now use matching registered-pane and layout-leaf IDs; allocation
