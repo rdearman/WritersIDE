@@ -30,6 +30,19 @@ def relevant_followup(byte: int) -> bool:
     )
 
 
+def relevant_structural_key(sequence: bytes) -> bool:
+    """Capture common Insert encodings without recording ordinary terminal text."""
+    return sequence in (
+        b"\x1b[2~",       # Insert
+        b"\x1b[2;2~",     # Shift+Insert (xterm modifier 2)
+        b"\x1b[2;6~",     # Ctrl+Shift+Insert (xterm modifier 6)
+        b"\x1b[57349;2u", # Insert with Shift (CSI-u enhanced keyboard mode)
+        b"\x1b[57349;6u", # Insert with Ctrl+Shift (CSI-u enhanced keyboard mode)
+        b"\x1b[57349;2:1u",
+        b"\x1b[57349;6:1u",
+    )
+
+
 class RawCapture:
     """Allowlist navigation bytes; discard paste and unrelated CSI/text input."""
 
@@ -70,6 +83,9 @@ class RawCapture:
                         self.pending_until = 0.0
                     elif sequence == b"\x1b[201~":
                         self.pasting = False
+                    elif not self.pasting and relevant_structural_key(sequence):
+                        self.emit(sequence)
+                        self.pending_until = 0.0
                     elif not self.pasting:
                         if re.fullmatch(rb"\x1b\[92;5(?::1)?u", sequence):
                             self.emit(sequence)

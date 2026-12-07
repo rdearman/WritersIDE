@@ -100,6 +100,9 @@ BUNDLE_STAGE="$STAGING/bundle"
 mkdir -p "$WORK/source" "$BUNDLE_STAGE"
 git archive "$RESOLVED_COMMIT" | tar -x -C "$WORK/source"
 
+echo "Testing privacy-limited pane and structural-key input capture..."
+python3 "$WORK/source/tools/test_pane_navigation_diagnostic.py"
+
 echo "Building WritersIDE from $RESOLVED_COMMIT (isolated offline release build)..."
 (cd "$WORK/source" && WIDE_BUILD_COMMIT="$RESOLVED_COMMIT" CARGO_TARGET_DIR="$WORK/cargo-target" cargo build --offline --locked --workspace --release)
 
@@ -193,6 +196,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
 - [ ] Compile a publication and inspect the generated output.
+- [ ] If Shift+Insert differs in your terminal, run `python3 tools/pane_navigation_diagnostic.py ./bin/writers-ide-terminal /tmp/wide-key-input/session.jsonl`, repeat the shortcut, then share the printed diagnostic directory contents. The relay records allowlisted navigation/Insert bytes only; it never records manuscript text or paste contents.
 EOF
 
 cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
@@ -209,7 +213,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
-- Verification: release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
+- Verification: diagnostics input-capture unit test, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
 - Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
 - Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
 - Human acceptance: pending; see UAT-CHECKLIST.md

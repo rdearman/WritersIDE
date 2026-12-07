@@ -64,6 +64,11 @@ claim that every item is present or verified in every later bundle.
 - Full cross-pane, manuscript editing, import and publication author journeys
   have not all been reverified on this exact revision. Human acceptance gates
   remain open.
+- Windows Terminal-over-SSH delivery of Shift+Insert has not been verified.
+  Linux PTY tests decode xterm Shift+Insert successfully, but this does not show
+  what the author's host terminal sends. Alpha 103's bundled diagnostic is
+  extended to record allowlisted raw Insert key sequences without recording
+  ordinary text or paste contents; use its checklist if the shortcut fails.
 
 ## Outstanding author verification
 

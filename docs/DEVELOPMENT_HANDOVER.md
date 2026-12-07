@@ -1,5 +1,22 @@
 # Development handover
 
+## Current task — capture Shift+Insert transport safely
+
+Human UAT reported Shift+Insert failure, while Linux PTY currently passes the
+common xterm sequence; host/SSH bytes remain unknown. The diagnostic relay was
+extended to record only allowlisted Insert/Shift+Insert/Ctrl+Shift+Insert
+sequences, including common xterm and CSI-u forms. It still drops all normal
+characters and bracketed-paste content. `tools/test_pane_navigation_diagnostic.py`
+passes 3/3 (allowlist, privacy, retained Ctrl+Backslash). The Alpha package
+checklist will provide the command; CI and the next UAT packager run this
+focused test. Its first version attempted an AF_UNIX datagram send; the
+restricted test environment returned `EPERM`, so it now uses an injected
+capture socket and does not depend on network/socket permissions. No binding
+was changed and Alpha 102 remains frozen. Next:
+commit/push this diagnostic increment, then continue #68/#55 metadata and
+outliner work. Do not initiate T4; preserve the historical failure log and
+human acceptance gates.
+
 ## Current checkpoint — 7 December 2026, multi-condition saved scene queries
 
 The saved-query dialogue now collects multiple conditions before saving; the

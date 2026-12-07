@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — terminal Insert-key diagnostic for next UAT
+
+The pane-input diagnostic relay now captures allowlisted raw encodings for
+Insert, Shift+Insert and Ctrl+Shift+Insert (xterm and common CSI-u forms), in
+addition to the approved pane-prefix inputs. It still discards ordinary
+characters and bracketed-paste contents. Three focused Python tests verify the
+allowlist, manuscript-text privacy, and preservation of Ctrl+Backslash
+capture. Formatting/syntax checks and `bash -n tools/package_uat.sh` pass. The
+package checklist now gives the author a command to record the actual Windows
+Terminal-over-SSH input if Shift+Insert fails; the app's decoded event log can
+then be compared with terminal bytes. This does not assume a cause or change
+the approved shortcut. Alpha 102 remains frozen and does not contain this
+diagnostic extension; it will be included in the next package.
+
 ## 7 December 2026 — exploratory Alpha 102 package
 
 Packaged exact pushed revision
