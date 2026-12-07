@@ -21,8 +21,11 @@ at `test-builds/alpha-uat-100-7e1ba2d/`; launch with
 build, generated sample database integrity, package checksums, launch/sample
 open/clean exit, pane create/restore regression, and diagnostic-sidebar PTY
 smokes passed before and after relocation. The targeted saved-query PTY also
-passed on that exact source revision before packaging (1/1, 22.35 s). Full T4
-was not run. This is exploratory; human acceptance is pending. The package
+passed on that exact source revision before packaging (1/1, 22.35 s). Follow-up
+coverage verifies the active filter remains in effect after switching from
+Outline to Scene Cards, hiding the nonmatching scene in both views (1/1,
+23.42 s). Full T4 was not run. This is exploratory; human acceptance is
+pending. The package
 manifest records the exact source and package checks, while its limitations
 file records historical T4 failures and open UAT items.
 

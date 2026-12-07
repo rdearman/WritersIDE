@@ -5,7 +5,9 @@
 Commit `7e1ba2d` adds an author-facing saved-scene-query workflow using the
 existing query service: View > Save Scene Query… asks for a name and status,
 and the Outline saved-query filter applies it. Production PTY plus reopened-
-project assertions pass (1/1, 22.35 s); strict terminal Clippy, formatting,
+project assertions pass (1/1, 22.35 s); an extended PTY also verifies the
+active query filters both Outline and Scene Cards after switching views
+(1/1, 23.42 s). Strict terminal Clippy, formatting,
 Python harness syntax and diff checks pass. No T4 was run. Alpha 100 is
 packaged from exact pushed revision `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3`
 in `test-builds/alpha-uat-100-7e1ba2d/`; launch with
@@ -15,7 +17,7 @@ Next: continue incomplete #68 outlining, starting with practical metadata
 filtering/sorting consistency across Outline and Scene Cards. Never stage the
 user-owned `UAT/` or Python cache directories.
 
-## Latest checkpoint — 7 December 2026, Alpha 99
+## Latest checkpoint — 7 December 2026, Alpha 100
 
 Alpha 100 is frozen at `7e1ba2d75822e7c99db2e1df045ba737cb1f02a3` in
 `test-builds/alpha-uat-100-7e1ba2d/`; launch with

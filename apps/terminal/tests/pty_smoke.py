@@ -8604,6 +8604,16 @@ def main():
             rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
             if "Finished" in rendered:
                 raise AssertionError("the query included a scene whose status does not match")
+            cards_start = open_global_menu_category("View")
+            if not wait_for_screen_fragments((b"Show Scene Cards",), cards_start, timeout=2.0):
+                raise AssertionError("View did not offer Scene Cards from the filtered Outline")
+            select_visible_menu_item("Show Scene Cards")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene Cards", b"Arrival"), cards_start, timeout=3.0):
+                raise AssertionError("Scene Cards did not retain the active saved-query filter")
+            rendered_cards = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Finished" in rendered_cards:
+                raise AssertionError("Scene Cards included a nonmatching scene")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -8613,7 +8623,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after creating a scene query")
-            print("PTY scene-query dialogue passed: a named status query was created through menus and applied to Outline.")
+            print("PTY scene-query dialogue passed: a named status query was created through menus and filters Outline and Scene Cards.")
             return
 
         if outline_filter_restore:
