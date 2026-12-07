@@ -13,6 +13,39 @@ human acceptance is pending. Packaging retained 97, 98 and 99; it safely
 removed managed package 96, and deferred incomplete/missing older registered
 paths. The exact manifest and verification record are in the bundle.
 
+## Bounded PTY failure investigation — 7 December 2026
+
+No complete regression was running at this checkpoint; the active verification
+was the focused Outliner workflow. The retained Alpha 97 T4 record is
+`test-reports/alpha97-t4-e1d4606-20261206.txt`: 126 PTYs passed, four failed,
+one protected-corpus PTY was ignored. All four failures passed individually
+on `e1d4606`; this does not prove a harness-only cause or current-source
+success. No manuscript loss or persistence failure was reported.
+
+Inspected the production PTY harness without rerunning T4. Each test uses
+`pty.fork`, a unique temporary project/home and isolated XDG/TMP/multiplexer
+directories; `atexit` and signal cleanup terminate the process group, wait,
+escalate to SIGKILL if needed, reap the child and close the PTY. The only
+literal sleeps found are 50 ms child-cleanup polling and a one-second
+intentional interrupt probe; menu navigation waits for rendered state, with a
+220 ms per-arrow event-loop read. These are inspection findings, not proof
+that cleanup or timing caused the historical flakes. The four retained
+reproduction commands are:
+
+```sh
+cargo test --offline -p writers-ide-terminal --test pty_smoke insert_date_time_and_file_work_through_the_real_insert_menu -- --exact --nocapture
+cargo test --offline -p writers-ide-terminal --test pty_smoke outline_scope_and_scene_search_are_independent_through_a_real_pty_restart -- --exact --nocapture
+cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_secondary_research_workspace_keeps_independent_editor_contexts -- --exact --nocapture
+cargo test --offline -p writers-ide-terminal --test pty_smoke scene_rename_from_the_context_menu_is_editable_and_persistent_in_a_real_pty -- --exact --nocapture
+```
+
+Prior run commands and complete diagnostics are retained in the Alpha 97
+failure record. Classification remains intermittent PTY/menu synchronization
+or harness timing, root cause unproven. No assertions were weakened and no
+additional full suite was started. The historical serial `--test-threads=1`
+T4 policy is retained because the four-worker sample does not establish
+full-suite parallel safety; routine Alpha work uses targeted T0–T2.
+
 Latest implementation after Alpha 98: named Outliner views can now save and
 restore each pane's visible columns, widths, presentation sort and saved-query
 filter. Views are kept in a validated project-managed JSON file; they can be

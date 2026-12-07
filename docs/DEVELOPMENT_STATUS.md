@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — bounded PTY reliability investigation
+
+No full suite was active during this checkpoint. Read the retained Alpha 97
+T4 diagnostics and inspected PTY process lifecycle, isolation, waits and
+literal sleeps; did not rerun the suite. The Python harness uses per-test
+temporary projects and XDG/TMP/multiplexer state and has atexit/signal cleanup
+that terminates, reaps and closes its child PTY. Literal sleeps are 50 ms
+cleanup polling and a one-second intentional interrupt probe; menu navigation
+waits for rendered state (220 ms read per arrow). The four historical failing
+cases each passed individually on their old source revision; root cause
+remains unproven and no manuscript-integrity failure was recorded. Exact
+reproduction commands and classifications are in
+`docs/DEVELOPMENT_HANDOVER.md` and the failure output in
+`test-reports/alpha97-t4-e1d4606-20261206.txt`. No tests were weakened and no
+full T4 was rerun.
+
 ## 7 December 2026 — Alpha 99 exploratory UAT build
 
 Packaged pushed revision `72e840e3ea31018599703aef4485ed564063b98a` at
