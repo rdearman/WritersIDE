@@ -5,14 +5,16 @@
 Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;
 `bf30607` adds numeric comparison operators (`>=`, `<=`, `!=`, `>`, `<`, `=`)
 to the existing integer/decimal saved-query flow. An unmarked number still
-means equality. Text, long-text, enum and date/time remain contains-matched.
-Invalid values leave the prompt open with an explanation.
+means equality. Text, long-text and date/time remain contains-matched; enum
+fields use validated exact choice matching. Invalid values leave the prompt
+open with an explanation.
 The production PTY creates and applies status, character, plotline, location,
 prose-text, custom-text, Boolean and integer filters, checks each selected
-query by its visible name, then reopens and verifies all eight results (1/1,
-224.54 s). The follow-up PTY exercises a `>40` integer comparison against a
-stored value of 42 and verifies its persisted result after reopen (1/1,
-223.94 s). Focused numeric parser unit test (1/1), formatting, terminal
+query by its visible name, then reopens and verifies all eight earlier results
+(1/1, 224.54 s). The expanded follow-up PTY creates and applies nine queries,
+including an exact enum choice and a `>40` integer comparison against a stored
+value of 42, then verifies their persisted results after reopen (1/1, 266.56
+s). The focused numeric parser unit test passed (1/1); formatting, terminal
 warnings-denied Clippy, terminal test-target compile, Python syntax and diff
 checks pass.
 Exact reproduction: `cargo test --offline -p writers-ide-terminal --test
@@ -22,9 +24,12 @@ The prior PTY had been able to select the wrong query yet pass because all
 fixture filters returned the same scene; the harness now paces and verifies
 the visible selection. These were test-coverage/index defects, not demonstrated
 product failures. Full T4 was not run. This follow-up is not in Alpha 101.
-Next: continue #68 typed metadata applicability on structural documents and
-advanced query workflows, reusing the existing metadata architecture. Human
-acceptance remains open.
+The expanded PTY took 266.56 seconds. It uses 220 ms event-loop drains after
+navigation and bounded screen-state polls; this is expensive but no failure
+was observed. The separate ignored neighbor log documents the historical
+serial/parallel test-performance investigation. Next: continue #68 typed
+metadata applicability on structural documents and advanced query workflows,
+reusing the existing metadata architecture. Human acceptance remains open.
 
 ## Current checkpoint — 7 December 2026
 

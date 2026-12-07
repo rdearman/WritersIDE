@@ -2123,6 +2123,23 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         .unwrap();
         app.set_custom_field(drafting, field, &value).unwrap();
     }
+    let mood = story_core::FieldId::new();
+    app.define_custom_field(&story_core::CustomFieldDefinition {
+        id: mood,
+        name: "Mood".into(),
+        field_type: story_core::FieldType::Enum,
+        required: false,
+        default_value: None,
+        enum_values: vec!["Uneasy anticipation".into(), "Calm".into()],
+        reference_kind: None,
+    })
+    .unwrap();
+    app.set_custom_field(
+        drafting,
+        mood,
+        &story_core::FieldValue::Enum("Uneasy anticipation".into()),
+    )
+    .unwrap();
     let (_, initial_hash) = app.load_scene_text(drafting).unwrap();
     app.save_scene_text(
         drafting,
@@ -2150,7 +2167,7 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let queries = reopened.list_saved_queries().unwrap();
-    assert_eq!(queries.len(), 8);
+    assert_eq!(queries.len(), 9);
     let drafting_query = queries
         .iter()
         .find(|query| query.name == "Drafting scenes")
@@ -2183,6 +2200,10 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         .iter()
         .find(|query| query.name == "Target scenes")
         .unwrap();
+    let enum_metadata_query = queries
+        .iter()
+        .find(|query| query.name == "Mood scenes")
+        .unwrap();
     assert_eq!(
         reopened.run_scene_query(drafting_query.id).unwrap(),
         [drafting]
@@ -2210,6 +2231,10 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
     );
     assert_eq!(
         reopened.run_scene_query(integer_metadata_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(
+        reopened.run_scene_query(enum_metadata_query.id).unwrap(),
         [drafting]
     );
     assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);

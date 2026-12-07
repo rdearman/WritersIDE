@@ -21699,7 +21699,7 @@ impl AppState {
                 "Plotline".into(),
                 "Location".into(),
                 "Text contains".into(),
-                "Custom text metadata".into(),
+                "Custom metadata".into(),
             ],
             scroll: 0,
         });
@@ -21793,7 +21793,7 @@ impl AppState {
             self.pending_scene_query_name = None;
             self.pending_scene_query_custom_field = None;
             self.message = if kind == "Custom Metadata" {
-                "No text-compatible custom metadata fields exist · no query was saved".into()
+                "No query-compatible custom metadata fields exist · no query was saved".into()
             } else {
                 format!(
                     "No {}s exist · create one from scene metadata first",
@@ -21843,7 +21843,7 @@ impl AppState {
             fields.sort_by_key(|field| field.name.to_lowercase());
             let Some(field) = fields.get(selected) else {
                 self.message =
-                    "Select an available text metadata field · no query was saved".into();
+                    "Select an available custom metadata field · no query was saved".into();
                 return Ok(());
             };
             self.pending_scene_query_custom_field = Some(field.id);
@@ -21863,6 +21863,10 @@ impl AppState {
                 ),
                 story_core::FieldType::Decimal => format!(
                     "Enter a number or comparison (>=, <=, !=, >, <) and value for ‘{}’ · Enter saves query · Esc cancels",
+                    field.name
+                ),
+                story_core::FieldType::Enum => format!(
+                    "Enter an exact choice for ‘{}’ · Enter saves query · Esc cancels",
                     field.name
                 ),
                 _ => format!(
@@ -30404,12 +30408,29 @@ impl AppState {
                     match definition.field_type {
                         story_core::FieldType::Text
                         | story_core::FieldType::LongText
-                        | story_core::FieldType::Enum
                         | story_core::FieldType::DateTime => {
                             story_core::SceneQueryFilter::CustomMetadataTextContains {
                                 field_id,
                                 text: cmd.trim().to_owned(),
                             }
+                        }
+                        story_core::FieldType::Enum => {
+                            let value = match custom_field_value_from_input(
+                                self,
+                                &definition,
+                                cmd.trim(),
+                            ) {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    self.mode = Some('a');
+                                    self.message = format!(
+                                        "Invalid choice for ‘{}’: {error} · try again or Esc to cancel",
+                                        definition.name
+                                    );
+                                    return Ok(());
+                                }
+                            };
+                            story_core::SceneQueryFilter::CustomMetadataEquals { field_id, value }
                         }
                         story_core::FieldType::Integer | story_core::FieldType::Decimal => {
                             let (comparison, operand) = match parse_custom_numeric_query_operand(

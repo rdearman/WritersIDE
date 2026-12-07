@@ -8757,10 +8757,12 @@ def main():
             apply_query_from_outline("Compass scenes", 1)
             create_query("Uneasy scenes", 5, "Custom Metadata", b"Emotional tone", custom_value="uneasy anticipation")
             apply_query_from_outline("Uneasy scenes", 6)
-            create_query("Revision scenes", 5, "Custom Metadata", b"Needs revision", custom_field_row=1, custom_value="yes")
+            create_query("Revision scenes", 5, "Custom Metadata", b"Needs revision", custom_field_row=2, custom_value="yes")
             apply_query_from_outline("Revision scenes", 6)
-            create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=2, custom_value=">40")
-            apply_query_from_outline("Target scenes", 7)
+            create_query("Mood scenes", 5, "Custom Metadata", b"Mood", custom_field_row=1, custom_value="Uneasy anticipation")
+            apply_query_from_outline("Mood scenes", 6)
+            create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=3, custom_value=">40")
+            apply_query_from_outline("Target scenes", 8)
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -8770,7 +8772,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after creating a scene query")
-            print("PTY scene-query dialogue passed: status, character, plotline, location, prose text, custom text, boolean and integer metadata queries were created and applied by exact saved-query identity.")
+            print("PTY scene-query dialogue passed: status, character, plotline, location, prose text, custom text, exact enum, Boolean, integer and numeric-comparison metadata queries were created and applied by exact saved-query identity.")
             return
 
         if outline_filter_restore:
