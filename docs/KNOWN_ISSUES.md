@@ -13,12 +13,14 @@ pending. Alpha 106's malformed checklist instruction is corrected in Alpha
 Alt+E now opens Edit through its registered default mnemonic and passed focused
 Linux PTY verification. Inactive Outline selection/viewport remapping passed
 a focused production PTY with structural row changes and save/reopen. The
-exact 104-018 Editor + Grammar + Outline case remains unverified. One existing
-three-pane PTY failed at Edit > Copy Selection because the menu was not open;
-cause and relationship to the mnemonic correction remain unknown. Do not
-report this journey as passed. Windows Terminal/SSH delivery and human
-acceptance remain open. See `DEVELOPMENT_HANDOVER.md` for the next focused
-actions and detailed test status.
+exact 104-018 Editor + Grammar + Outline case remains unverified. The earlier
+three-pane PTY failure at Edit > Copy Selection was traced to a harness race:
+it checked pre-existing pane text after Select All rather than waiting for
+dispatch completion, then sent the next menu interaction too early. The test
+now waits for the unique visible completion message, and the complete
+three-pane author journey passed 1/1 in 120.63 seconds. The harness failure is
+resolved; this is not human acceptance. Windows Terminal/SSH delivery and
+author acceptance remain open. See `DEVELOPMENT_HANDOVER.md` for details.
 
 Status snapshot: 7 December 2026. The current handover is
 [`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md); this is a requirements

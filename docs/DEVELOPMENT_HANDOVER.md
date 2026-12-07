@@ -18,13 +18,18 @@ Recent source evidence: Alt+E top-level Edit menu dispatch was corrected and
 verified in unit and Linux production PTY tests. The inactive Outline stable
 selection/viewport mapping was corrected for row shifts and verified by a
 two-Outline production workflow including save/reopen. The exact Alpha 104
-Editor + Grammar + Outline trigger is still not reproduced. An existing
-three-pane PTY failed at Edit > Copy Selection after 105.61 seconds; its menu
-was not open, and cause remains unestablished. Do not claim that journey passed.
-Windows Terminal/SSH shortcut delivery and all human acceptance remain open.
+Editor + Grammar + Outline trigger is still not reproduced. The earlier
+three-pane PTY failure was a confirmed harness synchronization defect: after
+Select All, the test waited only for text that was already present, then sent
+the next menu operation before the first Enter had completed. Its arrows
+therefore arrived after the menu closed. The test now waits for the distinct
+visible Select All completion message and reports the actual resized 60×180
+screen. The full production three-pane journey passed 1/1 in 120.63 seconds,
+including cross-pane clipboard, reorganization, shared-buffer undo and
+save/reopen. This is a harness correction, not an application change.
+Windows Terminal/SSH shortcut delivery and human acceptance remain open.
 
-Next: reproduce and repair the three-pane contextual/menu dispatch failure;
-then continue the remaining UAT 104 P1 keyboard, entity, formatting and
+Next: continue the remaining UAT 104 P1 keyboard, entity, formatting and
 proofreading defects, followed by #102 hierarchical analytics. Use targeted
 T0–T3 checks; routine full T4 remains deferred under the author's policy.
 Preserve the untracked author-owned `UAT/` and test cache directories; do not

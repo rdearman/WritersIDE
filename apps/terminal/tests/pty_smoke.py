@@ -1019,7 +1019,7 @@ def main():
             f"menu did not expose selectable item {label!r}; visible tail: "
             + repr(ANSI_CONTROL.sub(b"", output[-2200:]))
             + "\ncurrent screen: "
-            + repr(terminal_snapshot(output, 24, 80))
+            + repr(terminal_snapshot(output, screen_rows, screen_columns))
         )
 
     def open_outline_menu():
@@ -2925,6 +2925,13 @@ def main():
             open_global_menu_category("Edit")
             select_visible_menu_item("Select All")
             os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected all text in the current manuscript document",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Edit > Select All did not complete before the next menu command; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not wait_for_pane_fragments(2, ("PANE-TWO-EDIT",), timeout=3.0):
                 raise AssertionError(
                     "Select All did not return to the independently focused Scene One editor; screen: "

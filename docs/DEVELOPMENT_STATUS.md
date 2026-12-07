@@ -16,12 +16,14 @@ exact evidence.
 Current implementation corrections include registered Alt+E Edit menu
 dispatch and stable row/viewport preservation for unfocused Outline panes.
 The exact UAT 104-018 Editor + Grammar + Outline sequence remains unverified.
-An existing three-pane production PTY failed at Edit > Copy Selection; the
-menu was not open and cause is unknown. Next priority is reproducing and
-correcting that author-facing command dispatch failure, then completing the
-remaining UAT 104 P1 keyboard, entity, formatting and proofreading items.
-Routine T4 remains deferred; use targeted T0–T3 checks. Human UAT is not
-implied by automated package checks.
+The earlier three-pane PTY failure was a confirmed harness race: its
+Select All wait checked text already present instead of command completion,
+so the next menu sequence overlapped the first. After waiting for the unique
+visible completion message, the complete journey passed 1/1 in 120.63 seconds,
+including cross-pane clipboard and persistence. This is a harness correction;
+it does not close human UAT. Next are the remaining UAT 104 P1 keyboard,
+entity, formatting and proofreading items. Routine T4 remains deferred; use
+targeted T0–T3 checks.
 
 ## 7 December 2026 — exploratory Alpha 105 delivered
 
