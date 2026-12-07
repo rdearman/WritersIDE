@@ -14,9 +14,11 @@ Clippy, formatting, PTY Python syntax and `git diff --check` pass. The PTY
 found and corrected a mode collision: text-query input had reused `q`, which
 is the project-quit workflow; its own prompt mode now receives the text.
 Advanced combinations and custom metadata predicates still lack an ordinary
-query-builder dialogue. Human acceptance and broader #68 work remain open; no
-full T4 was run. The original status-only workflow is committed as `7e1ba2d`;
-the criteria expansion is the current uncommitted increment.
+query-builder dialogue. Human acceptance and broader #68 work remain open;
+full T4 was not run. The original status-only workflow is in `7e1ba2d`; the
+criteria expansion is committed and pushed as `be1d7c6`. Alpha 100 is frozen
+at `7e1ba2d`, so it contains the status-only workflow rather than all five
+criteria.
 
 ## 7 December 2026 — Alpha 100 exploratory UAT package
 
