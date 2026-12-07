@@ -8636,7 +8636,7 @@ def main():
         if save_scene_query_dialogue:
             show_outline_tree_presentation()
 
-            def create_query(name, filter_row, chooser_title, value):
+            def create_query(name, filter_row, chooser_title, value, custom_field_row=0, custom_value="uneasy anticipation"):
                 value_bytes = value.encode("utf-8") if isinstance(value, str) else value
                 start = open_global_menu_category("View")
                 select_visible_menu_item("Save Scene Query…")
@@ -8659,10 +8659,16 @@ def main():
                 elif chooser_title == "Custom Metadata":
                     if not wait_for_screen_fragments((b"Query by Custom Metadata", value_bytes), selection_start, timeout=3.0):
                         raise AssertionError("the custom metadata field chooser did not open with its field")
+                    for _ in range(custom_field_row):
+                        os.write(master, b"\x1b[B")
+                        read_for(0.22)
+                    selected_field = "› ".encode("utf-8") + value_bytes
+                    if not wait_for_screen_fragments((selected_field,), selection_start, timeout=3.0):
+                        raise AssertionError("the requested custom metadata field was not visibly selected")
                     os.write(master, b"\r")
-                    if not wait_for_screen_fragments((b"Enter text to find in custom field",), selection_start, timeout=3.0):
-                        raise AssertionError("the custom metadata text filter prompt did not open")
-                    os.write(master, b"uneasy anticipation\r")
+                    if not wait_for_screen_fragments((value_bytes,), selection_start, timeout=3.0):
+                        raise AssertionError("the custom metadata value prompt did not open")
+                    os.write(master, custom_value.encode("utf-8") + b"\r")
                 else:
                     title = ("Query by " + chooser_title).encode("utf-8")
                     if not wait_for_screen_fragments((title, value_bytes), selection_start, timeout=3.0):
@@ -8749,8 +8755,12 @@ def main():
             apply_query_from_outline("Harbour scenes", 2)
             create_query("Compass scenes", 4, "Text contains", b"glass compass")
             apply_query_from_outline("Compass scenes", 1)
-            create_query("Uneasy scenes", 5, "Custom Metadata", b"Emotional tone")
+            create_query("Uneasy scenes", 5, "Custom Metadata", b"Emotional tone", custom_value="uneasy anticipation")
             apply_query_from_outline("Uneasy scenes", 6)
+            create_query("Revision scenes", 5, "Custom Metadata", b"Needs revision", custom_field_row=1, custom_value="yes")
+            apply_query_from_outline("Revision scenes", 6)
+            create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=2, custom_value="42")
+            apply_query_from_outline("Target scenes", 7)
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -8760,7 +8770,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after creating a scene query")
-            print("PTY scene-query dialogue passed: status, character, plotline, location, prose text and custom text metadata queries were created through menus and applied by exact saved-query identity.")
+            print("PTY scene-query dialogue passed: status, character, plotline, location, prose text, custom text, boolean and integer metadata queries were created and applied by exact saved-query identity.")
             return
 
         if outline_filter_restore:

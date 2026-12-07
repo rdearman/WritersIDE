@@ -2098,6 +2098,31 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         &story_core::FieldValue::Text("uneasy anticipation".into()),
     )
     .unwrap();
+    for (name, field_type, value) in [
+        (
+            "Needs revision",
+            story_core::FieldType::Boolean,
+            story_core::FieldValue::Boolean(true),
+        ),
+        (
+            "Target count",
+            story_core::FieldType::Integer,
+            story_core::FieldValue::Integer(42),
+        ),
+    ] {
+        let field = story_core::FieldId::new();
+        app.define_custom_field(&story_core::CustomFieldDefinition {
+            id: field,
+            name: name.into(),
+            field_type,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        app.set_custom_field(drafting, field, &value).unwrap();
+    }
     let (_, initial_hash) = app.load_scene_text(drafting).unwrap();
     app.save_scene_text(
         drafting,
@@ -2125,7 +2150,7 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let queries = reopened.list_saved_queries().unwrap();
-    assert_eq!(queries.len(), 6);
+    assert_eq!(queries.len(), 8);
     let drafting_query = queries
         .iter()
         .find(|query| query.name == "Drafting scenes")
@@ -2150,6 +2175,14 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         .iter()
         .find(|query| query.name == "Uneasy scenes")
         .unwrap();
+    let boolean_metadata_query = queries
+        .iter()
+        .find(|query| query.name == "Revision scenes")
+        .unwrap();
+    let integer_metadata_query = queries
+        .iter()
+        .find(|query| query.name == "Target scenes")
+        .unwrap();
     assert_eq!(
         reopened.run_scene_query(drafting_query.id).unwrap(),
         [drafting]
@@ -2169,6 +2202,14 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
     assert_eq!(reopened.run_scene_query(text_query.id).unwrap(), [drafting]);
     assert_eq!(
         reopened.run_scene_query(custom_metadata_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(
+        reopened.run_scene_query(boolean_metadata_query.id).unwrap(),
+        [drafting]
+    );
+    assert_eq!(
+        reopened.run_scene_query(integer_metadata_query.id).unwrap(),
         [drafting]
     );
     assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);

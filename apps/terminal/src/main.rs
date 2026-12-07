@@ -21773,6 +21773,9 @@ impl AppState {
                             field.field_type,
                             story_core::FieldType::Text
                                 | story_core::FieldType::LongText
+                                | story_core::FieldType::Integer
+                                | story_core::FieldType::Decimal
+                                | story_core::FieldType::Boolean
                                 | story_core::FieldType::Enum
                                 | story_core::FieldType::DateTime
                         )
@@ -21829,6 +21832,9 @@ impl AppState {
                         field.field_type,
                         story_core::FieldType::Text
                             | story_core::FieldType::LongText
+                            | story_core::FieldType::Integer
+                            | story_core::FieldType::Decimal
+                            | story_core::FieldType::Boolean
                             | story_core::FieldType::Enum
                             | story_core::FieldType::DateTime
                     )
@@ -21846,10 +21852,24 @@ impl AppState {
             self.prompt.clear();
             self.prompt_cursor = 0;
             self.prompt_selection_anchor = None;
-            self.message = format!(
-                "Enter text to find in custom field ‘{}’ · Enter saves query · Esc cancels",
-                field.name
-            );
+            self.message = match field.field_type {
+                story_core::FieldType::Boolean => format!(
+                    "Enter yes or no for custom field ‘{}’ · Enter saves query · Esc cancels",
+                    field.name
+                ),
+                story_core::FieldType::Integer => format!(
+                    "Enter an exact whole-number value for ‘{}’ · Enter saves query · Esc cancels",
+                    field.name
+                ),
+                story_core::FieldType::Decimal => format!(
+                    "Enter an exact numeric value for ‘{}’ · Enter saves query · Esc cancels",
+                    field.name
+                ),
+                _ => format!(
+                    "Enter text to find in custom field ‘{}’ · Enter saves query · Esc cancels",
+                    field.name
+                ),
+            };
             return Ok(());
         }
         let filter = match kind {
@@ -30361,20 +30381,52 @@ impl AppState {
             };
             if cmd.trim().is_empty() {
                 self.mode = Some('a');
-                self.message = "Enter non-empty text to find in scenes · no query was saved".into();
+                self.message = if self.pending_scene_query_custom_field.is_some() {
+                    "Enter a value for the selected custom metadata field · no query was saved"
+                        .into()
+                } else {
+                    "Enter non-empty text to find in scenes · no query was saved".into()
+                };
             } else {
-                let filter = self
-                    .pending_scene_query_custom_field
-                    .take()
-                    .map(
-                        |field_id| story_core::SceneQueryFilter::CustomMetadataTextContains {
-                            field_id,
-                            text: cmd.trim().to_owned(),
-                        },
-                    )
-                    .unwrap_or_else(|| {
-                        story_core::SceneQueryFilter::TextContains(cmd.trim().to_owned())
-                    });
+                let filter = if let Some(field_id) = self.pending_scene_query_custom_field {
+                    let Some(definition) = self
+                        .app
+                        .list_custom_field_definitions()?
+                        .into_iter()
+                        .find(|field| field.id == field_id)
+                    else {
+                        self.pending_scene_query_custom_field = None;
+                        self.message =
+                            "The selected metadata field no longer exists · no query was saved"
+                                .into();
+                        return Ok(());
+                    };
+                    let value = match custom_field_value_from_input(self, &definition, cmd.trim()) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            self.mode = Some('a');
+                            self.message = format!(
+                                "Invalid value for ‘{}’: {error} · try again or Esc to cancel",
+                                definition.name
+                            );
+                            return Ok(());
+                        }
+                    };
+                    match definition.field_type {
+                        story_core::FieldType::Text
+                        | story_core::FieldType::LongText
+                        | story_core::FieldType::Enum
+                        | story_core::FieldType::DateTime => {
+                            story_core::SceneQueryFilter::CustomMetadataTextContains {
+                                field_id,
+                                text: cmd.trim().to_owned(),
+                            }
+                        }
+                        _ => story_core::SceneQueryFilter::CustomMetadataEquals { field_id, value },
+                    }
+                } else {
+                    story_core::SceneQueryFilter::TextContains(cmd.trim().to_owned())
+                };
                 self.finish_save_scene_query(&name, filter)?;
             }
             return Ok(());

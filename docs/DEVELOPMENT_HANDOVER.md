@@ -2,23 +2,22 @@
 
 ## Latest implementation checkpoint — 7 December 2026
 
-The existing View > Save Scene Query workflow now supports custom text,
-long-text, enum and date/time metadata fields, using the current custom-field
-definitions and `CustomMetadataTextContains` query service. The picker exposes
-only compatible fields and visibly marks the selected row. The production PTY
-creates status, character, plotline, location, prose-text and custom-field
-queries, applies each by its displayed saved-query name, then the reopened
-project is checked for all six query results (1/1, 152.22 s). It also caught
-that earlier PTY query assertions could pass after selecting the wrong query
-because all fixture queries matched the same scene. Query selection is now
-paced and checked against its rendered row. The failures were test-coverage
-defects and incorrect expected list indexes, not demonstrated product defects.
-Focused saved-query terminal unit test passed (1/1, 0.41 s); terminal
-warnings-denied Clippy, formatting, harness syntax and diff checks pass. Full
-T4 was not run. This change is in progress and is not in Alpha 101. Next:
-update the package evidence, commit/push the workflow, then continue #68's
-typed metadata applicability for structural documents and advanced queries.
-Human acceptance remains open.
+Pushed `fbdc240` introduced custom text metadata contains filters. Its follow-up
+adds exact Boolean, integer and decimal filters, parsed with the existing
+custom-field value parser; text, long-text, enum and date/time remain
+contains-matched. Invalid values leave the prompt open with an explanation.
+The production PTY creates and applies status, character, plotline, location,
+prose-text, custom-text, Boolean and integer filters, checks each selected
+query by its visible name, then reopens and verifies all eight results (1/1,
+224.54 s). Decimal support is implemented but was not separately exercised.
+The prior PTY had been able to select the wrong query yet pass because all
+fixture filters returned the same scene; the harness now paces and verifies
+the visible selection. These were test-coverage/index defects, not demonstrated
+product failures. Terminal warnings-denied Clippy, formatting, compile,
+Python syntax and diff checks pass. Full T4 was not run. This follow-up is not
+in Alpha 101. Next: commit/push it, then continue #68 typed metadata
+applicability on structural documents and advanced queries. Human acceptance
+remains open.
 
 ## Current checkpoint — 7 December 2026
 
