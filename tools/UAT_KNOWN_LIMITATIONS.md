@@ -27,6 +27,13 @@ the menu-mnemonic change are unestablished. This is a recorded targeted test
 failure, not a successful end-to-end verification. No full T4 regression was
 run on source commit `4781304`.
 
+Alpha 106's generated Shift+Insert diagnostic instruction was malformed by
+shell expansion in the packaging template. Its other bundle checks passed,
+but use the main pane navigation instructions or the bundled `--debug`
+launcher rather than that checklist line. Current source corrects the template
+to direct authors to `./run.sh --debug`; the packaging script validates the
+generated instruction before it can publish a bundle.
+
 ## Verification status
 
 - Alpha 97 is an exploratory snapshot. Its packaging build, generated sample

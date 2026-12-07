@@ -196,8 +196,14 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
 - [ ] Compile a publication and inspect the generated output.
-- [ ] If Shift+Insert differs in your terminal, run `python3 tools/pane_navigation_diagnostic.py ./bin/writers-ide-terminal /tmp/wide-key-input/session.jsonl`, repeat the shortcut, then share the printed diagnostic directory contents. The relay records allowlisted navigation/Insert bytes only; it never records manuscript text or paste contents.
+- [ ] If Shift+Insert differs in your terminal, launch diagnostic mode with ./run.sh --debug, repeat the shortcut, then share the allowlisted diagnostic log path displayed by WIDE. It never records manuscript text or paste contents.
 EOF
+
+if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \
+  || grep -Fq 'run ,' "$BUNDLE_STAGE/UAT-CHECKLIST.md"; then
+  echo "Generated UAT checklist contains invalid diagnostic instructions." >&2
+  exit 1
+fi
 
 cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 # Alpha UAT $NUMBER — build manifest
