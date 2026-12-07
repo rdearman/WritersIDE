@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **419 IDs**, **416 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **426 IDs**, **423 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **419 IDs**, **416 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/416 (25.0%)** distinct registry actions have a proposed route, of which **46/416 (11.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/423 (24.6%)** distinct registry actions have a proposed route, of which **46/423 (10.9%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -362,7 +362,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Close Project | `Ctrl+Shift+W` (global); `Alt+F, c` (menu) | global defaults replaced by proposed aliases | `file.close-project` — Close this project; previously autosaved manuscript changes remain saved |
 | New Project | `Ctrl+N` (global); `Alt+F, n` (menu) | global defaults replaced by proposed aliases | `file.new-project` — Choose Fiction or Non-fiction, then create and open a book project |
-| Open File Menu | `Alt+F` (global) |  | `menu.file` — Open this top-level menu directly |
+| Open File Menu | `Alt+F` (global) | global defaults replaced by proposed aliases | `menu.file` — Open this top-level menu directly |
 | Open Project | `Ctrl+O` (global); `Alt+F, o` (menu) | global defaults replaced by proposed aliases | `file.open-project` — Open a Writer's IDE project directory |
 | Quit | `Ctrl+Q` (global); `Alt+F, q` (menu) | global defaults replaced by proposed aliases | `file.quit` — Leave Writer's IDE; previously autosaved manuscript changes remain saved |
 | Save Project As… | `Ctrl+Shift+S` (global); `Alt+F, a` (menu) |  | `file.save-as` — Create a validated independent copy of the complete project at a new location |
@@ -415,7 +415,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Cut Selection | `Ctrl+X` (global); `Alt+E, t` (menu) | global defaults replaced by proposed aliases | `edit.cut-selection` — Move selected manuscript text to the local clipboard |
 | Find and Replace | `Ctrl+H` (global); `Alt+E, f` (menu) | global defaults replaced by proposed aliases | `search.replace-panel` — Open the bottom Find and Replace panel |
 | Find in Manuscript | `Ctrl+F` (global) | global defaults replaced by proposed aliases | `search.find-panel` — Open the bottom Find panel |
-| Open Edit Menu | `Alt+E` (global) |  | `menu.edit` — Open this top-level menu directly |
+| Open Edit Menu | `Alt+E` (global) | global defaults replaced by proposed aliases | `menu.edit` — Open this top-level menu directly |
 | Paste | `Ctrl+V` (global); `Alt+E, p` (menu) | global defaults replaced by proposed aliases | `edit.paste-clipboard` — Insert text from the local clipboard at the editor cursor |
 | Select All | `Ctrl+A` (global); `Alt+E, l` (menu) | global defaults replaced by proposed aliases | `edit.select-all` — Select all text in the current manuscript document |
 
@@ -488,7 +488,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Insert Menu | `Alt+I` (global) |  | `menu.insert` — Open this top-level menu directly |
+| Open Insert Menu | `Alt+I` (global) | global defaults replaced by proposed aliases | `menu.insert` — Open this top-level menu directly |
 
 #### menu
 
@@ -530,7 +530,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Format Menu | `Alt+O` (global) |  | `menu.format` — Open this top-level menu directly |
+| Open Format Menu | `Alt+O` (global) | global defaults replaced by proposed aliases | `menu.format` — Open this top-level menu directly |
 
 #### menu
 
@@ -552,7 +552,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Navigate Menu | `Alt+N` (global) |  | `menu.navigate` — Open this top-level menu directly |
+| Open Navigate Menu | `Alt+N` (global) | global defaults replaced by proposed aliases | `menu.navigate` — Open this top-level menu directly |
 | Return to Next Position | `Alt+Right` (global); `Alt+N, f` (menu) |  | `search.next-position` — Return to the manuscript location left by Return to Previous Position |
 | Return to Previous Position | `Alt+Left` (global); `Alt+N, b` (menu) |  | `search.return-position` — Return to the editor location before the last manuscript jump |
 
@@ -573,6 +573,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Analytics | **UNBOUND — no explicit proposal; author allocation needed** | `F9` | `view.analytics` — Open an advanced workspace |
 | Apply Replacement Preview | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.replace-apply` — Apply the current replacement preview after stale-content checks |
+| Apply Saved Outliner View… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.apply-view` — Apply a named column, sort and filter arrangement to this pane |
 | Cancel Replacement Preview | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.replace-cancel` — Discard the current replacement preview without changing files |
 | Characters | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.characters` — Open an advanced workspace |
 | Check Query Assertions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-assert-check` — Evaluate saved count assertions against refreshed results |
@@ -601,8 +602,8 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Research | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.research` — Open an advanced workspace |
 | Revisions | **UNBOUND — no explicit proposal; author allocation needed** | `F14` | `view.revisions` — Open an advanced workspace |
 | Run Saved Query | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.saved-query` — Open a saved dynamic scene collection |
+| Save Outliner View… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.save-view` — Save visible columns, widths, sort and filter as a named view |
 | Save Query Assertions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-assert-save` — Persist count assertions for a saved query |
-| Save Scene Query | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.save-query` — Save structured scene filters |
 | Search | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.search` — Open an advanced workspace |
 | Search Manuscript Text | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.grep` — Find a literal term across manuscript scenes |
 | Search Project | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.project` — Search all indexed project content |
@@ -621,7 +622,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open View Menu | `Alt+V` (global) |  | `menu.view` — Open this top-level menu directly |
+| Open View Menu | `Alt+V` (global) | global defaults replaced by proposed aliases | `menu.view` — Open this top-level menu directly |
 
 #### menu
 
@@ -654,6 +655,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Restore Window Layout | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.restore-layout` — Restore the prior split layout |
 | Return to Writing | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.return-to-writing` — Return focus to the manuscript editor |
 | Save Layout… | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.save-layout` — Save the current recursive window arrangement under a name |
+| Save Scene Query… | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.save-query` — Create a reusable scene-status filter for Outline and Scene Cards |
 | Shrink Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, R` | `window.shrink` — Move the nearest divider to give the focused pane less room |
 | Single View | **UNBOUND — no explicit proposal; author allocation needed** |  | `window.only` — Keep the focused view and close the other panes |
 | Split side-by-side | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, V` | `window.split-side-by-side` — Add an empty scratch buffer to the right of the focused pane |
@@ -669,7 +671,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Close Buffer | `Ctrl+W` (global); `Alt+B, c` (menu) |  | `window.close-buffer` — Close the focused document buffer without closing its pane |
 | Next Buffer | `Ctrl+PageDown` (global); `Alt+B, n` (menu) |  | `window.next-buffer` — Display the next loaded document buffer in the focused pane |
-| Open Buffer Menu | `Alt+B` (global) |  | `menu.buffer` — Open this top-level menu directly |
+| Open Buffer Menu | `Alt+B` (global) | global defaults replaced by proposed aliases | `menu.buffer` — Open this top-level menu directly |
 | Previous Buffer | `Ctrl+PageUp` (global); `Alt+B, p` (menu) |  | `window.previous-buffer` — Display the previous loaded document buffer in the focused pane |
 
 #### menu
@@ -690,7 +692,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Review Menu | `Alt+R` (global) |  | `menu.review` — Open this top-level menu directly |
+| Open Review Menu | `Alt+R` (global) | global defaults replaced by proposed aliases | `menu.review` — Open this top-level menu directly |
 
 #### menu
 
@@ -761,7 +763,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Analysis Menu | `Alt+Y` (global) |  | `menu.analysis` — Open this top-level menu directly |
+| Open Analysis Menu | `Alt+Y` (global) | global defaults replaced by proposed aliases | `menu.analysis` — Open this top-level menu directly |
 
 #### menu
 
@@ -776,7 +778,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Publish Menu | `Alt+P` (global) |  | `menu.publish` — Open this top-level menu directly |
+| Open Publish Menu | `Alt+P` (global) | global defaults replaced by proposed aliases | `menu.publish` — Open this top-level menu directly |
 
 #### menu
 
@@ -821,7 +823,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Command Palette | `Ctrl+P` (global); `Alt+A, /` (menu); `Alt+B, /` (menu); `Alt+E, /` (menu); `Alt+F, /` (menu); `Alt+H, /` (menu); `Alt+I, /` (menu); `Alt+N, /` (menu); `Alt+O, /` (menu); `Alt+P, /` (menu); `Alt+R, /` (menu); `Alt+S, /` (menu); `Alt+T, /` (menu); `Alt+U, /` (menu); `Alt+V, /` (menu) | global defaults replaced by proposed aliases | `command.palette-open` — Search the registered command set and dispatch an action |
 | Main Menu | `Alt+M` (global); `Ctrl+/` (global) | global defaults replaced by proposed aliases | `menu.main` — Open the hierarchical command menu |
-| Open Tools Menu | `Alt+T` (global) |  | `menu.tools` — Open this top-level menu directly |
+| Open Tools Menu | `Alt+T` (global) | global defaults replaced by proposed aliases | `menu.tools` — Open this top-level menu directly |
 
 #### menu
 
@@ -917,7 +919,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Help Menu | `Alt+H` (global) |  | `menu.help` — Open this top-level menu directly |
+| Open Help Menu | `Alt+H` (global) | global defaults replaced by proposed aliases | `menu.help` — Open this top-level menu directly |
 
 #### menu
 
@@ -941,7 +943,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Outline Menu | `Alt+U` (global) |  | `menu.scene` — Open this top-level menu directly |
+| Open Outline Menu | `Alt+U` (global) | global defaults replaced by proposed aliases | `menu.scene` — Open this top-level menu directly |
 
 #### menu
 
@@ -977,9 +979,14 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Restore Selected Prose Document | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.restore-content-unit` — Restore removed chapter or section prose to its original location |
 | Restore Selected Scene | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.restore` — Return the selected removed scene with its original identity, placement and metadata |
 | Restore Selected Section or Chapter | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.restore-node` — Return a removed section or chapter to its original place |
+| Set Character Participation… | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.characters` — Edit character participation and roles for the selected scene or scenes |
+| Set End Location… | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.end-location` — Choose an end location for the selected scene or scenes |
+| Set POV Character… | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.pov` — Choose a POV character for the selected scene or scenes |
+| Set Planned Words… | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.planned-words` — Set or clear the planned word target for the selected scene or scenes |
 | Set Scene Interval Boundaries | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.edit-time-boundaries` — Choose inclusive or exclusive story-time interval endpoints |
 | Set Scene Language | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.language` — Override the project language for a scene or restore inheritance |
 | Set Scene Word-count Policy | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.word-count-policy` — Override the project word-count policy for a scene or restore inheritance |
+| Set Start Location… | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.start-location` — Choose a start location for the selected scene or scenes |
 | Show Removed Prose Documents | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.removed-content-units` — Browse removed chapter and section prose documents |
 | Show Removed Scenes | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.removed-list` — Browse scenes that can be restored to the manuscript |
 | Show Removed Sections and Chapters | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.removed-nodes` — Browse empty sections and chapters that can be restored |
@@ -993,7 +1000,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Open Research Menu | `Alt+S` (global) |  | `menu.research` — Open this top-level menu directly |
+| Open Research Menu | `Alt+S` (global) | global defaults replaced by proposed aliases | `menu.research` — Open this top-level menu directly |
 
 #### menu
 

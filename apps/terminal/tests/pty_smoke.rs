@@ -2931,6 +2931,96 @@ fn new_character_can_be_created_and_associated_with_selected_scenes_through_the_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn inline_plotline_creation_preserves_pending_membership_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Inline Plotline Pending Project");
+    let mut app = WriterApp::create_project(&project, "Inline Plotline Pending").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    app.create_plotline("Main Plot").unwrap();
+    app.create_plotline("Subplot").unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("inline-plotline-pending")
+        .output()
+        .expect("exercise nested plotline creation in the production Outline PTY");
+    assert!(
+        result.status.success(),
+        "inline plotline PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let links = reopened.scene_plotline_links(scene).unwrap();
+    let names = reopened
+        .list_plotlines()
+        .unwrap()
+        .into_iter()
+        .filter(|plotline| links.iter().any(|link| link.plotline_id == plotline.id))
+        .map(|plotline| plotline.name)
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["Main Plot", "New Plot"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn inline_character_creation_preserves_pending_roles_and_cancel_semantics() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Inline Character Pending Project");
+    let mut app = WriterApp::create_project(&project, "Inline Character Pending").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    app.create_character("John Good").unwrap();
+    app.create_character("Sue Vale").unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("inline-character-pending")
+        .output()
+        .expect("exercise nested character creation in the production Outline PTY");
+    assert!(
+        result.status.success(),
+        "inline character PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let participation = reopened.scene_character_analytics(scene).unwrap();
+    let role = |name: &str| {
+        participation
+            .iter()
+            .find(|(_, participant, _)| participant == name)
+            .map(|(_, _, role)| role.as_str())
+    };
+    assert_eq!(role("John Good"), Some("major"));
+    assert_eq!(role("Sue Vale"), Some("minor"));
+    assert_eq!(role("Tess Vale"), Some("major"));
+    assert_eq!(role("Cancel Case Sidekick"), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn selected_scenes_share_a_multiline_synopsis_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

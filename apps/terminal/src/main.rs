@@ -470,6 +470,10 @@ struct PendingScenePlotlineEdit {
     choices: Vec<(story_core::PlotlineId, String)>,
     selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
     mixed_plotline_ids: BTreeSet<story_core::PlotlineId>,
+    original_selected_plotline_ids: BTreeSet<story_core::PlotlineId>,
+    original_mixed_plotline_ids: BTreeSet<story_core::PlotlineId>,
+    selected: usize,
+    inline_created: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -478,6 +482,10 @@ struct PendingSceneCharacterEdit {
     choices: Vec<(story_core::CharacterId, String)>,
     roles: Vec<Option<story_core::ParticipationRole>>,
     mixed: Vec<bool>,
+    original_roles: Vec<Option<story_core::ParticipationRole>>,
+    original_mixed: Vec<bool>,
+    selected: usize,
+    inline_created: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27105,17 +27113,35 @@ impl AppState {
                 mixed_plotline_ids.insert(*plotline);
             }
         }
-        let mut lines = if choices.is_empty() {
+        self.pending_scene_plotline_edit = Some(PendingScenePlotlineEdit {
+            scenes: scenes.clone(),
+            choices,
+            original_selected_plotline_ids: selected_plotline_ids.clone(),
+            original_mixed_plotline_ids: mixed_plotline_ids.clone(),
+            selected_plotline_ids,
+            mixed_plotline_ids,
+            selected: 0,
+            inline_created: false,
+        });
+        self.restore_pending_scene_plotline_editor();
+        Ok(())
+    }
+
+    fn restore_pending_scene_plotline_editor(&mut self) {
+        let Some(edit) = self.pending_scene_plotline_edit.as_ref() else {
+            return;
+        };
+        let lines = if edit.choices.is_empty() {
             vec!["No plotlines are defined in this project.".into()]
         } else {
-            choices
+            edit.choices
                 .iter()
                 .map(|(id, name)| {
                     format!(
                         "[{}] {name}",
-                        if mixed_plotline_ids.contains(id) {
+                        if edit.mixed_plotline_ids.contains(id) {
                             "~"
-                        } else if selected_plotline_ids.contains(id) {
+                        } else if edit.selected_plotline_ids.contains(id) {
                             "x"
                         } else {
                             " "
@@ -27124,27 +27150,21 @@ impl AppState {
                 })
                 .collect()
         };
+        let mut lines = lines;
         lines.push("Create new plotline…".into());
-        self.pending_scene_plotline_edit = Some(PendingScenePlotlineEdit {
-            scenes: scenes.clone(),
-            choices,
-            selected_plotline_ids,
-            mixed_plotline_ids,
-        });
+        let selected_scenes = edit.scenes.len();
+        let has_plotlines = !edit.choices.is_empty();
+        let selected = edit.selected.min(lines.len().saturating_sub(1));
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Plotlines".into(),
             lines,
-            scroll: 0,
+            scroll: selected,
         });
-        self.message = if self
-            .pending_scene_plotline_edit
-            .as_ref()
-            .is_some_and(|edit| !edit.choices.is_empty())
-        {
-            if scenes.len() > 1 {
+        self.message = if has_plotlines {
+            if selected_scenes > 1 {
                 format!(
                     "{} selected scenes · ~ means mixed · Space applies the displayed membership to all · Enter saves · Esc cancels",
-                    scenes.len()
+                    selected_scenes
                 )
             } else {
                 "Space toggles a plotline · Enter saves all associations · Esc cancels".into()
@@ -27152,7 +27172,6 @@ impl AppState {
         } else {
             "No plotline associations to edit · Esc returns to metadata".into()
         };
-        Ok(())
     }
 
     fn toggle_pending_scene_plotline(&mut self, selected: usize) {
@@ -27260,13 +27279,31 @@ impl AppState {
                 }
             })
             .collect::<Vec<_>>();
-        let mut lines = if choices.is_empty() {
+        self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
+            scenes: scenes.clone(),
+            choices,
+            original_roles: roles.clone(),
+            original_mixed: mixed.clone(),
+            roles,
+            mixed,
+            selected: 0,
+            inline_created: false,
+        });
+        self.restore_pending_scene_character_editor();
+        Ok(())
+    }
+
+    fn restore_pending_scene_character_editor(&mut self) {
+        let Some(edit) = self.pending_scene_character_edit.as_ref() else {
+            return;
+        };
+        let lines = if edit.choices.is_empty() {
             vec!["No characters are defined in this project.".into()]
         } else {
-            choices
+            edit.choices
                 .iter()
-                .zip(&roles)
-                .zip(&mixed)
+                .zip(&edit.roles)
+                .zip(&edit.mixed)
                 .map(|(((_, name), role), mixed)| {
                     format!(
                         "[{}] {name}",
@@ -27279,27 +27316,21 @@ impl AppState {
                 })
                 .collect()
         };
+        let mut lines = lines;
         lines.push("Create new character…".into());
-        self.pending_scene_character_edit = Some(PendingSceneCharacterEdit {
-            scenes: scenes.clone(),
-            choices,
-            roles,
-            mixed,
-        });
+        let selected_scenes = edit.scenes.len();
+        let has_characters = !edit.choices.is_empty();
+        let selected = edit.selected.min(lines.len().saturating_sub(1));
         self.help_panel = Some(HelpPanel {
             title: "Edit Scene Characters".into(),
             lines,
-            scroll: 0,
+            scroll: selected,
         });
-        self.message = if self
-            .pending_scene_character_edit
-            .as_ref()
-            .is_some_and(|edit| !edit.choices.is_empty())
-        {
-            if scenes.len() > 1 {
+        self.message = if has_characters {
+            if selected_scenes > 1 {
                 format!(
                     "{} selected scenes · ~ means mixed roles · saving applies the listed roles to all · Space toggles · R cycles · Enter saves · Esc cancels",
-                    scenes.len()
+                    selected_scenes
                 )
             } else {
                 "Space adds or removes · R cycles role · Enter saves · Esc cancels".into()
@@ -27307,7 +27338,6 @@ impl AppState {
         } else {
             "No characters to assign · Esc returns to metadata".into()
         };
-        Ok(())
     }
 
     fn cycle_pending_scene_character_role(&mut self, selected: usize) {
@@ -28413,6 +28443,8 @@ impl AppState {
             SceneAssociationCreation::Plotline(_) => 10,
         };
         let start_location = matches!(&creation, SceneAssociationCreation::StartLocation(_));
+        let mut created_character = None;
+        let mut created_plotline = None;
         match creation {
             SceneAssociationCreation::PovCharacter(_) => {
                 let id = self.app.create_character(name)?;
@@ -28427,6 +28459,7 @@ impl AppState {
                     id,
                     story_core::ParticipationRole::Major,
                 )?;
+                created_character = Some(id);
             }
             SceneAssociationCreation::StartLocation(_)
             | SceneAssociationCreation::EndLocation(_) => {
@@ -28442,10 +28475,55 @@ impl AppState {
             SceneAssociationCreation::Plotline(scenes) => {
                 let id = self.app.create_plotline(name)?;
                 self.app.link_plotline_to_scenes(&scenes, id)?;
+                created_plotline = Some(id);
             }
         }
         self.refresh()?;
         self.select_scene_in_current_outliner(scene_id);
+        if let Some(character_id) = created_character
+            && let Some(edit) = self.pending_scene_character_edit.as_mut()
+        {
+            let has_pending_changes =
+                edit.roles != edit.original_roles || edit.mixed != edit.original_mixed;
+            if has_pending_changes {
+                edit.choices.push((character_id, name.to_owned()));
+                edit.roles.push(Some(story_core::ParticipationRole::Major));
+                edit.mixed.push(false);
+                edit.original_roles
+                    .push(Some(story_core::ParticipationRole::Major));
+                edit.original_mixed.push(false);
+                edit.selected = edit.choices.len().saturating_sub(1);
+                edit.inline_created = true;
+                self.restore_pending_scene_character_editor();
+                self.message = format!(
+                    "Created and associated ‘{name}’ · pending character edits retained · Enter saves · Esc cancels pending edits"
+                );
+                return Ok(());
+            }
+            self.pending_scene_character_edit = None;
+        }
+        if let Some(plotline_id) = created_plotline
+            && let Some(edit) = self.pending_scene_plotline_edit.as_mut()
+        {
+            let has_pending_changes = edit.selected_plotline_ids
+                != edit.original_selected_plotline_ids
+                || edit.mixed_plotline_ids != edit.original_mixed_plotline_ids;
+            if has_pending_changes {
+                edit.choices.push((plotline_id, name.to_owned()));
+                edit.selected_plotline_ids.insert(plotline_id);
+                edit.mixed_plotline_ids.remove(&plotline_id);
+                edit.original_selected_plotline_ids.insert(plotline_id);
+                edit.original_mixed_plotline_ids.remove(&plotline_id);
+                edit.selected = edit.choices.len().saturating_sub(1);
+                edit.inline_created = true;
+                self.restore_pending_scene_plotline_editor();
+                self.message = format!(
+                    "Created and associated ‘{name}’ · pending plotline edits retained · Enter saves · Esc cancels pending edits"
+                );
+                return Ok(());
+            }
+            self.pending_scene_plotline_edit = None;
+        }
         if let Some(pane) = self
             .focused_registered_pane_mut()
             .filter(|pane| pane.workspace == Workspace::Outline)
@@ -55687,9 +55765,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if panel_title == Some("Edit Scene Plotlines") {
             match k.code {
                 KeyCode::Esc => {
+                    let created_inline = s
+                        .pending_scene_plotline_edit
+                        .as_ref()
+                        .is_some_and(|edit| edit.inline_created);
                     s.pending_scene_plotline_edit = None;
                     s.help_panel = None;
-                    s.message = "Plotline association edit cancelled · scene unchanged".into();
+                    s.message = if created_inline {
+                        "Pending plotline edits cancelled · inline-created plotlines remain associated".into()
+                    } else {
+                        "Plotline association edit cancelled · scene unchanged".into()
+                    };
                 }
                 KeyCode::Up | KeyCode::Down => {
                     if let Some(panel) = s.help_panel.as_mut() {
@@ -55700,6 +55786,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             } else {
                                 (panel.scroll + 1) % count
                             };
+                            if let Some(edit) = s.pending_scene_plotline_edit.as_mut() {
+                                edit.selected = panel.scroll;
+                            }
                         }
                     }
                 }
@@ -55720,7 +55809,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     };
                     let scenes = edit.scenes.clone();
                     if selected == create_index {
-                        s.pending_scene_plotline_edit = None;
                         s.begin_scene_association_creation(SceneAssociationCreation::Plotline(
                             scenes,
                         ));
@@ -55735,9 +55823,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if panel_title == Some("Edit Scene Characters") {
             match k.code {
                 KeyCode::Esc => {
+                    let created_inline = s
+                        .pending_scene_character_edit
+                        .as_ref()
+                        .is_some_and(|edit| edit.inline_created);
                     s.pending_scene_character_edit = None;
                     s.help_panel = None;
-                    s.message = "Character participation edit cancelled · scene unchanged".into();
+                    s.message = if created_inline {
+                        "Pending character edits cancelled · inline-created characters remain associated".into()
+                    } else {
+                        "Character participation edit cancelled · scene unchanged".into()
+                    };
                 }
                 KeyCode::Up | KeyCode::Down => {
                     if let Some(panel) = s.help_panel.as_mut() {
@@ -55748,6 +55844,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             } else {
                                 (panel.scroll + 1) % count
                             };
+                            if let Some(edit) = s.pending_scene_character_edit.as_mut() {
+                                edit.selected = panel.scroll;
+                            }
                         }
                     }
                 }
@@ -55772,7 +55871,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     };
                     let scenes = edit.scenes.clone();
                     if selected == create_index {
-                        s.pending_scene_character_edit = None;
                         s.begin_scene_association_creation(SceneAssociationCreation::Participant(
                             scenes,
                         ));
@@ -56582,7 +56680,21 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if s.mode == Some('E') && k.code == KeyCode::Esc {
             s.mode = None;
             s.prompt.clear();
-            if s.pending_scene_association_creation.take().is_some() {
+            if let Some(creation) = s.pending_scene_association_creation.take() {
+                if matches!(creation, SceneAssociationCreation::Participant(_))
+                    && s.pending_scene_character_edit.is_some()
+                {
+                    s.restore_pending_scene_character_editor();
+                    s.message = "Entity creation cancelled · pending character edits retained · Enter saves · Esc cancels edits".into();
+                    return Ok(false);
+                }
+                if matches!(creation, SceneAssociationCreation::Plotline(_))
+                    && s.pending_scene_plotline_edit.is_some()
+                {
+                    s.restore_pending_scene_plotline_editor();
+                    s.message = "Plotline creation cancelled · pending associations retained · Enter saves · Esc cancels edits".into();
+                    return Ok(false);
+                }
                 s.message = "Entity creation cancelled · scene metadata unchanged".into();
                 return Ok(false);
             }
@@ -59594,7 +59706,9 @@ mod tests {
         assert!(
             state
                 .message
-                .contains("Plotline associations were not saved")
+                .contains("Plotline associations were not saved"),
+            "unexpected plotline save result: {}",
+            state.message
         );
         assert_eq!(state.app.scene_plotline_links(second).unwrap().len(), 2);
         assert_eq!(
@@ -84906,6 +85020,7 @@ mod tests {
                     matches!(
                         *id,
                         "view.cards"
+                            | "search.save-query"
                             | "view.formatting-marks"
                             | "view.rendered-markdown"
                             | "view.follow-scene-card"
@@ -85111,15 +85226,21 @@ mod tests {
             top: 4,
             selected: 0,
         };
-        let bar = menu_bar_line(&state, 160);
+        // Use a width that actually displays effective shortcuts alongside
+        // the menu roots; at 160 cells this many roots hides those labels.
+        let menu_width = 220;
+        let bar = menu_bar_line(&state, menu_width);
         let expected_x = bar.spans[1..(1 + menu.top * 2)]
             .iter()
             .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
             .sum::<usize>()
             + 1;
-        assert_eq!(menu_category_x(&state, menu.top, 160) as usize, expected_x);
+        assert_eq!(
+            menu_category_x(&state, menu.top, menu_width) as usize,
+            expected_x
+        );
 
-        let wide = menu_dropdown_rect(Rect::new(0, 0, 160, 24), &state, menu, 30);
+        let wide = menu_dropdown_rect(Rect::new(0, 0, menu_width as u16, 24), &state, menu, 30);
         assert_eq!(wide.x as usize, expected_x);
         assert_eq!(wide.y, 1);
         assert_eq!(wide.width, 48);
@@ -85137,11 +85258,20 @@ mod tests {
         assert!(resized.y + resized.height <= 6);
 
         state.command_bindings = vec![(
-            KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
+            KeyEvent::new(
+                KeyCode::Char('f'),
+                KeyModifiers::ALT | KeyModifiers::CONTROL,
+            ),
             "menu.file".into(),
         )];
-        let remapped_x = menu_category_x(&state, menu.top, 160);
-        assert!(remapped_x > wide.x);
+        let remapped_x = menu_category_x(&state, menu.top, menu_width);
+        assert!(
+            remapped_x > wide.x,
+            "custom File mnemonic should shift later menu anchors: remapped={remapped_x}, original={}, shortcut={}, bar={:?}",
+            wide.x,
+            effective_shortcut_label(&state, "menu.file", ""),
+            menu_bar_line(&state, 160)
+        );
     }
 
     #[test]

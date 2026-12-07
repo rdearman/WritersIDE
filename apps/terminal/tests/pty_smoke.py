@@ -192,6 +192,7 @@ def main():
     bulk_scene_locations = modes == ["bulk-scene-locations"]
     bulk_scene_characters = modes == ["bulk-scene-characters"]
     bulk_scene_character_create = modes == ["bulk-scene-character-create"]
+    inline_character_pending = modes == ["inline-character-pending"]
     bulk_scene_synopsis = modes == ["bulk-scene-synopsis"]
     bulk_scene_planning_text = modes == ["bulk-scene-planning-text"]
     bulk_scene_custom_clear = modes == ["bulk-scene-custom-clear"]
@@ -200,6 +201,7 @@ def main():
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
     empty_scene_associations = modes == ["empty-scene-associations"]
+    inline_plotline_pending = modes == ["inline-plotline-pending"]
     outliner_columns = modes == ["outliner-columns"]
     outliner_columns_restore = modes == ["outliner-columns-restore"]
     outliner_custom_column = modes == ["outliner-custom-column"]
@@ -9681,6 +9683,145 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after bulk location assignment")
             print("PTY bulk location workflow passed: start/end locations were assigned from Outline and saved.")
+            return
+
+        if inline_plotline_pending:
+            set_size(master, 50, 160)
+            screen_rows, screen_columns = 50, 160
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Opening for plotline editing")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Edit Metadata…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit Metadata", b"Synopsis"), menu_start, timeout=3.0):
+                raise AssertionError("standard metadata field chooser did not open")
+            os.write(master, b"\x1b[B" * 8 + b"\r")
+            if not wait_for_screen_fragments((b"Edit Plotlines", b"Main Plot", b"Subplot"), menu_start, timeout=3.0):
+                raise AssertionError("plotline editor did not show existing plotlines")
+            os.write(master, b" \x1b[B\x1b[B\r")  # Retain Main Plot and create a new one.
+            if not wait_for_screen_fragments((b"Create and associate",), menu_start, timeout=3.0):
+                raise AssertionError("nested plotline creation prompt did not open")
+            os.write(master, b"New Plot\r")
+            if not wait_for_screen_fragments(
+                (b"Edit Plotlines", b"[x] Main Plot", b"[ ] Subplot", b"[x] New Plot"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "nested creation lost pending plotline choices; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Saved 2 plotline associations for 1 scene",), menu_start, timeout=3.0
+            ):
+                raise AssertionError("restored plotline editor did not save pending choices")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after inline plotline editing")
+            print("PTY inline plotline workflow passed: nested creation retained existing pending memberships and saved the new association.")
+            return
+
+        if inline_character_pending:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Opening for inline character editing")
+
+            def open_character_editor():
+                menu_start = open_named_menu("Outline")
+                select_visible_menu_item("Set Character Participation…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Edit Characters", b"John Good", b"Sue Vale"), menu_start, timeout=3.0):
+                    raise AssertionError("scene character editor did not show the project's characters")
+                return menu_start
+
+            menu_start = open_character_editor()
+            os.write(master, b" ")  # Pending John Good = Major.
+            read_for(0.2)
+            os.write(master, b"\x1b[B r")  # Pending Sue Vale = Minor.
+            read_for(0.2)
+            os.write(master, b"\x1b[B\r")  # Create a character without saving pending edits.
+            if not wait_for_screen_fragments((b"Create and associate",), menu_start, timeout=3.0):
+                raise AssertionError("nested character creation prompt did not open")
+            os.write(master, b"Cancel Case Sidekick\r")
+            if not wait_for_screen_fragments(
+                (b"Edit Characters", b"[Major] John Good", b"[Minor] Sue Vale", b"[Major] Cancel Case Sidekick"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "return from nested creation did not retain pending roles and the newly associated character; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")  # Cancel only the still-pending edits.
+            if not wait_for_screen_fragments(
+                (b"Pending character edits cancelled", b"Cancel Case Sidekick (major)"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "cancelling pending assignments did not report inline-creation semantics; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            menu_start = open_character_editor()
+            if not wait_for_screen_fragments(
+                (b"[Unassigned] John Good", b"[Unassigned] Sue Vale", b"[Major] Cancel Case Sidekick"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("cancellation did not discard pending roles while retaining the created character")
+
+            # The picker is alphabetically ordered after reopening: the
+            # immediately-associated sidekick precedes John and Sue.
+            os.write(master, b"\x1b[B ")  # John = Major.
+            read_for(0.2)
+            os.write(master, b"\x1b[B r")  # Sue = Major, then Minor.
+            read_for(0.2)
+            os.write(master, b"\x1b[A\x1b[A ")  # Remove the first-row sidekick.
+            read_for(0.2)
+            os.write(master, b"\x1b[B\x1b[B\x1b[B\r")  # Create new character.
+            if not wait_for_screen_fragments((b"Create and associate",), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "second nested character creation prompt did not open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Tess Vale\r")
+            if not wait_for_screen_fragments(
+                (b"Edit Characters", b"[Major] John Good", b"[Minor] Sue Vale", b"[Unassigned] Cancel Case Sidekick", b"[Major] Tess Vale"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "nested creation lost pending additions, removals or roles; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")  # Save the pending assignments.
+            if not wait_for_screen_fragments(
+                (b"Saved character participation for 1 scene",), menu_start, timeout=3.0
+            ):
+                raise AssertionError("the restored character editor did not save the pending assignments")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after inline character editing")
+            print("PTY inline character workflow passed: nested creation preserved pending additions, removals and roles; cancel/save semantics persisted.")
             return
 
         if bulk_scene_characters or bulk_scene_character_create:

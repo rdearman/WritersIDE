@@ -9518,16 +9518,54 @@ impl ProjectStore {
             }
             let existing = {
                 let mut statement =
-                    tx.prepare("SELECT plotline_id FROM scene_plotline WHERE scene_id=?1")?;
+                    tx.prepare(
+                        "SELECT plotline_id, role, share_basis_points FROM scene_plotline WHERE scene_id=?1",
+                    )?;
                 statement
-                    .query_map([scene.to_string()], |row| row.get::<_, String>(0))?
-                    .collect::<std::result::Result<BTreeSet<_>, _>>()?
+                    .query_map([scene.to_string()], |row| {
+                        let id: String = row.get(0)?;
+                        Ok(ScenePlotline {
+                            plotline_id: PlotlineId(Uuid::parse_str(&id).map_err(|error| {
+                                rusqlite::Error::FromSqlConversionFailure(
+                                    0,
+                                    rusqlite::types::Type::Text,
+                                    Box::new(error),
+                                )
+                            })?),
+                            role: row.get(1)?,
+                            share_basis_points: row.get(2)?,
+                        })
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
             };
-            for existing_id in existing {
-                let id = PlotlineId(
-                    Uuid::parse_str(&existing_id)
-                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
-                );
+            let resulting = requested
+                .iter()
+                .map(|id| {
+                    existing
+                        .iter()
+                        .find(|link| link.plotline_id == *id)
+                        .cloned()
+                        .unwrap_or_else(|| ScenePlotline {
+                            plotline_id: *id,
+                            role: "advances".into(),
+                            share_basis_points: None,
+                        })
+                })
+                .collect::<Vec<_>>();
+            // A membership edit must not silently leave a complete explicit
+            // AuthorShares allocation incomplete. Existing mixed/legacy
+            // weighted and unweighted links retain their established behavior.
+            if !resulting.is_empty()
+                && resulting
+                    .iter()
+                    .all(|link| link.share_basis_points.is_some())
+            {
+                validate_shares(&resulting)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))?;
+            }
+            for existing_link in &existing {
+                let existing_id = existing_link.plotline_id.to_string();
+                let id = existing_link.plotline_id;
                 if !requested.contains(&id) {
                     tx.execute(
                         "DELETE FROM scene_plotline WHERE scene_id=?1 AND plotline_id=?2",
@@ -15682,6 +15720,47 @@ mod tests {
         assert!(first_links.iter().any(|link| link.plotline_id == subplot));
         assert_eq!(store.scene_plotline_links(second).unwrap().len(), 2);
         assert!(store.scene_plotline_links(untouched).unwrap().is_empty());
+
+        let mut weighted_links = store.scene_plotline_links(second).unwrap();
+        for link in &mut weighted_links {
+            link.share_basis_points = Some(5000);
+        }
+        store
+            .set_scene_plotlines(second, &weighted_links, WordAttributionPolicy::AuthorShares)
+            .unwrap();
+        assert!(
+            store
+                .set_scene_plotline_membership(&[second], &[investigation])
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .scene_plotline_links(second)
+                .unwrap()
+                .iter()
+                .map(|link| (
+                    link.plotline_id,
+                    link.role.as_str(),
+                    link.share_basis_points
+                ))
+                .collect::<Vec<_>>(),
+            weighted_links
+                .iter()
+                .map(|link| (
+                    link.plotline_id,
+                    link.role.as_str(),
+                    link.share_basis_points
+                ))
+                .collect::<Vec<_>>(),
+            "reject an incomplete share allocation without changing membership"
+        );
+        let mut unweighted_links = weighted_links.clone();
+        for link in &mut unweighted_links {
+            link.share_basis_points = None;
+        }
+        store
+            .set_scene_plotlines(second, &unweighted_links, WordAttributionPolicy::Overlap)
+            .unwrap();
 
         let missing = SceneId::new();
         assert!(

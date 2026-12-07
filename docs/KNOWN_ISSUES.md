@@ -68,6 +68,28 @@ human acceptance remain separate. The immediate development sequence is still
 the Post-UAT 104 corrective priorities recorded above; the extension is
 retained for subsequent workstream execution and Beta/v1.0 traceability.
 
+## Post-UAT 104 source correction — inline association state
+
+The source review confirmed the reported 104-007 character defect: selecting
+Create new character cleared the pending character editor before opening the
+name prompt. The analogous plotline picker did the same. Current source keeps
+the pending edit and its selection, immediately associates the newly created
+entity, then restores pending choices when there are unsaved edits. Saving
+commits the retained changes; cancelling discards only those pending edits,
+while the explicitly created entity remains associated. The no-pending-edit
+path retains the existing one-step inline-create behavior.
+
+Production PTYs pass for pending character additions/removals/roles through
+nested creation, both outer Save and Cancel, and save/reopen persistence; the
+parallel plotline membership journey passes. Existing bulk character and
+plotline creation PTYs also pass. This is automated verification only; human
+acceptance remains open. Run the affected tests with:
+
+```sh
+cargo test --offline --locked -p writers-ide-terminal --test pty_smoke inline_ -- --nocapture --test-threads=1
+cargo test --offline --locked -p writers-ide-terminal --test pty_smoke can_be_created -- --nocapture --test-threads=1
+```
+
 ## Alpha 104 findings — current corrective status
 
 Latest issue #105 comments were reconciled. 104-003 confirms human UAT pass
