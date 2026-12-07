@@ -26801,20 +26801,33 @@ impl AppState {
         Ok(())
     }
 
-    fn outliner_column_picker_lines(&self) -> Vec<String> {
-        let columns = self
+    fn outliner_column_picker_order(&self) -> Vec<OutlinerColumn> {
+        let visible = self
             .focused_registered_pane()
             .filter(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
-            .map(|pane| pane.outliner_columns.as_slice())
-            .unwrap_or(&[]);
+            .map(|pane| pane.outliner_columns.clone())
+            .unwrap_or_default();
+        let mut order = visible.clone();
+        order.extend(
+            OutlinerColumn::ALL
+                .into_iter()
+                .filter(|column| !visible.contains(column)),
+        );
+        order
+    }
+
+    fn outliner_column_picker_lines(&self) -> Vec<String> {
+        let columns = self.outliner_column_picker_order();
         let mut lines = vec![
             "Apply preset: Compact".into(),
             "Apply preset: Planning".into(),
             "Apply preset: Progress".into(),
             "Visible metadata columns · Space toggles · Title/hierarchy stays visible".into(),
         ];
-        lines.extend(OutlinerColumn::ALL.into_iter().map(|column| {
-            let selected = columns.contains(&column);
+        lines.extend(columns.into_iter().map(|column| {
+            let selected = self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.outliner_columns.contains(&column));
             let marker = if column == OutlinerColumn::Inclusion || selected {
                 "[x]"
             } else {
@@ -26839,9 +26852,7 @@ impl AppState {
             lines,
             scroll: 0,
         });
-        self.message =
-            "↑/↓ select · Enter applies preset or closes · Space toggles a column · Esc closes"
-                .into();
+        self.message = "↑/↓ select · Space toggles · ←/→ reorders visible columns · Enter applies preset · Esc closes".into();
     }
 
     fn set_outliner_column_preset(&mut self, preset: usize) {
@@ -26863,7 +26874,7 @@ impl AppState {
     }
 
     fn toggle_outliner_column(&mut self, index: usize) {
-        let Some(column) = OutlinerColumn::ALL.get(index).copied() else {
+        let Some(column) = self.outliner_column_picker_order().get(index).copied() else {
             return;
         };
         if column == OutlinerColumn::Inclusion {
@@ -26888,6 +26899,54 @@ impl AppState {
         let lines = self.outliner_column_picker_lines();
         if let Some(panel) = self.help_panel.as_mut() {
             panel.lines = lines;
+        }
+    }
+
+    fn move_outliner_column(&mut self, index: usize, direction: isize) {
+        let Some(column) = self.outliner_column_picker_order().get(index).copied() else {
+            return;
+        };
+        if column == OutlinerColumn::Inclusion {
+            self.message =
+                "Inclusion stays visible before the configurable metadata columns".into();
+            return;
+        }
+        let mut moved = false;
+        let mut selected_picker_index = index;
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
+            && let Some(position) = pane
+                .outliner_columns
+                .iter()
+                .position(|candidate| *candidate == column)
+        {
+            let destination = if direction < 0 {
+                position.saturating_sub(1)
+            } else {
+                (position + 1).min(pane.outliner_columns.len().saturating_sub(1))
+            };
+            if destination != position {
+                pane.outliner_columns.swap(position, destination);
+                moved = true;
+                selected_picker_index = pane
+                    .outliner_columns
+                    .iter()
+                    .position(|candidate| *candidate == column)
+                    .unwrap_or(index);
+            }
+        }
+        self.message = if moved {
+            format!("{} column order changed", column.label())
+        } else {
+            format!(
+                "{} is already at that end of the visible column order",
+                column.label()
+            )
+        };
+        let lines = self.outliner_column_picker_lines();
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.lines = lines;
+            panel.scroll = 4 + selected_picker_index;
         }
     }
 
@@ -50530,6 +50589,17 @@ fn outline_structural_column_suffix(
             }
         ));
     }
+    values.sort_by_key(|value| {
+        let column = if value.starts_with("Planned ") {
+            OutlinerColumn::PlannedWords
+        } else {
+            OutlinerColumn::Synopsis
+        };
+        columns
+            .iter()
+            .position(|candidate| *candidate == column)
+            .unwrap_or(usize::MAX)
+    });
     if values.is_empty() {
         String::new()
     } else {
@@ -50684,6 +50754,29 @@ fn outline_scene_column_suffix(
             if fields.is_empty() { "—" } else { &fields }
         ));
     }
+    values.sort_by_key(|value| {
+        let column = if value.starts_with("Planned ") {
+            OutlinerColumn::PlannedWords
+        } else if value.starts_with("Synopsis ") {
+            OutlinerColumn::Synopsis
+        } else if value.starts_with("POV ") {
+            OutlinerColumn::PovCharacter
+        } else if value.starts_with("Characters ") {
+            OutlinerColumn::Characters
+        } else if value.starts_with("Plotlines ") {
+            OutlinerColumn::Plotlines
+        } else if value.starts_with("Locations ") {
+            OutlinerColumn::Locations
+        } else if value.starts_with("Story time ") {
+            OutlinerColumn::StoryTime
+        } else {
+            OutlinerColumn::CustomMetadata
+        };
+        columns
+            .iter()
+            .position(|candidate| *candidate == column)
+            .unwrap_or(usize::MAX)
+    });
     if values.is_empty() {
         String::new()
     } else {
@@ -53863,6 +53956,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
                     if selected >= 4 {
                         s.toggle_outliner_column(selected - 4);
+                    }
+                }
+                KeyCode::Left | KeyCode::Right => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if selected >= 4 {
+                        s.move_outliner_column(
+                            selected - 4,
+                            if k.code == KeyCode::Left { -1 } else { 1 },
+                        );
                     }
                 }
                 KeyCode::Enter => {

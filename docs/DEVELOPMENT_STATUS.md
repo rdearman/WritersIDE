@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 6 December 2026 — Outliner column order
+
+The Configure Outliner Columns dialogue now lets authors reorder visible
+metadata columns with Left/Right, and Outline/Scene Cards render metadata in
+that saved order. Inclusion remains always visible; hidden columns cannot be
+reordered. The production PTY changed the Planning preset so Synopsis preceded
+Planned words and verified the rendered scene row, then continued through
+Scene Cards and close/reopen restoration (1/1, 37.21 s). Early attempts exposed
+test assumptions about terminal width and whether chapter or scene word targets
+were shown on a row; the screen showed the intended order and correct 850-word
+scene target, and the assertions were corrected. Warnings-denied terminal
+Clippy, formatting, harness syntax and diff checks pass. Human acceptance
+of column workflow remains open; width customization and broader #68 criteria
+remain incomplete. No full T4 regression was run.
+
 ## 6 December 2026 — bulk typed custom scene metadata
 
 The Outline's existing custom-field value editor now applies a typed value to

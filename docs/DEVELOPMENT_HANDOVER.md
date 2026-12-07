@@ -2,6 +2,17 @@
 
 ## Latest implementation checkpoint — 6 December 2026
 
+Work after `6cd6251` adds configurable metadata-column order. The existing
+Outliner Columns dialogue now uses Left/Right to move the highlighted visible
+column; the dialogue list and rendered metadata follow that order in both
+Outline and Scene Cards. Hidden columns remain out of the visible order;
+inclusion remains fixed and always shown. Production
+PTY verified changing Synopsis to precede Planned words, the rendered row,
+Scene Cards, and saved workspace restoration (1/1, 37.21 s). Human acceptance
+and width customization remain open. Warnings-denied terminal Clippy, format,
+harness syntax and diff checks pass. No full T4 was run. This change is now
+committed/pushed as the latest checkpoint; Alpha 97 predates it.
+
 Commits `f2abb25`, `3075853`, `07813f7` and `fffa0c5` are pushed. The existing Outline custom-value
 editor applies one validated typed value to the selected scene set; value clearing and
 explicit empty values use the same batch scope. The Storage operations are

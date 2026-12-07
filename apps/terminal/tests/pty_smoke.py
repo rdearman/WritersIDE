@@ -8327,11 +8327,23 @@ def main():
             os.write(master, b"\x1b[B\r")  # Apply Planning.
             if not wait_for_screen_fragments((b"Planning preset",), menu_start, timeout=2.0):
                 raise AssertionError("the Planning column preset was not applied")
-            screen_rows, screen_columns = 60, 180
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Configure Outliner Columns…")
+            os.write(master, b"\r" + b"\x1b[B" * 8 + b"\x1b[D")  # Move Synopsis before Planned words.
+            if not wait_for_screen_fragments((b"Synopsis column order changed",), menu_start, timeout=2.0):
+                raise AssertionError("left arrow did not reorder the selected visible metadata column")
+            os.write(master, b"\x1b")
+            screen_rows, screen_columns = 60, 320
             set_size(master, screen_rows, screen_columns)
             read_for(0.3)
             if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis: Mara discovers the missing chart."), menu_start, timeout=3.0):
                 raise AssertionError("Planning columns did not show persisted hierarchy metadata in the rendered Outline; screen: " + repr(terminal_snapshot(output, 60, 180)))
+            metadata_line = next(
+                (line for line in terminal_snapshot(output, 60, 320) if "Planned 850 words" in line and "Synopsis Mara discovers" in line),
+                "",
+            )
+            if not metadata_line or metadata_line.index("Synopsis Mara discovers") > metadata_line.index("Planned 850 words"):
+                raise AssertionError("rendered metadata did not follow the configured column order: " + repr(metadata_line) + " screen=" + repr(terminal_snapshot(output, 60, 320)))
             view_start = open_global_menu_category("View")
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
@@ -8351,7 +8363,7 @@ def main():
 
         if outliner_columns_restore:
             show_outline_tree_presentation()
-            screen_rows, screen_columns = 60, 180
+            screen_rows, screen_columns = 60, 320
             set_size(master, screen_rows, screen_columns)
             if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis: Mara discovers the missing chart."), timeout=3.0):
                 raise AssertionError("Outliner preset or synopsis data did not survive close and reopen; screen: " + repr(terminal_snapshot(output, 60, 180)))
