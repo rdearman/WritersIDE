@@ -2,24 +2,29 @@
 
 ## Latest implementation checkpoint — 7 December 2026
 
-Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters. The
-current follow-up adds numeric comparison operators (`>=`, `<=`, `!=`, `>`,
-`<`, `=`) to the existing integer/decimal saved-query flow; an unmarked number
-still means equality. Text, long-text, enum and date/time remain
-contains-matched. Invalid values leave the prompt open with an explanation.
+Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;
+`bf30607` adds numeric comparison operators (`>=`, `<=`, `!=`, `>`, `<`, `=`)
+to the existing integer/decimal saved-query flow. An unmarked number still
+means equality. Text, long-text, enum and date/time remain contains-matched.
+Invalid values leave the prompt open with an explanation.
 The production PTY creates and applies status, character, plotline, location,
 prose-text, custom-text, Boolean and integer filters, checks each selected
 query by its visible name, then reopens and verifies all eight results (1/1,
 224.54 s). The follow-up PTY exercises a `>40` integer comparison against a
-stored value of 42 and verifies its persisted result after reopen.
+stored value of 42 and verifies its persisted result after reopen (1/1,
+223.94 s). Focused numeric parser unit test (1/1), formatting, terminal
+warnings-denied Clippy, terminal test-target compile, Python syntax and diff
+checks pass.
+Exact reproduction: `cargo test --offline -p writers-ide-terminal --test
+pty_smoke saved_scene_status_query_is_created_and_applied_through_production_menus
+-- --exact --nocapture`.
 The prior PTY had been able to select the wrong query yet pass because all
 fixture filters returned the same scene; the harness now paces and verifies
 the visible selection. These were test-coverage/index defects, not demonstrated
-product failures. Terminal warnings-denied Clippy, formatting, compile,
-Python syntax and diff checks pass. Full T4 was not run. This follow-up is not
-in Alpha 101. Next: commit/push the numeric-comparison follow-up, then
-continue #68 typed metadata applicability on structural documents and
-advanced queries. Human acceptance remains open.
+product failures. Full T4 was not run. This follow-up is not in Alpha 101.
+Next: continue #68 typed metadata applicability on structural documents and
+advanced query workflows, reusing the existing metadata architecture. Human
+acceptance remains open.
 
 ## Current checkpoint — 7 December 2026
 
@@ -133,7 +138,7 @@ scope and two associations fixed the false negative; its exact rerun passed
 1/1 and completed the existing reopened-database role assertions (266.91 s).
 The detailed bounded log is ignored local file
 `test-reports/pty-neighbor-investigation-20261207.md`; the test-only correction
-is currently uncommitted. The historical serial `--test-threads=1`
+is committed as `2e519c2`. The historical serial `--test-threads=1`
 T4 policy is retained because the four-worker sample does not establish
 full-suite parallel safety; routine Alpha work uses targeted T0–T2.
 
@@ -149,8 +154,8 @@ the saved view, then verifies the non-matching scene is hidden. Commit
 harness syntax and diff checks passed before this extra assertion; the extended
 PTY passes. No full T4 was run. Human acceptance remains open. Continue with
 typed metadata applicability on structural nodes under #68, reusing the
-approved metadata architecture; do not create a temporary parallel store.
-The added assertion is currently uncommitted.
+approved metadata architecture; do not create a temporary parallel store. The
+saved-view filtering assertion is committed in `6697985`.
 
 Alpha 98 is frozen at `e6d085f37c99313e076ba40c4043122ecc5f0b60` in
 `test-builds/alpha-uat-98-e6d085f/`. Launch with

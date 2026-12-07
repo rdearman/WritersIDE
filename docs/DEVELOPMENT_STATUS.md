@@ -18,7 +18,8 @@ one result. Strict terminal Clippy, formatting, test-target compile, Python
 syntax, diff checks and the focused saved-query unit test pass. Full T4 was not
 run. Custom metadata remains scene-only; combining predicates and
 chapter/document applicability remain open. Human acceptance is pending. Not
-included in Alpha 101; this numeric-comparison increment remains uncommitted.
+included in Alpha 101; numeric comparisons were committed and pushed in
+`bf30607`.
 
 ## 7 December 2026 — Alpha 101 exploratory snapshot
 
