@@ -36,6 +36,13 @@ Custom Metadata PTYs also pass. Exact timings and two corrected harness
 expectation mistakes are recorded in `DEVELOPMENT_HANDOVER.md`. These commits
 are not in Alpha 103.
 
+The current uncommitted follow-up corrects a selector presentation defect:
+Outliner Columns and Sort Scene Rows now visibly highlight the selected row
+instead of treating its index only as a scroll offset. Production PTYs assert
+the marker before applying the custom field/sort; both journeys pass. One
+initial test attempt caught a Python bytes-literal syntax error in the harness,
+not an application failure; the marker assertion now encodes UTF-8 explicitly.
+
 ## 7 December 2026 — terminal Insert-key diagnostic for next UAT
 
 The pane-input diagnostic relay now captures allowlisted raw encodings for

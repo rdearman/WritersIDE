@@ -46187,6 +46187,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
     let scene_character_chooser = panel.title == "Edit Scene Characters";
+    let outliner_column_chooser = panel.title == "Outliner Columns";
+    let scene_sort_chooser = panel.title == "Sort Scene Rows";
     let saved_query_chooser = panel.title == "Filter Outline"
         || panel.title == "Save Scene Query Filter"
         || panel.title.starts_with("Query by ");
@@ -46255,7 +46257,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 }
             })
             .collect::<Text>()
-    } else if compile_configuration_chooser {
+    } else if compile_configuration_chooser || outliner_column_chooser || scene_sort_chooser {
         let visible = usize::from(rect.height.saturating_sub(2)).max(1);
         let start = panel.scroll.saturating_sub(visible - 1);
         panel
@@ -46320,6 +46322,10 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     " Choose Scrivener Layout · ↑/↓ select · Enter continue · Esc cancel ".into()
                 } else if compile_configuration_chooser {
                     format!(" {} · ↑/↓ select · Enter choose · Esc cancel ", panel.title)
+                } else if outliner_column_chooser {
+                    " Outliner Columns · ↑/↓ select · Space toggles · ←/→ reorder · [/] width · Backspace auto · Esc close ".into()
+                } else if scene_sort_chooser {
+                    " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
                 } else if scene_planning_field_chooser {
                     " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
                 } else if scene_plotline_chooser {

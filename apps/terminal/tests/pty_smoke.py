@@ -8511,7 +8511,14 @@ def main():
                 ):
                     raise AssertionError("the custom field was not available as a named Outliner column")
                 # Four introductory rows precede eleven standard columns.
-                os.write(master, b"\x1b[B" * 15 + b" ")
+                os.write(master, b"\x1b[B" * 15)
+                if not wait_for_screen_fragments(
+                    ("› [ ] Story priority (custom field)".encode("utf-8"),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("the selected custom column was not visibly highlighted")
+                os.write(master, b" ")
                 if not wait_for_screen_fragments(
                     (b"Story priority (custom field) column shown",),
                     menu_start,
@@ -8591,6 +8598,12 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("the scene presentation sort chooser did not open")
+                if not wait_for_screen_fragments(
+                    ("› › Manuscript order".encode("utf-8"),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("the current presentation-sort choice was not visibly highlighted")
                 if outline_sort_planned:
                     os.write(master, b"\x1b[B" * 4 + b"\r")  # Planned words
                 elif outline_sort_custom:

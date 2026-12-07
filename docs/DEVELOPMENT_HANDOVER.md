@@ -42,10 +42,18 @@ workflow passed. No product defect was established by these attempts.
 
 Storage and terminal targeted tests, warnings-denied relevant-crate Clippy,
 terminal `cargo check`, formatting, PTY Python syntax and diff checks pass.
-These changes are not in frozen Alpha 103. Next: update #68 with exact evidence,
+The column picker originally rendered its scroll index as a top offset without
+showing which row was selected. This made the applied custom column difficult
+to see in the dialogue. Current uncommitted code gives Outliner Columns and
+Sort Scene Rows a shared visible selection marker with a bounded viewport.
+Production PTYs now assert the selected row is highlighted before applying;
+custom column and custom sort journeys passed (1/1, 25.57 s and 26.23 s). A
+first rerun exposed a harness-only Python syntax error from a non-ASCII bytes
+literal; the marker is now UTF-8 encoded explicitly. These changes are not in
+Alpha 103. Next: finish focused verification, commit/push and update #77/#68,
 then continue typed metadata applicability and remaining outlining
-requirements. Do not run T4 during routine Alpha work; reserve the full
-regression for Beta preparation.
+requirements. Do not run T4 during routine Alpha work; reserve full regression
+for Beta preparation.
 
 ## Current task — capture Shift+Insert transport safely
 
