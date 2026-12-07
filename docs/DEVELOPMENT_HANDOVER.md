@@ -42,7 +42,17 @@ cargo test --offline -p writers-ide-terminal --test pty_smoke scene_rename_from_
 Prior run commands and complete diagnostics are retained in the Alpha 97
 failure record. Classification remains intermittent PTY/menu synchronization
 or harness timing, root cause unproven. No assertions were weakened and no
-additional full suite was started. The historical serial `--test-threads=1`
+additional full suite was started. A current-source serial group ran those
+four targets plus their immediate alphabetic predecessors: all four historical
+targets passed. One predecessor, the long scene metadata workflow, failed on a
+stale expected success string (`Saved 2 character participations`) although
+the production handler reports `Saved character participation for 1 scene
+(2 associations)`. Updating this assertion to require the actual one-scene
+scope and two associations fixed the false negative; its exact rerun passed
+1/1 and completed the existing reopened-database role assertions (266.91 s).
+The detailed bounded log is ignored local file
+`test-reports/pty-neighbor-investigation-20261207.md`; the test-only correction
+is currently uncommitted. The historical serial `--test-threads=1`
 T4 policy is retained because the four-worker sample does not establish
 full-suite parallel safety; routine Alpha work uses targeted T0–T2.
 

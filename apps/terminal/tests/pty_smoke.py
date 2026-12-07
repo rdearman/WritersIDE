@@ -8751,7 +8751,7 @@ def main():
             if not wait_for_screen_fragments((b"[Major] Mara", b"[Minor] Mira"), menu_start, timeout=3.0):
                 raise AssertionError("scene character roles were not visible while editing")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Saved 2 character participations",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Saved character participation for 1 scene", b"2 associations"), menu_start, timeout=3.0):
                 raise AssertionError("character participation roles were not saved")
             menu_start = open_outline_menu()
             select_visible_menu_item("Edit Metadata…")

@@ -13,8 +13,15 @@ cases each passed individually on their old source revision; root cause
 remains unproven and no manuscript-integrity failure was recorded. Exact
 reproduction commands and classifications are in
 `docs/DEVELOPMENT_HANDOVER.md` and the failure output in
-`test-reports/alpha97-t4-e1d4606-20261206.txt`. No tests were weakened and no
-full T4 was rerun.
+`test-reports/alpha97-t4-e1d4606-20261206.txt`. A serial group of the four
+historical failing PTYs and their immediate predecessors passed all four
+historical targets. One predecessor exposed a stale PTY success-message
+assertion; the expected phrase now matches the production handler, and its
+exact rerun passed through persistence/reopen checks (1/1, 266.91 s). Full
+diagnostics are retained locally in ignored
+`test-reports/pty-neighbor-investigation-20261207.md`. No tests were weakened
+and no full T4 was rerun. The assertion correction and updated handover are
+not yet committed.
 
 ## 7 December 2026 — Alpha 99 exploratory UAT build
 
