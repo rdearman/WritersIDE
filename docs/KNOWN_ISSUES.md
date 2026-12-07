@@ -2,13 +2,17 @@
 
 ## Current verification checkpoint — Alpha 107, 7 December 2026
 
-Current source is `f6adecf`. Targeted production PTY coverage for the Editor +
+Current source is `95a1395`. Targeted production PTY coverage for the Editor +
 Grammar + unfocused Outline combination passed 1/1, preserving the Outline
 selection and verifying both persisted documents after reopen. UAT104-018's
 exact trigger remains unknown and human acceptance remains open. The current
 uncommitted UAT104-008 change replaces the ambiguous `P` participation label
 with `POV`; its visible chooser/save/reopen PTY passed 1/1. This is automated
-evidence only; human retesting is outstanding.
+evidence only; human retesting is outstanding. The current uncommitted #102
+increment adds compact character scene/word and role coverage to Writing
+Progress, including characters with no appearances and scenes with no
+characters. Calculation and production PTY checks pass; broader Analysis
+acceptance remains open.
 
 Alpha 107 is an exploratory package from exact pushed source
 `3b6cd8367c703ee4044f0b7de5508247db67c5ce`, at

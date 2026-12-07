@@ -1291,6 +1291,23 @@ def main():
                     "author-facing Analysis did not render plot coverage and denominator details; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            character_markers = (
+                b"Character coverage",
+                b"Mara Vale",
+                b"2/3 scenes",
+                b"6/7 words",
+                b"POV 1, major 1",
+                b"Absent Character",
+                b"0/3 scenes",
+                b"0/7 words",
+                b"No-character scenes",
+                b"Character word totals overlap across multiple characters",
+            )
+            if not wait_for_screen_fragments(character_markers, menu_start, timeout=4.0):
+                raise AssertionError(
+                    "Analysis did not render character coverage in the initial viewport; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -1300,7 +1317,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after plot coverage analysis")
-            print("PTY Plotline Analysis passed: menu opens current coverage with explicit denominators and overlap semantics.")
+            print("PTY narrative Analysis passed: menu opens plotline and character coverage with explicit denominators and overlap semantics.")
             return
 
         if compile_diagnostic_navigation:

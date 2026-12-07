@@ -1494,6 +1494,12 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     }
     let main = app.create_plotline("Main Plot").unwrap();
     let subplot = app.create_plotline("Subplot").unwrap();
+    let mara = app.create_character("Mara Vale").unwrap();
+    app.create_character("Absent Character").unwrap();
+    app.set_scene_characters(first, &[(mara, story_core::ParticipationRole::Pov)])
+        .unwrap();
+    app.set_scene_characters(second, &[(mara, story_core::ParticipationRole::Major)])
+        .unwrap();
     app.set_scene_plotlines(
         first,
         &[story_core::ScenePlotline {
@@ -1531,10 +1537,10 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
         .arg(root.path().join("isolated-home"))
         .arg("analysis-plot-coverage")
         .output()
-        .expect("open Plotline Coverage through the production author menu");
+        .expect("open narrative coverage through the production author menu");
     assert!(
         result.status.success(),
-        "plot coverage author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        "narrative coverage author workflow failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );

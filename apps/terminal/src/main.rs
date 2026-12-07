@@ -50891,6 +50891,71 @@ fn analytics_plotline_coverage_rows(
     rows
 }
 
+fn analytics_character_coverage_rows(
+    data: &[story_analysis::SceneAnalysisInput],
+    characters: &[(String, String)],
+) -> Vec<String> {
+    let scene_count = data.len() as u128;
+    let scene_words = data
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let mut coverage = BTreeMap::<&str, (usize, u128, [usize; 5])>::new();
+    let mut assigned_scenes = 0usize;
+    for scene in data {
+        let mut seen = BTreeSet::new();
+        for character in &scene.characters {
+            if seen.insert(character.id.as_str()) {
+                let entry = coverage.entry(&character.id).or_default();
+                entry.0 += 1;
+                entry.1 = entry.1.saturating_add(u128::from(scene.actual_words));
+                let role = match character.role {
+                    story_core::ParticipationRole::Pov => 0,
+                    story_core::ParticipationRole::Major => 1,
+                    story_core::ParticipationRole::Minor => 2,
+                    story_core::ParticipationRole::OffCamera => 3,
+                    story_core::ParticipationRole::Mentioned => 4,
+                };
+                entry.2[role] += 1;
+            }
+        }
+        assigned_scenes += usize::from(!seen.is_empty());
+    }
+    let mut rows = vec![format!(
+        "Character coverage · {scene_count} scenes · {scene_words} scene words · associations overlap"
+    )];
+    if characters.is_empty() {
+        rows.push("No characters are defined in this project".into());
+    } else {
+        let mut ordered = characters.to_vec();
+        ordered.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+        for (id, name) in ordered {
+            let (scenes, words, roles) = coverage.get(id.as_str()).copied().unwrap_or_default();
+            let role_counts = ["POV", "major", "minor", "off-camera", "mentioned"]
+                .into_iter()
+                .zip(roles)
+                .filter(|(_, count)| *count > 0)
+                .map(|(label, count)| format!("{label} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let role_suffix = if role_counts.is_empty() {
+                String::new()
+            } else {
+                format!(" · {role_counts}")
+            };
+            rows.push(format!(
+                "{name} · {scenes}/{scene_count} scenes · {words}/{scene_words} words{role_suffix}"
+            ));
+        }
+    }
+    rows.push(format!(
+        "No-character scenes · {}/{scene_count}",
+        scene_count.saturating_sub(assigned_scenes as u128)
+    ));
+    rows.push("Character word totals overlap across multiple characters".into());
+    rows
+}
+
 fn analytics_chapter_progress_rows(
     data: &[story_analysis::SceneAnalysisInput],
     prose: &[(String, u32, Option<u64>)],
@@ -52737,6 +52802,17 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 Err(error) => return vec![format!("Analysis unavailable: {error}")],
             };
             rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
+            let characters = match s.app.list_characters() {
+                Ok(characters) => characters
+                    .into_iter()
+                    .map(|character| (character.id.to_string(), character.name))
+                    .collect::<Vec<_>>(),
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
+            let character_coverage = analytics_character_coverage_rows(&data, &characters);
+            // Put the complete character summary near the top of the report so
+            // it remains immediately visible in the ordinary split layout.
+            rows.splice(9..9, character_coverage);
             let chapter_prose = units
                 .iter()
                 .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
@@ -88421,6 +88497,82 @@ mod tests {
             analytics_plotline_coverage_rows(&[], &[("empty".into(), "Empty".into())])
                 .iter()
                 .any(|row| row.contains("0/0 scenes (n/a)"))
+        );
+    }
+
+    #[test]
+    fn character_coverage_reports_words_roles_and_unrepresented_characters() {
+        let scene =
+            |id: &str,
+             title: &str,
+             words: u32,
+             characters: &[(&str, &str, story_core::ParticipationRole)]| {
+                story_analysis::SceneAnalysisInput {
+                    scene_id: id.into(),
+                    title: title.into(),
+                    chapter_id: None,
+                    actual_words: words,
+                    target_words: None,
+                    start_time: story_core::StoryTime::unknown(),
+                    end_time: story_core::StoryTime::unknown(),
+                    start_boundary: story_core::IntervalBoundary::Inclusive,
+                    end_boundary: story_core::IntervalBoundary::Inclusive,
+                    characters: characters
+                        .iter()
+                        .map(|(id, name, role)| story_analysis::CharacterOnScene {
+                            id: (*id).into(),
+                            name: (*name).into(),
+                            role: *role,
+                        })
+                        .collect(),
+                    plotlines: Vec::new(),
+                    locations: Vec::new(),
+                    events: Vec::new(),
+                }
+            };
+        let data = vec![
+            scene(
+                "one",
+                "One",
+                2,
+                &[
+                    ("mara", "Mara", story_core::ParticipationRole::Pov),
+                    ("orin", "Orin", story_core::ParticipationRole::Major),
+                ],
+            ),
+            scene(
+                "two",
+                "Two",
+                4,
+                &[("mara", "Mara", story_core::ParticipationRole::Major)],
+            ),
+            scene("three", "Three", 1, &[]),
+        ];
+        let characters = vec![
+            ("mara".into(), "Mara".into()),
+            ("orin".into(), "Orin".into()),
+            ("absent".into(), "Absent Character".into()),
+        ];
+        let rows = analytics_character_coverage_rows(&data, &characters);
+        assert_eq!(
+            rows[0],
+            "Character coverage · 3 scenes · 7 scene words · associations overlap"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Mara · 2/3 scenes · 6/7 words · POV 1, major 1"),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Absent Character · 0/3 scenes · 0/7 words")
+        );
+        assert!(rows.iter().any(|row| row == "No-character scenes · 1/3"));
+        assert!(rows.last().unwrap().contains("overlap"));
+        assert!(
+            analytics_character_coverage_rows(&[], &[("empty".into(), "Empty".into())])
+                .iter()
+                .any(|row| row.contains("0/0 scenes"))
         );
     }
 

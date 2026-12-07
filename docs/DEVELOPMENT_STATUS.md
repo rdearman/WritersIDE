@@ -2,16 +2,21 @@
 
 ## 7 December 2026 — current source after Alpha 107
 
-Latest pushed commit is `f6adecf`. Its focused production PTY exercises an
+Latest pushed commit is `95a1395`. Its focused production PTY exercises an
 Editor, an unfocused Outline and a Grammar activity: correcting the source
 preserves the Outline selection, and both documents persist after save/reopen.
 The author's exact UAT104-018 trigger remains unknown; the defect and human
 acceptance stay open.
 
-Current uncommitted UAT104-008 correction changes the character chooser's
-role label from `P` to `POV`. A production PTY cycles the actual control,
-confirms visible `[POV]`, saves and verifies the stored participation role.
-Human retest remains open.
+Commit `95a1395` changes the character chooser's label from `P` to `POV`. A
+production PTY cycles the actual control, confirms visible `[POV]`, saves and
+verifies the stored participation role. Human retest remains open.
+
+Current uncommitted #102 reporting increment adds compact character scene and
+word counts, role counts, unrepresented characters and scenes without
+characters to Analysis > Writing Progress. The unit calculation and production
+menu PTY pass. Configurable/hierarchical reports, drill-down, exports and
+human acceptance remain open.
 
 Commit `6ea1b14` preserves pending POV/participant and
 plotline edits across inline entity creation, immediately associates the new
