@@ -750,14 +750,20 @@ pub(super) enum ScenePresentationSort {
     Title,
     Status,
     ActualWords,
+    PlannedWords,
+    Synopsis,
+    PovCharacter,
 }
 
 impl ScenePresentationSort {
-    pub(super) const ALL: [Self; 4] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::ManuscriptOrder,
         Self::Title,
         Self::Status,
         Self::ActualWords,
+        Self::PlannedWords,
+        Self::Synopsis,
+        Self::PovCharacter,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -766,6 +772,9 @@ impl ScenePresentationSort {
             Self::Title => "Scene title (A–Z)",
             Self::Status => "Status",
             Self::ActualWords => "Actual words",
+            Self::PlannedWords => "Planned words",
+            Self::Synopsis => "Synopsis",
+            Self::PovCharacter => "POV character",
         }
     }
 }

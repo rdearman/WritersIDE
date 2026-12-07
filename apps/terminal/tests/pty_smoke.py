@@ -203,6 +203,8 @@ def main():
     outliner_columns_restore = modes == ["outliner-columns-restore"]
     outline_sort = modes == ["outline-sort"]
     outline_sort_restore = modes == ["outline-sort-restore"]
+    outline_sort_planned = modes == ["outline-sort-planned"]
+    outline_sort_planned_restore = modes == ["outline-sort-planned-restore"]
     outline_filter = modes == ["outline-filter"]
     outline_filter_restore = modes == ["outline-filter-restore"]
     scene_card_pov = modes == ["scene-card-pov"]
@@ -367,6 +369,8 @@ def main():
         or outliner_columns_restore
         or outline_sort
         or outline_sort_restore
+        or outline_sort_planned
+        or outline_sort_planned_restore
         or outline_filter
         or outline_filter_restore
         or scene_card_pov
@@ -8379,21 +8383,24 @@ def main():
             print("PTY Outliner persistence passed: column preset and synopsis remained visible after reopening the project.")
             return
 
-        if outline_sort or outline_sort_restore:
+        if outline_sort or outline_sort_restore or outline_sort_planned or outline_sort_planned_restore:
             show_outline_tree_presentation()
             screen_rows, screen_columns = 40, 140
             set_size(master, screen_rows, screen_columns)
 
             def assert_scene_rows_are_sorted(label):
                 rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
-                positions = [rendered.find(title) for title in ("Alpha", "Middle", "Zebra")]
+                expected = ("Alpha", "Middle", "Zebra")
+                if outline_sort_planned or outline_sort_planned_restore:
+                    expected = ("Zebra", "Middle", "Alpha")
+                positions = [rendered.find(title) for title in expected]
                 if min(positions) < 0 or positions != sorted(positions):
                     raise AssertionError(
                         f"{label} did not apply the pane's scene presentation sort: "
                         + repr(rendered)
                     )
 
-            if outline_sort:
+            if outline_sort or outline_sort_planned:
                 menu_start = open_named_menu("Outline")
                 select_visible_menu_item("Sort Scene Rows…")
                 os.write(master, b"\r")
@@ -8403,7 +8410,10 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("the scene presentation sort chooser did not open")
-                os.write(master, b"\x1b[B\r")  # Scene title (A–Z)
+                if outline_sort_planned:
+                    os.write(master, b"\x1b[B" * 4 + b"\r")  # Planned words
+                else:
+                    os.write(master, b"\x1b[B\r")  # Scene title (A–Z)
                 if not wait_for_screen_fragments(
                     (b"Scene rows sorted by", b"saved manuscript order unchanged"),
                     menu_start,

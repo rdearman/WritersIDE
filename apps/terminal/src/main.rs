@@ -50372,16 +50372,46 @@ fn sort_scene_ids_for_presentation(
     scene_ids: &mut [SceneId],
 ) {
     if sort != ScenePresentationSort::ManuscriptOrder {
+        let character_names = if sort == ScenePresentationSort::PovCharacter {
+            state
+                .app
+                .list_characters()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|character| (character.id, character.name.to_lowercase()))
+                .collect::<BTreeMap<_, _>>()
+        } else {
+            BTreeMap::new()
+        };
         let keys = state
             .scenes
             .iter()
             .map(|(id, title, status, stored_words)| {
+                let metadata = matches!(
+                    sort,
+                    ScenePresentationSort::PlannedWords
+                        | ScenePresentationSort::Synopsis
+                        | ScenePresentationSort::PovCharacter
+                )
+                .then(|| state.app.get_scene_metadata(*id).ok())
+                .flatten();
+                let pov = metadata
+                    .as_ref()
+                    .and_then(|scene| scene.pov_character)
+                    .and_then(|character_id| character_names.get(&character_id).cloned())
+                    .unwrap_or_default();
                 (
                     *id,
                     (
                         title.to_lowercase(),
                         status.as_str().to_owned(),
                         state.displayed_scene_words(*id, *stored_words),
+                        metadata.as_ref().and_then(|scene| scene.target_words),
+                        metadata
+                            .as_ref()
+                            .map(|scene| scene.synopsis.to_lowercase())
+                            .unwrap_or_default(),
+                        pov,
                     ),
                 )
             })
@@ -50395,6 +50425,9 @@ fn sort_scene_ids_for_presentation(
                     ScenePresentationSort::Title => first_key.0.cmp(&second_key.0),
                     ScenePresentationSort::Status => first_key.1.cmp(&second_key.1),
                     ScenePresentationSort::ActualWords => first_key.2.cmp(&second_key.2),
+                    ScenePresentationSort::PlannedWords => first_key.3.cmp(&second_key.3),
+                    ScenePresentationSort::Synopsis => first_key.4.cmp(&second_key.4),
+                    ScenePresentationSort::PovCharacter => first_key.5.cmp(&second_key.5),
                 },
                 _ => std::cmp::Ordering::Equal,
             }

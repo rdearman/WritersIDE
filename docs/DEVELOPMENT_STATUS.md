@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — sort outline rows by planning fields
+
+Extended the existing pane-local, presentation-only scene sorter with Planned
+words, Synopsis and POV character criteria. These are available in the same
+Outline > Sort Scene Rows dialogue and are sorted within their current chapter;
+the persisted manuscript positions remain unchanged. A production PTY chooses
+Planned words from the actual menu, verifies ordering in Outline and Scene
+Cards, quits/reopens, verifies the selected presentation sort is restored, and
+checks the original scene positions (1/1, 26.65 s). Existing Shift+Insert and
+Ctrl+Shift+Insert PTY workflows were rerun and passed on the Linux PTY; this
+does not resolve the author's Windows Terminal/SSH report. Warnings-denied
+terminal Clippy, format check, Python harness syntax and diff checks pass. No
+full T4 regression or human acceptance is claimed.
+
 ## 7 December 2026 — Alpha 98 exploratory UAT snapshot
 
 Packaged the exact pushed revision `e6d085f37c99313e076ba40c4043122ecc5f0b60`

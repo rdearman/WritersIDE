@@ -2894,6 +2894,53 @@ fn scene_row_sort_is_shared_by_outline_and_cards_without_reordering_the_manuscri
 
 #[cfg(target_os = "linux")]
 #[test]
+fn scene_rows_can_be_sorted_by_planned_words_and_restore_without_reordering() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Planned Word Sort Project");
+    let mut app = WriterApp::create_project(&project, "Planned Word Sort").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let zebra = app.create_scene(chapter, "Zebra", 0).unwrap();
+    let alpha = app.create_scene(chapter, "Alpha", 1).unwrap();
+    let middle = app.create_scene(chapter, "Middle", 2).unwrap();
+    for (scene_id, target) in [(zebra, 100), (alpha, 300), (middle, 200)] {
+        let mut scene = app.get_scene_metadata(scene_id).unwrap();
+        scene.target_words = Some(target);
+        app.update_scene_metadata(&scene).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["outline-sort-planned", "outline-sort-planned-restore"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("sort planned-word rows through the production Linux PTY");
+        assert!(
+            result.status.success(),
+            "planned-word sort PTY workflow ({mode}) failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for (scene, expected_position) in [(zebra, 0), (alpha, 1), (middle, 2)] {
+        let persisted = reopened.get_scene(scene).unwrap();
+        assert_eq!(persisted.position, Some(expected_position));
+        assert_eq!(persisted.chapter_id, Some(chapter));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn manuscript_status_choices_are_configurable_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
