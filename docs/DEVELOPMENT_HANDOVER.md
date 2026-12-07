@@ -29,6 +29,18 @@ editing. The filter selected this related 11-test group, not the full PTY
 suite. It confirms automated workflows for several Alpha 96 blockers; the
 author's reported human failure still requires retest and remains open.
 
+The Alpha 96 “empty Outline” coverage was previously misleading: its fixture
+pre-created a chapter and scene. The production PTY now starts with a
+completely empty fiction project, asserts the rendered first-item instructions,
+creates the first chapter via Outline and first scene via Insert, then creates
+and associates POV, participant, locations and plotline without leaving the
+selected scene. Close/reopen verifies the scene and associations. It passes
+1/1 in 68.06 s. The first attempt matched obsolete “Enter creates” wording;
+captured output showed the application correctly waiting at “New scene in
+selected chapter · enter a title”. The harness now checks that rendered prompt.
+This corrects acceptance coverage; it does not establish new product behavior.
+Human acceptance remains open.
+
 Two focused current-source clipboard journeys also passed: bracketed desktop
 paste of multiline prose persisted through close/reopen (1/1, 2.91 s), and
 copy from an external read-only text pane plus a different manuscript document

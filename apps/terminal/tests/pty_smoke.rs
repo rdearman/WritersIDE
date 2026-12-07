@@ -2454,10 +2454,7 @@ fn empty_fiction_outline_can_create_and_associate_planning_entities_in_place() {
 
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Empty Association Project");
-    let mut app = WriterApp::create_project(&project, "Empty Association Project").unwrap();
-    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
-    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
-    drop(app);
+    WriterApp::create_project(&project, "Empty Association Project").unwrap();
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
@@ -2476,6 +2473,14 @@ fn empty_fiction_outline_can_create_and_associate_planning_entities_in_place() {
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();
+    let scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.scene.title == "Arrival")
+        .expect("the scene created from the initially empty Outline should persist")
+        .scene
+        .id;
     let record = reopened.get_scene(scene).unwrap().scene;
     let pov = record.pov_character.expect("new POV is associated");
     assert_eq!(

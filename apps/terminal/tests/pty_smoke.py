@@ -8836,9 +8836,30 @@ def main():
 
         if empty_scene_associations:
             show_outline_tree_presentation()
-            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments((b"No outline items yet", b"Outline menu"), timeout=3.0):
+                raise AssertionError(
+                    "a brand-new fiction project did not show first-item guidance: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            chapter_start = open_outline_menu()
+            select_visible_menu_item("New Chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), chapter_start, timeout=3.0):
+                raise AssertionError("the empty outline did not open the first chapter title prompt")
+            os.write(master, b"Chapter One\r")
+            if not wait_for_screen_fragments((b"Chapter One", b"0 scene(s)"), chapter_start, timeout=3.0):
+                raise AssertionError("the first chapter was not rendered in the empty outline")
+            os.write(master, b"\x1b[2~")  # Insert creates a scene in the selected chapter.
+            if not wait_for_screen_fragments((b"New scene in selected chapter", b"enter a title"), chapter_start, timeout=3.0):
+                raise AssertionError(
+                    "Insert did not open the first scene prompt in the new chapter; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Arrival\r")
+            if not wait_for_screen_fragments((b"Chapter One", b"Arrival"), chapter_start, timeout=3.0):
+                raise AssertionError("the first scene was not rendered in the new chapter")
             if not wait_for_screen_fragments((b"Selected Outline Item", b"Scene: Arrival"), timeout=3.0):
-                raise AssertionError("empty-project scene was not selected in Outline")
+                raise AssertionError("the newly created scene was not selected in Outline")
 
             def create_from_metadata_field(index, dialog_title, name, create_row_distance=1):
                 menu_start = open_outline_menu()

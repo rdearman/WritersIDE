@@ -43,6 +43,17 @@ cross-document internal clipboard journey (1/1, 26.44 s), including source
 immutability and persistence after reopen. Windows Terminal over SSH remains
 unverified; these Linux PTY passes do not explain the human paste failure.
 
+The production `empty_fiction_outline_can_create_and_associate_planning_entities_in_place`
+journey now begins with no chapter or scene. It verifies the empty-outline
+guidance, creates Chapter One and its first scene through the production
+Outline/Insert paths, creates and associates planning entities, then closes
+and reopens to verify persisted identities and metadata. It passed 1/1 (68.06
+s). Its earlier fixture had pre-created the structure and did not satisfy the
+stated acceptance journey; the revised run replaces that misleading coverage.
+The old prompt assertion failed because it expected stale wording, while the
+captured screen showed the correct live title prompt. This PTY is not a full
+regression or human acceptance.
+
 ## 7 December 2026 — custom metadata saved-query filters
 
 View > Save Scene Query… now offers contains-text filters for compatible
