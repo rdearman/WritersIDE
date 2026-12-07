@@ -49,6 +49,22 @@ claim that every item is present or verified in every later bundle.
   changes plus explicit Save in a fresh synthetic project; other project
   states and Windows Terminal/SSH remain unverified.
 
+## Alpha 102 — exploratory package
+
+- Alpha 102 is frozen from `dc726a09dbdd45e137adc36c5ac0a715ac35ba7a`.
+  Its isolated locked release build, generated sample integrity, checksums,
+  startup/sample-open/clean-exit, pane create/restore and diagnostic-sidebar
+  package smokes passed. Full T4 was not run; see `VERIFICATION.md`.
+- The package contains custom typed saved-query filters and a menu-driven
+  multi-condition builder. Conditions are combined with AND. The production
+  PTY verified character-only and plotline-only results, their intersection,
+  and persistence after reopening (1/1, 317.88 s). A related 11-test
+  outlining PTY group passed on the same source (79.19 s). The author's human
+  acceptance remains pending.
+- Full cross-pane, manuscript editing, import and publication author journeys
+  have not all been reverified on this exact revision. Human acceptance gates
+  remain open.
+
 ## Outstanding author verification
 
 - Alpha 96's human outlining UAT failed. Targeted corrections for advertised
@@ -59,8 +75,9 @@ claim that every item is present or verified in every later bundle.
 - Full sustained outlining acceptance, including novel-scale hierarchy,
   planning metadata, filtering/sorting and bulk editing, is not established.
 - Named Outliner views restore columns/widths, presentation sort and saved
-  filters. Alpha 101 adds one filter at a time for status, character, plot,
-  location or text. Combining predicates and custom metadata query creation
-  remain incomplete.
+  filters. Alpha 102 adds compound conditions and typed custom-metadata query
+  predicates. Custom metadata applicability remains scene-only; chapters and
+  applicable documents, reusable schemas, broader sorting and bulk metadata
+  workflows remain incomplete.
 - Pane, persistence, import and publication human acceptance gates remain
   open. Automated checks do not constitute human acceptance.

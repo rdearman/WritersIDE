@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — exploratory Alpha 102 package
+
+Packaged exact pushed revision
+`dc726a09dbdd45e137adc36c5ac0a715ac35ba7a` at
+`test-builds/alpha-uat-102-dc726a0/`; launch with
+`./test-builds/alpha-uat-102-dc726a0/run.sh`. Isolated locked release build,
+sample databases, checksums, startup/sample-open/clean-exit, pane-prefix
+create/restore and diagnostic-sidebar smoke checks passed. No full T4 was run;
+this is exploratory. Human acceptance remains open. The frozen bundle's
+copied limitations file predates the compound-query feature and is inaccurate
+on that point; it is not modified. The source limitations file is corrected
+for the next package. Package verification and retention details are in the
+handover.
+
 ## 7 December 2026 — compound saved scene queries
 
 Save Scene Query now supports multiple conditions through a visible

@@ -29,7 +29,24 @@ editing. The filter selected this related 11-test group, not the full PTY
 suite. It confirms automated workflows for several Alpha 96 blockers; the
 author's reported human failure still requires retest and remains open.
 
-## Latest implementation checkpoint — 7 December 2026
+## Saved-query implementation history — 7 December 2026
+
+## Alpha 102 package checkpoint — 7 December 2026
+
+The safe packaging script published Alpha 102 from exact pushed commit
+`dc726a09dbdd45e137adc36c5ac0a715ac35ba7a` at
+`test-builds/alpha-uat-102-dc726a0/`; launch with
+`./test-builds/alpha-uat-102-dc726a0/run.sh`. Its isolated locked release
+build, two synthetic sample database integrity checks, checksums, startup,
+sample open/clean exit, pane-prefix create/restore and diagnostic-sidebar
+smokes passed. Full T4 was not run; the package is exploratory. The package's
+copied `KNOWN-LIMITATIONS.md` predates the compound-query feature and
+incorrectly says query composition is incomplete. The package itself remains
+unchanged; source `tools/UAT_KNOWN_LIMITATIONS.md` has been corrected for the
+next bundle. The accurate T2 evidence for Alpha 102 is in `VERIFICATION.md` and
+the preceding checkpoint above. Retention kept managed packages 100–102;
+missing and incomplete registered paths were deferred without deletion. No
+private manuscript fixtures were packaged.
 
 Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;
 `bf30607` adds numeric comparison operators (`>=`, `<=`, `!=`, `>`, `<`, `=`)
