@@ -2140,6 +2140,8 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         &story_core::FieldValue::Enum("Uneasy anticipation".into()),
     )
     .unwrap();
+    app.set_custom_field(finished, mood, &story_core::FieldValue::Enum("Calm".into()))
+        .unwrap();
     let (_, initial_hash) = app.load_scene_text(drafting).unwrap();
     app.save_scene_text(
         drafting,

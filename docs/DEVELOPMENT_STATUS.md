@@ -3,24 +3,25 @@
 ## 7 December 2026 — custom metadata saved-query filters
 
 View > Save Scene Query… now offers contains-text filters for compatible
-custom text, long-text and date/time fields, exact validated enum/Boolean matches, and
-integer/decimal numeric comparisons. Numeric values may be prefixed with `>=`,
+custom text, long-text and date/time fields, exact validated enum/Boolean
+matches, and integer/decimal numeric comparisons. Numeric values may be prefixed with `>=`,
 `<=`, `!=`, `>`, `<` or `=`; an unprefixed value remains exact equality.
 Invalid values keep the prompt open with a useful error.
 Saved-query pickers visibly mark the current selection. Production PTY creates
 and applies status, character, plotline, location, manuscript text, custom
 text, Boolean and integer filters, verifies each selected query name, then
 reopens and checks the original eight query results (1/1, 224.54 s). The
-expanded production PTY creates/applies nine queries including an exact enum
-choice and `>40` against a stored integer value 42, then verifies results after
-reopen (1/1, 266.56 s). This also corrected a previous PTY
+expanded production PTY creates/applies nine queries using the enum choice
+dialogue and `>40` against a stored integer value 42, then verifies results
+after reopen (1/1, 265.65 s). This also corrected a previous PTY
 gap where wrong saved-query indexes could pass because fixture queries shared
 one result. Strict terminal Clippy, formatting, test-target compile, Python
 syntax, diff checks and the focused saved-query unit test pass. Full T4 was not
 run. Custom metadata remains scene-only; combining predicates and
 chapter/document applicability remain open. Human acceptance is pending. Not
 included in Alpha 101; numeric comparisons and exact enum matching are pushed
-at `bf30607` and `bfb7740`, respectively.
+at `bf30607` and `bfb7740`, respectively. The enum choice-list follow-up is
+uncommitted.
 
 ## 7 December 2026 — Alpha 101 exploratory snapshot
 

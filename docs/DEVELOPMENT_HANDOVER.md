@@ -5,15 +5,16 @@
 Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;
 `bf30607` adds numeric comparison operators (`>=`, `<=`, `!=`, `>`, `<`, `=`)
 to the existing integer/decimal saved-query flow; `bfb7740` changes enum
-metadata queries to validated exact-choice matching. An unmarked number still
-means equality. Text, long-text and date/time remain contains-matched. Invalid
-values leave the prompt open with an explanation.
+metadata queries to exact-choice matching, and the current follow-up replaces
+enum text entry with a keyboard-accessible list of defined choices. An
+unmarked number still means equality. Text, long-text and date/time remain
+contains-matched. Invalid values leave the prompt open with an explanation.
 The production PTY creates and applies status, character, plotline, location,
 prose-text, custom-text, Boolean and integer filters, checks each selected
 query by its visible name, then reopens and verifies all eight earlier results
 (1/1, 224.54 s). The expanded follow-up PTY creates and applies nine queries,
 including an exact enum choice and a `>40` integer comparison against a stored
-value of 42, then verifies their persisted results after reopen (1/1, 266.56
+value of 42, then verifies their persisted results after reopen (1/1, 265.65
 s). The focused numeric parser unit test passed (1/1); formatting, terminal
 warnings-denied Clippy, terminal test-target compile, Python syntax and diff
 checks pass.
@@ -24,7 +25,7 @@ The prior PTY had been able to select the wrong query yet pass because all
 fixture filters returned the same scene; the harness now paces and verifies
 the visible selection. These were test-coverage/index defects, not demonstrated
 product failures. Full T4 was not run. These follow-ups are not in Alpha 101.
-The expanded PTY took 266.56 seconds. It uses 220 ms event-loop drains after
+The expanded PTY took 265.65 seconds. It uses 220 ms event-loop drains after
 navigation and bounded screen-state polls; this is expensive but no failure
 was observed. The separate ignored neighbor log documents the historical
 serial/parallel test-performance investigation. Next: continue #68 typed

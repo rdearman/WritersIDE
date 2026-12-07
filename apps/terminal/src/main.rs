@@ -21848,6 +21848,18 @@ impl AppState {
             };
             self.pending_scene_query_custom_field = Some(field.id);
             self.help_panel = None;
+            if field.field_type == story_core::FieldType::Enum {
+                self.help_panel = Some(HelpPanel {
+                    title: "Query by Enum Choice".into(),
+                    lines: field.enum_values.clone(),
+                    scroll: 0,
+                });
+                self.message = format!(
+                    "Choose an exact value for ‘{}’ · Enter selects · Esc cancels",
+                    field.name
+                );
+                return Ok(());
+            }
             self.mode = Some('a');
             self.prompt.clear();
             self.prompt_cursor = 0;
@@ -21863,10 +21875,6 @@ impl AppState {
                 ),
                 story_core::FieldType::Decimal => format!(
                     "Enter a number or comparison (>=, <=, !=, >, <) and value for ‘{}’ · Enter saves query · Esc cancels",
-                    field.name
-                ),
-                story_core::FieldType::Enum => format!(
-                    "Enter an exact choice for ‘{}’ · Enter saves query · Esc cancels",
                     field.name
                 ),
                 _ => format!(
@@ -21905,6 +21913,40 @@ impl AppState {
             return Ok(());
         };
         self.finish_save_scene_query(&name, filter)
+    }
+
+    fn select_save_scene_query_enum_choice(
+        &mut self,
+        selected: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(name) = self.pending_scene_query_name.clone() else {
+            self.help_panel = None;
+            self.message = "Scene-query creation expired · no query was saved".into();
+            return Ok(());
+        };
+        let Some(field_id) = self.pending_scene_query_custom_field else {
+            self.help_panel = None;
+            self.message = "The selected metadata field is unavailable · no query was saved".into();
+            return Ok(());
+        };
+        let definition = self
+            .app
+            .list_custom_field_definitions()?
+            .into_iter()
+            .find(|field| field.id == field_id)
+            .ok_or("the selected metadata field no longer exists")?;
+        let Some(choice) = definition.enum_values.get(selected) else {
+            self.message = "Choose one of the listed metadata values · no query was saved".into();
+            return Ok(());
+        };
+        self.help_panel = None;
+        self.finish_save_scene_query(
+            &name,
+            story_core::SceneQueryFilter::CustomMetadataEquals {
+                field_id,
+                value: story_core::FieldValue::Enum(choice.clone()),
+            },
+        )
     }
 
     fn finish_save_scene_query(
@@ -54826,10 +54868,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
         let save_query_filter_picker = panel_title == Some("Save Scene Query Filter");
+        let save_query_enum_choice_picker = panel_title == Some("Query by Enum Choice");
         let save_query_entity_kind = panel_title
             .and_then(|title| title.strip_prefix("Query by "))
             .map(str::to_owned);
-        if save_query_filter_picker || save_query_entity_kind.is_some() {
+        if save_query_filter_picker
+            || save_query_enum_choice_picker
+            || save_query_entity_kind.is_some()
+        {
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
@@ -54853,6 +54899,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let selected = s.help_panel.as_ref().map_or(0, |panel| panel.scroll);
                     if save_query_filter_picker {
                         s.select_save_scene_query_filter(selected)?;
+                    } else if save_query_enum_choice_picker {
+                        s.select_save_scene_query_enum_choice(selected)?;
                     } else {
                         s.select_save_scene_query_entity(
                             selected,

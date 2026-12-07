@@ -8636,7 +8636,7 @@ def main():
         if save_scene_query_dialogue:
             show_outline_tree_presentation()
 
-            def create_query(name, filter_row, chooser_title, value, custom_field_row=0, custom_value="uneasy anticipation"):
+            def create_query(name, filter_row, chooser_title, value, custom_field_row=0, custom_value="uneasy anticipation", custom_enum_choice=None):
                 value_bytes = value.encode("utf-8") if isinstance(value, str) else value
                 start = open_global_menu_category("View")
                 select_visible_menu_item("Save Scene Query…")
@@ -8666,9 +8666,18 @@ def main():
                     if not wait_for_screen_fragments((selected_field,), selection_start, timeout=3.0):
                         raise AssertionError("the requested custom metadata field was not visibly selected")
                     os.write(master, b"\r")
-                    if not wait_for_screen_fragments((value_bytes,), selection_start, timeout=3.0):
-                        raise AssertionError("the custom metadata value prompt did not open")
-                    os.write(master, custom_value.encode("utf-8") + b"\r")
+                    if custom_enum_choice is not None:
+                        choice_bytes = custom_enum_choice.encode("utf-8")
+                        if not wait_for_screen_fragments((b"Query by Enum Choice", choice_bytes), selection_start, timeout=3.0):
+                            raise AssertionError("the enum query choice selector did not open")
+                        selected_choice = "› ".encode("utf-8") + choice_bytes
+                        if not wait_for_screen_fragments((selected_choice,), selection_start, timeout=3.0):
+                            raise AssertionError("the enum query choice was not visibly selected")
+                        os.write(master, b"\r")
+                    else:
+                        if not wait_for_screen_fragments((value_bytes,), selection_start, timeout=3.0):
+                            raise AssertionError("the custom metadata value prompt did not open")
+                        os.write(master, custom_value.encode("utf-8") + b"\r")
                 else:
                     title = ("Query by " + chooser_title).encode("utf-8")
                     if not wait_for_screen_fragments((title, value_bytes), selection_start, timeout=3.0):
@@ -8759,7 +8768,7 @@ def main():
             apply_query_from_outline("Uneasy scenes", 6)
             create_query("Revision scenes", 5, "Custom Metadata", b"Needs revision", custom_field_row=2, custom_value="yes")
             apply_query_from_outline("Revision scenes", 6)
-            create_query("Mood scenes", 5, "Custom Metadata", b"Mood", custom_field_row=1, custom_value="Uneasy anticipation")
+            create_query("Mood scenes", 5, "Custom Metadata", b"Mood", custom_field_row=1, custom_enum_choice="Uneasy anticipation")
             apply_query_from_outline("Mood scenes", 6)
             create_query("Target scenes", 5, "Custom Metadata", b"Target count", custom_field_row=3, custom_value=">40")
             apply_query_from_outline("Target scenes", 8)
