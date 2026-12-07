@@ -46,9 +46,10 @@ metadata/outlining workflow; do not package this increment until a later
 coherent checkpoint. No full T4 run.
 
 Commit `5bde91b` adds the batch metadata projection so sorting does not read
-prose files or issue a query per scene. The following local width increment is
-described in the development status; width configuration is saved per pane
-and uses the existing session persistence model. It is not in Alpha 98.
+prose files or issue a query per scene. Commit `508fce7` adds configurable
+per-pane metadata column widths using the same session persistence model; its
+production PTY verifies actual truncation and restoration. Neither commit is
+in Alpha 98. Human acceptance remains open.
 
 ## Latest implementation checkpoint — 6 December 2026
 

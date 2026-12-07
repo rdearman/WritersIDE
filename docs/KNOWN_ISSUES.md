@@ -5,7 +5,7 @@ change to scope. “Automated evidence” is not author acceptance; #44 and othe
 acceptance gates remain open until the author records acceptance. The GitHub
 issue is the source for full acceptance text and later amendments.
 
-The latest pushed application changes are `5bde91b` and `53818a1`; Alpha 98
+The latest pushed application changes are `508fce7`, `5bde91b` and `53818a1`; Alpha 98
 is an immutable exploratory package at `e6d085f` under
 `test-builds/alpha-uat-98-e6d085f/`. It includes bulk typed scene metadata and
 configurable Outliner column order, but not the subsequent planning-field sort
@@ -17,7 +17,9 @@ and the broader authoring/pane workflows remains open. See its package
 
 Since Alpha 98, Outline scene presentation sorting adds Planned words, Synopsis
 and POV character; it is verified by a focused production PTY and is committed
-in `53818a1`. A follow-up lightweight Storage projection (no prose reads and no
+in `53818a1`. `508fce7` adds configurable pane-local widths for Outliner
+metadata columns, with production verification of actual truncation and
+restoration after reopen. A follow-up lightweight Storage projection (no prose reads and no
 per-scene query loop) is committed in `5bde91b`, with strict affected-crate
 Clippy and the targeted PTY passing. The Linux PTY insertion shortcut journeys
 also pass; Windows Terminal over SSH remains unverified and human acceptance
