@@ -2,6 +2,17 @@
 
 ## Latest checkpoint — 7 December 2026, Alpha 98
 
+Latest implementation after Alpha 98: named Outliner views can now save and
+restore each pane's visible columns, widths, presentation sort and saved-query
+filter. Views are kept in a validated project-managed JSON file; they can be
+replaced by name and are selectable through the Outline menu. A production
+PTY test saves a Planning view, exits, reopens, applies it from the menu and
+checks the rendered fields and custom Synopsis width (1/1, 93.77 s). This
+increment is currently uncommitted at the checkpoint recorded below; strict
+terminal all-target Clippy, formatting, Python harness syntax and diff checks
+pass. No full T4 was run. Verify, commit and push this increment before
+continuing. Human acceptance remains open.
+
 Alpha 98 is frozen at `e6d085f37c99313e076ba40c4043122ecc5f0b60` in
 `test-builds/alpha-uat-98-e6d085f/`. Launch with
 `./test-builds/alpha-uat-98-e6d085f/run.sh`. The isolated offline release
@@ -21,15 +32,14 @@ T0–T2 checks during changes, T3 at workstream checkpoints, and reserve T4 for
 substantial integration/Beta preparation. Continue implementation immediately
 after packaging; do not wait for human UAT.
 
-Next implementation: continue #55/#68 author-facing outlining. Recent work
-adds selected-scene bulk editing/clearing for typed custom fields, multiline
-custom text, persistent configurable column order and per-pane metadata column
-widths. Remaining work includes user-defined saved views and applicable
-metadata on structural nodes (requiring the approved metadata model rather than
-a temporary parallel store), plus broader filter/sort/bulk workflows. Keep the
-standard planning workflow usable without schema configuration. Alpha 96's
-human acceptance failure remains open; do not infer author acceptance from
-these focused PTYs.
+Next implementation: continue #55/#68 author-facing outlining. Named saved
+views now have focused production PTY coverage. Remaining work includes
+applicable typed metadata on structural nodes (using the approved metadata
+model rather than a temporary parallel store), plus broader filter/sort/bulk
+workflows and consistency across Outline and Scene Cards. Keep the standard
+planning workflow usable without schema configuration. Alpha 96's human
+acceptance failure remains open; do not infer author acceptance from these
+focused PTYs.
 
 After Alpha 98, commit `53818a1` extended the existing
 presentation-only scene sorter with Planned words, Synopsis and POV character.

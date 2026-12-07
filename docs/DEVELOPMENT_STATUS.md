@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — named Outliner views (implementation checkpoint)
+
+Outline > Save Outliner View… now stores the focused Outline/Scene Cards
+pane's columns, column widths, presentation sort and saved-query filter in a
+validated project-managed file. Apply Saved Outliner View… presents named
+views in a keyboard-selectable list; applying a removed saved-query filter
+reports that it was cleared. A production PTY saved a Planning view, exited,
+reopened the project, selected and applied the saved view through the actual
+menu, then verified the rendered planning fields and custom Synopsis width
+(1/1, 93.77 s). Strict terminal all-target Clippy, formatting, Python harness
+syntax and diff checks pass. No full T4 was run; human acceptance remains
+open. This work is not included in Alpha 98. See the handover for checkpoint
+and next task.
+
 ## 7 December 2026 — adjustable Outliner metadata widths
 
 The existing Configure Outliner Columns dialogue now lets the author set a

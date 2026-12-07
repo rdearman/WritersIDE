@@ -201,6 +201,8 @@ def main():
     empty_scene_associations = modes == ["empty-scene-associations"]
     outliner_columns = modes == ["outliner-columns"]
     outliner_columns_restore = modes == ["outliner-columns-restore"]
+    outliner_saved_view = modes == ["outliner-saved-view"]
+    outliner_saved_view_restore = modes == ["outliner-saved-view-restore"]
     outline_sort = modes == ["outline-sort"]
     outline_sort_restore = modes == ["outline-sort-restore"]
     outline_sort_planned = modes == ["outline-sort-planned"]
@@ -8319,6 +8321,70 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk outline insertion")
             print("PTY bulk outline insertion passed: numbered chapters and scenes were created through the production Outline menu.")
+            return
+
+        if outliner_saved_view:
+            show_outline_tree_presentation()
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Configure Outliner Columns…")
+            os.write(master, b"\r\x1b[B\r")  # Apply Planning.
+            if not wait_for_screen_fragments((b"Planning preset",), menu_start, timeout=2.0):
+                raise AssertionError("the Planning preset was not available to save")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Configure Outliner Columns…")
+            os.write(master, b"\r" + b"\x1b[B" * 8 + b"[[\x1b")
+            if not wait_for_screen_fragments(("Synopsis · 32 cells".encode("utf-8"),), menu_start, timeout=2.0):
+                raise AssertionError("the saved view's custom Synopsis width was not configured")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Save Outliner View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save Outliner View",), menu_start, timeout=2.0):
+                raise AssertionError("Save Outliner View did not open its name prompt")
+            os.write(master, b"Planning review\r")
+            if not wait_for_screen_fragments(("Saved Outliner view “Planning review”".encode("utf-8"),), menu_start, timeout=3.0):
+                raise AssertionError("the named Outliner view was not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after saving an Outliner view")
+            print("PTY named Outliner view save passed through the production Outline menu.")
+            return
+
+        if outliner_saved_view_restore:
+            show_outline_tree_presentation()
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Apply Saved Outliner View…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved Outliner Views", b"Planning review"), menu_start, timeout=3.0):
+                raise AssertionError("the saved view was not available after reopening the project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Applied Outliner view “Planning review”".encode("utf-8"),), menu_start, timeout=3.0):
+                raise AssertionError("the saved Outliner view was not applied")
+            screen_rows, screen_columns = 60, 320
+            set_size(master, screen_rows, screen_columns)
+            if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis Mara discovers"), menu_start, timeout=3.0):
+                raise AssertionError("applying the saved view did not restore its columns")
+            restored_line = next(
+                (line for line in terminal_snapshot(output, 60, 320) if "Planned 850 words" in line and "Synopsis Mara discovers" in line),
+                "",
+            )
+            if not restored_line or "…" not in restored_line:
+                raise AssertionError("applying the saved view did not restore its custom column width: " + repr(restored_line))
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after applying a saved Outliner view")
+            print("PTY named Outliner view persistence passed: a reopened project restored saved columns and widths.")
             return
 
         if outliner_columns:

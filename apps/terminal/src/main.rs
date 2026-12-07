@@ -893,6 +893,33 @@ struct WindowLayoutPickerState {
     selected: usize,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedOutlinerViewsFile {
+    version: u16,
+    views: Vec<NamedOutlinerView>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedOutlinerView {
+    name: String,
+    columns: Vec<OutlinerColumn>,
+    #[serde(default)]
+    widths: Vec<(OutlinerColumn, u16)>,
+    sort: ScenePresentationSort,
+    filter: Option<story_core::QueryId>,
+}
+
+impl Default for NamedOutlinerViewsFile {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            views: Vec::new(),
+        }
+    }
+}
+
 impl Default for NamedWindowLayoutsFile {
     fn default() -> Self {
         Self {
@@ -1639,6 +1666,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "outline.columns",
         "outline.sort-scenes",
         "outline.filter",
+        "outline.save-view",
+        "outline.apply-view",
         "document.removed-nodes",
         "document.restore-node",
         "scene.removed-list",
@@ -2724,6 +2753,8 @@ enum CommandAction {
     ConfigureOutlinerColumns,
     SortOutlineSceneRows,
     FilterOutlineByQuery,
+    SaveOutlinerView,
+    ApplyOutlinerView,
     SetSelectedScenePlannedWords,
     SetSelectedScenePovCharacter,
     SetSelectedSceneStartLocation,
@@ -4512,6 +4543,36 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::FilterOutlineByQuery,
             task_group: "Manuscript Structure",
             menu_priority: 13,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.save-view",
+            label: "Save Outliner View…",
+            description: "Save visible columns, widths, sort and filter as a named view",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["save outliner view", "save outline view"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::SaveOutlinerView,
+            task_group: "Manuscript Structure",
+            menu_priority: 16,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.apply-view",
+            label: "Apply Saved Outliner View…",
+            description: "Apply a named column, sort and filter arrangement to this pane",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["apply outliner view", "load outline view"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::ApplyOutlinerView,
+            task_group: "Manuscript Structure",
+            menu_priority: 17,
             advanced: false,
         },
         CommandSpec {
@@ -26875,6 +26936,138 @@ impl AppState {
         self.message = "↑/↓ select · Space toggles · ←/→ reorders visible columns · Enter applies preset · Esc closes".into();
     }
 
+    fn start_save_outliner_view(&mut self) {
+        if !self
+            .focused_registered_pane()
+            .is_some_and(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+        {
+            self.message = "Focus Outline or Scene Cards before saving an Outliner view".into();
+            return;
+        }
+        self.help_panel = None;
+        self.mode = Some('v');
+        self.prompt.clear();
+        self.prompt_cursor = 0;
+        self.prompt_selection_anchor = None;
+        self.message = "Save Outliner View · enter a name · Enter saves · Esc cancels".into();
+    }
+
+    fn save_named_outliner_view(
+        &self,
+        requested_name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let name = validate_outliner_view_name(requested_name)?;
+        let pane = self
+            .focused_registered_pane()
+            .filter(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+            .ok_or("focus Outline or Scene Cards before saving an Outliner view")?;
+        let root = self.app.project_root().canonicalize()?;
+        let metadata = root.join(".writers-ide");
+        ensure_project_managed_directory(&root, &metadata)?;
+        let path = metadata.join("outliner-views.json");
+        let mut saved = read_named_outliner_views(&path)?;
+        let view = NamedOutlinerView {
+            name: name.clone(),
+            columns: pane.outliner_columns.clone(),
+            widths: pane.outliner_column_widths.clone(),
+            sort: pane.scene_presentation_sort,
+            filter: pane.outline_filter_query,
+        };
+        if let Some(existing) = saved
+            .views
+            .iter_mut()
+            .find(|view| view.name.eq_ignore_ascii_case(&name))
+        {
+            *existing = view;
+        } else {
+            saved.views.push(view);
+        }
+        saved.views.sort_by_key(|view| view.name.to_lowercase());
+        write_json_atomically(&path, &serde_json::to_value(saved)?)?;
+        Ok(())
+    }
+
+    fn open_outliner_view_picker(&mut self) {
+        if !self
+            .focused_registered_pane()
+            .is_some_and(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+        {
+            self.message = "Focus Outline or Scene Cards before applying an Outliner view".into();
+            return;
+        }
+        let root = match self.app.project_root().canonicalize() {
+            Ok(root) => root,
+            Err(error) => {
+                self.message = format!("Project location is unavailable: {error}");
+                return;
+            }
+        };
+        let path = root.join(".writers-ide/outliner-views.json");
+        match read_named_outliner_views(&path) {
+            Ok(saved) if saved.views.is_empty() => {
+                self.message = "No saved Outliner views · use Outline > Save Outliner View".into();
+            }
+            Ok(saved) => {
+                let mut lines = vec!["Choose a saved view · Enter applies · Esc cancels".into()];
+                lines.extend(saved.views.into_iter().map(|view| view.name));
+                self.help_panel = Some(HelpPanel {
+                    title: "Saved Outliner Views".into(),
+                    lines,
+                    scroll: 1,
+                });
+                self.message =
+                    "Choose a saved Outliner view · ↑/↓ select · Enter applies · Esc cancels"
+                        .into();
+            }
+            Err(error) => {
+                self.message = format!("Saved Outliner views could not be read: {error}");
+            }
+        }
+    }
+
+    fn apply_saved_outliner_view(
+        &mut self,
+        selected_row: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let view_index = selected_row
+            .checked_sub(1)
+            .ok_or("choose a saved Outliner view")?;
+        let root = self.app.project_root().canonicalize()?;
+        let saved = read_named_outliner_views(&root.join(".writers-ide/outliner-views.json"))?;
+        let view = saved
+            .views
+            .get(view_index)
+            .cloned()
+            .ok_or("the selected Outliner view is no longer available")?;
+        let valid_queries = self
+            .app
+            .list_saved_queries()?
+            .into_iter()
+            .map(|query| query.id)
+            .collect::<BTreeSet<_>>();
+        let query_missing = view
+            .filter
+            .is_some_and(|query| !valid_queries.contains(&query));
+        let pane = self
+            .focused_registered_pane_mut()
+            .filter(|pane| matches!(pane.workspace, Workspace::Outline | Workspace::Cards))
+            .ok_or("focus Outline or Scene Cards before applying an Outliner view")?;
+        pane.outliner_columns = view.columns;
+        pane.outliner_column_widths = view.widths;
+        pane.scene_presentation_sort = view.sort;
+        pane.outline_filter_query = view.filter.filter(|query| valid_queries.contains(query));
+        self.help_panel = None;
+        self.message = if query_missing {
+            format!(
+                "Applied “{}” · its saved filter no longer exists and was cleared",
+                view.name
+            )
+        } else {
+            format!("Applied Outliner view “{}”", view.name)
+        };
+        Ok(())
+    }
+
     fn set_outliner_column_preset(&mut self, preset: usize) {
         let columns = match preset {
             0 => OutlinerColumn::default_columns(),
@@ -29283,6 +29476,8 @@ impl AppState {
             CommandAction::ConfigureOutlinerColumns => self.open_outliner_columns_dialog(),
             CommandAction::SortOutlineSceneRows => self.open_scene_presentation_sort_dialog(),
             CommandAction::FilterOutlineByQuery => self.open_outline_filter_dialog(),
+            CommandAction::SaveOutlinerView => self.start_save_outliner_view(),
+            CommandAction::ApplyOutlinerView => self.open_outliner_view_picker(),
             CommandAction::SetSelectedScenePlannedWords => {
                 self.start_selected_outline_target_words_edit()?
             }
@@ -29818,6 +30013,19 @@ impl AppState {
                 || format!("Cleared planned words for ‘{title}’"),
                 |words| format!("Planned words for ‘{title}’ set to {words}"),
             );
+            return Ok(());
+        }
+        if mode == Some('v') {
+            let result = if cmd.is_empty() {
+                Err("enter a view name, or press Esc to cancel".into())
+            } else {
+                self.save_named_outliner_view(&cmd)
+                    .map(|()| format!("Saved Outliner view “{}”", cmd.trim()))
+            };
+            self.message = match result {
+                Ok(message) => message,
+                Err(error) => format!("Outliner view was not saved: {error}"),
+            };
             return Ok(());
         }
         if matches!(mode, Some('L' | 'l')) {
@@ -51678,6 +51886,63 @@ fn validate_window_layout_name(value: &str) -> Result<String, Box<dyn std::error
     Ok(name.to_owned())
 }
 
+fn validate_outliner_view_name(value: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let name = value.trim();
+    if name.is_empty()
+        || name.chars().count() > 64
+        || name.chars().any(char::is_control)
+        || name.contains('/')
+        || name.contains('\\')
+    {
+        return Err("view names must be 1–64 characters and cannot contain path separators".into());
+    }
+    Ok(name.to_owned())
+}
+
+fn read_named_outliner_views(
+    path: &Path,
+) -> Result<NamedOutlinerViewsFile, Box<dyn std::error::Error>> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(NamedOutlinerViewsFile::default());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("saved Outliner views must be a regular project file".into());
+    }
+    if metadata.len() > 1_048_576 {
+        return Err("saved Outliner view file exceeds the 1 MiB safety limit".into());
+    }
+    let saved: NamedOutlinerViewsFile = serde_json::from_slice(&fs::read(path)?)?;
+    if saved.version != 1 {
+        return Err(format!("unsupported saved Outliner view version {}", saved.version).into());
+    }
+    let mut names = BTreeSet::new();
+    for view in &saved.views {
+        if !names.insert(validate_outliner_view_name(&view.name)?.to_lowercase()) {
+            return Err("saved Outliner views contain duplicate names".into());
+        }
+        let mut columns = BTreeSet::new();
+        if view.columns.is_empty()
+            || view.columns.iter().any(|column| !columns.insert(*column))
+            || !columns.contains(&OutlinerColumn::Inclusion)
+        {
+            return Err("saved Outliner view has invalid or duplicate columns".into());
+        }
+        let mut widths = BTreeSet::new();
+        if view
+            .widths
+            .iter()
+            .any(|(column, width)| !widths.insert(*column) || !(12..=120).contains(width))
+        {
+            return Err("saved Outliner view has invalid or duplicate column widths".into());
+        }
+    }
+    Ok(saved)
+}
+
 fn read_named_window_layouts(
     path: &Path,
 ) -> Result<NamedWindowLayoutsFile, Box<dyn std::error::Error>> {
@@ -54194,6 +54459,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     s.help_panel = None;
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if panel_title == Some("Saved Outliner Views") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Outliner view unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 1 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1).max(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                    if let Err(error) = s.apply_saved_outliner_view(selected) {
+                        s.message = format!("Outliner view was not applied: {error}");
+                        s.help_panel = None;
+                    }
                 }
                 _ => {}
             }

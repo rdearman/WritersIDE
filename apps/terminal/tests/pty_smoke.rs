@@ -1886,7 +1886,12 @@ fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
-    for mode in ["outliner-columns", "outliner-columns-restore"] {
+    for mode in [
+        "outliner-columns",
+        "outliner-columns-restore",
+        "outliner-saved-view",
+        "outliner-saved-view-restore",
+    ] {
         let result = Command::new("python3")
             .arg(&harness)
             .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
