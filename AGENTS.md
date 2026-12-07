@@ -14,10 +14,10 @@ entire workspace or production PTY suite after each bounded correction.
 - **T2:** relevant production PTY author journeys for terminal behavior.
 - **T3:** complete regression for affected crates at coherent workstream
   checkpoints.
-- **T4:** full workspace and production PTY regression at substantial
-  integration checkpoints when cross-cutting changes justify it, and during
-  Beta release preparation. T4 is not a routine prerequisite for exploratory
-  Alpha packaging.
+- **T4:** full workspace and production PTY regression is reserved for Beta
+  release preparation. Do not initiate another full T4 during routine Alpha
+  development. Reopen a focused investigation only when failures reproduce as
+  an application defect or indicate a credible manuscript-integrity risk.
 - **T5:** human acceptance against an immutable UAT package. Automated tests do
   not close a human acceptance gate.
 
@@ -82,10 +82,10 @@ numbering, three-package retention, data-preservation, symlink and in-use
 safeguards.
 
 Reserve full T4 regression, intermittent harness stabilization and final
-automated acceptance for Beta release preparation or a cross-cutting change
-that warrants it. During ordinary Alpha work, run formatting, compilation,
+automated acceptance for Beta release preparation. During ordinary Alpha
+work, prioritize visible author functionality; run formatting, compilation,
 relevant Clippy, focused unit/integration tests and production PTY journeys
-for terminal changes. Do not spend disproportionate effort on intermittent
-PTY failures without a reproduced application defect or credible
-data-integrity risk. Keep commands, diagnostics and classifications for later
-investigation; do not weaken tests.
+for terminal changes. Preserve exact commands, diagnostics and classifications
+for historical failures. Do not spend disproportionate effort investigating
+intermittent PTY failures unless they reproduce as an application defect or
+indicate a credible data-integrity risk. Do not weaken tests.

@@ -27650,23 +27650,22 @@ impl AppState {
             .focused_registered_pane()
             .map(|pane| pane.scene_presentation_sort)
             .unwrap_or_default();
+        let choices = scene_presentation_sort_choices(&self.app);
         let mut lines = vec![
             "Scene rows are sorted within each chapter; saved manuscript order never changes"
                 .into(),
         ];
-        lines.extend(ScenePresentationSort::ALL.into_iter().map(|sort| {
-            format!(
-                "{} {}",
-                if sort == active { "›" } else { " " },
-                sort.label()
-            )
-        }));
+        lines.extend(
+            choices.iter().map(|(sort, label)| {
+                format!("{} {}", if *sort == active { "›" } else { " " }, label)
+            }),
+        );
         self.help_panel = Some(HelpPanel {
             title: "Sort Scene Rows".into(),
             lines,
-            scroll: ScenePresentationSort::ALL
+            scroll: choices
                 .iter()
-                .position(|sort| *sort == active)
+                .position(|(sort, _)| *sort == active)
                 .unwrap_or(0)
                 + 1,
         });
@@ -27674,14 +27673,16 @@ impl AppState {
     }
 
     fn apply_scene_presentation_sort(&mut self, row: usize) {
+        let choices = scene_presentation_sort_choices(&self.app);
         let Some(sort) = row
             .checked_sub(1)
-            .and_then(|index| ScenePresentationSort::ALL.get(index))
-            .copied()
+            .and_then(|index| choices.get(index))
+            .cloned()
         else {
             self.message = "Choose a scene row ordering".into();
             return;
         };
+        let (sort, label) = sort;
         if let Some(pane) = self.focused_registered_pane_mut()
             && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
         {
@@ -27690,7 +27691,7 @@ impl AppState {
         self.help_panel = None;
         self.message = format!(
             "Scene rows sorted by {} · saved manuscript order unchanged",
-            sort.label()
+            label
         );
     }
 
@@ -51243,10 +51244,113 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     rows
 }
 
+fn scene_presentation_sort_choices(app: &WriterApp) -> Vec<(ScenePresentationSort, String)> {
+    let mut choices = ScenePresentationSort::ALL
+        .into_iter()
+        .map(|sort| (sort, sort.label()))
+        .collect::<Vec<_>>();
+    if let Ok(definitions) = app.list_custom_field_definitions() {
+        choices.extend(
+            definitions
+                .into_iter()
+                .filter(|definition| {
+                    matches!(
+                        definition.field_type,
+                        story_core::FieldType::Text
+                            | story_core::FieldType::LongText
+                            | story_core::FieldType::Integer
+                            | story_core::FieldType::Decimal
+                            | story_core::FieldType::Boolean
+                            | story_core::FieldType::DateTime
+                            | story_core::FieldType::Enum
+                    )
+                })
+                .map(|definition| {
+                    (
+                        ScenePresentationSort::CustomMetadata(definition.id),
+                        format!("Custom: {}", definition.name),
+                    )
+                }),
+        );
+    }
+    choices
+}
+
+fn compare_custom_field_sort_values(
+    first: Option<&story_core::FieldValue>,
+    second: Option<&story_core::FieldValue>,
+    definition: &story_core::CustomFieldDefinition,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    use story_core::FieldValue;
+
+    match (first, second) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(FieldValue::Text(a)), Some(FieldValue::Text(b))) => {
+            a.to_lowercase().cmp(&b.to_lowercase())
+        }
+        (Some(FieldValue::Integer(a)), Some(FieldValue::Integer(b))) => a.cmp(b),
+        (Some(FieldValue::Decimal(a)), Some(FieldValue::Decimal(b))) => a
+            .parse::<f64>()
+            .ok()
+            .zip(b.parse::<f64>().ok())
+            .and_then(|(a, b)| a.partial_cmp(&b))
+            .unwrap_or_else(|| a.cmp(b)),
+        (Some(FieldValue::Boolean(a)), Some(FieldValue::Boolean(b))) => a.cmp(b),
+        (Some(FieldValue::DateTime(a)), Some(FieldValue::DateTime(b))) => a.cmp(b),
+        (Some(FieldValue::Enum(a)), Some(FieldValue::Enum(b))) => {
+            let a_order = definition.enum_values.iter().position(|value| value == a);
+            let b_order = definition.enum_values.iter().position(|value| value == b);
+            a_order.cmp(&b_order).then_with(|| a.cmp(b))
+        }
+        _ => format!("{first:?}").cmp(&format!("{second:?}")),
+    }
+}
+
+struct CustomSceneSortData {
+    definition: story_core::CustomFieldDefinition,
+    values: BTreeMap<SceneId, story_core::FieldValue>,
+}
+
+fn custom_scene_sort_data(
+    state: &AppState,
+    sort: ScenePresentationSort,
+) -> Option<CustomSceneSortData> {
+    let ScenePresentationSort::CustomMetadata(field) = sort else {
+        return None;
+    };
+    let definition = state
+        .app
+        .list_custom_field_definitions()
+        .ok()?
+        .into_iter()
+        .find(|definition| definition.id == field)?;
+    let values = state
+        .app
+        .list_scene_custom_field_sort_values(field)
+        .ok()?
+        .into_iter()
+        .filter_map(|(scene, value)| value.map(|value| (scene, value)))
+        .collect();
+    Some(CustomSceneSortData { definition, values })
+}
+
 fn sort_scene_ids_for_presentation(
     state: &AppState,
     sort: ScenePresentationSort,
     scene_ids: &mut [SceneId],
+) {
+    let custom_sort = custom_scene_sort_data(state, sort);
+    sort_scene_ids_for_presentation_with_custom(state, sort, scene_ids, custom_sort.as_ref());
+}
+
+fn sort_scene_ids_for_presentation_with_custom(
+    state: &AppState,
+    sort: ScenePresentationSort,
+    scene_ids: &mut [SceneId],
+    custom_sort: Option<&CustomSceneSortData>,
 ) {
     if sort != ScenePresentationSort::ManuscriptOrder {
         let sort_metadata = if matches!(
@@ -51312,6 +51416,16 @@ fn sort_scene_ids_for_presentation(
                     ScenePresentationSort::PlannedWords => first_key.3.cmp(&second_key.3),
                     ScenePresentationSort::Synopsis => first_key.4.cmp(&second_key.4),
                     ScenePresentationSort::PovCharacter => first_key.5.cmp(&second_key.5),
+                    ScenePresentationSort::CustomMetadata(_) => custom_sort
+                        .as_ref()
+                        .map(|definition| {
+                            compare_custom_field_sort_values(
+                                custom_sort.and_then(|sort| sort.values.get(first)),
+                                custom_sort.and_then(|sort| sort.values.get(second)),
+                                &definition.definition,
+                            )
+                        })
+                        .unwrap_or(std::cmp::Ordering::Equal),
                 },
                 _ => std::cmp::Ordering::Equal,
             }
@@ -51346,8 +51460,14 @@ fn sort_scene_ids_within_chapters(
         }
     }
     scene_ids.clear();
+    let custom_sort = custom_scene_sort_data(state, pane.scene_presentation_sort);
     for (_, mut group) in groups {
-        sort_scene_ids_for_presentation(state, pane.scene_presentation_sort, &mut group);
+        sort_scene_ids_for_presentation_with_custom(
+            state,
+            pane.scene_presentation_sort,
+            &mut group,
+            custom_sort.as_ref(),
+        );
         scene_ids.extend(group);
     }
 }
@@ -58561,6 +58681,49 @@ mod tests {
         }
         assert!(parse_custom_numeric_query_operand(">=").is_err());
         assert!(parse_custom_numeric_query_operand("").is_err());
+    }
+
+    #[test]
+    fn custom_metadata_presentation_sort_uses_typed_values() {
+        let integer = story_core::CustomFieldDefinition {
+            id: story_core::FieldId::new(),
+            name: "Budget".into(),
+            field_type: story_core::FieldType::Integer,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        };
+        assert_eq!(
+            compare_custom_field_sort_values(
+                Some(&story_core::FieldValue::Integer(8)),
+                Some(&story_core::FieldValue::Integer(12)),
+                &integer,
+            ),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(
+            compare_custom_field_sort_values(
+                None,
+                Some(&story_core::FieldValue::Integer(0)),
+                &integer,
+            ),
+            std::cmp::Ordering::Less
+        );
+
+        let enumeration = story_core::CustomFieldDefinition {
+            field_type: story_core::FieldType::Enum,
+            enum_values: vec!["Draft".into(), "Revised".into(), "Final".into()],
+            ..integer
+        };
+        assert_eq!(
+            compare_custom_field_sort_values(
+                Some(&story_core::FieldValue::Enum("Revised".into())),
+                Some(&story_core::FieldValue::Enum("Final".into())),
+                &enumeration,
+            ),
+            std::cmp::Ordering::Less
+        );
     }
 
     #[test]

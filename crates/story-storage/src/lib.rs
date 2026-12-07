@@ -13049,6 +13049,70 @@ impl ProjectStore {
             })
             .collect()
     }
+
+    /// Return one scalar custom field for every active scene. This supports
+    /// presentation sorting without an N+1 metadata read in the terminal event
+    /// loop; callers should key the results by the stable scene identity.
+    pub fn list_scene_custom_field_sort_values(
+        &self,
+        field: FieldId,
+    ) -> Result<Vec<(SceneId, Option<FieldValue>)>> {
+        let definition = self
+            .list_custom_field_definitions()?
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if !matches!(
+            definition.field_type,
+            FieldType::Text
+                | FieldType::LongText
+                | FieldType::Integer
+                | FieldType::Decimal
+                | FieldType::Boolean
+                | FieldType::DateTime
+                | FieldType::Enum
+        ) {
+            return Err(StorageError::Invalid(
+                "sorting requires a scalar text, number, Boolean, date or choice field".into(),
+            ));
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT s.id,v.text_value,v.integer_value,v.decimal_value,v.boolean_value
+             FROM scene s
+             LEFT JOIN custom_field_value v ON v.scene_id=s.id AND v.field_id=?1
+             WHERE s.archived=0",
+        )?;
+        let rows = statement
+            .query_map([field.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<bool>>(4)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(id, text, integer, decimal, boolean)| {
+                let scene = SceneId(
+                    Uuid::parse_str(&id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                );
+                let value = match definition.field_type {
+                    FieldType::Text | FieldType::LongText => text.map(FieldValue::Text),
+                    FieldType::Integer => integer.map(FieldValue::Integer),
+                    FieldType::Decimal => decimal.map(FieldValue::Decimal),
+                    FieldType::Boolean => boolean.map(FieldValue::Boolean),
+                    FieldType::DateTime => text.map(FieldValue::DateTime),
+                    FieldType::Enum => text.map(FieldValue::Enum),
+                    _ => unreachable!("non-scalar fields were rejected above"),
+                };
+                Ok((scene, value))
+            })
+            .collect()
+    }
+
     pub fn set_custom_field(
         &mut self,
         scene: SceneId,
@@ -17633,6 +17697,55 @@ mod tests {
                 .unwrap()
                 .1,
             None
+        );
+    }
+
+    #[test]
+    fn scene_custom_field_sort_values_bulk_load_active_scenes() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Custom Sort");
+        let mut store = ProjectStore::create(&project, "Custom Sort").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first = store.create_scene(chapter, 0, "First").unwrap();
+        let second = store.create_scene(chapter, 1, "Second").unwrap();
+        let third = store.create_scene(chapter, 2, "Third").unwrap();
+        let field = FieldId::new();
+        store
+            .define_custom_field(&CustomFieldDefinition {
+                id: field,
+                name: "Planned words".into(),
+                field_type: FieldType::Integer,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            })
+            .unwrap();
+        store
+            .set_custom_field(first, field, &FieldValue::Integer(1200))
+            .unwrap();
+        store
+            .set_custom_field(third, field, &FieldValue::Integer(800))
+            .unwrap();
+
+        assert_eq!(
+            store
+                .list_scene_custom_field_sort_values(field)
+                .unwrap()
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            std::collections::BTreeMap::from([
+                (first, Some(FieldValue::Integer(1200))),
+                (second, None),
+                (third, Some(FieldValue::Integer(800))),
+            ])
+        );
+        assert!(
+            store
+                .list_scene_custom_field_sort_values(FieldId::new())
+                .is_err()
         );
     }
 

@@ -3234,6 +3234,68 @@ fn scene_rows_can_be_sorted_by_planned_words_and_restore_without_reordering() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn scene_rows_can_be_sorted_by_custom_numeric_metadata_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{CustomFieldDefinition, FieldId, FieldType, FieldValue};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Custom Metadata Sort Project");
+    let mut app = WriterApp::create_project(&project, "Custom Metadata Sort").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let zebra = app.create_scene(chapter, "Zebra", 0).unwrap();
+    let alpha = app.create_scene(chapter, "Alpha", 1).unwrap();
+    let middle = app.create_scene(chapter, "Middle", 2).unwrap();
+    let priority = FieldId::new();
+    app.define_custom_field(&CustomFieldDefinition {
+        id: priority,
+        name: "Story priority".into(),
+        field_type: FieldType::Integer,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    })
+    .unwrap();
+    for (scene, value) in [(zebra, 10), (alpha, 30), (middle, 20)] {
+        app.set_custom_field(scene, priority, &FieldValue::Integer(value))
+            .unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    for mode in ["outline-sort-custom", "outline-sort-custom-restore"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("sort custom-metadata scene rows through the production Linux PTY");
+        assert!(
+            result.status.success(),
+            "custom-metadata sort PTY workflow ({mode}) failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for (scene, expected_position) in [(zebra, 0), (alpha, 1), (middle, 2)] {
+        let persisted = reopened.get_scene(scene).unwrap();
+        assert_eq!(persisted.position, Some(expected_position));
+        assert_eq!(persisted.chapter_id, Some(chapter));
+    }
+    assert_eq!(
+        reopened.scene_custom_field_values(zebra).unwrap()[0].1,
+        Some(FieldValue::Integer(10))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn manuscript_status_choices_are_configurable_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

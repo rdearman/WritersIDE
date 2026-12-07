@@ -6907,6 +6907,12 @@ impl WriterApp {
     ) -> Result<Vec<(CustomFieldDefinition, Option<FieldValue>)>> {
         Ok(self.store.scene_custom_field_values(scene)?)
     }
+    pub fn list_scene_custom_field_sort_values(
+        &self,
+        field: FieldId,
+    ) -> Result<Vec<(SceneId, Option<FieldValue>)>> {
+        Ok(self.store.list_scene_custom_field_sort_values(field)?)
+    }
     pub fn set_custom_field(
         &mut self,
         scene: SceneId,

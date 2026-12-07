@@ -753,6 +753,7 @@ pub(super) enum ScenePresentationSort {
     PlannedWords,
     Synopsis,
     PovCharacter,
+    CustomMetadata(story_core::FieldId),
 }
 
 impl ScenePresentationSort {
@@ -766,15 +767,16 @@ impl ScenePresentationSort {
         Self::PovCharacter,
     ];
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> String {
         match self {
-            Self::ManuscriptOrder => "Manuscript order",
-            Self::Title => "Scene title (A–Z)",
-            Self::Status => "Status",
-            Self::ActualWords => "Actual words",
-            Self::PlannedWords => "Planned words",
-            Self::Synopsis => "Synopsis",
-            Self::PovCharacter => "POV character",
+            Self::ManuscriptOrder => "Manuscript order".into(),
+            Self::Title => "Scene title (A–Z)".into(),
+            Self::Status => "Status".into(),
+            Self::ActualWords => "Actual words".into(),
+            Self::PlannedWords => "Planned words".into(),
+            Self::Synopsis => "Synopsis".into(),
+            Self::PovCharacter => "POV character".into(),
+            Self::CustomMetadata(_) => "Custom metadata".into(),
         }
     }
 }

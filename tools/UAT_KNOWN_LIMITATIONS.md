@@ -70,6 +70,21 @@ claim that every item is present or verified in every later bundle.
   extended to record allowlisted raw Insert key sequences without recording
   ordinary text or paste contents; use its checklist if the shortcut fails.
 
+## Alpha 103 — exploratory package
+
+- Alpha 103 is frozen from `1f2cf2fa0eb09b780514c3c8e5839be301102cc1`.
+  Its exact package verification and change list are in `VERIFICATION.md` and
+  `BUILD-MANIFEST.md`. Release build, freshly generated sample integrity,
+  package hashes, launch/sample-open/clean-exit, pane create/restore and
+  diagnostic-sidebar PTY smokes passed. No T4 was run; human acceptance is
+  pending.
+- It includes the expanded allowlisted terminal-input diagnostic for
+  Insert/Shift+Insert/Ctrl+Shift+Insert encodings. It records only approved
+  shortcut bytes, not ordinary manuscript text or paste contents. Actual
+  Windows Terminal-over-SSH transport remains unverified.
+- Alpha 103's frozen limitations still include incomplete scene query and
+  metadata coverage. Work after this package is not included.
+
 ## Outstanding author verification
 
 - Alpha 96's human outlining UAT failed. Targeted corrections for advertised
@@ -82,7 +97,9 @@ claim that every item is present or verified in every later bundle.
 - Named Outliner views restore columns/widths, presentation sort and saved
   filters. Alpha 102 adds compound conditions and typed custom-metadata query
   predicates. Custom metadata applicability remains scene-only; chapters and
-  applicable documents, reusable schemas, broader sorting and bulk metadata
-  workflows remain incomplete.
+  applicable documents, reusable schemas and broad bulk metadata workflows
+  remain incomplete. A later working-tree increment adds typed presentation
+  sorting for scalar scene custom fields, but it is not in Alpha 103 and has
+  not yet been packaged.
 - Pane, persistence, import and publication human acceptance gates remain
   open. Automated checks do not constitute human acceptance.

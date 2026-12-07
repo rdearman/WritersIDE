@@ -1,5 +1,37 @@
 # Development handover
 
+## Current checkpoint — 7 December 2026, Alpha 103 and custom outline sorting
+
+Per the updated author policy, exploratory Alpha 97 was already historical and
+the durable monotonic package counter was 102. The next number was therefore
+used without overwriting history: Alpha 103 is frozen at exact pushed revision
+`1f2cf2fa0eb09b780514c3c8e5839be301102cc1` in
+`test-builds/alpha-uat-103-1f2cf2f/`; launch with
+`./test-builds/alpha-uat-103-1f2cf2f/run.sh`. Its isolated locked workspace
+release build, diagnostic capture tests (3/3), generated sample SQLite
+integrity checks, immutable SHA-256 checks, startup/sample-open/clean-exit,
+pane prefix create/restore and production diagnostic-sidebar PTY smokes passed.
+No T4 was run. The package is exploratory; human acceptance remains pending.
+The package records the historical Alpha 97 T4 failure diagnostics and
+unverified author workflows. Retention kept managed 101–103 and removed 100
+after verified user-data preservation; incomplete or missing unmanaged paths
+were deferred untouched.
+
+The current uncommitted functional increment extends the existing
+presentation-only Outliner/Scene Cards sorting to active scalar scene custom
+metadata, using one bulk storage query per rendered scene group. Numeric,
+Boolean, date/text and configured enum order are typed; unset values sort
+first; only presentation order changes. Targeted storage and comparator tests
+pass, as does the production Linux PTY journey
+`scene_rows_can_be_sorted_by_custom_numeric_metadata_in_a_real_pty` (1/1,
+26.31 s), including both views, reopen restoration, and assertions that
+canonical placement and metadata values remain unchanged. Relevant-crate
+warnings-denied Clippy, terminal `cargo check`, formatting, Python syntax and
+diff checks pass. This work is not included in Alpha 103. Next: finish issue
+#68 evidence/status, commit and push this increment, then continue the typed
+metadata/outliner requirements. Do not run T4 during routine Alpha work; use
+targeted tiers and reserve full regression for Beta release preparation.
+
 ## Current task — capture Shift+Insert transport safely
 
 Human UAT reported Shift+Insert failure, while Linux PTY currently passes the

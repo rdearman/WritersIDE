@@ -1,5 +1,31 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — Alpha 103 and custom metadata presentation sorting
+
+Packaged exploratory Alpha 103 from exact pushed revision
+`1f2cf2fa0eb09b780514c3c8e5839be301102cc1` at
+`test-builds/alpha-uat-103-1f2cf2f/`; launch with
+`./test-builds/alpha-uat-103-1f2cf2f/run.sh`. The isolated locked release
+build, generated sample DB integrity, immutable checksums, startup/sample
+open/clean exit, pane-prefix restore/create and production diagnostic-sidebar
+smokes passed. No full T4 was run; full automated acceptance and human
+acceptance remain open. Alpha 97 is historical; the monotonic package counter
+was 102, so Alpha 103 was issued rather than overwriting an earlier package.
+Latest-three managed retention kept 101–103 and removed 100 only after
+verified data preservation. Missing/incomplete older paths were deferred.
+
+Since that frozen revision, a focused #68 increment adds custom scalar-field
+sorting to the existing Outliner/Scene Cards presentation-sort menu. It sorts
+typed values, leaves canonical manuscript placement unchanged and restores
+the selected presentation sort after reopening. Storage/buffer unit tests,
+terminal `cargo check`, relevant strict Clippy and a production PTY journey
+passed; see `DEVELOPMENT_HANDOVER.md` for exact commands and durations. The
+changes are currently uncommitted and not part of Alpha 103. Routine Alpha
+development now prioritizes author functionality and targeted T0–T3 checks;
+do not run full T4 until Beta release preparation unless a reproducible
+application defect or credible data-integrity risk justifies focused
+investigation.
+
 ## 7 December 2026 — terminal Insert-key diagnostic for next UAT
 
 The pane-input diagnostic relay now captures allowlisted raw encodings for
