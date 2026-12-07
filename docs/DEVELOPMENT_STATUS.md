@@ -38,10 +38,11 @@ views in a keyboard-selectable list; applying a removed saved-query filter
 reports that it was cleared. A production PTY saved a Planning view, exited,
 reopened the project, selected and applied the saved view through the actual
 menu, then verified the rendered planning fields and custom Synopsis width
-(1/1, 93.77 s). Strict terminal all-target Clippy, formatting, Python harness
-syntax and diff checks pass. No full T4 was run; human acceptance remains
-open. This work is not included in Alpha 98. See the handover for checkpoint
-and next task.
+(1/1, 93.77 s). Follow-up coverage clears the filter after reopen, applies the
+named view and verifies the non-matching scene is hidden (extended journey
+1/1, 124.12 s). The test-only assertion passes; formatting and Python harness
+syntax pass. No full T4 was run; human acceptance remains open. This work is
+not included in Alpha 98. See the handover for checkpoint and next task.
 
 ## 7 December 2026 — adjustable Outliner metadata widths
 

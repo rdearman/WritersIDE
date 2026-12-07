@@ -1879,10 +1879,24 @@ fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_
     let mut metadata = app.get_scene(scene).unwrap().scene;
     metadata.synopsis = "Mara discovers the missing chart.".into();
     metadata.target_words = Some(850);
+    metadata.status = story_core::SceneStatus::Drafting;
     app.update_scene_metadata(&metadata).unwrap();
     let pov = app.create_character("Mara Vale").unwrap();
     metadata.pov_character = Some(pov);
     app.update_scene_metadata(&metadata).unwrap();
+    let other_scene = app.create_scene(chapter, "The Empty Quay", 1).unwrap();
+    let mut other_metadata = app.get_scene(other_scene).unwrap().scene;
+    other_metadata.status = story_core::SceneStatus::Complete;
+    app.update_scene_metadata(&other_metadata).unwrap();
+    app.save_scene_query(&story_core::SavedSceneQuery {
+        id: story_core::QueryId::new(),
+        name: "Drafting scenes".into(),
+        description: "Named Outliner view filter regression".into(),
+        filters: vec![story_core::SceneQueryFilter::Status(
+            story_core::SceneStatus::Drafting,
+        )],
+    })
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");

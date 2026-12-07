@@ -51,12 +51,15 @@ restore each pane's visible columns, widths, presentation sort and saved-query
 filter. Views are kept in a validated project-managed JSON file; they can be
 replaced by name and are selectable through the Outline menu. A production
 PTY test saves a Planning view, exits, reopens, applies it from the menu and
-checks the rendered fields and custom Synopsis width (1/1, 93.77 s). Commit
+checks rendered fields, saved-query filtering and custom Synopsis width
+(1/1, 124.12 s). The journey clears the filter after reopen before applying
+the saved view, then verifies the non-matching scene is hidden. Commit
 `82c4dc8` is pushed. Strict terminal all-target Clippy, formatting, Python
-harness syntax and diff checks pass. No full T4 was run. Human acceptance
-remains open. Continue with typed metadata applicability on structural nodes
-under #68, reusing the approved metadata architecture; do not create a
-temporary parallel store.
+harness syntax and diff checks passed before this extra assertion; the extended
+PTY passes. No full T4 was run. Human acceptance remains open. Continue with
+typed metadata applicability on structural nodes under #68, reusing the
+approved metadata architecture; do not create a temporary parallel store.
+The added assertion is currently uncommitted.
 
 Alpha 98 is frozen at `e6d085f37c99313e076ba40c4043122ecc5f0b60` in
 `test-builds/alpha-uat-98-e6d085f/`. Launch with

@@ -8325,6 +8325,16 @@ def main():
 
         if outliner_saved_view:
             show_outline_tree_presentation()
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Filter Outline by Saved Query…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Filter Outline", b"Drafting scenes"), menu_start, timeout=3.0):
+                raise AssertionError("the saved query was not available to include in the named view")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"1 matching scenes", b"At the Harbour"), menu_start, timeout=3.0):
+                raise AssertionError("the saved query did not filter the outline before saving its view")
+            if "The Empty Quay" in "\n".join(terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("the filtered-out scene remained visible before saving the named view")
             menu_start = open_outline_menu()
             select_visible_menu_item("Configure Outliner Columns…")
             os.write(master, b"\r\x1b[B\r")  # Apply Planning.
@@ -8357,6 +8367,16 @@ def main():
 
         if outliner_saved_view_restore:
             show_outline_tree_presentation()
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Filter Outline by Saved Query…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Filter Outline", b"Show all outline items"), menu_start, timeout=3.0):
+                raise AssertionError("the filter selector did not expose Show all before applying the named view")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Outline filter cleared",), menu_start, timeout=3.0):
+                raise AssertionError("the existing filter could not be cleared before testing named filter restore")
+            if not wait_for_screen_fragments((b"At the Harbour", b"The Empty Quay"), menu_start, timeout=3.0):
+                raise AssertionError("the test could not establish an unfiltered outline before applying the saved view")
             menu_start = open_outline_menu()
             select_visible_menu_item("Apply Saved Outliner View…")
             os.write(master, b"\r")
@@ -8369,6 +8389,9 @@ def main():
             set_size(master, screen_rows, screen_columns)
             if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis Mara discovers"), menu_start, timeout=3.0):
                 raise AssertionError("applying the saved view did not restore its columns")
+            rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "The Empty Quay" in rendered:
+                raise AssertionError("the named Outliner view did not restore its saved query filter")
             restored_line = next(
                 (line for line in terminal_snapshot(output, 60, 320) if "Planned 850 words" in line and "Synopsis Mara discovers" in line),
                 "",
