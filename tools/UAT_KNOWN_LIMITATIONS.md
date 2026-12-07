@@ -92,10 +92,14 @@ claim that every item is present or verified in every later bundle.
 ## Outstanding author verification
 
 - Alpha 96's human outlining UAT failed. Targeted corrections for advertised
-  chapter/section insertion, returning from an opened item, desktop paste,
-  multiline synopsis, Goal/Outcome, in-place entity creation/association,
-  custom-only metadata and empty-outline guidance have focused automated
-  evidence, but still require author retest.
+  chapter/section insertion, desktop paste, multiline synopsis, Goal/Outcome,
+  in-place entity creation/association, custom-only metadata and empty-outline
+  guidance have focused automated evidence, but still require author retest.
+  Alpha 96's request for idle Escape to return to the originating Outline was
+  superseded by approved interaction rule KEY-08 in #79: idle Escape preserves
+  the current pane's view and buffer. Use an explicit View/Outline command to
+  return. This behavior also needs human verification against the approved
+  rule; the obsolete idle-Escape return expectation must not be reintroduced.
 - Alpha 104 is frozen at `c03a713183d6359399f17b076ac87ad0301a832b` and does
   not include the subsequent correction to preserve paragraph breaks in the
   structural chapter/section synopsis inspector. Current source has a focused
