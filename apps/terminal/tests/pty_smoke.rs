@@ -2081,6 +2081,23 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         story_core::WordAttributionPolicy::Overlap,
     )
     .unwrap();
+    let tone = story_core::FieldId::new();
+    app.define_custom_field(&story_core::CustomFieldDefinition {
+        id: tone,
+        name: "Emotional tone".into(),
+        field_type: story_core::FieldType::Text,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    })
+    .unwrap();
+    app.set_custom_field(
+        drafting,
+        tone,
+        &story_core::FieldValue::Text("uneasy anticipation".into()),
+    )
+    .unwrap();
     let (_, initial_hash) = app.load_scene_text(drafting).unwrap();
     app.save_scene_text(
         drafting,
@@ -2108,7 +2125,7 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let queries = reopened.list_saved_queries().unwrap();
-    assert_eq!(queries.len(), 5);
+    assert_eq!(queries.len(), 6);
     let drafting_query = queries
         .iter()
         .find(|query| query.name == "Drafting scenes")
@@ -2129,6 +2146,10 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         .iter()
         .find(|query| query.name == "Compass scenes")
         .unwrap();
+    let custom_metadata_query = queries
+        .iter()
+        .find(|query| query.name == "Uneasy scenes")
+        .unwrap();
     assert_eq!(
         reopened.run_scene_query(drafting_query.id).unwrap(),
         [drafting]
@@ -2146,6 +2167,10 @@ fn saved_scene_status_query_is_created_and_applied_through_production_menus() {
         [drafting]
     );
     assert_eq!(reopened.run_scene_query(text_query.id).unwrap(), [drafting]);
+    assert_eq!(
+        reopened.run_scene_query(custom_metadata_query.id).unwrap(),
+        [drafting]
+    );
     assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
 }
 

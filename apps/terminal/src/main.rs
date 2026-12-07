@@ -544,6 +544,7 @@ struct AppState {
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
     pending_scene_query_name: Option<String>,
+    pending_scene_query_custom_field: Option<story_core::FieldId>,
     pending_bulk_scene_association: Option<PendingBulkSceneAssociationEdit>,
     escape_return_context: Option<OutlineReturnContext>,
     pending_custom_field_definition: Option<PendingCustomFieldDefinition>,
@@ -10421,6 +10422,7 @@ impl AppState {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -21697,6 +21699,7 @@ impl AppState {
                 "Plotline".into(),
                 "Location".into(),
                 "Text contains".into(),
+                "Custom text metadata".into(),
             ],
             scroll: 0,
         });
@@ -21729,6 +21732,7 @@ impl AppState {
                     "Enter text to find in scenes · Enter saves query · Esc cancels".into();
                 Ok(())
             }
+            5 => self.open_save_scene_query_entity_picker("Custom Metadata"),
             _ => {
                 self.message = "Choose a listed query field · no query was saved".into();
                 Ok(())
@@ -21759,14 +21763,40 @@ impl AppState {
                 .into_iter()
                 .map(|item| item.name)
                 .collect::<Vec<_>>(),
+            "Custom Metadata" => {
+                let mut fields = self
+                    .app
+                    .list_custom_field_definitions()?
+                    .into_iter()
+                    .filter(|field| {
+                        matches!(
+                            field.field_type,
+                            story_core::FieldType::Text
+                                | story_core::FieldType::LongText
+                                | story_core::FieldType::Enum
+                                | story_core::FieldType::DateTime
+                        )
+                    })
+                    .map(|field| field.name)
+                    .collect::<Vec<_>>();
+                fields.sort_by_key(|name| name.to_lowercase());
+                fields
+            }
             _ => return Err(format!("unsupported saved query entity type: {kind}").into()),
         };
         names.sort_by_key(|name| name.to_lowercase());
         if names.is_empty() {
             self.help_panel = None;
             self.pending_scene_query_name = None;
-            let label = kind.to_lowercase();
-            self.message = format!("No {label}s exist · create one from scene metadata first");
+            self.pending_scene_query_custom_field = None;
+            self.message = if kind == "Custom Metadata" {
+                "No text-compatible custom metadata fields exist · no query was saved".into()
+            } else {
+                format!(
+                    "No {}s exist · create one from scene metadata first",
+                    kind.to_lowercase()
+                )
+            };
             return Ok(());
         }
         self.help_panel = Some(HelpPanel {
@@ -21789,6 +21819,39 @@ impl AppState {
             self.message = "Scene-query creation expired · no query was saved".into();
             return Ok(());
         };
+        if kind == "Custom Metadata" {
+            let mut fields = self
+                .app
+                .list_custom_field_definitions()?
+                .into_iter()
+                .filter(|field| {
+                    matches!(
+                        field.field_type,
+                        story_core::FieldType::Text
+                            | story_core::FieldType::LongText
+                            | story_core::FieldType::Enum
+                            | story_core::FieldType::DateTime
+                    )
+                })
+                .collect::<Vec<_>>();
+            fields.sort_by_key(|field| field.name.to_lowercase());
+            let Some(field) = fields.get(selected) else {
+                self.message =
+                    "Select an available text metadata field · no query was saved".into();
+                return Ok(());
+            };
+            self.pending_scene_query_custom_field = Some(field.id);
+            self.help_panel = None;
+            self.mode = Some('a');
+            self.prompt.clear();
+            self.prompt_cursor = 0;
+            self.prompt_selection_anchor = None;
+            self.message = format!(
+                "Enter text to find in custom field ‘{}’ · Enter saves query · Esc cancels",
+                field.name
+            );
+            return Ok(());
+        }
         let filter = match kind {
             "Character Association" => {
                 let mut values = self.app.list_characters()?;
@@ -21841,6 +21904,9 @@ impl AppState {
             story_core::SceneQueryFilter::TextContains(text) => {
                 format!("Scenes containing “{text}”")
             }
+            story_core::SceneQueryFilter::CustomMetadataTextContains { text, .. } => {
+                format!("Scenes whose custom text metadata contains “{text}”")
+            }
             _ => "Saved scene filter".into(),
         };
         self.app.save_scene_query(&story_core::SavedSceneQuery {
@@ -21850,6 +21916,7 @@ impl AppState {
             filters: vec![filter],
         })?;
         self.pending_scene_query_name = None;
+        self.pending_scene_query_custom_field = None;
         self.help_panel = None;
         self.mode = None;
         self.message = format!("Saved scene query “{name}”");
@@ -30296,10 +30363,19 @@ impl AppState {
                 self.mode = Some('a');
                 self.message = "Enter non-empty text to find in scenes · no query was saved".into();
             } else {
-                self.finish_save_scene_query(
-                    &name,
-                    story_core::SceneQueryFilter::TextContains(cmd.trim().to_owned()),
-                )?;
+                let filter = self
+                    .pending_scene_query_custom_field
+                    .take()
+                    .map(
+                        |field_id| story_core::SceneQueryFilter::CustomMetadataTextContains {
+                            field_id,
+                            text: cmd.trim().to_owned(),
+                        },
+                    )
+                    .unwrap_or_else(|| {
+                        story_core::SceneQueryFilter::TextContains(cmd.trim().to_owned())
+                    });
+                self.finish_save_scene_query(&name, filter)?;
             }
             return Ok(());
         }
@@ -45879,6 +45955,9 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
     let scene_character_chooser = panel.title == "Edit Scene Characters";
+    let saved_query_chooser = panel.title == "Filter Outline"
+        || panel.title == "Save Scene Query Filter"
+        || panel.title.starts_with("Query by ");
     let width = if tutorial {
         area.width.saturating_sub(2).clamp(1, 78)
     } else {
@@ -45971,6 +46050,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
         || scene_planning_field_chooser
         || scene_plotline_chooser
         || scene_character_chooser
+        || saved_query_chooser
     {
         panel
             .lines
@@ -46015,6 +46095,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else if scene_character_chooser {
                     " Edit Characters · ↑/↓ move · Space add/remove · R role · Enter save · Esc cancel "
                         .into()
+                } else if saved_query_chooser {
+                    format!(" {} · ↑/↓ select · Enter choose · Esc cancel ", panel.title)
                 } else {
                     format!(" {} · Esc closes ", panel.title)
                 })
@@ -54082,6 +54164,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.scene_status_picker = None;
                 if saving_query {
                     s.pending_scene_query_name = None;
+                    s.pending_scene_query_custom_field = None;
                     s.message = "Scene-query creation cancelled · no query was saved".into();
                 } else {
                     s.message = "Scene status unchanged".into();
@@ -54611,6 +54694,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Esc => {
                     s.help_panel = None;
                     s.pending_scene_query_name = None;
+                    s.pending_scene_query_custom_field = None;
                     s.message = "Scene-query creation cancelled · no query was saved".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -55936,6 +56020,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.prompt.clear();
             s.prompt_selection_anchor = None;
             s.pending_scene_query_name = None;
+            s.pending_scene_query_custom_field = None;
             s.message = "Scene-query creation cancelled · no query was saved".into();
             return Ok(false);
         }
@@ -70669,6 +70754,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82050,6 +82136,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82196,6 +82283,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82462,6 +82550,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82612,6 +82701,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -82916,6 +83006,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -83066,6 +83157,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -85211,6 +85303,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -85578,6 +85671,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -87478,6 +87572,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -87638,6 +87733,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,
@@ -87850,6 +87946,7 @@ mod tests {
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
             pending_scene_query_name: None,
+            pending_scene_query_custom_field: None,
             pending_bulk_scene_association: None,
             escape_return_context: None,
             pending_custom_field_definition: None,

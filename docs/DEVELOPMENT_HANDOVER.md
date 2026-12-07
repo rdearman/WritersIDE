@@ -1,5 +1,25 @@
 # Development handover
 
+## Latest implementation checkpoint — 7 December 2026
+
+The existing View > Save Scene Query workflow now supports custom text,
+long-text, enum and date/time metadata fields, using the current custom-field
+definitions and `CustomMetadataTextContains` query service. The picker exposes
+only compatible fields and visibly marks the selected row. The production PTY
+creates status, character, plotline, location, prose-text and custom-field
+queries, applies each by its displayed saved-query name, then the reopened
+project is checked for all six query results (1/1, 152.22 s). It also caught
+that earlier PTY query assertions could pass after selecting the wrong query
+because all fixture queries matched the same scene. Query selection is now
+paced and checked against its rendered row. The failures were test-coverage
+defects and incorrect expected list indexes, not demonstrated product defects.
+Focused saved-query terminal unit test passed (1/1, 0.41 s); terminal
+warnings-denied Clippy, formatting, harness syntax and diff checks pass. Full
+T4 was not run. This change is in progress and is not in Alpha 101. Next:
+update the package evidence, commit/push the workflow, then continue #68's
+typed metadata applicability for structural documents and advanced queries.
+Human acceptance remains open.
+
 ## Current checkpoint — 7 December 2026
 
 Exploratory Alpha 101 is frozen at `a5e30db50c579b54a96aab1e714d3d940b463c70`

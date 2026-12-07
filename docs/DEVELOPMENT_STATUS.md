@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — saved queries for custom text metadata
+
+View > Save Scene Query… now offers compatible custom text, long-text, enum
+and date/time fields. After choosing a field, the author can save a reusable
+contains-text filter through the existing query service. Saved-query pickers
+now visibly mark the current keyboard selection. The production PTY creates
+and applies six query types (status, character, plotline, location, manuscript
+text and custom metadata), asserts the exact selected query name, exits and
+reopens to check each query result against the expected scene (1/1, 152.22 s).
+This also corrected a previous PTY gap: earlier list indexes could select a
+different saved query while still passing because all queries matched the
+same fixture scene. Formatting, Python harness syntax, diff checks, terminal
+compile, strict terminal Clippy and a focused saved-query unit test (1/1,
+0.41 s) pass. Full T4 was not run under the Alpha development policy. Custom
+metadata remains scene-only; Boolean/numeric custom predicates, combining
+predicates, chapter/document field applicability and human acceptance remain
+open. This increment is not in Alpha 101.
+
 ## 7 December 2026 — Alpha 101 exploratory snapshot
 
 Packaged exact pushed revision `a5e30db50c579b54a96aab1e714d3d940b463c70` at

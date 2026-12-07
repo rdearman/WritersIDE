@@ -8656,6 +8656,13 @@ def main():
                     if not wait_for_screen_fragments((b"Enter text to find in scenes",), selection_start, timeout=3.0):
                         raise AssertionError("the saved query text prompt did not open")
                     os.write(master, value_bytes + b"\r")
+                elif chooser_title == "Custom Metadata":
+                    if not wait_for_screen_fragments((b"Query by Custom Metadata", value_bytes), selection_start, timeout=3.0):
+                        raise AssertionError("the custom metadata field chooser did not open with its field")
+                    os.write(master, b"\r")
+                    if not wait_for_screen_fragments((b"Enter text to find in custom field",), selection_start, timeout=3.0):
+                        raise AssertionError("the custom metadata text filter prompt did not open")
+                    os.write(master, b"uneasy anticipation\r")
                 else:
                     title = ("Query by " + chooser_title).encode("utf-8")
                     if not wait_for_screen_fragments((title, value_bytes), selection_start, timeout=3.0):
@@ -8671,9 +8678,22 @@ def main():
                 show_outline_tree_presentation()
                 start = open_outline_menu()
                 select_visible_menu_item("Filter Outline by Saved Query…")
-                os.write(master, b"\r" + b"\x1b[B" * sorted_index + b"\r")
-                if not wait_for_screen_fragments((b"1 matching scenes", b"Arrival"), start, timeout=3.0):
-                    raise AssertionError(f"saved query {name!r} did not show its matching scene")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Filter Outline", b"Show all outline items"), start, timeout=3.0):
+                    raise AssertionError("the saved-query filter chooser did not open")
+                for _ in range(sorted_index):
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                expected_choice = (
+                    "› Show all outline items · clear filter".encode("utf-8")
+                    if sorted_index == 0
+                    else f"› [ ] {name}".encode("utf-8")
+                )
+                if not wait_for_screen_fragments((expected_choice,), start, timeout=3.0):
+                    raise AssertionError(f"saved query {name!r} was not visibly selected before confirmation; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((f"Outline filtered by ‘{name}’".encode("utf-8"), b"1 matching scenes", b"Arrival"), start, timeout=3.0):
+                    raise AssertionError(f"saved query {name!r} was not the query applied to the outline; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
                 rendered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
                 if "Finished" in rendered:
                     raise AssertionError(f"saved query {name!r} included the nonmatching scene")
@@ -8729,6 +8749,8 @@ def main():
             apply_query_from_outline("Harbour scenes", 2)
             create_query("Compass scenes", 4, "Text contains", b"glass compass")
             apply_query_from_outline("Compass scenes", 1)
+            create_query("Uneasy scenes", 5, "Custom Metadata", b"Emotional tone")
+            apply_query_from_outline("Uneasy scenes", 6)
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -8738,7 +8760,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after creating a scene query")
-            print("PTY scene-query dialogue passed: status, character, plotline, location and text queries were created through menus; saved filters matched in Outline and Scene Cards.")
+            print("PTY scene-query dialogue passed: status, character, plotline, location, prose text and custom text metadata queries were created through menus and applied by exact saved-query identity.")
             return
 
         if outline_filter_restore:
