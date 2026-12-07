@@ -23,6 +23,17 @@ Routine Alpha development follows T0–T3; full T4 is reserved for Beta
 preparation or a reproducible product/data-integrity issue. Historical T4
 diagnostics remain recorded locally.
 
+## 7 December 2026 — current-source structural synopsis display correction
+
+Follow-up to Alpha 96: the selected structural item inspector now preserves
+multiline chapter/section synopsis paragraph boundaries instead of collapsing
+them to spaces. Focused unit and production 80×24 PTY checks pass. Additional
+targeted PTYs on current source pass the advertised chapter/section shortcuts,
+multiline scene synopsis, and Purpose/Goal/Outcome editing. These source
+changes are not in frozen Alpha 104; Linux PTY coverage does not establish
+human or Windows Terminal-over-SSH acceptance. No T4 was run. See the handover
+for exact test names and timings.
+
 ## 7 December 2026 — Alpha 103 and custom metadata presentation sorting
 
 Packaged exploratory Alpha 103 from exact pushed revision

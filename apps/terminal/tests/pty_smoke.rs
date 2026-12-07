@@ -7643,6 +7643,46 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn structural_synopsis_paragraphs_remain_visible_in_the_outline_inspector() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Structural Synopsis Project");
+    let mut app = WriterApp::create_project(&project, "Structural Synopsis").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    app.update_structural_node_synopsis(
+        chapter,
+        "A lantern appears at the headland.\n\nThe keeper recognizes its signal.",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\ncontextual_help = false\n",
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("structural-synopsis-display")
+        .output()
+        .expect("inspect a multiline structural synopsis through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "structural synopsis display PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_insertion_shortcuts_work_in_cards_and_outline_from_an_empty_fiction_project() {
     let _guard = lock_pty_test();
     use std::process::Command;

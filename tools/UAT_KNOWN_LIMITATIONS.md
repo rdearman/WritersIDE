@@ -96,6 +96,15 @@ claim that every item is present or verified in every later bundle.
   multiline synopsis, Goal/Outcome, in-place entity creation/association,
   custom-only metadata and empty-outline guidance have focused automated
   evidence, but still require author retest.
+- Alpha 104 is frozen at `c03a713183d6359399f17b076ac87ad0301a832b` and does
+  not include the subsequent correction to preserve paragraph breaks in the
+  structural chapter/section synopsis inspector. Current source has a focused
+  unit test and an 80×24 production PTY for this case; that evidence is not in
+  Alpha 104. A later package is required for human acceptance of the fix.
+- Current Linux production PTYs pass Shift+Insert and Ctrl+Shift+Insert
+  chapter/section creation, but this does not verify Windows Terminal-over-SSH
+  transport. Retest the advertised shortcuts in UAT; use the input diagnostic
+  above if the host terminal does not deliver Shift+Insert.
 - Full sustained outlining acceptance, including novel-scale hierarchy,
   planning metadata, filtering/sorting and bulk editing, is not established.
 - Named Outliner views restore columns/widths, presentation sort and saved

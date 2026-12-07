@@ -34,6 +34,28 @@ policy. The latest historical T4 diagnostics remain in ignored local file
 `test-reports/alpha97-t4-e1d4606-20261206.txt`; its failures are not being
 reinvestigated absent a reproducible application/data-integrity defect.
 
+## Current source after Alpha 104 — synopsis display follow-up
+
+The selected outline inspector previously collapsed structural chapter and
+section synopsis paragraphs into one line. Current source now renders the
+synopsis with paragraph separators intact. The focused unit test
+`structural_synopsis_detail_preserves_paragraph_boundaries` and production
+80×24 PTY test
+`structural_synopsis_paragraphs_remain_visible_in_the_outline_inspector` pass.
+The PTY inspects the rendered panel and requires a blank row between the
+paragraphs. Formatting, PTY Python syntax, diff checks, and warnings-denied
+terminal Clippy pass. This correction is after Alpha 104 and needs a later
+package for human UAT.
+
+Additional current-source PTY checks confirm Alpha 96 paths: structural
+chapter/section shortcuts dispatch from real terminal input and persist after
+reopen (1/1, 11.44 s); scene synopsis editing preserves multiline paragraphs
+through reopening (1/1, 15.25 s); Purpose, Goal and Outcome editing persist
+through the authoring workflow (1/1, 47.42 s). These Linux tests do not verify
+Windows Terminal-over-SSH delivery and do not close human acceptance. Re-run
+any case with `cargo test --offline --locked -p writers-ide-terminal --test
+pty_smoke <test_name> -- --exact --nocapture`. No T4 was run.
+
 ## Current checkpoint — 7 December 2026, Alpha 103 and custom outline sorting
 
 Per the updated author policy, exploratory Alpha 97 was already historical and

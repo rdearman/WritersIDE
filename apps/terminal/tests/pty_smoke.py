@@ -177,6 +177,7 @@ def main():
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
+    structural_synopsis_display = modes == ["structural-synopsis-display"]
     revision_snapshot = modes == ["revision-snapshot"]
     revision_document = modes == ["revision-document"]
     revision_unsaved = modes == ["revision-unsaved"]
@@ -393,6 +394,7 @@ def main():
         or structural_move
         or prose_move
         or outline_insert_shortcuts
+        or structural_synopsis_display
         or convert_card_outline_item
         or delete_card_chapter
         or card_outline_depth
@@ -9886,6 +9888,39 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline insertion shortcuts")
             print("PTY outline shortcuts passed in Scene Cards: chapter and section inserted from real terminal key events.")
+            return
+
+        if structural_synopsis_display:
+            show_outline_tree_presentation()
+            if not wait_for_screen_fragments(
+                (
+                    b"Synopsis:",
+                    b"A lantern appears at the headland.",
+                    b"The keeper recognizes its signal.",
+                ),
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "the selected structural synopsis paragraphs were not rendered: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            first = next((index for index, row in enumerate(rows) if "A lantern appears at the headland." in row), None)
+            second = next((index for index, row in enumerate(rows) if "The keeper recognizes its signal." in row), None)
+            if first is None or second is None or second <= first + 1:
+                raise AssertionError(
+                    f"synopsis paragraph boundary was not visible: {rows!r}"
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after inspecting the synopsis")
+            print("PTY structural synopsis display passed: both paragraphs and their separation are visible in the selected-item panel.")
             return
 
         if chapter_creation:

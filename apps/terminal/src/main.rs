@@ -41872,12 +41872,17 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     .ok()
                     .and_then(|nodes| nodes.into_iter().find(|node| node.id == *id))
                     .map(|node| {
+                        let synopsis = if node.synopsis.trim().is_empty() {
+                            "—".to_owned()
+                        } else {
+                            node.synopsis.clone()
+                        };
                         format!(
-                            "{}: {}\nPlanned words: {}\nSynopsis: {}\nEnter opens this item · Tab edits its fields",
+                            "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nEnter opens this item · Tab edits its fields",
                             if node.kind == "section" { "Section" } else { "Chapter" },
                             title,
                             node.target_words.map_or_else(|| "—".into(), |words| words.to_string()),
-                            if node.synopsis.trim().is_empty() { "—".into() } else { node.synopsis.split_whitespace().collect::<Vec<_>>().join(" ") }
+                            synopsis
                         )
                     })
             }
@@ -58965,6 +58970,34 @@ mod tests {
                 Some(id),
             );
         }
+    }
+
+    #[test]
+    fn structural_synopsis_detail_preserves_paragraph_boundaries() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        app.update_structural_node_synopsis(
+            chapter,
+            "A lantern appears at the headland.\n\nThe keeper recognizes its signal.",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+
+        let detail = selected_outline_detail(&state);
+        assert!(
+            detail.contains(
+                "Synopsis:\nA lantern appears at the headland.\n\nThe keeper recognizes its signal."
+            ),
+            "{detail}"
+        );
+        assert!(!detail.contains("headland. The keeper"), "{detail}");
     }
 
     #[test]
