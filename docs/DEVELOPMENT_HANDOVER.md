@@ -20,6 +20,15 @@ remain in `test-reports/alpha97-t4-e1d4606-20261206.txt`. Human acceptance is
 open. Continue #68 typed metadata applicability and query management using the
 existing metadata/query model. Do not stage `UAT/` or Python caches.
 
+After `e3e0c66`, the focused production outlining group
+`cargo test --offline -p writers-ide-terminal --test pty_smoke selected_scenes_
+-- --nocapture` passed 11/11 in 79.19 s. This verifies selected-scene planned
+word targets, POV, status, participation, locations, multiline synopsis,
+plotline, custom metadata clearing and association, and Purpose/Goal/Outcome
+editing. The filter selected this related 11-test group, not the full PTY
+suite. It confirms automated workflows for several Alpha 96 blockers; the
+author's reported human failure still requires retest and remains open.
+
 ## Latest implementation checkpoint — 7 December 2026
 
 Pushed `07d2c7d` introduced exact Boolean, integer and decimal filters;

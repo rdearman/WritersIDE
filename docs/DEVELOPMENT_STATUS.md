@@ -16,6 +16,13 @@ syntax and diff checks pass. Full T4 remains deferred; do not represent this
 as a full regression or human acceptance. Details and reproduction command are
 in `DEVELOPMENT_HANDOVER.md`.
 
+The related production outlining group `cargo test --offline -p
+writers-ide-terminal --test pty_smoke selected_scenes_ -- --nocapture` passed
+11/11 (79.19 s), including Purpose/Goal/Outcome and multiline synopsis editing,
+scene associations, status, participation, location, planned words and custom
+metadata. This is targeted coverage for Alpha 96 findings, not a full PTY
+regression; the author's UAT acceptance remains open.
+
 ## 7 December 2026 — custom metadata saved-query filters
 
 View > Save Scene Query… now offers contains-text filters for compatible
