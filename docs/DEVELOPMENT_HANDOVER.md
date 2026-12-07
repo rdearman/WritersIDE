@@ -22,15 +22,16 @@ substantial integration/Beta preparation. Continue implementation immediately
 after packaging; do not wait for human UAT.
 
 Next implementation: continue #55/#68 author-facing outlining. Recent work
-adds selected-scene bulk editing and clearing for typed custom fields, multiline
-custom text, and persistent configurable column order. Remaining work includes
-column widths/presets, applicable metadata on structural nodes (requiring the
-approved metadata model rather than a temporary parallel store), and broader
-filter/sort/bulk workflows. Keep the standard planning workflow usable without
-schema configuration. Alpha 96's human acceptance failure remains open; do not
-infer author acceptance from these focused PTYs.
+adds selected-scene bulk editing/clearing for typed custom fields, multiline
+custom text, persistent configurable column order and per-pane metadata column
+widths. Remaining work includes user-defined saved views and applicable
+metadata on structural nodes (requiring the approved metadata model rather than
+a temporary parallel store), plus broader filter/sort/bulk workflows. Keep the
+standard planning workflow usable without schema configuration. Alpha 96's
+human acceptance failure remains open; do not infer author acceptance from
+these focused PTYs.
 
-After Alpha 98, the next implementation increment extends the existing
+After Alpha 98, commit `53818a1` extended the existing
 presentation-only scene sorter with Planned words, Synopsis and POV character.
 It uses one lightweight batch metadata projection only for these added sort
 modes; older title/status/actual-word modes keep their existing lightweight
@@ -43,6 +44,11 @@ Terminal over SSH remains author-unverified. Strict Storage/App/Terminal
 Clippy, format, Python harness syntax and diff checks pass. Continue the approved
 metadata/outlining workflow; do not package this increment until a later
 coherent checkpoint. No full T4 run.
+
+Commit `5bde91b` adds the batch metadata projection so sorting does not read
+prose files or issue a query per scene. The following local width increment is
+described in the development status; width configuration is saved per pane
+and uses the existing session persistence model. It is not in Alpha 98.
 
 ## Latest implementation checkpoint — 6 December 2026
 

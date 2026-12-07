@@ -8336,6 +8336,11 @@ def main():
             os.write(master, b"\r" + b"\x1b[B" * 8 + b"\x1b[D")  # Move Synopsis before Planned words.
             if not wait_for_screen_fragments((b"Synopsis column order changed",), menu_start, timeout=2.0):
                 raise AssertionError("left arrow did not reorder the selected visible metadata column")
+            os.write(master, b"[[")  # Narrow the selected Synopsis display column twice.
+            if not wait_for_screen_fragments((b"Synopsis display width set to 32 cells",), menu_start, timeout=2.0):
+                raise AssertionError("the selected Synopsis column did not accept width adjustments")
+            if not wait_for_screen_fragments(("Synopsis · 32 cells".encode("utf-8"),), menu_start, timeout=2.0):
+                raise AssertionError("the Outliner Columns dialogue did not show the selected width")
             os.write(master, b"\x1b")
             screen_rows, screen_columns = 60, 320
             set_size(master, screen_rows, screen_columns)
@@ -8348,6 +8353,8 @@ def main():
             )
             if not metadata_line or metadata_line.index("Synopsis Mara discovers") > metadata_line.index("Planned 850 words"):
                 raise AssertionError("rendered metadata did not follow the configured column order: " + repr(metadata_line) + " screen=" + repr(terminal_snapshot(output, 60, 320)))
+            if "…" not in metadata_line:
+                raise AssertionError("the configured Synopsis width did not clip its rendered value: " + repr(metadata_line))
             view_start = open_global_menu_category("View")
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
@@ -8369,8 +8376,14 @@ def main():
             show_outline_tree_presentation()
             screen_rows, screen_columns = 60, 320
             set_size(master, screen_rows, screen_columns)
-            if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis: Mara discovers the missing chart."), timeout=3.0):
+            if not wait_for_screen_fragments((b"Planned 1200 words", b"Synopsis Mara discovers"), timeout=3.0):
                 raise AssertionError("Outliner preset or synopsis data did not survive close and reopen; screen: " + repr(terminal_snapshot(output, 60, 180)))
+            restored_line = next(
+                (line for line in terminal_snapshot(output, 60, 320) if "Planned 850 words" in line and "Synopsis Mara discovers" in line),
+                "",
+            )
+            if not restored_line or "…" not in restored_line:
+                raise AssertionError("the custom Synopsis width was not restored after reopening: " + repr(restored_line))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

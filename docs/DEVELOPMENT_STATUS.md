@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 7 December 2026 — adjustable Outliner metadata widths
+
+The existing Configure Outliner Columns dialogue now lets the author set a
+per-pane display width for each metadata field. `[`/`]` adjusts between 12 and
+120 terminal cells; Backspace restores automatic width. The author can see
+each setting in the picker. Outline and Scene Cards use the same saved setting;
+default automatic rendering is unchanged. Production PTY narrowed Synopsis,
+verified rendered truncation and column order in Outline, opened Scene Cards,
+closed/reopened, and verified the width was restored (1/1, 37.54 s). Warnings-
+denied terminal all-target Clippy, formatting, harness syntax and diff checks
+pass. Human usability acceptance and the remaining #68 requirements are open;
+no full T4 run was made.
+
 ## 7 December 2026 — sort outline rows by planning fields
 
 Extended the existing pane-local, presentation-only scene sorter with Planned

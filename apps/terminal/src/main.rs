@@ -1758,6 +1758,8 @@ struct PaneViewSnapshot {
     #[serde(default)]
     outliner_columns: Vec<OutlinerColumn>,
     #[serde(default)]
+    outliner_column_widths: Vec<(OutlinerColumn, u16)>,
+    #[serde(default)]
     scene_presentation_sort: ScenePresentationSort,
     #[serde(default)]
     outline_filter_query: Option<story_core::QueryId>,
@@ -11399,6 +11401,7 @@ impl AppState {
                                 .collect(),
                         ),
                         outliner_columns: pane.outliner_columns.clone(),
+                        outliner_column_widths: pane.outliner_column_widths.clone(),
                         scene_presentation_sort: pane.scene_presentation_sort,
                         outline_filter_query: pane.outline_filter_query,
                         selected_scenes: pane
@@ -12290,6 +12293,9 @@ impl AppState {
                         .map(|pane| pane.outliner_columns.clone())
                         .filter(|columns| !columns.is_empty())
                         .unwrap_or_else(OutlinerColumn::default_columns),
+                    outliner_column_widths: saved_view
+                        .map(|pane| pane.outliner_column_widths.clone())
+                        .unwrap_or_default(),
                     scene_presentation_sort: saved_view
                         .map(|pane| pane.scene_presentation_sort)
                         .unwrap_or_default(),
@@ -17381,6 +17387,7 @@ impl AppState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: format!("author-manuscript-outline:{pane_id}"),
@@ -17497,6 +17504,7 @@ impl AppState {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: self.editor.create_scratch_buffer(),
@@ -19993,6 +20001,7 @@ impl AppState {
                     outline_detail_focused: false,
                     outline_detail_field: 0,
                     outliner_columns: OutlinerColumn::default_columns(),
+                    outliner_column_widths: Vec::new(),
                     scene_presentation_sort: ScenePresentationSort::default(),
                     outline_filter_query: None,
                     source_key: source_key.clone(),
@@ -20122,6 +20131,7 @@ impl AppState {
                     outline_detail_focused: false,
                     outline_detail_field: 0,
                     outliner_columns: OutlinerColumn::default_columns(),
+                    outliner_column_widths: Vec::new(),
                     scene_presentation_sort: ScenePresentationSort::default(),
                     outline_filter_query: None,
                     source_key: source_key.clone(),
@@ -20207,6 +20217,7 @@ impl AppState {
                 outline_detail_focused: false,
                 outline_detail_field: 0,
                 outliner_columns: OutlinerColumn::default_columns(),
+                outliner_column_widths: Vec::new(),
                 scene_presentation_sort: ScenePresentationSort::default(),
                 outline_filter_query: None,
                 source_key: source_key.clone(),
@@ -26822,7 +26833,7 @@ impl AppState {
             "Apply preset: Compact".into(),
             "Apply preset: Planning".into(),
             "Apply preset: Progress".into(),
-            "Visible metadata columns · Space toggles · Title/hierarchy stays visible".into(),
+            "Visible columns · Space toggles · ←/→ reorders · [/] width · Backspace auto".into(),
         ];
         lines.extend(columns.into_iter().map(|column| {
             let selected = self
@@ -26833,7 +26844,16 @@ impl AppState {
             } else {
                 "[ ]"
             };
-            format!("{marker} {}", column.label())
+            let width = self
+                .focused_registered_pane()
+                .and_then(|pane| {
+                    pane.outliner_column_widths
+                        .iter()
+                        .find(|(candidate, _)| *candidate == column)
+                        .map(|(_, width)| format!("{width} cells"))
+                })
+                .unwrap_or_else(|| "auto".into());
+            format!("{marker} {} · {width}", column.label())
         }));
         lines
     }
@@ -26947,6 +26967,69 @@ impl AppState {
         if let Some(panel) = self.help_panel.as_mut() {
             panel.lines = lines;
             panel.scroll = 4 + selected_picker_index;
+        }
+    }
+
+    fn adjust_outliner_column_width(&mut self, index: usize, direction: isize) {
+        let Some(column) = self.outliner_column_picker_order().get(index).copied() else {
+            self.message = "Select a metadata column to adjust its width".into();
+            return;
+        };
+        if column == OutlinerColumn::Inclusion {
+            self.message = "Inclusion has a fixed width".into();
+            return;
+        }
+        let mut width = None;
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
+        {
+            let entry = pane
+                .outliner_column_widths
+                .iter_mut()
+                .find(|(candidate, _)| *candidate == column);
+            let value = if let Some((_, value)) = entry {
+                value
+            } else {
+                pane.outliner_column_widths.push((column, 40));
+                &mut pane
+                    .outliner_column_widths
+                    .last_mut()
+                    .expect("width entry was just inserted")
+                    .1
+            };
+            *value = if direction < 0 {
+                value.saturating_sub(4).max(12)
+            } else {
+                value.saturating_add(4).min(120)
+            };
+            width = Some(*value);
+        }
+        if let Some(width) = width {
+            self.message = format!("{} display width set to {width} cells", column.label());
+        }
+        let lines = self.outliner_column_picker_lines();
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.lines = lines;
+            panel.scroll = 4 + index;
+        }
+    }
+
+    fn reset_outliner_column_width(&mut self, index: usize) {
+        let Some(column) = self.outliner_column_picker_order().get(index).copied() else {
+            self.message = "Select a metadata column to restore automatic width".into();
+            return;
+        };
+        if let Some(pane) = self.focused_registered_pane_mut()
+            && matches!(pane.workspace, Workspace::Outline | Workspace::Cards)
+        {
+            pane.outliner_column_widths
+                .retain(|(candidate, _)| *candidate != column);
+        }
+        self.message = format!("{} display width restored to automatic", column.label());
+        let lines = self.outliner_column_picker_lines();
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.lines = lines;
+            panel.scroll = 4 + index;
         }
     }
 
@@ -41663,7 +41746,12 @@ fn scene_card_rows_result(
                     )
                 })
                 .collect::<Vec<_>>();
-            let extra = outline_scene_column_suffix(s, *id, &optional_columns);
+            let extra = outline_scene_column_suffix(
+                s,
+                *id,
+                &optional_columns,
+                &pane.outliner_column_widths,
+            );
             let mut card = scene_card_text(card_number, title, status, *words, synopsis, included);
             if !extra.is_empty() {
                 card.push_str("\n│ ");
@@ -41695,7 +41783,11 @@ fn scene_card_rows_result(
                     format!(
                         "── Section: {} ──{}",
                         node.title,
-                        outline_structural_column_suffix(node, &pane.outliner_columns)
+                        outline_structural_column_suffix(
+                            node,
+                            &pane.outliner_columns,
+                            &pane.outliner_column_widths,
+                        )
                     ),
                 ));
             }
@@ -41732,7 +41824,11 @@ fn scene_card_rows_result(
                 format!(
                     "{indentation}── {} ──{}",
                     chapter.title,
-                    outline_structural_column_suffix(chapter, &pane.outliner_columns)
+                    outline_structural_column_suffix(
+                        chapter,
+                        &pane.outliner_columns,
+                        &pane.outliner_column_widths,
+                    )
                 ),
             ));
         }
@@ -41753,7 +41849,12 @@ fn scene_card_rows_result(
                     )
                 })
                 .collect::<Vec<_>>();
-            let extra = outline_scene_column_suffix(s, *id, &optional_columns);
+            let extra = outline_scene_column_suffix(
+                s,
+                *id,
+                &optional_columns,
+                &pane.outliner_column_widths,
+            );
             let mut card = scene_card_text(card_number, title, status, *words, synopsis, included);
             if !extra.is_empty() {
                 card.push_str("\n│ ");
@@ -50607,6 +50708,7 @@ fn outline_workspace_items_for_pane(s: &AppState, pane: &PaneState) -> Vec<Strin
 fn outline_structural_column_suffix(
     node: &story_storage::StructuralNodeSummary,
     columns: &[OutlinerColumn],
+    widths: &[(OutlinerColumn, u16)],
 ) -> String {
     let mut values = Vec::new();
     if columns.contains(&OutlinerColumn::PlannedWords) {
@@ -50640,17 +50742,74 @@ fn outline_structural_column_suffix(
             .position(|candidate| *candidate == column)
             .unwrap_or(usize::MAX)
     });
+    format_outliner_column_values(values, widths)
+}
+
+fn format_outliner_column_values(values: Vec<String>, widths: &[(OutlinerColumn, u16)]) -> String {
     if values.is_empty() {
-        String::new()
-    } else {
-        format!(" · {}", values.join(" · "))
+        return String::new();
     }
+    let values = values
+        .into_iter()
+        .map(|value| {
+            let column = outliner_column_for_value(&value);
+            let width = widths
+                .iter()
+                .find(|(candidate, _)| *candidate == column)
+                .map(|(_, width)| usize::from(*width));
+            width.map_or(value.clone(), |width| {
+                truncate_outliner_value(&value, width)
+            })
+        })
+        .collect::<Vec<_>>();
+    format!(" · {}", values.join(" · "))
+}
+
+fn outliner_column_for_value(value: &str) -> OutlinerColumn {
+    if value.starts_with("Planned ") {
+        OutlinerColumn::PlannedWords
+    } else if value.starts_with("Synopsis ") {
+        OutlinerColumn::Synopsis
+    } else if value.starts_with("POV ") {
+        OutlinerColumn::PovCharacter
+    } else if value.starts_with("Characters ") {
+        OutlinerColumn::Characters
+    } else if value.starts_with("Plotlines ") {
+        OutlinerColumn::Plotlines
+    } else if value.starts_with("Locations ") {
+        OutlinerColumn::Locations
+    } else if value.starts_with("Story time ") {
+        OutlinerColumn::StoryTime
+    } else {
+        OutlinerColumn::CustomMetadata
+    }
+}
+
+fn truncate_outliner_value(value: &str, width: usize) -> String {
+    if UnicodeWidthStr::width(value) <= width {
+        return value.to_owned();
+    }
+    let mut output = String::new();
+    let mut used = 0;
+    for grapheme in value.graphemes(true) {
+        let grapheme_width = UnicodeWidthStr::width(grapheme);
+        if used + grapheme_width > width.saturating_sub(1) {
+            break;
+        }
+        output.push_str(grapheme);
+        used += grapheme_width;
+    }
+    if width > 0 {
+        output.push('…');
+    }
+    output
 }
 
 fn outline_scene_column_suffix(
     state: &AppState,
     scene_id: SceneId,
     columns: &[OutlinerColumn],
+    widths: &[(OutlinerColumn, u16)],
 ) -> String {
     if !columns.iter().any(|column| {
         matches!(
@@ -50817,11 +50976,7 @@ fn outline_scene_column_suffix(
             .position(|candidate| *candidate == column)
             .unwrap_or(usize::MAX)
     });
-    if values.is_empty() {
-        String::new()
-    } else {
-        format!(" · {}", values.join(" · "))
-    }
+    format_outliner_column_values(values, widths)
 }
 
 fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<String> {
@@ -50914,6 +51069,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     line.push_str(&outline_structural_column_suffix(
                         metadata,
                         &pane.outliner_columns,
+                        &pane.outliner_column_widths,
                     ));
                 }
                 line
@@ -50942,6 +51098,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     line.push_str(&outline_structural_column_suffix(
                         metadata,
                         &pane.outliner_columns,
+                        &pane.outliner_column_widths,
                     ));
                 }
                 line
@@ -50980,7 +51137,12 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         },
                         fields.join("   ")
                     );
-                    line.push_str(&outline_scene_column_suffix(s, id, &pane.outliner_columns));
+                    line.push_str(&outline_scene_column_suffix(
+                        s,
+                        id,
+                        &pane.outliner_columns,
+                        &pane.outliner_column_widths,
+                    ));
                     line
                 },
             ),
@@ -54005,6 +54167,21 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             selected - 4,
                             if k.code == KeyCode::Left { -1 } else { 1 },
                         );
+                    }
+                }
+                KeyCode::Char('[') | KeyCode::Char(']') => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if selected >= 4 {
+                        s.adjust_outliner_column_width(
+                            selected - 4,
+                            if k.code == KeyCode::Char('[') { -1 } else { 1 },
+                        );
+                    }
+                }
+                KeyCode::Backspace => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if selected >= 4 {
+                        s.reset_outliner_column_width(selected - 4);
                     }
                 }
                 KeyCode::Enter => {
@@ -92734,6 +92911,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: "outline:project".into(),
@@ -92905,6 +93083,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: "outline:project".into(),
@@ -93037,6 +93216,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: "research:missing-later".into(),
@@ -93178,6 +93358,7 @@ mod tests {
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),
+            outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
             outline_filter_query: None,
             source_key: format!("scene:{scene}"),
