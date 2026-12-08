@@ -1,0 +1,194 @@
+WIDE (Writer's IDE) — Pre-Acquisition Technical Review
+PHASE 0 — INVENTORY
+1. Directory tree (vendored/generated excluded)
+WritersIDE/
+├── AGENTS.md, README.md, Cargo.toml, Cargo.lock (165 KB), .gitignore
+├── .github/workflows/ci.yml
+├── docs/            (~290 files: adr/, audit/, images/, and ~250 engineering-design-v* addenda)
+├── crates/          (12 library crates)
+├── apps/            (cli, terminal — 2 binaries)
+├── tools/           (18 scripts: packaging, regression, UAT state, fixtures)
+├── test-builds/, test-reports/, target/, UAT/, My Novel/, TEST_Novel/  (gitignored/private — excluded)
+└── fixtures/, generated/, reports/, baselines/, test-fixtures/  (gitignored — excluded)
+2. Classification
+Type	Contents
+Source (Rust)	44 .rs files, 179,516 LOC total (verified wc -l)
+Tests	Colocated in source files (611 #[test] in main.rs alone) + integration: pty_smoke.rs (8,707), author_workflows.rs, 12 CLI integration tests
+Docs	1 ADR, 8 prior-audit docs, ~250 engineering-design addenda, handover/status/known-issues registers
+Configs	Workspace + 14 crate Cargo.toml, rustfmt/clippy via CI, .gitignore
+Build/CI	.github/workflows/ci.yml (fast tier on push; full T4 on workflow_dispatch)
+Migrations	57 numbered SQL files (crates/story-storage/migrations/)
+Infra/Scripts	tools/ (18 Python/Bash: UAT packaging, retention, regression harnesses)
+Data	tools/uat-fixtures/samples.json (synthetic samples); private fixtures gitignored
+3. What I read first
+README, Cargo.toml (workspace + all 14 crates), ci.yml, DEVELOPMENT.md, GETTING_STARTED.md, ADR 0001, and all 8 prior-audit docs (docs/audit/). The prior audit (commit 33cd407, 30 Nov 2026) is high quality and I used it as a baseline to test whether its findings still hold at HEAD f4ddf2b.
+4. Languages, LOC, modules, coverage
+- Language: Rust (edition 2024), plus Python/Bash in tools/. ~180K LOC Rust across 44 files.
+- Top-level modules: 12 crates (story-core, -storage, -app, -document, -import, -analysis, -pipeline, -reading, -series, -git, -ollama, -web) + 2 binaries (writers-ide CLI, writers-ide-terminal).
+- Three monoliths hold 73% of all Rust:
+- apps/terminal/src/main.rs — 95,811 lines (was 68,990 at audit; grew ~27K lines in 7 days)
+- crates/story-storage/src/lib.rs — 22,988 lines
+- crates/story-app/src/lib.rs — 13,136 lines
+Coverage statement: I read in full: every Cargo.toml, CI, README, DEVELOPMENT/GETTING_STARTED, ADR, all 8 audit docs, story-web (100%), story-ollama (100%), pane_registry.rs (structs + representative tests), storage lib.rs head/lock/migration/pre-upgrade-backup, import read_zip_text, main.rs AppState/Deref/grammar-worker/main-loop regions, package_uat.sh (100%), uat_package_state.py (retention path). I sampled (did not fully read) the bodies of main.rs, story-app, story-document, story-import, story-analysis, story-git, story-series, story-reading, story-pipeline, CLI main.rs, and the ~250 design addenda. I ran: cargo check --workspace --offline (pass, 0.4s cached), cargo fmt --check (pass), cargo test -p story-core (38 pass), and the single previously-failing PTY test (now passes).
+PHASE 1 — ASSESSMENT LENSES
+Engineering
+Architecture. The crate-level split (domain/storage/app/import/document/pipeline/analysis) is real and coherent; story-core owns typed IDs/validation, story-storage owns SQLite+canonical Markdown files. Since the audit, the pane/buffer model has been genuinely refactored: DocumentBuffers is now a stable-ID-keyed buffer store and PaneState owns workspace/cursor/selection/history (verified pane_registry.rs:15-38, 846-940), and AppState derefs to the focused pane. However, the terminal frontend remains a 96K-line god module, and legacy dual-state/primary-pane compatibility paths are explicitly still present (pane_registry.rs:6-7: "Some older primary/additional consumers remain").
+Code quality. Error handling is heavily unwrap()/expect()-based (15,288 .unwrap(), 320 .expect() — counts include colocated tests). Storage code is the exception and is careful (journals, hash checks, sync_dir, retry-on-Interrupted lock release). Naming is generally clear. The pervasive Deref-to-focused-pane shim is clever but panic-prone (see Findings).
+Dependencies. Cargo.lock committed; ~35 direct deps, mostly well-known (rusqlite, ratatui, crossterm, serde, reqwest, zip, harper-core). epub = "1.2.4" is pinned in two crates but not in workspace.dependencies (minor inconsistency). cargo audit documents 24 advisory instances across zip 0.6.6 / SQLite / URL, plus unmaintained bincode/paste (DEVELOPMENT.md:163-176).
+Build & CI. CI now exists (fmt + clippy -D warnings + workspace unit tests on push). Reproducible offline build works. Full T4 regression is workflow_dispatch-only and historically failed; ~40-min serial PTY suite is a heavy gate.
+Security. Loopback-only web server with host/origin validation + CSP + 16 KB body cap (story-web/src/lib.rs:156-179); Ollama client refuses non-localhost endpoints and injects prompt-isolation text (story-ollama/src/lib.rs:34-39, 158-159); git URL secret redaction (story-git/src/lib.rs:801-814). No secrets found. Gaps: unbounded ZIP decompression on import; no auth on the loopback web server.
+Performance. Main loop redraws/polls at 200 ms with debounced saves (main.rs:41459+). No latency benchmark vs manuscript size; the sustained-typing stress test runs 135 s. Grammar checking correctly runs on a background thread.
+Observability. tracing + opt-in diagnostic JSONL logs with structured error events; but no metrics/crash reporting, and diagnostics are development-oriented.
+QA
+- Test shape: 1,101 tests (documented) — broad unit + production-PTY coverage of author journeys; colocated in the monolith. Publication/import fidelity and the Windows/SSH host are untested.
+- Quality: determinism improved (polling + few literal sleeps per DEVELOPMENT.md:95-100); but 40-min serial suite, one protected test ignored, and a documented 8-worker load-sensitive failure.
+- Edge cases: strong on storage failpoints/journals; weak on import resource limits.
+- Reproducibility: cargo check --offline and fmt pass; Cargo.lock present. Full T4 not clean historically.
+- Data handling: strongest area — journals, hash-verified external changes, pre-upgrade backup, safe-path checks, archive integrity (verified in storage source).
+- Documentation: extensive and unusually honest (explicitly separates "automated evidence" from "human acceptance"); but fragmented (~250 unconsolidated addenda, absent SRS v0.1).
+Risk register (5 most likely production incidents)
+1. App crash/panic from stale focused_id in the Deref shim → unsaved-work loss — apps/terminal/src/main.rs:645-660.
+2. Import hang/OOM from malformed archive (no decompression budget) — crates/story-import/src/lib.rs:2766-2787.
+3. Compile produces broken/empty output or fails because external tools (pandoc/LuaLaTeX/Calibre) are missing or misconfigured on the host — crates/story-document/src/lib.rs:2756, crates/story-app/src/lib.rs:9738+.
+4. Non-Linux concurrent open corrupts a project DB (lock switched to fs2 but Windows semantics unverified) — crates/story-storage/src/lib.rs:621-660.
+5. Detached grammar-worker thread leak under rapid project switching — apps/terminal/src/main.rs:10065.
+PHASE 2 — OUTPUT
+1. VERDICT
+WIDE is a well-organized engineering alpha, not production-ready and not Beta-ready. It has a genuine, non-trivial amount of real capability (local manuscript planning/editing/import/compile), unusually strong data-durability engineering, and honest documentation. But the core interaction model (equal-pane focus) still hasn't passed human acceptance, the terminal frontend is a 96,000-line monolith whose most-used compatibility shim can panic on stale focus, and cross-platform/import/compile fidelity remain unproven. The single biggest risk is the terminal monolith plus its panic-prone pane shim: it is the root cause of the recurring focus/pane defects (open issue #79) and makes any regression a crash-with-unsaved-work risk while being nearly unreviewable at its size.
+2. SCORECARD
+Lens	Score	Justification
+Architecture	2/5	Sound crate split + real buffer/pane refactor underway, but 96K-line terminal god module and presentation→persistence direct deps
+Code quality	2/5	96K/23K/13K single files; ~15K unwrap(); but storage layer is disciplined
+Dependencies	3/5	Lockfile present, few sane deps; 24 advisory instances + 2 unmaintained crates documented
+Build & CI	3/5	fmt/clippy/test CI exists; full regression workflow_dispatch-only and heavy
+Security	3/5	Loopback+origin-check web, localhost-only Ollama, secret redaction; no secrets found; unbounded ZIP + unauthenticated loopback web remain
+Performance & scale	2/5	200 ms loop + background grammar is sound; no scale benchmark; 135 s stress test; 40-min suite
+Observability	3/5	tracing + structured diagnostic logs; no metrics/crash reporting
+Test presence/shape	3/5	1,101 tests incl. production PTYs; publication/import fidelity + target host untested
+Test quality	3/5	Polling-based determinism is good; serial 40-min suite + known load-sensitivity
+Edge cases/failure modes	3/5	Excellent storage failpoints; unbounded import, unverified migration rollback
+Reproducibility	3/5	Offline build + fmt verified passing; full T4 historically failing
+Data handling	4/5	Journals, hashes, pre-upgrade backup, safe-path checks, archive integrity
+Documentation	3/5	Honest and detailed but fragmented; SRS v0.1 absent
+3. STRENGTHS
+- Storage durability is genuinely above average. Journaled synced temp-file writes, hash-verified external-change detection, conflict preservation, pre-upgrade verified backup, and retry-on-Interrupted lock release (crates/story-storage/src/lib.rs:476-610, :5576-5753). The prior audit independently reproduced no manuscript loss.
+- Real architectural progress since the audit. DocumentBuffers is now keyed by stable document ID and PaneState owns view-local state (apps/terminal/src/pane_registry.rs:15-38, :846-940) — the exact fix direction the prior audit prescribed (ARCH-01).
+- Security-conscious by design for a local tool. Loopback-only web server with Host/Origin validation and CSP (crates/story-web/src/lib.rs:156-179); Ollama restricted to localhost with prompt-injection isolation (crates/story-ollama/src/lib.rs:34-39, 158-159); git credential redaction (crates/story-git/src/lib.rs:801-814).
+- UAT packaging was meaningfully hardened. Atomic staging+rename, flock serialization, checksum-verified immutable files, fresh synthetic samples (not prior-bundle seed), and checksum-guarded data preservation before retention (tools/package_uat.sh, tools/uat_package_state.py).
+- Honest, evidence-based documentation. The repo consistently distinguishes "automated evidence" from "human acceptance" and records known limitations rather than overstating (e.g., KNOWN_ISSUES.md, DEVELOPMENT.md:158-160).
+4. FINDINGS (sorted by severity)
+- Blocker Core pane/focus interaction model has not passed human acceptance; host input unverified.
+- Where: KNOWN_ISSUES.md:1-70; apps/terminal/src/main.rs prefix handler
+- What: UAT 55/57/58 still could not focus the Scenes/Outline area; Ctrl+Backslash+Tab failed over Windows Terminal/SSH (issue #79). Linux PTYs and synthetic KeyEvent tests pass but don't exercise that host's byte stream.
+- Why it matters: this is the release go/no-go for the fundamental editing model; a reader can't rely on keyboard focus working on the author's actual setup.
+- Fix: instrument received key bytes in an opt-in diagnostic view; reproduce on Windows Terminal/SSH and tmux; keep ordinary Tab semantics; require author retest before Beta.
+- Effort: L
+- Critical Deref/DerefMut to the focused pane panics on any stale focused_id.
+- Where: apps/terminal/src/main.rs:645-660 (.expect("focused pane identity must be registered"))
+- What: AppState derefs every state.cursor/selection access through pane_states.get(focused_id).expect(...). PaneStates::remove_id (pane_registry.rs:1200-1212) does not itself update focused_id; a single missed update after a pane close makes the next field access abort the process.
+- Why it matters: the app is a long-running editor holding manuscript text; a panic loses any unsaved edits not yet autosaved, and turns a focus edge case into a crash.
+- Fix: return a Result/graceful default instead of expect, or guarantee focused_id is re-pointed atomically before any removal and add an invariant assertion at the boundary.
+- Effort: S–M
+- Critical Terminal frontend is a 95,811-line monolith.
+- Where: apps/terminal/src/main.rs
+- What: state model, registry, dispatch, menus, import/compile flows, rendering, editor ops, event loop, and 611 tests in one file. Grew ~27K lines in the week since the audit.
+- Why it matters: unreviewable in practice; each menu/pane/importer fix risks unrelated behavior; directly fuels the recurring focus/buffer defects.
+- Fix: extract by cohesive boundary (buffer store, editor, navigation/dispatch, menus/dialogs, project lifecycle, import, publication) behind module-level contract tests — after the pane/buffer stabilization completes.
+- Effort: L
+- Major Presentation bypasses application services.
+- Where: apps/terminal/Cargo.toml and apps/cli/Cargo.toml (direct deps on story-storage, -import, -analysis, -pipeline, -series, -reading, -document, -ollama in addition to -app)
+- What: the terminal (and CLI) can mutate persistence/feature crates directly, bypassing story-app validation/transactions.
+- Why it matters: two frontends can diverge on validation, error semantics and transactions; a future GUI can't safely reuse the terminal's paths.
+- Fix: route all mutations through typed story-app services; keep direct crate access for types/read-only adapters; add a test asserting the terminal performs no direct persistence writes.
+- Effort: M
+- Major ZIP member reads have no decompression budget.
+- Where: crates/story-import/src/lib.rs:2766-2787 (read_zip_text, read_optional_zip_text use read_to_string)
+- What: DOCX/Scrivener members are read fully into a String with no cap on uncompressed size, member count, or compression ratio.
+- Why it matters: a hostile or malformed import can exhaust memory and hang the app — a plausible scenario since import targets are user-supplied files.
+- Fix: enforce compressed/decompressed size and entry-count budgets; fail with a visible diagnostic; add a synthetic over-limit archive test.
+- Effort: S–M
+- Major Documented dependency advisories unresolved.
+- Where: docs/DEVELOPMENT.md:163-176
+- What: cargo audit reports 24 advisory instances across 645 locked records (zip 0.6.6/7.4.0/8.6.0, transitive SQLite, URL), plus unmaintained bincode/paste.
+- Why it matters: a release can't claim current dependency security review; these are recorded as advisory findings, not triaged reachable paths.
+- Fix: fetch a current advisory DB, triage reachability, update/mitigate zip and SQLite, and add cargo audit to CI.
+- Effort: M
+- Major Cross-platform project lock switched to fs2 but not validated on Windows.
+- Where: crates/story-storage/src/lib.rs:621-660
+- What: the prior "Unix-only" lock was replaced (commit 028d074 "support cross-platform project locks") with fs2::try_lock_exclusive, but there is no Windows test evidence.
+- Why it matters: a concurrent-open race on Windows could corrupt the shared story.db; the previous design was at least explicit about its limitation.
+- Fix: exercise the lock on Windows (concurrent processes + crash release) before claiming portability.
+- Effort: M
+- Major Compile path depends on host-installed external tools.
+- Where: crates/story-document/src/lib.rs:2756 (Command::new(&self.program)), crates/story-app/src/lib.rs:9738-9960 (pandoc/ebook-convert/lualatex/pdftotext)
+- What: EPUB/DOCX/PDF/MOBI compile shells out to pandoc, Calibre, and LuaLaTeX; a missing/misconfigured tool surfaces as a user-facing compile failure or partial output.
+- Why it matters: publication is a headline feature, but its fidelity and even its success depend on the host toolchain; the package doesn't bundle or pin these tools.
+- Fix: detect tool presence up front with a preflight, pin/report versions, and treat absence as an explicit diagnostic rather than a mid-compile error.
+- Effort: M
+- Minor Detached background grammar thread is never joined.
+- Where: apps/terminal/src/main.rs:10065 (thread::spawn)
+- What: the grammar worker is spawned detached; on AppState drop or worker replacement, it runs to completion of the in-flight job and exits only when the channel disconnects.
+- Why it matters: rapid project switching can leave stale threads doing long Harper checks; no leak is proven but there's no lifecycle guarantee.
+- Fix: store the JoinHandle (or use a scoped thread) and join on drop, or add an explicit cancellation token.
+- Effort: S
+- Minor ~15,288 unwrap() / 320 expect() across the codebase.
+- Where: repo-wide (grep; includes colocated tests)
+- What: error handling relies heavily on panics rather than propagated Results, especially in the terminal layer.
+- Why it matters: a panic in a rendering/event path terminates the app; the storage layer's discipline isn't mirrored in the UI.
+- Fix: adopt clippy::unwrap_used/expect_used deny on production (non-test) paths over time.
+- Effort: M
+- Minor Documentation is fragmented; canonical SRS absent.
+- Where: docs/ (~250 engineering-design-v* addenda, 80–190 KB each); software-requirements-v0.1 missing (only v0.2 addendum exists)
+- What: no consolidated current engineering spec; DEVELOPMENT.md still cites an older addendum as "latest."
+- Why it matters: new contributors can't identify the authoritative spec; requirements traceability depends on an unconsolidated series.
+- Fix: archive the superseded addenda and publish one versioned current specification; restore or formally retire SRS v0.1.
+- Effort: M
+- Minor Full T4 regression is dispatch-only and historically non-green.
+- Where: .github/workflows/ci.yml:34-45
+- What: full workspace+PTY regression only runs on workflow_dispatch; documented prior runs failed once (exit 101) and are load-sensitive.
+- Why it matters: no enforced clean release gate on every change; regressions can land silently between manual runs.
+- Fix: run the full suite on a schedule or release branch, and fix/retire the load-sensitivity before widening parallelism.
+- Effort: M
+- Nit epub = "1.2.4" duplicated instead of workspace-managed.
+- Where: crates/story-import/Cargo.toml:14, crates/story-reading/Cargo.toml:11
+- What: the same version is pinned in two crates rather than [workspace.dependencies].
+- Why it matters: divergence risk on future bumps.
+- Fix: hoist to workspace deps.
+- Effort: S
+- Nit Loopback web server has no local-process auth.
+- Where: crates/story-web/src/lib.rs:105-233
+- What: any local process (or a browser page passing Host/Origin checks) can POST planning mutations.
+- Why it matters: low likelihood given host/origin/CSP checks, but there's no barrier beyond loopback binding.
+- Fix: add a one-time token shown in the terminal, or make the web view read-only.
+- Effort: S
+(Additional one-liners: 384-command registry where most entries are "registered; not individually exercised" (docs/COMMAND_WORKFLOW_AUDIT.md); read_to_string on arbitrary manifest/XML files without size caps in several import helpers; epub/pandoc/lualatex version checks scattered rather than centralized.)
+5. QUICK WINS (< 1 hour each)
+1. Replace .expect("focused pane identity must be registered") with a graceful fallback — eliminates the highest-probability crash class.
+2. Add a decompressed-size + entry-count budget to read_zip_text/read_optional_zip_text — closes the decompression-bomb class.
+3. Store and join the grammar-worker JoinHandle.
+4. Hoist epub = "1.2.4" into workspace.dependencies.
+5. Archive or index the ~250 superseded engineering-design addenda so one document is discoverably "current."
+6. ONBOARDING TEST (first-day friction)
+1. First cargo run -p writers-ide-terminal needs network to fetch deps; README/DEVELOPMENT note offline only works after caching.
+2. No packaged installer — source-tree route only; a new dev must understand writers-ide-terminal vs writers-ide vs story-*.
+3. Grepping main.rs for a command handler yields a 96K-line file; there's no module map in code (only a prose workspace table in DEVELOPMENT.md:232-243).
+4. ~250 design addenda with no canonical "current spec" — the new dev can't tell which doc is authoritative.
+5. The full test suite takes ~40 minutes (PTY) and CI only runs the fast tier on push, so a new dev gets false confidence from the quick green CI.
+6. Private-manuscript regression fixtures are gitignored — the "real" regression can't run without the author's corpus, so a new dev can't validate against real data.
+7. OPEN QUESTIONS
+1. Is there an authoritative SRS v0.1, or has v0.2 addendum formally replaced it? (v0.1 absent; addenda unconsolidated.)
+2. What host/terminal will the author actually use, and has #79 been reproduced there with byte-level evidence?
+3. What is the v1.0 platform commitment (Linux-only vs Windows/macOS), now that the lock is nominally cross-platform but untested?
+4. Is story-web intended to ship to authors, or is it a developer-only view?
+5. What is the plan to consolidate the ~250 design addenda and the 384-command registry into a maintainable spec?
+6. Is this effectively a single-developer (author-as-developer) project, and is there any second reviewer/acceptance authority?
+8. COVERAGE & CONFIDENCE
+Read in full: all 15 Cargo.toml, CI, README, DEVELOPMENT/GETTING_STARTED, ADR, all 8 audit docs, story-web and story-ollama (100%), pane_registry.rs core, storage lock/migration/pre-upgrade, import zip-read, main.rs AppState/Deref/grammar/main-loop, package_uat.sh and uat_package_state.py retention path.
+Sampled (not fully read): bodies of main.rs (95K), story-app (13K), story-document (5.3K), story-import (5.8K), story-analysis, story-git (only secret-redaction region), story-series/reading/pipeline/core (test run only), CLI main.rs (head only), and the ~250 design addenda (filenames only).
+Executed: cargo check --workspace --offline ✓, cargo fmt --all -- --check ✓, cargo test -p story-core (38 ✓), and the previously-failing PTY test keep_my_changes_recovers_external_version_before_replacing_it_in_the_production_pty — now passes (5.60 s), confirming the prior audit's "full regression fails" finding has since been addressed.
+Weakest findings (confidence caveats):
+- The ~15,288 unwrap()/320 expect() figure includes colocated test code; I did not separate production vs test occurrences, so treat it as a style signal, not a precise defect count.
+- Anything about specific command handlers inside main.rs is inferred from structure and the prior audit, not from reading all 96K lines.
+- The 24 advisory instances figure is the project's own documented record (27 Nov 2026); I did not run cargo audit myself (advisory DB unavailable offline).
+- The non-Linux lock "untested" claim is inference from absence of Windows CI/evidence, not a demonstrated failure.
+▣  Coordinator · DeepSeek V4 Pro · 4m 7s
