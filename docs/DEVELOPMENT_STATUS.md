@@ -13,6 +13,14 @@ crate 161/161; focused conversion and migration tests pass; warnings-denied
 Clippy, `cargo check`, formatting, and diff checks pass. No PTY/T4/UAT or human
 acceptance was performed. This checkpoint is local and not yet committed.
 
+Follow-up in the same hierarchy checkpoint: branch duplication previously
+copied Scene children only when the parent was a Chapter. It now copies Scenes
+attached directly to Sections as well. The existing duplicate-branch storage
+test covers direct Section and nested Chapter Scenes, confirming a new Scene
+identity and preserved prose. The focused test, warnings-denied Clippy,
+formatting and diff checks pass. The full storage crate was not rerun after
+this final bounded change.
+
 ## 11 December 2026 — pushed scene cross-parent movement `8550484`
 
 After pushed `8252a9c`, Shift+Up/Down moves scenes across scene-bearing Section

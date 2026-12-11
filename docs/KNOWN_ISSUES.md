@@ -780,6 +780,11 @@ preserving scene parent identity, and reject conversion to Group where that
 would strand Scenes. The affected storage crate passes 161/161 tests and the
 schema upgrade path is covered. This is not yet committed or human accepted.
 
+The same local increment fixes structural subtree duplication, which had
+skipped Scenes directly beneath Sections. Its focused regression confirms a
+new Scene identity and preserved prose in the duplicated Section. The storage
+crate was not rerun after this final change; no human acceptance has occurred.
+
 Latest pushed source is `8550484`; schema 59 adds Section → Scene
 placement and fixes ordinary Insert so a selected Section is the actual scene
 parent. The migration retains the existing `scene_placement.chapter_id`

@@ -2,17 +2,19 @@
 
 ## Current local checkpoint — Section/Chapter conversion with Scenes
 
-The approved hierarchy permits both Sections and Chapters to own Scenes, but
-the old conversion guard still rejected Chapter→Section conversion whenever
+The approved hierarchy permits both Sections and Chapters to own Scenes. The
+old conversion guard still rejected Chapter→Section conversion whenever
 Scenes were attached. Schema 60 replaces the SQLite guards and the storage
 validation now allows conversion between these two compatible containers,
 while continuing to reject conversion to Group when Scenes exist. Scene
-placement, stable identity, and scene text are retained. An upgrade test recreates
-the schema-59 trigger, opens the project through the new migration, and checks
+placement, stable identity, and scene text are retained. Duplicating a Section
+subtree now also copies its directly attached Scenes; the regression covers
+both Section-owned and nested Chapter-owned Scene text. The upgrade test
+recreates the schema-59 trigger, opens through the migration, and checks
 conversion and parent identity. The affected `story-storage` crate passed
-161/161 tests; targeted conversion and upgrade tests, warnings-denied Clippy,
-`cargo check`, formatting, and `git diff --check` also pass. No terminal PTY,
-T4, package, or human acceptance was performed for this storage-only change.
+161/161 before the duplication correction; that correction's focused test,
+warnings-denied Clippy, `cargo check`, formatting, and `git diff --check` pass.
+No terminal PTY, T4, package, or human acceptance was performed.
 
 Latest prior pushed source is `8550484`; the current changes are not yet
 committed. Next, commit and push this bounded migration, then continue the

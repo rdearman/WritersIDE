@@ -3235,7 +3235,7 @@ impl ProjectStore {
 
             let mut scene_sources = Vec::<(String, String, i64, String, Vec<u8>)>::new();
             for (chapter, _, kind, _, _, _) in &nodes {
-                if kind != "chapter" {
+                if !matches!(kind.as_str(), "chapter" | "section") {
                     continue;
                 }
                 let mut statement = self.conn.prepare(
@@ -20070,6 +20070,15 @@ mod tests {
         store
             .update_structural_node_synopsis(source, "A difficult journey begins.")
             .unwrap();
+        let section_scene = store.create_scene(source, 0, "Section opening").unwrap();
+        let (_, section_scene_hash) = store.load_text(section_scene).unwrap();
+        store
+            .save_text(
+                section_scene,
+                Some(&section_scene_hash),
+                "A scene directly beneath the section.",
+            )
+            .unwrap();
         let after = store
             .create_node(None, NodeKind::Section, "After", 2)
             .unwrap();
@@ -20137,6 +20146,20 @@ mod tests {
             .find(|node| node.id == copied_chapter)
             .unwrap();
         assert_eq!(copied_chapter_node.synopsis, "Mara reaches the harbour.");
+        let copied_section_scene = store
+            .conn
+            .query_row(
+                "SELECT p.scene_id FROM scene_placement p JOIN scene s ON s.id=p.scene_id WHERE p.chapter_id=?1 AND s.title='Section opening'",
+                [duplicate.to_string()],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap();
+        let copied_section_scene = SceneId(uuid::Uuid::parse_str(&copied_section_scene).unwrap());
+        assert_ne!(section_scene, copied_section_scene);
+        assert_eq!(
+            store.load_text(copied_section_scene).unwrap().0,
+            "A scene directly beneath the section."
+        );
         let copied_scene = store
             .conn
             .query_row(
