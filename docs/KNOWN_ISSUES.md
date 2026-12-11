@@ -2,6 +2,13 @@
 
 ## 11 December 2026 — latest corrective evidence
 
+- **#111 cross-parent chapter reordering:** local production PTY coverage now
+  drives Shift+Down/Shift+Up to move a populated Chapter Thirteen from Part One
+  into Part Two before Chapter Fourteen and back. Rendered order, persisted
+  parent, child Scene identity and prose after reopening pass. Recursive outline
+  order and deterministic insertion around the adjacent same-type item are
+  implemented for this path. Sections/Scenes across parents, other hierarchy
+  combinations and human retest remain open. The increment is uncommitted.
 - **#117 stale pane focus:** pushed fixes `b2d339c` and `66e569a` validate
   focus IDs and replace restored pane registries atomically. Targeted registry,
   close/reorder and warnings-denied Clippy checks pass. Human/host acceptance

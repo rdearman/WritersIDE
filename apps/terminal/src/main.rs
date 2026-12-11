@@ -23151,29 +23151,35 @@ impl AppState {
         };
         let nodes = self.app.list_structural_nodes().ok()?;
         let node = nodes.iter().find(|node| node.id == node_id)?;
-        let mut siblings = nodes
+        let ordered = structural_nodes_in_outline_order(&nodes).ok()?;
+        let index = ordered
             .iter()
-            .filter(|sibling| sibling.parent_id == node.parent_id && sibling.kind == node.kind)
-            .collect::<Vec<_>>();
-        siblings.sort_by_key(|sibling| sibling.position);
-        let index = siblings.iter().position(|sibling| sibling.id == node_id)?;
-        let destination_index = if move_down {
-            index.checked_add(1)?
+            .position(|candidate| candidate.id == node_id)?;
+        let target = if move_down {
+            ordered.iter().skip(index + 1).find(|candidate| {
+                candidate.kind == node.kind
+                    && !structural_node_is_descendant(candidate.id, node_id, &nodes)
+            })
         } else {
-            index.checked_sub(1)?
+            ordered[..index].iter().rev().find(|candidate| {
+                candidate.kind == node.kind
+                    && !structural_node_is_descendant(candidate.id, node_id, &nodes)
+            })
         };
-        Some((
-            node_id,
-            node.parent_id,
-            siblings.get(destination_index)?.position,
-        ))
+        let target = target?;
+        let position = if move_down || target.parent_id != node.parent_id {
+            target.position.saturating_add(u32::from(!move_down))
+        } else {
+            target.position
+        };
+        Some((node_id, target.parent_id, position))
     }
     fn move_selected_outline_item(
         &mut self,
         move_down: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Some((node, parent, position)) = self.outline_move_destination(move_down) else {
-            self.message = "No chapter or section sibling in that direction".into();
+            self.message = "No chapter or section in that direction".into();
             return Ok(());
         };
         self.app.move_structural_node(node, parent, position)?;
@@ -51508,6 +51514,31 @@ fn structural_nodes_in_outline_order(
     Ok(result)
 }
 
+fn structural_node_is_descendant(
+    node_id: story_core::NodeId,
+    possible_ancestor: story_core::NodeId,
+    nodes: &[story_storage::StructuralNodeSummary],
+) -> bool {
+    let mut parent = nodes
+        .iter()
+        .find(|node| node.id == node_id)
+        .and_then(|node| node.parent_id);
+    let mut visited = BTreeSet::new();
+    while let Some(parent_id) = parent {
+        if parent_id == possible_ancestor {
+            return true;
+        }
+        if !visited.insert(parent_id) {
+            return false;
+        }
+        parent = nodes
+            .iter()
+            .find(|node| node.id == parent_id)
+            .and_then(|node| node.parent_id);
+    }
+    false
+}
+
 fn outline_rows(s: &AppState) -> Vec<OutlineRow> {
     outline_rows_for_pane(s, s)
 }
@@ -64804,6 +64835,70 @@ mod tests {
             outline_rows(&state).get(state.selected),
             Some(OutlineRow::Scene(id)) if *id == moving
         ));
+    }
+
+    #[test]
+    fn outline_chapter_earlier_later_crosses_section_boundaries_and_reverses() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let first_section = app.create_section("Part One", 0).unwrap();
+        let second_section = app.create_section("Part Two", 1).unwrap();
+        app.create_chapter(Some(first_section), "Chapter Twelve", 0)
+            .unwrap();
+        let moving = app
+            .create_chapter(Some(first_section), "Chapter Thirteen", 1)
+            .unwrap();
+        let destination = app
+            .create_chapter(Some(second_section), "Chapter Fourteen", 0)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == moving))
+            .unwrap();
+
+        state.move_selected_outline_item(true).unwrap();
+        let moved = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == moving)
+            .unwrap();
+        assert_eq!(moved.parent_id, Some(second_section));
+        let moved_row = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == moving))
+            .unwrap();
+        let destination_row = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == destination))
+            .unwrap();
+        assert!(moved_row < destination_row);
+
+        state.move_selected_outline_item(false).unwrap();
+        let moved_back = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == moving)
+            .unwrap();
+        assert_eq!(moved_back.parent_id, Some(first_section));
+        let rows = outline_rows(&state);
+        let chapter_twelve = rows
+            .iter()
+            .position(
+                |row| matches!(row, OutlineRow::Chapter { title, .. } if title == "Chapter Twelve"),
+            )
+            .unwrap();
+        let chapter_thirteen = rows
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == moving))
+            .unwrap();
+        assert!(chapter_twelve < chapter_thirteen);
     }
 
     #[test]

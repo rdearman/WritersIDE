@@ -1,5 +1,30 @@
 # Development handover
 
+## Current local checkpoint — 11 December 2026, #111 cross-parent chapter move
+
+Latest pushed checkpoint remains `18788ba`. A further local increment enables
+Outline Move Earlier/Later to cross parent boundaries for structural nodes of
+the same type. It uses recursive manuscript order, reparents the selected
+subtree to the adjacent item's parent, inserts before/after deterministically,
+expands the destination path in the focused Outline and retains the selected
+stable ID. Unit test:
+`outline_chapter_earlier_later_crosses_section_boundaries_and_reverses`.
+Production PTY:
+`outline_move_earlier_later_crosses_sections_and_persists_through_the_pty`,
+which drives Shift+Down/Shift+Up, checks rendered ordering and verifies parent,
+child scene identity and prose after reopening. It passed. The related
+collapsed-destination production PTY and existing within-parent
+create/move/rename regression also passed. Formatting, Python syntax, diff
+checks and warnings-denied terminal Clippy passed. No full T4 was run.
+
+This covers Chapter -> Section cross-parent moves in both directions; Section
+and Scene cross-parent movements, the approved full parent/type matrix, and
+human UAT remain open. Current storage rejects Section children of Chapter
+and scene placements outside Chapters, which conflicts with the latest
+approved #105 hierarchy clarification. Do not claim #111/#113 complete.
+Changes are uncommitted; remove only the locally generated Python `__pycache__`
+before staging. Keep `.serena/` and `UAT/` untouched.
+
 ## Current checkpoint — 11 December 2026, nested outline movement
 
 Latest pushed source is `66e569a` (pane focus/restore invariants). A local

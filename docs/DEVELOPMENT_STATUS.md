@@ -1,5 +1,21 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — cross-Section chapter reordering
+
+Outline Move Earlier/Later now considers same-type nodes in recursive
+manuscript order, not just same-parent siblings. At a parent boundary it moves
+the selected subtree into the adjacent item's parent, before that item for
+Later and after it for Earlier; ancestor rows are expanded in the focused
+Outline pane and the moved identity remains selected. A production PTY sends
+Shift+Down to move a populated Chapter Thirteen from Part One into Part Two
+ahead of Chapter Fourteen, then Shift+Up to move it back. It verifies the
+rendered hierarchy both ways and, after quit/reopen, the original parent,
+scene identity and prose. The focused state test and related collapsed-branch
+movement regression pass. Formatting, harness syntax and warnings-denied
+terminal Clippy pass. No full T4 was run. This addresses the demonstrated
+chapter cross-Section path from #111, not all structural/scene cross-parent
+movement. Human retest remains open.
+
 ## 11 December 2026 — UAT 108 collapsed-branch movement
 
 The exact reproduction project and `debug-*.jsonl` files requested in #113

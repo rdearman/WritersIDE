@@ -1075,6 +1075,73 @@ fn moving_a_scene_into_a_collapsed_outline_branch_keeps_it_visible_in_the_produc
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Cross Parent Outline Move Project");
+    let mut app = WriterApp::create_project(&project, "Cross Parent Outline Move").unwrap();
+    let first_section = app.create_section("Part One", 0).unwrap();
+    let second_section = app.create_section("Part Two", 1).unwrap();
+    app.create_chapter(Some(first_section), "Chapter Twelve", 0)
+        .unwrap();
+    let moving = app
+        .create_chapter(Some(first_section), "Chapter Thirteen", 1)
+        .unwrap();
+    let destination = app
+        .create_chapter(Some(second_section), "Chapter Fourteen", 0)
+        .unwrap();
+    let scene = app.create_scene(moving, "Scene Thirteen", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Text stays with Chapter Thirteen.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("cross-parent-outline-move")
+        .output()
+        .expect("move a populated chapter across Sections through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "cross-parent Outline movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let chapters = reopened.list_structural_nodes().unwrap();
+    assert_eq!(
+        chapters
+            .iter()
+            .find(|node| node.id == moving)
+            .unwrap()
+            .parent_id,
+        Some(first_section)
+    );
+    assert_eq!(
+        chapters
+            .iter()
+            .find(|node| node.id == destination)
+            .unwrap()
+            .parent_id,
+        Some(second_section)
+    );
+    assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(moving));
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Text stays with Chapter Thirteen."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn prose_move_to_changes_heading_owner_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
