@@ -8,6 +8,17 @@
 
 use super::*;
 
+#[derive(Debug)]
+pub(super) struct UnknownPaneIdentity(pub(super) u64);
+
+impl std::fmt::Display for UnknownPaneIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "pane identity {} is not registered", self.0)
+    }
+}
+
+impl std::error::Error for UnknownPaneIdentity {}
+
 /// In-memory manuscript texts indexed by stable document identity. Panes refer
 /// to these identities through `source_key`; focusing another view selects a
 /// buffer without moving its text out of or into a pane.
@@ -1064,7 +1075,7 @@ impl PaneState {
 #[derive(Clone, Debug)]
 pub(super) struct PaneStates {
     pub(super) panes: Vec<PaneState>,
-    pub(super) focused_id: u64,
+    focused_id: u64,
     next_id: u64,
     /// Stable target for actions that switch from the manuscript to another pane.
     pub(super) preferred_other_pane_id: Option<u64>,
@@ -1082,6 +1093,25 @@ impl Default for PaneStates {
 }
 
 impl PaneStates {
+    /// The focused identity is kept private so callers cannot create a stale
+    /// focus reference. All focus changes must pass through `focus`, which
+    /// accepts only identities currently registered in this collection.
+    pub(super) fn focused_id(&self) -> u64 {
+        self.focused_id
+    }
+
+    pub(super) fn focus(&mut self, pane_id: u64) -> Result<(), UnknownPaneIdentity> {
+        if self.get(pane_id).is_none() {
+            return Err(UnknownPaneIdentity(pane_id));
+        }
+        self.focused_id = pane_id;
+        Ok(())
+    }
+
+    pub(super) fn has_valid_focus(&self) -> bool {
+        !self.panes.is_empty() && self.get(self.focused_id).is_some()
+    }
+
     pub(super) fn allocate_id(&mut self) -> Result<u64, pane_layout::LayoutError> {
         let after_existing = self
             .panes
@@ -1196,6 +1226,23 @@ impl PaneStates {
 
     pub(super) fn remove_id(&mut self, pane_id: u64) -> Option<PaneState> {
         let index = self.panes.iter().position(|pane| pane.pane_id == pane_id)?;
+        // PaneStates always has a focused pane. Refuse to remove the final
+        // registered view; callers that want an empty workspace must first
+        // replace it with the default Outline pane.
+        if self.panes.len() <= 1 {
+            return None;
+        }
+        if self.focused_id == pane_id {
+            let replacement = self
+                .preferred_other_pane_id
+                .filter(|candidate| *candidate != pane_id && self.get(*candidate).is_some())
+                .or_else(|| {
+                    (1..self.panes.len())
+                        .map(|offset| self.panes[(index + offset) % self.panes.len()].pane_id)
+                        .find(|candidate| *candidate != pane_id)
+                })?;
+            self.focused_id = replacement;
+        }
         if self.preferred_other_pane_id == Some(pane_id) {
             self.preferred_other_pane_id = self
                 .panes
@@ -1203,7 +1250,12 @@ impl PaneStates {
                 .find(|pane| pane.pane_id != pane_id && pane.pane_id != self.focused_id)
                 .map(|pane| pane.pane_id);
         }
-        Some(self.panes.remove(index))
+        let removed = self.panes.remove(index);
+        debug_assert!(
+            self.has_valid_focus(),
+            "pane removal must retain valid focus"
+        );
+        Some(removed)
     }
 }
 
@@ -1496,5 +1548,43 @@ mod tests {
         assert!(panes.get(1).is_none());
         assert_eq!(panes.panes.len(), 1);
         assert_eq!(panes.get(2).unwrap().title, "Outline");
+        assert_eq!(panes.focused_id(), 2);
+        assert!(panes.has_valid_focus());
+    }
+
+    #[test]
+    fn focusing_an_unregistered_identity_is_rejected_without_changing_focus() {
+        let mut panes = PaneStates::default();
+        let mut second = PaneState::new(2);
+        second.title = "Reference".into();
+        panes.push(second);
+
+        assert_eq!(panes.focus(99).unwrap_err().0, 99);
+        assert_eq!(panes.focused_id(), 1);
+        assert!(panes.has_valid_focus());
+    }
+
+    #[test]
+    fn removing_focused_pane_selects_a_registered_survivor() {
+        let mut panes = PaneStates::default();
+        panes.push(PaneState::new(2));
+        panes.push(PaneState::new(3));
+        panes.focus(2).unwrap();
+
+        let removed = panes.remove_id(2).expect("focused pane must be removable");
+
+        assert_eq!(removed.pane_id, 2);
+        assert_ne!(panes.focused_id(), 2);
+        assert!(panes.has_valid_focus());
+        assert!(panes.get(panes.focused_id()).is_some());
+    }
+
+    #[test]
+    fn removing_the_final_registered_pane_is_rejected() {
+        let mut panes = PaneStates::default();
+
+        assert!(panes.remove_id(1).is_none());
+        assert_eq!(panes.focused_id(), 1);
+        assert!(panes.has_valid_focus());
     }
 }

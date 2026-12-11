@@ -360,7 +360,7 @@ pub(super) fn refresh(state: &AppState) {
                 }
             }
             let next = snapshot(state);
-            let focused = state.pane_states.focused_id;
+            let focused = state.pane_states.focused_id();
             if next != debug.snapshot {
                 let reason = if state.pane_states.panes.len() > 4 {
                     Some("workspace-pane-limit-exceeded")

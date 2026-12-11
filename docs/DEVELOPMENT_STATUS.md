@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — #117 focused-pane identity invariant
+
+The current implementation checkpoint makes the focused pane ID private to
+`PaneStates`; callers must focus a registered identity through a checked
+operation. Removing the focused pane now selects a surviving registered pane
+before removal, and removal of the final registered pane is rejected. Session
+restore retains its existing invalid-focus fallback. Focused registry tests
+pass (17/17), as does the close/reorder identity regression (1/1); terminal
+`cargo check` and formatting checks pass. No full T4 run was performed. This
+addresses the #117 stale focused-ID crash path but does not complete #79's
+shared-buffer/equal-pane migration or prove the full author workflow. Human
+acceptance remains open.
+
 ## 7 December 2026 — Alpha 108 preparation
 
 The current increment adds a focused spelling-review pane that keeps review

@@ -1,5 +1,29 @@
 # Development handover
 
+## Current checkpoint — 11 December 2026, #117 focus invariant
+
+Latest source includes local changes for the #117 P0 stale-focus failure. The
+`PaneStates` focus ID is private; all production focus updates use the checked
+registry method. Focused-pane removal selects a surviving registered pane
+before removing it, and the final registered pane cannot be removed. Session
+restore continues to validate its persisted focused ID and falls back to a
+registered pane. Targeted evidence: terminal `cargo check` passed; `cargo fmt
+--all -- --check` passed; `cargo test --offline --locked -p
+writers-ide-terminal pane_registry::tests` passed 17/17; and
+`selected_additional_pane_tracks_stable_identity_across_reorder_and_close`
+passed 1/1. Full T4 was not run. Implementation completeness: this narrow stale
+identity path is corrected locally; verification completeness: targeted checks
+only; human acceptance: not performed. The source change is not yet committed
+or pushed. Author data directories `UAT/` and `.serena/` are untracked and
+must remain untouched.
+
+Next: finish review of this diff, run the focused terminal Clippy check, commit
+and push this increment, then continue the next actionable #117/P0 or approved
+outlining workflow defect. Do not claim #79 migration complete: the primary /
+secondary compatibility consumers and broad independent-pane acceptance work
+remain. Latest available UAT is Alpha 108; no newer UAT issue update was found
+in the GitHub issue search performed on 11 December.
+
 ## Current work checkpoint — Alpha 108 preparation, 7 December 2026
 
 Latest pushed source is `caeb0b47160fd9b111344f74994a3c2a5bdb3567`
