@@ -12,6 +12,20 @@ ordering. That migration must first establish one canonical scene-parent and
 ordering representation; do not label existing unplaced scenes as Book-root
 scenes without explicitly migrating their semantics.
 
+## Current local test increment — Section boundary movement
+
+Added production PTY acceptance for Shift+Down/Shift+Up moving a Section
+subtree between Chapter parents. It verifies the visible subtree during each
+move, then checks after quitting/reopening that the source and destination
+siblings, IDs, order, nested Chapter/Scene, and both section and scene prose
+remain intact. A first test failure was an overstrict viewport assertion: the
+following sibling was below the short PTY tree area, while persisted order was
+correct. The assertion was corrected to separate visible selected content
+from full persisted sibling order. The corrected PTY passes (1/1, 7.00 s).
+Only the test and handover/status notes are local; no application defect was
+reproduced by this workflow. Commit/push this coherent verification increment,
+then resume implementation of the remaining approved hierarchy matrix.
+
 ## Current local checkpoint — 11 December 2026, nested outline Sections
 
 Latest pushed source is `3d01a42`. The local increment implements the approved

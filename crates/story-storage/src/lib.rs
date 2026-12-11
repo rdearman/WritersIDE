@@ -21263,6 +21263,15 @@ mod tests {
                 .iter()
                 .any(|node| node.id == nested_section && node.parent_id == Some(chapter))
         );
+        let chapter_children = reopened
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .filter(|node| node.parent_id == Some(chapter))
+            .collect::<Vec<_>>();
+        assert_eq!(chapter_children.len(), 2);
+        assert_eq!(chapter_children[0].id, nested_section);
+        assert_eq!(chapter_children[1].id, second);
         let version: i64 = reopened
             .conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {

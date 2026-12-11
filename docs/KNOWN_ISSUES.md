@@ -12,6 +12,17 @@ through import, analysis, budgets and compilation. Avoid changing an existing
 unplaced Scene's compile behavior until its distinction from a direct Book
 child is represented explicitly.
 
+## 11 December 2026 — Section movement retest coverage
+
+The new production PTY for cross-Chapter Section movement first failed because
+it required a later sibling to appear inside the limited visible tree area. A
+read-only reopen showed both destination siblings and their positions were
+intact. The PTY now verifies visible moved subtree/selection and independently
+checks complete sibling order and all child prose after reopening; it passes.
+This is an acceptance-coverage correction, not a newly confirmed production
+defect. Do not report data loss or an application movement defect from the
+first run. The coverage increment is local after `d610385`.
+
 ## 11 December 2026 — nested Section hierarchy progress
 
 Schema 58 and Outline command handling now allow a Section beneath a Chapter;

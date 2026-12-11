@@ -270,6 +270,7 @@ def main():
     structural_move = modes == ["structural-move"]
     collapsed_outline_scene_move = modes == ["collapsed-outline-scene-move"]
     cross_parent_outline_move = modes == ["cross-parent-outline-move"]
+    cross_parent_section_move = modes == ["cross-parent-section-move"]
     prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
@@ -7855,6 +7856,60 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cross-parent movement")
             print("PTY cross-parent movement passed: Shift+Down/Up moved a populated chapter between Sections.")
+            return
+
+        if cross_parent_section_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Part One B" in row, "up"):
+                raise AssertionError(
+                    "the Section beneath Chapter One was not selectable; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            down_start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Outline item moved down",), down_start, timeout=4.0):
+                raise AssertionError(
+                    "Shift+Down did not move the Section to Chapter Two; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            rows = terminal_snapshot(output, 24, 80)
+            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
+                     for name in ("Chapter Two", "Part One B", "Nested Chapter", "Nested Scene")}
+            if any(value is None for value in order.values()) or not (
+                order["Chapter Two"] < order["Part One B"] < order["Nested Chapter"]
+                < order["Nested Scene"]
+            ):
+                raise AssertionError(f"moved Section subtree was not visible in destination order: {rows!r}")
+
+            up_start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Outline item moved up",), up_start, timeout=4.0):
+                raise AssertionError(
+                    "Shift+Up did not return the Section to Chapter One; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            rows = terminal_snapshot(output, 24, 80)
+            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
+                     for name in ("Chapter One", "Part One A", "Part One B", "Nested Chapter", "Chapter Two")}
+            if any(value is None for value in order.values()) or not (
+                order["Chapter One"] < order["Part One A"] < order["Part One B"]
+                < order["Nested Chapter"] < order["Chapter Two"]
+            ):
+                raise AssertionError(f"reverse Section move produced the wrong hierarchy: {rows!r}")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after cross-parent Section movement")
+            print("PTY cross-parent Section movement passed: Shift+Down/Up preserved its subtree across Chapter parents.")
             return
 
         if prose_move:

@@ -1142,6 +1142,141 @@ fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::ContentUnitKind;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Cross Parent Section Project");
+    let mut app = WriterApp::create_project(&project, "Cross Parent Section").unwrap();
+    let first_chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let second_chapter = app.create_chapter(None, "Chapter Two", 1).unwrap();
+    let first_section = app
+        .create_structural_node(
+            Some(first_chapter),
+            story_core::NodeKind::Section,
+            "Part One A",
+            0,
+        )
+        .unwrap();
+    let moving = app
+        .create_structural_node(
+            Some(first_chapter),
+            story_core::NodeKind::Section,
+            "Part One B",
+            1,
+        )
+        .unwrap();
+    let nested_chapter = app
+        .create_chapter(Some(moving), "Nested Chapter", 0)
+        .unwrap();
+    let scene = app.create_scene(nested_chapter, "Nested Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "This prose follows the moved Section.")
+        .unwrap();
+    let prose = app
+        .create_content_unit(
+            ContentUnitKind::SectionBody,
+            "Section Introduction",
+            Some(moving),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(prose).unwrap();
+    app.save_content_unit_text(prose, Some(&hash), "The Section's own prose is retained.")
+        .unwrap();
+    let destination = app
+        .create_structural_node(
+            Some(second_chapter),
+            story_core::NodeKind::Section,
+            "Part Two A",
+            0,
+        )
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("cross-parent-section-move")
+        .output()
+        .expect("move a populated Section subtree through the production Linux PTY");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let persisted_hierarchy = reopened.list_structural_nodes().unwrap();
+    assert!(
+        result.status.success(),
+        "cross-parent Section movement PTY failed\nstdout:\n{}\nstderr:\n{}\npersisted hierarchy: {persisted_hierarchy:#?}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let nodes = persisted_hierarchy;
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == moving)
+            .unwrap()
+            .parent_id,
+        Some(first_chapter)
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == moving)
+            .unwrap()
+            .position,
+        1
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == first_section)
+            .unwrap()
+            .position,
+        0
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == nested_chapter)
+            .unwrap()
+            .parent_id,
+        Some(moving)
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == destination)
+            .unwrap()
+            .parent_id,
+        Some(second_chapter)
+    );
+    assert_eq!(
+        reopened.get_scene(scene).unwrap().chapter_id,
+        Some(nested_chapter)
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "This prose follows the moved Section."
+    );
+    assert_eq!(
+        reopened.get_content_unit(prose).unwrap().parent_id,
+        Some(moving)
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(prose).unwrap().0,
+        "The Section's own prose is retained."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn prose_move_to_changes_heading_owner_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

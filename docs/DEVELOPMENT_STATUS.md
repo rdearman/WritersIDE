@@ -805,6 +805,19 @@ the PTY verifies synopsis and POV values there (1/1, 32.82 s). These changes
 are not yet committed. Sorting and bulk metadata editing remain incomplete;
 human acceptance remains open.
 
+## 11 December 2026 — cross-Chapter Section movement acceptance
+
+A production PTY now moves a populated Section from beneath Chapter One to
+Chapter Two with Shift+Down, then back with Shift+Up. Its nested Chapter,
+Scene, scene prose, and the Section's own multiline prose are retained; after
+quit/reopen, parent IDs, positions, sibling Section, and canonical prose are
+checked. The first PTY assertion incorrectly required the following sibling to
+fit in the small tree viewport; persisted records showed it remained at the
+correct next position. The check now distinguishes visible selected subtree
+from full saved sibling order. The production workflow passes (1/1); this
+clarifies coverage rather than claiming a previously broken operation was
+fixed. Human UAT remains open; no T4 run.
+
 ## 6 December 2026 — configurable Outliner columns; Alpha 93 available
 
 Pushed checkpoint `4410f7858f3d788ca1db9c12efeb07db07af9434` adds per-pane Compact, Planning and Progress
