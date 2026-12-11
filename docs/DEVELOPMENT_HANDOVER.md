@@ -1,5 +1,26 @@
 # Development handover
 
+## Current local checkpoint — 11 December 2026, nested outline Sections
+
+Latest pushed source is `3d01a42`. The local increment implements the approved
+Chapter → Section hierarchy edge. Migration 58 replaces the old blanket
+chapter-parent prohibition with a rule allowing Section children only and
+updates structural type-conversion validation. Application creation and Move To
+use the selected context; recursive Outline rendering places container prose
+before scenes/descendants. Production PTY shortcut workflow and Outline
+row-order unit test pass; storage structural tests pass (12/12). The full
+storage run showed two stale assertions against the superseded Chapter-child
+rule; both tests were updated, but the entire crate was not rerun afterward.
+Formatting and terminal compilation passed before final focused edits; rerun
+format, Clippy and the PTY workflow after the final changes. No full T4 run.
+
+Remaining from the approved hierarchy: Book root identity/direct Book Scenes,
+Scenes under Sections, a unified ordering position for mixed Scene/Section/
+Chapter siblings, and consistent hierarchy handling in import, budget,
+analytics and compile. The original #113 insertion-parent UAT is still not
+reproduced. Human acceptance is open. `.serena/` and `UAT/` are untracked
+author/tool data and must remain untouched.
+
 ## Current local checkpoint — 11 December 2026, #111 cross-parent chapter move
 
 Latest pushed checkpoint remains `18788ba`. A further local increment enables

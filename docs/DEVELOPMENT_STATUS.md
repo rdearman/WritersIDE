@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — approved nested Sections under Chapters
+
+The approved hierarchy now permits a Chapter to contain Sections, while still
+rejecting Chapter-under-Chapter and legacy non-Section child types. Storage
+schema 58 recreates the parent/child triggers and conversion guard; upgrades
+from schema 57 use the existing verified pre-upgrade backup path. Section
+creation from Outline or Scene Cards uses the selected structural item as its
+parent, and Move To offers Chapters as valid destinations for Sections. The
+outline projection now renders chapter-owned prose before scenes and nested
+structural descendants. The production PTY shortcut workflow creates a Section
+under the selected Chapter, quits, and reopens to verify its parent. Storage
+structural tests passed (12/12), the specific schema/matrix test passed,
+Outline rendering passed (1/1), and the production shortcut PTY passed (1/1).
+The full storage crate run had 157 passes and two failures caused by tests that
+still asserted the superseded rule forbidding Sections under Chapters; those
+expectations have been updated and the 12 structural regressions passed after
+the update. This is not a complete full-crate pass or T4. Book-root Scenes,
+Scenes directly under Sections, mixed sibling ordering, full parent-matrix
+coverage in every importer/compiler/analytics path, and human acceptance
+remain open. This is a local increment after `3d01a42` and must be committed
+after final focused checks.
+
 ## 11 December 2026 — cross-Section chapter reordering
 
 Outline Move Earlier/Later now considers same-type nodes in recursive

@@ -4269,7 +4269,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "structure.section",
             label: "New Section",
-            description: "Create a section in the manuscript outline",
+            description: "Create a section at the selected outline location",
             category: "Outline",
             default_shortcuts: &[],
             mnemonic: None,
@@ -13326,6 +13326,53 @@ impl AppState {
         }
         self.message = format!("Created empty chapter “{}”", title.trim());
         Ok(chapter)
+    }
+
+    fn create_section_at_selection(
+        &mut self,
+        title: &str,
+    ) -> Result<story_core::NodeId, Box<dyn std::error::Error>> {
+        let nodes = self.app.list_structural_nodes()?;
+        let outline_node = if self.workspace == Workspace::Outline {
+            match outline_rows(self).get(self.selected) {
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
+                Some(OutlineRow::ContentUnit(id)) => self.app.get_content_unit(*id)?.parent_id,
+                Some(OutlineRow::Scene(id)) => self.app.get_scene(*id)?.chapter_id,
+                None => None,
+            }
+        } else {
+            None
+        };
+        let selected_node = self
+            .selected_card_chapter
+            .map(|(chapter, _)| chapter)
+            .or(outline_node)
+            .or_else(|| {
+                selected_scene_for_workspace(self)
+                    .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
+            });
+        let parent = selected_node.filter(|id| nodes.iter().any(|node| node.id == *id));
+        let position = self.app.next_structural_node_position(parent)?;
+        let section = self.app.create_structural_node(
+            parent,
+            story_core::NodeKind::Section,
+            title.trim(),
+            position,
+        )?;
+        self.refresh()?;
+        if self.workspace == Workspace::Cards {
+            // Sections are structural headings in the shared outline; switch
+            // to its tree presentation so the newly created child is visible.
+            self.workspace = Workspace::Outline;
+            self.selected_card_chapter = None;
+        }
+        self.workspace = Workspace::Outline;
+        self.selected = outline_rows(self)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .unwrap_or(0);
+        self.message = format!("Created section ‘{}’", title.trim());
+        Ok(section)
     }
     fn toggle_scene_card_inclusion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if !is_manuscript_outliner(self.workspace) {
@@ -26721,20 +26768,26 @@ impl AppState {
         }
         let mut destinations = vec![(None, "Top level".to_owned())];
         destinations.extend(outline_rows(self).into_iter().filter_map(|row| {
-            let OutlineRow::Section { id, .. } = row else {
-                return None;
+            let id = match row {
+                OutlineRow::Section { id, .. } => id,
+                OutlineRow::Chapter { id, .. } if source.kind == "section" => id,
+                _ => return None,
             };
             if id == moving || descendants.contains(&id) {
                 return None;
             }
-            nodes
-                .iter()
-                .find(|node| node.id == id)
-                .map(|node| (Some(node.id), format!("Section: {}", node.title)))
+            nodes.iter().find(|node| node.id == id).map(|node| {
+                let kind = if node.kind == "chapter" {
+                    "Chapter"
+                } else {
+                    "Section"
+                };
+                (Some(node.id), format!("{kind}: {}", node.title))
+            })
         }));
-        // A chapter can be moved into a section or to the top level. Sections
-        // can be nested in sections. The storage service rejects cycles and
-        // chapter parents as a final integrity check.
+        // Chapters can be moved into Sections or to the Book. Sections can be
+        // nested in Sections or under Chapters. Storage remains the final
+        // authority for the hierarchy matrix and cycle checks.
         if source.kind != "section" && source.kind != "chapter" {
             return Err("this outline item cannot be moved as a structural branch".into());
         }
@@ -30148,15 +30201,7 @@ impl AppState {
                     )?;
                     return Ok(());
                 };
-                let position = self.app.next_structural_node_position(None)?;
-                let id = self.app.create_section(title, position)?;
-                self.refresh()?;
-                self.workspace = Workspace::Outline;
-                self.selected = outline_rows(self)
-                    .iter()
-                    .position(|row| matches!(row, OutlineRow::Section { id: row_id, .. } if *row_id == id))
-                    .unwrap_or(0);
-                self.message = format!("Created section ‘{title}’");
+                self.create_section_at_selection(title)?;
             }
             CommandAction::CreateChapter => {
                 let Some(title) = arguments.map(str::trim).filter(|title| !title.is_empty()) else {
@@ -30500,7 +30545,7 @@ impl AppState {
                 self.mode = Some('P');
                 self.prompt.clear();
                 self.message =
-                    "New section · enter a title · Enter creates it · Esc cancels".into();
+                    "New section · enter a title · Enter creates it at the selected outline location · Esc cancels".into();
                 return Ok(());
             }
             CommandAction::CreateChapter => {
@@ -30948,17 +30993,7 @@ impl AppState {
                 self.message = "Section not created · enter a title or press Esc to cancel".into();
                 return Ok(());
             }
-            let position = self.app.next_structural_node_position(None)?;
-            let id = self.app.create_section(title, position)?;
-            self.refresh()?;
-            self.workspace = Workspace::Outline;
-            self.selected = outline_rows(self)
-                .iter()
-                .position(
-                    |row| matches!(row, OutlineRow::Section { id: row_id, .. } if *row_id == id),
-                )
-                .unwrap_or(0);
-            self.message = format!("Created section ‘{title}’");
+            self.create_section_at_selection(title)?;
             return Ok(());
         }
         if mode == Some('h') {
@@ -34179,17 +34214,7 @@ impl AppState {
                 self.message = "Section not created · enter a title or press Esc to cancel".into();
                 return Ok(());
             }
-            let position = self.app.next_structural_node_position(None)?;
-            let id = self.app.create_section(title, position)?;
-            self.refresh()?;
-            self.workspace = Workspace::Outline;
-            self.selected = outline_rows(self)
-                .iter()
-                .position(
-                    |row| matches!(row, OutlineRow::Section { id: row_id, .. } if *row_id == id),
-                )
-                .unwrap_or(0);
-            self.message = format!("Created section “{title}”");
+            self.create_section_at_selection(title)?;
         } else if let Some(title) = cmd.strip_prefix("chapter ") {
             let title = title.trim();
             if title.is_empty() {
@@ -51661,6 +51686,18 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         if collapsed {
             return;
         }
+        rows.extend(
+            content_units
+                .iter()
+                .filter(|unit| {
+                    (node.kind == "section"
+                        && unit.kind == story_core::ContentUnitKind::SectionBody
+                        || node.kind == "chapter"
+                            && unit.kind == story_core::ContentUnitKind::ChapterBody)
+                        && unit.parent_id == Some(node.id)
+                })
+                .map(|unit| OutlineRow::ContentUnit(unit.id)),
+        );
         if node.kind == "chapter" {
             let mut scene_ids = scenes
                 .iter()
@@ -51669,32 +51706,22 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
                 .collect::<Vec<_>>();
             sort_scene_ids_for_presentation(presentation.state, presentation.sort, &mut scene_ids);
             rows.extend(scene_ids.into_iter().map(OutlineRow::Scene));
-        } else {
-            rows.extend(
-                content_units
-                    .iter()
-                    .filter(|unit| {
-                        unit.kind == story_core::ContentUnitKind::SectionBody
-                            && unit.parent_id == Some(node.id)
-                    })
-                    .map(|unit| OutlineRow::ContentUnit(unit.id)),
+        }
+        let mut children = nodes
+            .iter()
+            .filter(|child| child.parent_id == Some(node.id))
+            .collect::<Vec<_>>();
+        children.sort_by_key(|child| child.position);
+        for child in children {
+            append_node(
+                presentation,
+                child,
+                nodes,
+                scenes,
+                content_units,
+                collapsed_nodes,
+                rows,
             );
-            let mut children = nodes
-                .iter()
-                .filter(|child| child.parent_id == Some(node.id))
-                .collect::<Vec<_>>();
-            children.sort_by_key(|child| child.position);
-            for child in children {
-                append_node(
-                    presentation,
-                    child,
-                    nodes,
-                    scenes,
-                    content_units,
-                    collapsed_nodes,
-                    rows,
-                );
-            }
         }
     }
     let mut roots = nodes
@@ -81749,6 +81776,61 @@ mod tests {
             .position(|label| *label == "── Section: Part Two ──")
             .unwrap();
         assert!(part_one < opening && opening < arrival && arrival < part_two);
+    }
+
+    #[test]
+    fn outline_renders_section_children_of_chapters_recursively() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let section = app
+            .create_structural_node(
+                Some(chapter),
+                story_core::NodeKind::Section,
+                "Chapter Section",
+                0,
+            )
+            .unwrap();
+        let nested_chapter = app
+            .create_chapter(Some(section), "Nested Chapter", 0)
+            .unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter Prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let scene = app.create_scene(nested_chapter, "Nested Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+
+        let rows = outline_rows(&state);
+        let chapter_row = rows
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+        let body_row = rows
+            .iter()
+            .position(|row| *row == OutlineRow::ContentUnit(body))
+            .unwrap();
+        let section_row = rows
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .unwrap();
+        let nested_chapter_row = rows
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == nested_chapter))
+            .unwrap();
+        let scene_row = rows
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene))
+            .unwrap();
+        assert!(chapter_row < body_row && body_row < section_row);
+        assert!(section_row < nested_chapter_row && nested_chapter_row < scene_row);
     }
 
     #[test]

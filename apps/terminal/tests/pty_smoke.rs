@@ -8118,11 +8118,15 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
         chapters,
         ["Original Chapter", "Inserted Chapter", "Following Chapter"]
     );
-    assert!(
-        nodes
-            .iter()
-            .any(|node| node.kind == "section" && node.title == "Inserted Section")
-    );
+    let inserted_section = nodes
+        .iter()
+        .find(|node| node.kind == "section" && node.title == "Inserted Section")
+        .expect("Ctrl+Shift+Insert creates a Section beneath the selected Chapter");
+    let following_chapter = nodes
+        .iter()
+        .find(|node| node.kind == "chapter" && node.title == "Following Chapter")
+        .expect("Shift+Insert creates the following Chapter");
+    assert_eq!(inserted_section.parent_id, Some(following_chapter.id));
     let scenes = reopened.list_scenes(false).unwrap();
     let scene = scenes
         .iter()

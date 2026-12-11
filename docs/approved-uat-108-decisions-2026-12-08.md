@@ -1,10 +1,12 @@
 # Approved UAT 108 Requirements Clarification
 
 **Approved:** 8 December 2026
-**Status:** Normative requirements amendment; implementation is not authorized by this document.
+**Status:** Normative requirements amendment. Its original implementation hold
+was superseded by the author's later direction to continue the existing
+approved development goal; implementation is now authorized within that goal.
 **Scope:** Single-book manuscript hierarchy, cross-parent outline movement, hierarchical word budgets, custom metadata/compiler variables, and publication headings/TOC.
 
-This amendment resolves the corresponding author questions in [the UAT Investigation and Remediation Plan](UAT_INVESTIGATION_AND_REMEDIATION_PLAN.md#11-author-clarification-needed-before-dependent-implementation). It supplements the approved v1.0 requirements. Where historical issue text, SRS addenda, engineering assumptions, tests, or the investigation report conflict with this amendment, this amendment takes precedence. It does not authorize implementation or reduce any previously approved scope.
+This amendment resolves the corresponding author questions in [the UAT Investigation and Remediation Plan](UAT_INVESTIGATION_AND_REMEDIATION_PLAN.md#11-author-clarification-needed-before-dependent-implementation). It supplements the approved v1.0 requirements. Where historical issue text, SRS addenda, engineering assumptions, tests, or the investigation report conflict with this amendment, this amendment takes precedence. It does not reduce any previously approved scope.
 
 ## HIER — Manuscript hierarchy and Parts
 

@@ -79,6 +79,7 @@ const MIGRATION_54: &str = include_str!("../migrations/0054_project_scene_status
 const MIGRATION_55: &str = include_str!("../migrations/0055_custom_scene_statuses.sql");
 const MIGRATION_56: &str = include_str!("../migrations/0056_archived_custom_fields.sql");
 const MIGRATION_57: &str = include_str!("../migrations/0057_structural_node_synopsis.sql");
+const MIGRATION_58: &str = include_str!("../migrations/0058_chapter_section_children.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -1764,6 +1765,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_55}\nINSERT INTO schema_migrations(version,applied_at) VALUES(55,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_57}\nINSERT INTO schema_migrations(version,applied_at) VALUES(57,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         let observed_database_version =
@@ -1791,7 +1793,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..57).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..58).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1837,7 +1839,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 57 {
+        if version > 58 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2066,6 +2068,10 @@ impl ProjectStore {
         }
         if current_version == 56 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_57}\nINSERT INTO schema_migrations(version,applied_at) VALUES(57,'{}');\nCOMMIT;", now()))?;
+            current_version = 57;
+        }
+        if current_version == 57 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -2719,12 +2725,12 @@ impl ProjectStore {
                 .map_err(|_| StorageError::NotFound(pid.to_string()))?;
             if parent_archived {
                 return Err(StorageError::Invalid(
-                    "cannot create a section or chapter under a removed section".into(),
+                    "cannot create an outline item under a removed parent".into(),
                 ));
             }
-            if pk == "chapter" {
+            if pk == "chapter" && kind != NodeKind::Section {
                 return Err(StorageError::Invalid(
-                    "chapter cannot contain structural nodes".into(),
+                    "a chapter may contain sections but not chapters".into(),
                 ));
             }
         }
@@ -2767,11 +2773,12 @@ impl ProjectStore {
                 .optional()?;
             match parent_kind.as_deref() {
                 None => return Err(StorageError::NotFound(parent_id.to_string())),
-                Some("chapter") => {
+                Some("chapter") if kind != NodeKind::Section => {
                     return Err(StorageError::Invalid(
-                        "a chapter cannot contain structural documents".into(),
+                        "a chapter may contain sections but not chapters".into(),
                     ));
                 }
+                Some("chapter") => {}
                 Some("section" | "group") => {}
                 Some(other) => {
                     return Err(StorageError::Invalid(format!(
@@ -3001,14 +3008,14 @@ impl ProjectStore {
             return Ok(());
         }
 
-        let has_children: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM structural_node WHERE parent_id=?1)",
+        let has_invalid_chapter_children: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM structural_node WHERE parent_id=?1 AND kind<>'section')",
             [id.to_string()],
             |row| row.get(0),
         )?;
-        if target == NodeKind::Chapter && has_children {
+        if target == NodeKind::Chapter && has_invalid_chapter_children {
             return Err(StorageError::Invalid(
-                "this item has child documents; move or promote them before converting it to a chapter".into(),
+                "this item has child documents with types not permitted beneath a Chapter; move or promote them before converting it".into(),
             ));
         }
 
@@ -3078,9 +3085,9 @@ impl ProjectStore {
                 )
                 .optional()?;
             let pk = pk.ok_or_else(|| StorageError::NotFound(parent.to_string()))?;
-            if pk == "chapter" {
+            if pk == "chapter" && kind != NodeKind::Section.as_str() {
                 return Err(StorageError::Invalid(
-                    "chapter cannot contain structural nodes".into(),
+                    "a chapter may contain sections but not chapters".into(),
                 ));
             }
             let cycle:i64=self.conn.query_row("WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM structural_node WHERE id=?1 UNION ALL SELECT n.id,n.parent_id FROM structural_node n JOIN ancestors a ON n.id=a.parent_id) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?2)",params![parent.to_string(),id.to_string()],|r|r.get(0))?;
@@ -15396,7 +15403,10 @@ mod tests {
             .unwrap();
         store
             .conn
-            .execute("DELETE FROM schema_migrations WHERE version IN (56,57)", [])
+            .execute(
+                "DELETE FROM schema_migrations WHERE version IN (56,57,58)",
+                [],
+            )
             .unwrap();
         drop(store);
 
@@ -15441,7 +15451,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            57
+            58
         );
     }
 
@@ -16051,7 +16061,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 57);
+        assert_eq!(version, 58);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -16110,7 +16120,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 57);
+        assert_eq!(schema_version, 58);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -16919,7 +16929,7 @@ mod tests {
         );
         assert!(
             store
-                .create_nodes_batch(Some(first), NodeKind::Section, &["Invalid".into()], 0)
+                .create_nodes_batch(Some(first), NodeKind::Chapter, &["Invalid".into()], 0)
                 .is_err()
         );
         assert_eq!(store.list_structural_nodes().unwrap().len(), before.len());
@@ -19057,7 +19067,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 57))
+            .map(|version| assert_eq!(version, 58))
             .unwrap();
     }
 
@@ -19479,7 +19489,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 57);
+        assert_eq!(version, 58);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -21166,6 +21176,101 @@ mod tests {
             vec![a.to_string(), b.to_string(), dnode.to_string()]
         );
     }
+
+    #[test]
+    fn approved_hierarchy_allows_sections_below_chapters_and_rejects_chapters_below_chapters() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let nested_section = store
+            .create_node(Some(chapter), NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let second = store
+            .create_nodes_batch(Some(chapter), NodeKind::Section, &["Part Two".into()], 1)
+            .unwrap()[0];
+        let nested_chapter = store
+            .create_node(Some(nested_section), NodeKind::Chapter, "Chapter One A", 0)
+            .unwrap();
+
+        assert!(
+            store
+                .create_node(Some(chapter), NodeKind::Chapter, "Invalid", 2)
+                .is_err()
+        );
+        assert!(
+            store
+                .create_nodes_batch(
+                    Some(chapter),
+                    NodeKind::Chapter,
+                    &["Invalid batch".into()],
+                    2,
+                )
+                .is_err()
+        );
+
+        let other = store
+            .create_node(None, NodeKind::Section, "Other", 1)
+            .unwrap();
+        store.move_node(second, Some(other), 0).unwrap();
+        store.move_node(second, Some(chapter), 1).unwrap();
+        assert!(store.move_node(nested_chapter, Some(chapter), 0).is_err());
+        let convertible = store
+            .create_node(None, NodeKind::Section, "Convertible", 2)
+            .unwrap();
+        let convertible_child = store
+            .create_node(Some(convertible), NodeKind::Section, "Child Section", 0)
+            .unwrap();
+        store
+            .convert_structural_node(convertible, NodeKind::Chapter)
+            .unwrap();
+
+        let parent: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT parent_id FROM structural_node WHERE id=?1",
+                [second.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(parent, Some(chapter.to_string()));
+        assert!(store
+            .conn
+            .execute(
+                "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,'chapter','SQL invalid',9,'now','now')",
+                params![NodeId::new().to_string(), chapter.to_string()],
+            )
+            .is_err());
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == convertible_child)
+                .unwrap()
+                .parent_id,
+            Some(convertible)
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == nested_section && node.parent_id == Some(chapter))
+        );
+        let version: i64 = reopened
+            .conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 58);
+    }
     #[test]
     fn structural_node_rename_validates_and_persists_without_changing_identity_or_order() {
         let directory = tempdir().unwrap();
@@ -22341,7 +22446,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 57);
+        assert_eq!(version, 58);
     }
 
     #[test]
@@ -22958,7 +23063,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 57);
+        assert_eq!(version, 58);
     }
 
     #[test]

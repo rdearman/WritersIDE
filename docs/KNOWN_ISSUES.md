@@ -1,5 +1,20 @@
 # Outstanding v1.0 requirements and known defects
 
+## 11 December 2026 — nested Section hierarchy progress
+
+Schema 58 and Outline command handling now allow a Section beneath a Chapter;
+Chapter-under-Chapter and non-Section children remain invalid. Creation via the
+selected Outline item and a production shortcut PTY survive Save/Quit/reopen;
+structural storage regressions and recursive Outline display checks pass. The
+full affected storage suite was not clean on its first run: 157/159 passed and
+the two failures were assertions encoding the superseded rule that Chapters
+cannot contain any structural child. The assertions were revised and the
+12-test structural group passes. Do not claim a complete crate regression or
+close #114/#89. Still outstanding: direct Book-root Scenes, Scenes under
+Sections, interleaving all sibling types in one manuscript order, consistent
+import/compile/analytics/budget support, and exact author retest. Work is a
+local increment after `3d01a42` pending final checks and commit.
+
 ## 11 December 2026 — latest corrective evidence
 
 - **#111 cross-parent chapter reordering:** local production PTY coverage now
