@@ -30,6 +30,13 @@ prose is not copied. Focused app test and story-core suite (38/38), strict
 Clippy and checks pass. No full story-app suite or human acceptance was
 performed.
 
+Scrivener hierarchy follow-up: import-plan validation and execution had the
+same Chapter-only Scene and Section-only parent assumptions. They now accept
+the approved Section/Chapter container matrix. The synthetic nested import
+test verifies prose order and Scene parent after reopen; focused app test and
+`story-import` (43/43) pass, with strict Clippy/check/fmt/diff clean. Direct
+Book-root Scenes remain open; human acceptance is pending.
+
 ## 11 December 2026 — pushed scene cross-parent movement `8550484`
 
 After pushed `8252a9c`, Shift+Up/Down moves scenes across scene-bearing Section

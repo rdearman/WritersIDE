@@ -793,6 +793,11 @@ the existing save/restore path and adds a Section-owned Scene template round
 trip while keeping source prose private. Focused tests pass; no full app suite
 or human acceptance has occurred.
 
+Scrivener import-plan validation and execution also rejected the approved
+Section→Chapter and Scene→Section hierarchy edges. The local correction passes
+a nested import/reopen/compile test and all 43 `story-import` tests. Direct
+Book-root Scenes remain unsupported; no human acceptance has occurred.
+
 Latest pushed source is `8550484`; schema 59 adds Section → Scene
 placement and fixes ordinary Insert so a selected Section is the actual scene
 parent. The migration retains the existing `scene_placement.chapter_id`

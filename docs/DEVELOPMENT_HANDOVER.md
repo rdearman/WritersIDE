@@ -18,8 +18,8 @@ conversion and parent identity. The affected `story-storage` crate passed
 warnings-denied Clippy, `cargo check`, formatting, and `git diff --check` pass.
 No T4, package, or human acceptance was performed.
 
-Latest prior pushed source is `b0f413d`; the current PTY regression is not yet
-committed. Next, commit and push this bounded migration, then continue the
+Latest prior pushed source is `4139222`; the current Scrivener-import correction
+is not yet committed. Next, commit and push this bounded migration, then continue the
 approved hierarchy work: direct Book children and selectable Book root,
 mixed Scene/Section/Chapter sibling ordering, import/analytics/budget
 propagation, and their production authoring workflows. The schema-60
@@ -32,6 +32,14 @@ round-trips a Scene under a nested Section without copying source prose. The
 focused story-app test and all 38 story-core tests pass; strict Clippy, checks,
 formatting and diff checks pass. No full story-app suite or human acceptance
 was performed for this final change.
+
+Scrivener import had the same old parent assumptions in both plan validation
+and execution. It now permits Section→Section/Chapter and Scene→Section/Chapter.
+A synthetic import workflow verifies Chapter→Section→Scene compile order and
+parent after reopening. The focused app test passes; `story-import` passes
+43/43; strict Clippy, checks, formatting and diff checks pass. Direct Book-root
+Scenes remain unsupported pending selectable Book-root work. No human
+acceptance was performed.
 
 ## Previous pushed revision — `8550484`
 

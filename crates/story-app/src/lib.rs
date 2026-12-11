@@ -6046,11 +6046,13 @@ impl WriterApp {
                         Some(source_parent) => Some(
                             structural_ids
                                 .get(source_parent)
-                                .filter(|(_, kind)| *kind == Target::Section)
+                                .filter(|(_, kind)| {
+                                    matches!(kind, Target::Section | Target::Chapter)
+                                })
                                 .map(|(id, _)| *id)
                                 .ok_or_else(|| {
                                     AppError::Domain(format!(
-                                        "section {} must be nested under a mapped section",
+                                        "section {} must be nested under a mapped section or chapter",
                                         item.source_document_id
                                     ))
                                 })?,
@@ -6153,11 +6155,11 @@ impl WriterApp {
                         .parent_source_id
                         .as_deref()
                         .and_then(|parent| structural_ids.get(parent))
-                        .filter(|(_, kind)| *kind == Target::Chapter)
+                        .filter(|(_, kind)| matches!(kind, Target::Chapter | Target::Section))
                         .map(|(id, _)| *id)
                         .ok_or_else(|| {
                             AppError::Domain(format!(
-                                "scene {} must have an explicitly mapped chapter parent",
+                                "scene {} must have an explicitly mapped section or chapter parent",
                                 item.source_document_id
                             ))
                         })?;
@@ -11903,7 +11905,7 @@ unexpected_prose = "must not be silently discarded"
     fn scrivener_proposed_mapping_preserves_nested_text_containers_and_prose() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("Nested.scriv");
-        for id in ["part", "chapter", "scene", "sibling"] {
+        for id in ["part", "chapter", "nested-section", "scene", "sibling"] {
             fs::create_dir_all(source.join("Files/Data").join(id)).unwrap();
         }
         fs::write(
@@ -11912,7 +11914,9 @@ unexpected_prose = "must not be silently discarded"
                 <BinderItem UUID="draft" Type="DraftFolder"><Title>Draft</Title><Children>
                     <BinderItem UUID="part" Type="Text"><Title>Part</Title><Children>
                         <BinderItem UUID="chapter" Type="Text"><Title>Chapter</Title><Children>
-                            <BinderItem UUID="scene" Type="Text"><Title>Scene</Title></BinderItem>
+                            <BinderItem UUID="nested-section" Type="Folder"><Title>Interlude</Title><Children>
+                                <BinderItem UUID="scene" Type="Text"><Title>Scene</Title></BinderItem>
+                            </Children></BinderItem>
                         </Children></BinderItem>
                         <BinderItem UUID="sibling" Type="Text"><Title>Sibling</Title></BinderItem>
                     </Children></BinderItem>
@@ -11923,6 +11927,7 @@ unexpected_prose = "must not be silently discarded"
         for (id, text) in [
             ("part", "PART INTRO"),
             ("chapter", "CHAPTER INTRO"),
+            ("nested-section", "SECTION INTRO"),
             ("scene", "SCENE PROSE"),
             ("sibling", "SIBLING PROSE"),
         ] {
@@ -11933,7 +11938,22 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         }
         let inventory = story_import::inspect_scrivener_project(&source).unwrap();
-        let plan = story_import::ScrivenerImportPlan::proposed(&inventory);
+        let mut plan = story_import::ScrivenerImportPlan::proposed(&inventory);
+        plan.decisions
+            .iter_mut()
+            .find(|decision| decision.source_document_id == "chapter")
+            .unwrap()
+            .destination_kind = story_import::ScrivenerDestinationKind::Chapter;
+        plan.decisions
+            .iter_mut()
+            .find(|decision| decision.source_document_id == "nested-section")
+            .unwrap()
+            .destination_kind = story_import::ScrivenerDestinationKind::Section;
+        plan.decisions
+            .iter_mut()
+            .find(|decision| decision.source_document_id == "scene")
+            .unwrap()
+            .destination_kind = story_import::ScrivenerDestinationKind::Scene;
         plan.validate_for_import(&inventory).unwrap();
         let mut app = WriterApp::create_project(dir.path().join("Imported"), "Imported").unwrap();
         app.import_scrivener_inventory(&inventory, &plan, story_import::ScrivenerImportMode::Both)
@@ -11946,6 +11966,7 @@ unexpected_prose = "must not be silently discarded"
         let positions = [
             "PART INTRO",
             "CHAPTER INTRO",
+            "SECTION INTRO",
             "SCENE PROSE",
             "SIBLING PROSE",
         ]
@@ -11963,6 +11984,16 @@ unexpected_prose = "must not be silently discarded"
         drop(app);
         let reopened = WriterApp::open_project(dir.path().join("Imported")).unwrap();
         reopened.validate_project().unwrap();
+        let nested_section = reopened
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Interlude")
+            .unwrap();
+        assert_eq!(
+            reopened.list_scenes(false).unwrap()[0].chapter_id,
+            Some(nested_section.id)
+        );
     }
 
     #[test]
