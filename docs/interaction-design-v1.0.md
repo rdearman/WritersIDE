@@ -10,6 +10,8 @@ WIDE is a hierarchical document editor with integrated novel-development tools, 
 
 This specification supersedes conflicting interaction proposals, including the rejected cascading-menu design. The SRS and engineering specifications continue to govern functional scope and technical invariants. Preserve stable IDs, one SQLite database per book, portable canonical UTF-8 Markdown, application-service mutation boundaries, transactional ordering, durable write journal, conflict recovery, provenance, separate optional chronology and renderer-neutral Compile IR. Do not infer permission to weaken these invariants.
 
+For the approved single-book hierarchy, cross-parent outline movement, hierarchical word budgets, structural custom metadata/compiler variables, and publication heading/TOC semantics, apply the later [Approved UAT 108 Requirements Clarification](approved-uat-108-decisions-2026-12-08.md). It supersedes conflicting historical interaction/engineering wording and issue text for those topics; it does not authorize implementation.
+
 The author-approved #81 refinement extends the editor, keyboard and publication
 interaction requirements below. It does not replace the existing requirements,
 resolve outstanding UAT defects, authorise a rewrite or relax release gates.

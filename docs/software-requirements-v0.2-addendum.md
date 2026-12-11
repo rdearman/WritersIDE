@@ -3,6 +3,10 @@
 **Status:** Approved scope for GitHub issue #1 and its authorized implementation follow-on  
 **Baseline:** SRS v0.1 (provided in the project brief; source file was not present in the repository)
 
+## Subsequent approved requirements clarification — 8 December 2026
+
+The current approved requirements for the single-book hierarchy and Parts, cross-parent outline movement, hierarchical word budgets, structural custom metadata/compiler variables, and publication heading/TOC behavior are recorded in [`approved-uat-108-decisions-2026-12-08.md`](approved-uat-108-decisions-2026-12-08.md). That later author-approved amendment supersedes conflicting historical issue descriptions and engineering assumptions for the referenced requirements. It supplements rather than reduces the approved v1.0 scope. Approval resolves requirements only; separate explicit authorization is required before implementation begins.
+
 This addendum extends SRS v0.1 without replacing its scene-centred, local-first scope or the eight approved Phase 1 invariants. It records the issue's new requirements and the user's subsequent authorization to implement the feature slices. The v0.1 SRS should be checked in when its source document is available; this addendum does not claim to reproduce it.
 
 ## Requirement register and traceability
