@@ -10555,6 +10555,16 @@ def main():
             if not wait_for_screen_fragments((b"Outline Section",), timeout=3.0):
                 raise AssertionError("Ctrl+Shift+Insert did not create a section in Outline")
 
+            # A Scene inserted while a Section is selected belongs to that
+            # Section. This drives the author's actual keyboard path, not a
+            # direct storage helper.
+            os.write(master, b"\x1b[2~")  # Insert: scene.
+            if not wait_for_screen_fragments((b"New scene",), timeout=3.0):
+                raise AssertionError("Insert did not open scene creation under the selected Section")
+            os.write(master, b"Section Scene\r")
+            if not wait_for_screen_fragments((b"Section Scene",), timeout=3.0):
+                raise AssertionError("scene creation under the selected Section did not render")
+
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -10564,7 +10574,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline insertion shortcuts")
-            print("PTY outline shortcuts passed in Scene Cards: chapter and section inserted from real terminal key events.")
+            print("PTY outline shortcuts passed: chapter/section creation and a scene nested under the selected section.")
             return
 
         if structural_synopsis_display:

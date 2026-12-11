@@ -769,3 +769,20 @@ have been exercised.
   acceptance blockers.
 - GitHub CLI authentication is currently available. Keep #79 and human
   acceptance gates open until their full criteria are independently verified.
+# Current checkpoint — 11 December 2026, schema-59 Section scenes
+
+Latest pushed source is `232b459`; a local increment adds Section → Scene
+placement and fixes ordinary Insert so a selected Section is the actual scene
+parent. The migration retains the existing `scene_placement.chapter_id`
+column name while allowing Section or Chapter IDs; this is a compatibility
+representation, not a completed canonical parent abstraction. Targeted
+storage persistence, recursive Outline rendering, and production keyboard
+create/save/reopen tests pass. Formatting, terminal check, and warnings-denied
+Clippy are recorded in `DEVELOPMENT_HANDOVER.md` after the current run.
+Automated verification is focused only; human acceptance is open.
+
+Still incomplete under #114/#113: direct Book children and selectable Book
+root, mixed Scene/Section/Chapter sibling ordering, scene cross-parent moves,
+and full importer/compiler/analytics/word-budget coverage. Do not treat legacy
+unplaced scenes as Book-root scenes without migrating compile/inclusion/order
+semantics. Keep the author UAT data directories intact.

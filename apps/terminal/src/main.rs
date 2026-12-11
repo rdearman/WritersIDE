@@ -220,7 +220,7 @@ fn bulk_node_location(
                     ))
                 }
             }
-            Some(OutlineRow::Chapter { id, .. }) => Ok((
+            Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Ok((
                 Some(id),
                 scenes
                     .iter()
@@ -26638,9 +26638,13 @@ impl AppState {
             || (self.workspace == Workspace::Outline
                 && matches!(
                     outline_rows(self).get(self.selected),
-                    Some(OutlineRow::Chapter { .. } | OutlineRow::Scene(_))
+                    Some(
+                        OutlineRow::Section { .. }
+                            | OutlineRow::Chapter { .. }
+                            | OutlineRow::Scene(_)
+                    )
                 )) {
-            "New scene in selected chapter · enter a title or Esc to cancel".into()
+            "New scene in selected section or chapter · enter a title or Esc to cancel".into()
         } else {
             "New scene · enter a title · it will remain Unplaced until placed".into()
         };
@@ -31027,12 +31031,15 @@ impl AppState {
                 self.message = "Scene not created · enter a title or press Esc to cancel".into();
                 return Ok(());
             }
-            let selected_chapter = self
+            let selected_parent = self
                 .selected_card_chapter
                 .map(|(chapter, _)| chapter)
                 .or_else(
                     || match (self.workspace, outline_rows(self).get(self.selected)) {
-                        (Workspace::Outline, Some(OutlineRow::Chapter { id, .. })) => Some(*id),
+                        (
+                            Workspace::Outline,
+                            Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }),
+                        ) => Some(*id),
                         _ => None,
                     },
                 )
@@ -31041,17 +31048,17 @@ impl AppState {
                         .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
                 });
             let return_workspace = self.workspace;
-            let created = if let Some(chapter) = selected_chapter {
+            let created = if let Some(parent) = selected_parent {
                 let position = self
                     .app
                     .list_scenes(false)?
                     .iter()
-                    .filter(|scene| scene.chapter_id == Some(chapter))
+                    .filter(|scene| scene.chapter_id == Some(parent))
                     .filter_map(|scene| scene.position)
                     .map(|position| position.saturating_add(1))
                     .max()
                     .unwrap_or(0);
-                self.app.create_scene(chapter, &cmd, position)
+                self.app.create_scene(parent, &cmd, position)
             } else {
                 self.app.create_unplaced_scene(&cmd)
             };
@@ -31065,15 +31072,15 @@ impl AppState {
                         Workspace::Cards
                     };
                     self.select_scene_in_current_outliner(scene);
-                    self.message = if let Some(chapter) = selected_chapter {
-                        let chapter_title = self
+                    self.message = if let Some(parent) = selected_parent {
+                        let parent_title = self
                             .app
                             .list_structural_nodes()?
                             .into_iter()
-                            .find(|node| node.id == chapter)
+                            .find(|node| node.id == parent)
                             .map(|node| node.title)
-                            .unwrap_or_else(|| "selected chapter".into());
-                        format!("Created “{cmd}” in {chapter_title}")
+                            .unwrap_or_else(|| "selected outline item".into());
+                        format!("Created “{cmd}” in {parent_title}")
                     } else {
                         format!("Created “{cmd}” as Included · unplaced")
                     };
@@ -51698,10 +51705,10 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
                 })
                 .map(|unit| OutlineRow::ContentUnit(unit.id)),
         );
-        if node.kind == "chapter" {
+        if matches!(node.kind.as_str(), "section" | "chapter") {
             let mut scene_ids = scenes
                 .iter()
-                .filter(|(_, chapter)| *chapter == Some(node.id))
+                .filter(|(_, parent)| *parent == Some(node.id))
                 .map(|(id, _)| *id)
                 .collect::<Vec<_>>();
             sort_scene_ids_for_presentation(presentation.state, presentation.sort, &mut scene_ids);
@@ -81804,6 +81811,7 @@ mod tests {
             )
             .unwrap();
         let scene = app.create_scene(nested_chapter, "Nested Scene", 0).unwrap();
+        let section_scene = app.create_scene(section, "Section Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Outline;
         state.refresh().unwrap();
@@ -81829,8 +81837,13 @@ mod tests {
             .iter()
             .position(|row| *row == OutlineRow::Scene(scene))
             .unwrap();
+        let section_scene_row = rows
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(section_scene))
+            .unwrap();
         assert!(chapter_row < body_row && body_row < section_row);
-        assert!(section_row < nested_chapter_row && nested_chapter_row < scene_row);
+        assert!(section_row < section_scene_row);
+        assert!(section_scene_row < nested_chapter_row && nested_chapter_row < scene_row);
     }
 
     #[test]

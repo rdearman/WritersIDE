@@ -1,5 +1,27 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — current local increment: Scenes beneath Sections
+
+Latest pushed source is `232b459`. The current local increment adds the
+approved Section → Scene placement edge. Schema 59 accepts placements beneath
+active Sections or Chapters. It fixes the production Insert handler, which
+previously treated a selected Section as an unplaced-scene context, and updates
+recursive Outline rendering to show scenes under both container types.
+Verification so far: storage identity/save-reopen test (1/1), Outline
+render-order unit test (1/1), empty-project production keyboard journey creating
+a scene below the selected Section and verifying its parent after reopen (1/1),
+formatting, terminal `cargo check`, warnings-denied Clippy for story-storage and
+terminal all targets, and `git diff --check`. No T4 or human acceptance was
+performed.
+
+This is still a partial hierarchy migration: direct Book scene placement and
+selectable Book-root behavior, mixed structural/scene sibling ordering, scene
+cross-parent movement, and propagation through all importer/compiler/analytics
+paths are not complete. `SceneRecord.chapter_id` remains a legacy field name
+used for generalized structural parent identity. Keep #113 open pending the
+author's exact insertion and movement retest; do not treat the synthetic PTY as
+human acceptance.
+
 ## 11 December 2026 — pushed checkpoint `6405960`
 
 The nested Section hierarchy increment is committed and pushed. The local

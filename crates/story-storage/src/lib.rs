@@ -80,6 +80,7 @@ const MIGRATION_55: &str = include_str!("../migrations/0055_custom_scene_statuse
 const MIGRATION_56: &str = include_str!("../migrations/0056_archived_custom_fields.sql");
 const MIGRATION_57: &str = include_str!("../migrations/0057_structural_node_synopsis.sql");
 const MIGRATION_58: &str = include_str!("../migrations/0058_chapter_section_children.sql");
+const MIGRATION_59: &str = include_str!("../migrations/0059_scene_parent_sections.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -1766,6 +1767,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_56}\nINSERT INTO schema_migrations(version,applied_at) VALUES(56,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_57}\nINSERT INTO schema_migrations(version,applied_at) VALUES(57,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         let observed_database_version =
@@ -1793,7 +1795,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..58).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..59).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1839,7 +1841,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 58 {
+        if version > 59 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2072,6 +2074,10 @@ impl ProjectStore {
         }
         if current_version == 57 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
+            current_version = 58;
+        }
+        if current_version == 58 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -3737,18 +3743,18 @@ impl ProjectStore {
         if titles.iter().any(|title| title.trim().is_empty()) {
             return Err(StorageError::Invalid("scene titles cannot be empty".into()));
         }
-        if let Some((chapter, _)) = placement {
+        if let Some((parent, _)) = placement {
             let kind: Option<String> = self
                 .conn
                 .query_row(
                     "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
-                    [chapter.to_string()],
+                    [parent.to_string()],
                     |row| row.get(0),
                 )
                 .optional()?;
-            if kind.as_deref() != Some("chapter") {
+            if !matches!(kind.as_deref(), Some("section" | "chapter")) {
                 return Err(StorageError::Invalid(
-                    "scene destination must be an active chapter".into(),
+                    "scene destination must be an active section or chapter".into(),
                 ));
             }
         }
@@ -4054,18 +4060,18 @@ impl ProjectStore {
         placement: Option<(NodeId, u32)>,
         title: &str,
     ) -> Result<SceneId> {
-        if let Some((chapter, _)) = placement {
+        if let Some((parent, _)) = placement {
             let kind: Option<String> = self
                 .conn
                 .query_row(
                     "SELECT kind FROM structural_node WHERE id=?1",
-                    [chapter.to_string()],
+                    [parent.to_string()],
                     |r| r.get(0),
                 )
                 .optional()?;
-            if kind.as_deref() != Some("chapter") {
+            if !matches!(kind.as_deref(), Some("section" | "chapter")) {
                 return Err(StorageError::Invalid(
-                    "scene destination must be an existing chapter".into(),
+                    "scene destination must be an existing section or chapter".into(),
                 ));
             }
         }
@@ -15404,7 +15410,7 @@ mod tests {
         store
             .conn
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (56,57,58)",
+                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59)",
                 [],
             )
             .unwrap();
@@ -15451,7 +15457,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            58
+            59
         );
     }
 
@@ -16061,7 +16067,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 58);
+        assert_eq!(version, 59);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -16120,7 +16126,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 58);
+        assert_eq!(schema_version, 59);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -19067,7 +19073,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 58))
+            .map(|version| assert_eq!(version, 59))
             .unwrap();
     }
 
@@ -19489,7 +19495,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 58);
+        assert_eq!(version, 59);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -21278,7 +21284,55 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 58);
+        assert_eq!(version, 59);
+    }
+
+    #[test]
+    fn scene_placement_accepts_sections_and_persists_the_parent_identity() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let nested_section = store
+            .create_node(Some(chapter), NodeKind::Section, "Chapter One A", 0)
+            .unwrap();
+        let ids = store
+            .create_scenes_batch(Some((nested_section, 0)), &["Direct Section Scene".into()])
+            .unwrap();
+        assert_eq!(
+            store.get_scene(ids[0]).unwrap().chapter_id,
+            Some(nested_section)
+        );
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.get_scene(ids[0]).unwrap().chapter_id,
+            Some(nested_section)
+        );
+        let rows: Vec<(String, String, i64)> = {
+            let mut statement = reopened
+                .conn
+                .prepare(
+                    "SELECT scene_id,chapter_id,position FROM scene_placement WHERE scene_id=?1",
+                )
+                .unwrap();
+            statement
+                .query_map([ids[0].to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .unwrap()
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(
+            rows,
+            vec![(ids[0].to_string(), nested_section.to_string(), 0)]
+        );
     }
     #[test]
     fn structural_node_rename_validates_and_persists_without_changing_identity_or_order() {
@@ -22455,7 +22509,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 58);
+        assert_eq!(version, 59);
     }
 
     #[test]
@@ -23072,7 +23126,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 58);
+        assert_eq!(version, 59);
     }
 
     #[test]

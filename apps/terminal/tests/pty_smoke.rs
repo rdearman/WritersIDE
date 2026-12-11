@@ -8359,6 +8359,11 @@ fn outline_insertion_shortcuts_work_in_cards_and_outline_from_an_empty_fiction_p
             .iter()
             .any(|node| { node.kind == "section" && node.title == "Outline Section" })
     );
+    let section = nodes
+        .iter()
+        .find(|node| node.kind == "section" && node.title == "Outline Section")
+        .expect("the selected Outline Section is persisted")
+        .id;
     assert!(
         reopened
             .list_scenes(false)
@@ -8366,6 +8371,13 @@ fn outline_insertion_shortcuts_work_in_cards_and_outline_from_an_empty_fiction_p
             .iter()
             .any(|scene| scene.scene.title == "Opening Scene")
     );
+    let section_scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|scene| scene.scene.title == "Section Scene")
+        .expect("scene inserted from the selected Section is persisted");
+    assert_eq!(section_scene.chapter_id, Some(section));
 }
 
 #[cfg(target_os = "linux")]

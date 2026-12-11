@@ -1,32 +1,41 @@
 # Development handover
 
-## Latest pushed revision — `6405960`
+## Current pushed revision — `232b459`
 
-This revision contains schema 58 and working Outline insertion/rendering for a
-Section beneath the selected Chapter. It is a partial implementation of the
-approved parent/type matrix. See the status entry below and
-`KNOWN_ISSUES.md` for exact test evidence and remaining gaps. Next, continue
-the approved hierarchy work at scene placement under Sections/Book while
-preserving scene identity, inclusion, associations, word counts and compile
-ordering. That migration must first establish one canonical scene-parent and
-ordering representation; do not label existing unplaced scenes as Book-root
-scenes without explicitly migrating their semantics.
+Commits through `232b459` are pushed to `origin/master`. The preceding schema
+58 work permits Sections beneath Chapters and supports structural cross-parent
+Section/Chapter movement. `232b459` adds a production PTY which moves a populated
+Section subtree between Chapter parents in both directions and verifies its
+IDs, sibling ordering, nested Chapter/Scene, and prose after save/reopen. Its
+initial failure was an overstrict small-viewport assertion; persisted order was
+correct, and the corrected PTY passes (1/1).
 
-## Current local test increment — Section boundary movement
+## Current local increment — Scenes directly beneath Sections
 
-Added production PTY acceptance for Shift+Down/Shift+Up moving a Section
-subtree between Chapter parents. It verifies the visible subtree during each
-move, then checks after quitting/reopening that the source and destination
-siblings, IDs, order, nested Chapter/Scene, and both section and scene prose
-remain intact. A first test failure was an overstrict viewport assertion: the
-following sibling was below the short PTY tree area, while persisted order was
-correct. The assertion was corrected to separate visible selected content
-from full persisted sibling order. The corrected PTY passes (1/1, 7.00 s).
-Only the test and handover/status notes are local; no application defect was
-reproduced by this workflow. Commit/push this coherent verification increment,
-then resume implementation of the remaining approved hierarchy matrix.
+The approved parent matrix allows Scenes beneath Sections as well as Chapters.
+The schema-59 migration now permits placement rows under either structural
+type. Storage validates the same types; ordinary Insert now treats a selected
+Section as the destination instead of silently creating an unplaced Scene;
+recursive Outline rendering shows Section-owned Scenes. The first production
+PTY run caught the old Insert handler still producing an unplaced Scene. That
+actual workflow was corrected. Current focused evidence: storage parent
+identity/persistence test 1/1, recursive Outline rendering test 1/1, and the
+production empty-project keyboard workflow creates a Scene beneath its selected
+Section and persists that parent on reopen (1/1). Formatting, terminal
+`cargo check`, and warnings-denied Clippy across story-storage and terminal
+all targets pass. This does not yet provide root Book scene semantics, mixed
+Scene/Section/Chapter sibling ordering, scene boundary movement across parent
+types, or full compile/analytics/import coverage. `SceneRecord.chapter_id` is
+still the legacy public field carrying this generalized parent identity and
+should be reconciled as part of the remaining hierarchy migration. No T4 or
+human acceptance was performed.
 
-## Current local checkpoint — 11 December 2026, nested outline Sections
+Next: review the diff, commit and push the schema-59 Section-scene
+workflow, then continue the approved Book-root/direct-Book-scene and ordering
+requirements without assigning old “unplaced” semantics to Book children.
+Preserve `.serena/` and `UAT/`; never stage or remove them.
+
+## Historical checkpoint — 11 December 2026, nested outline Sections
 
 Latest pushed source is `3d01a42`. The local increment implements the approved
 Chapter → Section hierarchy edge. Migration 58 replaces the old blanket
