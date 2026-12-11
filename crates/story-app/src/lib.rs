@@ -1907,7 +1907,7 @@ impl WriterApp {
         for scene in &template.scenes {
             let chapter = node_ids.get(&scene.chapter_key).copied().ok_or_else(|| {
                 AppError::Domain(format!(
-                    "template scene chapter {} is missing",
+                    "template scene parent {} is missing",
                     scene.chapter_key
                 ))
             })?;
@@ -2633,12 +2633,11 @@ impl WriterApp {
                     scene.scene.id
                 ))
             })?;
-            if !structural_nodes
-                .iter()
-                .any(|node| node.id == chapter_id && node.kind == NodeKind::Chapter.as_str())
-            {
+            if !structural_nodes.iter().any(|node| {
+                node.id == chapter_id && matches!(node.kind.as_str(), "chapter" | "section")
+            }) {
                 return Err(AppError::Domain(format!(
-                    "cannot save template: scene {} is placed outside a chapter",
+                    "cannot save template: scene {} is placed outside a section or chapter",
                     scene.scene.id
                 )));
             }
@@ -8358,6 +8357,21 @@ mod tests {
         let chapter = source
             .create_chapter(Some(subsection), "Chapter One", 0)
             .unwrap();
+        let chapter_section = source
+            .create_structural_node(
+                Some(chapter),
+                story_core::NodeKind::Section,
+                "Nested section",
+                0,
+            )
+            .unwrap();
+        let scene = source
+            .create_scene(chapter_section, "Section scene", 0)
+            .unwrap();
+        let (_, scene_hash) = source.load_scene_text(scene).unwrap();
+        source
+            .save_scene_text(scene, Some(&scene_hash), "PRIVATE SCENE TEXT")
+            .unwrap();
         let section_body = source
             .create_content_unit(
                 ContentUnitKind::SectionBody,
@@ -8412,13 +8426,14 @@ mod tests {
             .unwrap();
         let encoded = toml::to_string_pretty(&template).unwrap();
         assert!(!encoded.contains("UNIQUE PRIVATE"));
+        assert!(!encoded.contains("PRIVATE SCENE TEXT"));
         assert!(!encoded.contains("Private Source Book"));
         assert_eq!(
             toml::from_str::<ProjectTemplate>(&encoded).unwrap(),
             template
         );
         assert_eq!(template.book_type, BookType::Nonfiction);
-        assert_eq!(template.nodes.len(), 3);
+        assert_eq!(template.nodes.len(), 4);
         assert_eq!(template.content_units.len(), 3);
         assert_eq!(template.custom_fields.len(), 1);
         assert_eq!(template.custom_fields[0].name, "Review state");
@@ -8426,15 +8441,39 @@ mod tests {
             template.custom_fields[0].default_value,
             Some(FieldValue::Enum("draft".into()))
         );
-        assert!(template.scenes.is_empty());
+        assert_eq!(template.scenes.len(), 1);
+        let nested_section_key = template
+            .nodes
+            .iter()
+            .find(|node| node.title == "Nested section")
+            .unwrap()
+            .key
+            .clone();
+        assert_eq!(template.scenes[0].chapter_key, nested_section_key);
         assert!(template.nodes.iter().any(|node| node.parent_key.is_some()));
 
         let restored_path = directory.path().join("FromTemplate");
         let restored =
             WriterApp::create_project_from_definition(&restored_path, "New Field Guide", &template)
                 .unwrap();
-        assert_eq!(restored.list_scenes(false).unwrap().len(), 0);
-        assert_eq!(restored.list_structural_nodes().unwrap().len(), 3);
+        assert_eq!(restored.list_scenes(false).unwrap().len(), 1);
+        assert_eq!(restored.list_structural_nodes().unwrap().len(), 4);
+        let restored_parent = restored
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Nested section")
+            .unwrap();
+        let restored_scene = restored.list_scenes(false).unwrap();
+        assert_eq!(restored_scene.len(), 1);
+        assert_eq!(restored_scene[0].chapter_id, Some(restored_parent.id));
+        assert!(
+            restored
+                .load_scene_text(restored_scene[0].scene.id)
+                .unwrap()
+                .0
+                .is_empty()
+        );
         let restored_units = restored.list_content_units(false).unwrap();
         assert_eq!(restored_units.len(), 3);
         let restored_fields = restored.list_custom_field_definitions().unwrap();

@@ -2134,8 +2134,8 @@ impl ProjectTemplate {
                 let parent = nodes
                     .get(parent_key)
                     .ok_or_else(|| format!("template parent {parent_key} is missing"))?;
-                if parent.kind == NodeKind::Chapter {
-                    return Err("template chapters cannot contain structural children".into());
+                if parent.kind == NodeKind::Chapter && item.kind != NodeKind::Section {
+                    return Err("template chapters may contain sections but not chapters".into());
                 }
             }
         }
@@ -2184,15 +2184,15 @@ impl ProjectTemplate {
         for item in &self.scenes {
             if !nodes
                 .get(item.chapter_key.as_str())
-                .is_some_and(|node| node.kind == NodeKind::Chapter)
+                .is_some_and(|node| matches!(node.kind, NodeKind::Chapter | NodeKind::Section))
             {
                 return Err(format!(
-                    "scene {} must reference a template chapter",
+                    "scene {} must reference a template section or chapter",
                     item.key
                 ));
             }
             if !scene_positions.insert((item.chapter_key.as_str(), item.position)) {
-                return Err("project-template scene positions must be unique per chapter".into());
+                return Err("project-template scene positions must be unique per parent".into());
             }
         }
         Ok(())

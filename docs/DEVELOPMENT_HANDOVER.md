@@ -25,6 +25,14 @@ mixed Scene/Section/Chapter sibling ordering, import/analytics/budget
 propagation, and their production authoring workflows. The schema-60
 migration is an implementation correction, not human UAT acceptance.
 
+Additional local follow-up: project-template validation/export previously
+required Scene parents to be Chapters and rejected Sections beneath Chapters.
+The existing template save/restore flow now accepts the approved hierarchy and
+round-trips a Scene under a nested Section without copying source prose. The
+focused story-app test and all 38 story-core tests pass; strict Clippy, checks,
+formatting and diff checks pass. No full story-app suite or human acceptance
+was performed for this final change.
+
 ## Previous pushed revision — `8550484`
 
 The latest source is pushed to `origin/master`. After schema 59 enabled

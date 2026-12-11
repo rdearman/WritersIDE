@@ -22,6 +22,14 @@ branch, reopens the project and verifies copied and compiled Scene text. The
 focused test, warnings-denied Clippy, formatting and diff checks pass. The full
 storage crate was not rerun after the duplication correction.
 
+Template follow-up: project-template validation and export still assumed only
+Chapters could own Scenes and prohibited Sections beneath Chapters. They now
+accept the approved matrix. The existing app template round-trip test includes
+a Scene below a nested Section, verifies parent on restore, and confirms private
+prose is not copied. Focused app test and story-core suite (38/38), strict
+Clippy and checks pass. No full story-app suite or human acceptance was
+performed.
+
 ## 11 December 2026 — pushed scene cross-parent movement `8550484`
 
 After pushed `8252a9c`, Shift+Up/Down moves scenes across scene-bearing Section
