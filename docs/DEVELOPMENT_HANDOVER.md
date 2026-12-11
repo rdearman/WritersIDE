@@ -1,21 +1,23 @@
 # Development handover
 
-## Current checkpoint — 11 December 2026, #117 focus invariant
+## Current checkpoint — 11 December 2026, #117 focus/restore invariant
 
 Latest source includes local changes for the #117 P0 stale-focus failure. The
 `PaneStates` focus ID is private; all production focus updates use the checked
 registry method. Focused-pane removal selects a surviving registered pane
 before removing it, and the final registered pane cannot be removed. Session
-restore continues to validate its persisted focused ID and falls back to a
-registered pane. Targeted evidence: terminal `cargo check` passed; `cargo fmt
---all -- --check` passed; `cargo test --offline --locked -p
-writers-ide-terminal pane_registry::tests` passed 17/17; and
+restore now installs a nonempty, unique pane set with a valid interim focus
+atomically, before applying the validated persisted focus. Targeted evidence:
+terminal `cargo check` passed; `cargo fmt --all -- --check` passed;
+`cargo test --offline --locked -p writers-ide-terminal pane_registry::tests`
+passed 18/18; and
 `selected_additional_pane_tracks_stable_identity_across_reorder_and_close`
-passed 1/1. Full T4 was not run. Implementation completeness: this narrow stale
-identity path is corrected locally; verification completeness: targeted checks
-only; human acceptance: not performed. The source change is not yet committed
-or pushed. Author data directories `UAT/` and `.serena/` are untracked and
-must remain untouched.
+passed 1/1. Warnings-denied terminal Clippy passed. Full T4 was not run.
+Implementation completeness: stale identity is now guarded at focus, close and
+restore boundaries; verification completeness: targeted checks only; human
+acceptance: not performed. Commit `b2d339c` is pushed; the follow-up atomic
+restore change is local and uncommitted. Author data directories `UAT/` and
+`.serena/` are untracked and must remain untouched.
 
 Next: finish review of this diff, run the focused terminal Clippy check, commit
 and push this increment, then continue the next actionable #117/P0 or approved

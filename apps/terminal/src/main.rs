@@ -12669,7 +12669,9 @@ impl AppState {
                 None => None,
             };
         }
-        self.pane_states.panes = restored_panes;
+        self.pane_states
+            .replace_all(restored_panes)
+            .map_err(std::io::Error::other)?;
         let continuous_panes = self
             .pane_states
             .panes

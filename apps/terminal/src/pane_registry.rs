@@ -1112,6 +1112,48 @@ impl PaneStates {
         !self.panes.is_empty() && self.get(self.focused_id).is_some()
     }
 
+    /// Replace a restored pane set without ever exposing a focused identity
+    /// that is absent from the replacement registry. The caller may apply a
+    /// validated session focus later; until then, the prior focus is retained
+    /// only if it exists in the new set, otherwise the first pane is focused.
+    pub(super) fn replace_all(&mut self, panes: Vec<PaneState>) -> Result<(), &'static str> {
+        if panes.is_empty() {
+            return Err("restored workspace must contain a registered pane");
+        }
+        let mut ids = BTreeSet::new();
+        if panes.iter().any(|pane| !ids.insert(pane.pane_id)) {
+            return Err("restored workspace contains duplicate pane identities");
+        }
+
+        let focused_id = if ids.contains(&self.focused_id) {
+            self.focused_id
+        } else {
+            panes[0].pane_id
+        };
+        let preferred_other_pane_id = self
+            .preferred_other_pane_id
+            .filter(|id| *id != focused_id && ids.contains(id))
+            .or_else(|| {
+                panes
+                    .iter()
+                    .map(|pane| pane.pane_id)
+                    .find(|id| *id != focused_id)
+            });
+        let next_id = panes
+            .iter()
+            .map(|pane| pane.pane_id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+
+        self.panes = panes;
+        self.focused_id = focused_id;
+        self.preferred_other_pane_id = preferred_other_pane_id;
+        self.next_id = self.next_id.max(next_id);
+        debug_assert!(self.has_valid_focus());
+        Ok(())
+    }
+
     pub(super) fn allocate_id(&mut self) -> Result<u64, pane_layout::LayoutError> {
         let after_existing = self
             .panes
@@ -1585,6 +1627,42 @@ mod tests {
 
         assert!(panes.remove_id(1).is_none());
         assert_eq!(panes.focused_id(), 1);
+        assert!(panes.has_valid_focus());
+    }
+
+    #[test]
+    fn replacing_registry_keeps_focus_valid_and_rejects_invalid_sets_atomically() {
+        let mut panes = PaneStates::default();
+        panes.push(PaneState::new(2));
+        panes.focus(2).unwrap();
+
+        panes
+            .replace_all(vec![PaneState::new(3), PaneState::new(4)])
+            .unwrap();
+        assert_eq!(panes.focused_id(), 3);
+        assert_eq!(panes.preferred_other_pane_id, Some(4));
+        assert!(panes.has_valid_focus());
+
+        let before = panes
+            .panes
+            .iter()
+            .map(|pane| pane.pane_id)
+            .collect::<Vec<_>>();
+        assert!(panes.replace_all(Vec::new()).is_err());
+        assert!(
+            panes
+                .replace_all(vec![PaneState::new(8), PaneState::new(8)])
+                .is_err()
+        );
+        assert_eq!(
+            panes
+                .panes
+                .iter()
+                .map(|pane| pane.pane_id)
+                .collect::<Vec<_>>(),
+            before
+        );
+        assert_eq!(panes.focused_id(), 3);
         assert!(panes.has_valid_focus());
     }
 }
