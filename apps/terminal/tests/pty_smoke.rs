@@ -1234,6 +1234,46 @@ fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_move_earlier_later_reorders_mixed_structural_types_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Mixed Structural Outline Move Project");
+    let mut app = WriterApp::create_project(&project, "Mixed Structural Outline Move").unwrap();
+    let chapter = app.create_chapter(None, "Opening Chapter", 0).unwrap();
+    let section = app.create_section("Part One", 1).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("mixed-structural-outline-move")
+        .output()
+        .expect("move a Chapter across a Section through production terminal input");
+    assert!(
+        result.status.success(),
+        "mixed-type Outline movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let moved_chapter = nodes.iter().find(|node| node.id == chapter).unwrap();
+    let moved_section = nodes.iter().find(|node| node.id == section).unwrap();
+    assert_eq!(moved_chapter.parent_id, None);
+    assert_eq!(moved_chapter.position, 0);
+    assert_eq!(moved_section.parent_id, None);
+    assert_eq!(moved_section.position, 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

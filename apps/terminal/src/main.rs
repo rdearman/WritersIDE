@@ -23225,13 +23225,13 @@ impl AppState {
             .position(|candidate| candidate.id == node_id)?;
         let target = if move_down {
             ordered.iter().skip(index + 1).find(|candidate| {
-                candidate.kind == node.kind
-                    && !structural_node_is_descendant(candidate.id, node_id, &nodes)
+                !structural_node_is_descendant(candidate.id, node_id, &nodes)
+                    && (candidate.kind == node.kind || candidate.parent_id == node.parent_id)
             })
         } else {
             ordered[..index].iter().rev().find(|candidate| {
-                candidate.kind == node.kind
-                    && !structural_node_is_descendant(candidate.id, node_id, &nodes)
+                !structural_node_is_descendant(candidate.id, node_id, &nodes)
+                    && (candidate.kind == node.kind || candidate.parent_id == node.parent_id)
             })
         };
         let target = target?;
@@ -23247,7 +23247,7 @@ impl AppState {
         move_down: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Some((node, parent, position)) = self.outline_move_destination(move_down) else {
-            self.message = "No chapter or section in that direction".into();
+            self.message = "No outline item in that direction".into();
             return Ok(());
         };
         self.app.move_structural_node(node, parent, position)?;

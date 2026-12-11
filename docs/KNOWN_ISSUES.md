@@ -1,5 +1,16 @@
 # Outstanding v1.0 requirements and known defects
 
+## 11 December 2026 — mixed structural sibling reordering
+
+The Outliner Move Earlier/Later command now supports a Chapter and Section
+that share the same parent. Cross-parent movement still selects the next
+same-type structural target, preserving the established Chapter-between-Parts
+workflow. Production PTY checks mixed sibling order both ways and persistence
+after reopening; existing Chapter and Section cross-parent journeys pass. No
+human retest has occurred. Broader mixed Scene/structural sibling ordering is
+still outstanding under #111/#113/#114; the current change only concerns
+Section and Chapter structural items.
+
 ## 11 December 2026 — checkpoint pushed
 
 The Section-under-Chapter increment is now pushed as `6405960`; the previous

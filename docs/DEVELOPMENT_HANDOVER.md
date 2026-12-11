@@ -1,5 +1,21 @@
 # Development handover
 
+## Current local checkpoint — mixed-type outline movement
+
+Outliner Move Earlier/Later now handles mixed structural types among siblings
+(for example, moving a root Chapter past a Section), while cross-parent moves
+continue to target the next structural item of the same type. This avoids
+selecting an intervening container as the destination when moving a Chapter
+between Parts. Production PTY coverage verifies visible order in both
+directions, then saves/quits and checks persisted order. The new mixed-type
+journey and existing Chapter-across-Sections and Section-across-Chapters PTY
+journeys pass (3/3). Warnings-denied terminal Clippy, formatting and diff
+checks pass. No full T4, package or human acceptance was performed. The fix is
+local and uncommitted; next commit/push this increment, then continue the
+approved hierarchy and latest UAT 108 corrective requirements. The initial
+simple type-filter removal caused the existing Chapter-across-Sections PTY to
+fail, so it was corrected before this checkpoint.
+
 ## Current local checkpoint — Section/Chapter conversion with Scenes
 
 The approved hierarchy permits both Sections and Chapters to own Scenes. The

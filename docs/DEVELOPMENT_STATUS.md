@@ -1,5 +1,20 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — local mixed-type outline movement correction
+
+Move Item Earlier/Later previously considered only same-type targets, so
+adjacent mixed structural siblings could not be reordered. It now allows a
+different structural type when the target shares the current parent, while
+cross-parent movement continues to seek the next same-type structural item;
+this preserves movement across Parts without treating an intervening Section
+container as the target Chapter. A production PTY exercises Chapter/Section
+sibling reordering in both directions, rendered order, save/quit/reopen; it
+passes. Existing cross-parent Chapter and Section PTY journeys also pass (3/3).
+Warnings-denied terminal Clippy, `cargo fmt --check`, and `git diff --check`
+pass. A first unconstrained candidate search broke the existing Chapter-across-
+Sections journey and was corrected before this checkpoint. No T4, UAT package,
+or human acceptance. This implementation is local and uncommitted.
+
 ## 11 December 2026 — local schema-60 conversion checkpoint
 
 The approved hierarchy allows Scenes beneath both Chapters and Sections, but
