@@ -35,6 +35,29 @@ workflow, then continue the approved Book-root/direct-Book-scene and ordering
 requirements without assigning old “unplaced” semantics to Book children.
 Preserve `.serena/` and `UAT/`; never stage or remove them.
 
+## Current local increment — Scene movement across populated parent boundaries
+
+After `8252a9c`, scene Move Earlier/Later traverses scene-bearing Sections and
+Chapters in manuscript order, preserving the existing behavior of crossing an
+empty Chapter while avoiding empty Sections becoming accidental destinations.
+Explicit Move Scene To now lists both Sections and Chapters. Storage move and
+deleted-scene restoration accept either valid parent type. A production PTY
+moves a populated scene Chapter → Section → Chapter and verifies rendered
+placement during movement plus stable identity/prose/parent after reopen. The
+existing collapsed-destination Chapter PTY and focused selection/expansion
+unit pass. The storage placement rule and publication-IR grouping of a direct
+Section Scene also pass. Warnings-denied Clippy, formatting and checks pass for
+storage, application and terminal crates. No T4 or human acceptance was run.
+
+Remaining: Move Earlier/Later currently crosses between scene-bearing Sections
+and Chapters; a Section with no scene is reached using Move Scene To. Direct
+Book-root scene semantics, mixed structural/document sibling positions, and
+the broader #114 import/analytics/budget/template behavior remain open. The
+legacy public `chapter_id` name still carries structural parent identity.
+Commit and push this increment, then continue toward explicit Book-root and
+canonical parent/order support; do not change unplaced-scene publication
+semantics implicitly.
+
 ## Historical checkpoint — 11 December 2026, nested outline Sections
 
 Latest pushed source is `3d01a42`. The local increment implements the approved

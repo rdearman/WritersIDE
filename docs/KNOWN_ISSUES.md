@@ -782,7 +782,19 @@ Clippy are recorded in `DEVELOPMENT_HANDOVER.md` after the current run.
 Automated verification is focused only; human acceptance is open.
 
 Still incomplete under #114/#113: direct Book children and selectable Book
-root, mixed Scene/Section/Chapter sibling ordering, scene cross-parent moves,
-and full importer/compiler/analytics/word-budget coverage. Do not treat legacy
-unplaced scenes as Book-root scenes without migrating compile/inclusion/order
-semantics. Keep the author UAT data directories intact.
+root, mixed Scene/Section/Chapter sibling ordering, and full
+importer/compiler/analytics/word-budget coverage. A later local increment now
+supports scene cross-parent movement between populated Section/Chapter
+containers; its exact tests and limits are in `DEVELOPMENT_HANDOVER.md`. Do
+not treat legacy unplaced scenes as Book-root scenes without migrating
+compile/inclusion/order semantics. Keep the author UAT data directories intact.
+
+## 11 December 2026 — scene movement across parent types
+
+After commit `8252a9c`, scene Move Earlier/Later crosses scene-bearing
+Section/Chapter boundaries, while explicit Move Scene To lists both types.
+Targeted production PTYs cover collapsed Chapter destinations and a populated
+Chapter↔Section move in both directions; storage, compile-IR, Clippy and check
+evidence are recorded in the handover. This is still local/uncommitted and
+automated evidence only; author retest and all remaining #114 hierarchy cases
+remain open.

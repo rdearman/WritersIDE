@@ -5632,8 +5632,10 @@ impl ProjectStore {
                 |r| r.get(0),
             )
             .optional()?;
-        if kind.as_deref() != Some("chapter") {
-            return Err(StorageError::Invalid("destination must be chapter".into()));
+        if !matches!(kind.as_deref(), Some("section" | "chapter")) {
+            return Err(StorageError::Invalid(
+                "destination must be a section or chapter".into(),
+            ));
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let source: Option<(String, u32)> = tx
@@ -21106,7 +21108,7 @@ mod tests {
         assert!(!directory.path().join("outside.txt").exists());
     }
     #[test]
-    fn placement_trigger_rejects_non_chapter_sql() {
+    fn placement_trigger_accepts_section_and_chapter_parents() {
         let d = tempdir().unwrap();
         let p = d.path().join("N");
         let mut s = ProjectStore::create(&p, "N").unwrap();
@@ -21119,7 +21121,10 @@ mod tests {
             "UPDATE scene_placement SET chapter_id=?2 WHERE scene_id=?1",
             params![scene.to_string(), section.to_string()],
         );
-        assert!(result.is_err());
+        assert!(result.is_ok());
+        assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(section));
+        s.move_scene(scene, chapter, 0).unwrap();
+        assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(chapter));
     }
     #[test]
     fn root_positions_unique_and_move_scene() {

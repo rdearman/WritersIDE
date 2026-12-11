@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — local scene cross-parent movement increment
+
+After pushed `8252a9c`, Shift+Up/Down moves scenes across scene-bearing Section
+and Chapter boundaries; the Move Scene To picker includes either type. Storage
+and deleted-scene restoration accept both parents. Targeted evidence: existing
+collapsed-Chapter production PTY (1/1), new Chapter↔Section bidirectional
+production PTY with save/reopen identity and text checks (1/1), existing
+selection/ancestor expansion unit (1/1), Section-parent storage rule (1/1), and
+assembly compile IR with direct Section-scene content (1/1). Warnings-denied
+Clippy, formatting and cargo checks pass for story-storage, story-app, and
+terminal. No T4 or human acceptance. Implementation is committed only after
+the current diff review; full Book-root, mixed sibling ordering and full
+cross-workflow hierarchy support remain outstanding.
+
 ## 11 December 2026 — current local increment: Scenes beneath Sections
 
 Latest pushed source is `232b459`. The current local increment adds the

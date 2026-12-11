@@ -7686,7 +7686,7 @@ impl WriterApp {
         &mut self,
         commit: &str,
         historical_scene: SceneId,
-        destination_chapter: NodeId,
+        destination_parent: NodeId,
         position: u32,
     ) -> Result<SceneId> {
         if self
@@ -7697,14 +7697,11 @@ impl WriterApp {
         {
             return Err(AppError::Domain("an active scene with this identity still exists; use the existing scene restore workflow".into()));
         }
-        if !self
-            .store
-            .list_structural_nodes()?
-            .iter()
-            .any(|node| node.id == destination_chapter && node.kind == "chapter")
-        {
+        if !self.store.list_structural_nodes()?.iter().any(|node| {
+            node.id == destination_parent && matches!(node.kind.as_str(), "section" | "chapter")
+        }) {
             return Err(AppError::Domain(
-                "deleted-scene restore destination must be an existing chapter".into(),
+                "deleted-scene restore destination must be an existing section or chapter".into(),
             ));
         }
         let temporary = tempfile::tempdir().map_err(|error| {
@@ -7719,7 +7716,7 @@ impl WriterApp {
             "Before recovering deleted scene {}",
             source.scene.title
         ))?;
-        let restored = self.create_scene(destination_chapter, &source.scene.title, position)?;
+        let restored = self.create_scene(destination_parent, &source.scene.title, position)?;
         let mut metadata = source.scene;
         metadata.id = restored;
         metadata.archived = false;
@@ -7786,8 +7783,8 @@ impl WriterApp {
                 "selected snapshot contains the scene only in archived state".into(),
             ));
         }
-        let chapter = source.chapter_id.ok_or_else(|| {
-            AppError::Domain("historical scene has no chapter placement to restore".into())
+        let parent = source.chapter_id.ok_or_else(|| {
+            AppError::Domain("historical scene has no outline parent to restore".into())
         })?;
         let position = source.position.ok_or_else(|| {
             AppError::Domain("historical scene has no manuscript position to restore".into())
@@ -7795,10 +7792,10 @@ impl WriterApp {
         if !self
             .list_structural_nodes()?
             .iter()
-            .any(|node| node.id == chapter && node.kind == "chapter")
+            .any(|node| node.id == parent && matches!(node.kind.as_str(), "section" | "chapter"))
         {
             return Err(AppError::Domain(
-                "historical chapter no longer exists; use Recover Deleted Scene as New and choose a chapter".into(),
+                "historical scene parent no longer exists; use Recover Deleted Scene as New and choose a valid outline item".into(),
             ));
         }
         let (text, _) = historical.load_scene_text(scene_id)?;
@@ -7809,7 +7806,7 @@ impl WriterApp {
         ))?;
         let restored_hash = self.save_scene_text(scene_id, Some(&current_hash), &text)?;
         let result = (|| {
-            self.move_scene(scene_id, chapter, position)?;
+            self.move_scene(scene_id, parent, position)?;
             let mut metadata = source.scene;
             metadata.archived = false;
             self.update_scene_metadata(&metadata)?;
@@ -12877,11 +12874,14 @@ unexpected_prose = "must not be silently discarded"
         let dir = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let part = app.create_section("Part", 1).unwrap();
         let first = app.create_scene(chapter, "First", 0).unwrap();
         let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let section_scene = app.create_scene(part, "Section Scene", 0).unwrap();
         for (scene, content) in [
             (first, "First canonical prose."),
             (second, "Second canonical prose."),
+            (section_scene, "Section scene prose."),
         ] {
             let (_, hash) = app.load_scene_text(scene).unwrap();
             app.save_scene_text(scene, Some(&hash), content).unwrap();
@@ -12897,15 +12897,22 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         let first_item = app.add_assembly_scene(assembly, first, 1).unwrap();
         let second_item = app.add_assembly_scene(assembly, second, 2).unwrap();
+        let section_item = app.add_assembly_scene(assembly, section_scene, 3).unwrap();
         app.move_assembly_item(assembly, second_item, 1).unwrap();
         app.set_assembly_item_included(first_item, false).unwrap();
         let ir = app.compile_assembly_ir(assembly).unwrap();
         let chapter_id = chapter.to_string();
-        assert_eq!(ir.groups.len(), 1);
-        assert_eq!(ir.groups[0].id, chapter_id);
+        assert_eq!(ir.groups.len(), 2);
+        assert!(ir.groups.iter().any(|group| group.id == chapter_id));
+        let part_id = part.to_string();
+        assert!(ir.groups.iter().any(|group| group.id == part_id));
         assert!(ir.units.iter().any(|unit| {
             unit.id == second_item.to_string()
                 && unit.parent_id.as_deref() == Some(chapter_id.as_str())
+        }));
+        assert!(ir.units.iter().any(|unit| {
+            unit.id == section_item.to_string()
+                && unit.parent_id.as_deref() == Some(part_id.as_str())
         }));
         assert!(!ir.units.iter().any(|unit| {
             unit.segments
@@ -12916,6 +12923,7 @@ unexpected_prose = "must not be silently discarded"
         assert!(compiled.contains("Audio Edition"));
         assert!(compiled.contains("For the readers."));
         assert!(compiled.contains("Second canonical prose."));
+        assert!(compiled.contains("Section scene prose."));
         assert!(!compiled.contains("First canonical prose."));
         assert!(
             compiled.find("For the readers.").unwrap()
@@ -12927,7 +12935,7 @@ unexpected_prose = "must not be silently discarded"
                 .into_iter()
                 .map(|scene| scene.scene.id)
                 .collect::<Vec<_>>(),
-            [first, second]
+            [first, second, section_scene]
         );
 
         let recipe = story_document::EditionRecipe {

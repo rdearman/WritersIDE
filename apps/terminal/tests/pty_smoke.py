@@ -269,6 +269,7 @@ def main():
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
     collapsed_outline_scene_move = modes == ["collapsed-outline-scene-move"]
+    cross_parent_scene_container_move = modes == ["cross-parent-scene-container-move"]
     cross_parent_outline_move = modes == ["cross-parent-outline-move"]
     cross_parent_section_move = modes == ["cross-parent-section-move"]
     prose_move = modes == ["prose-move"]
@@ -404,6 +405,7 @@ def main():
         or editor_mouse_selection
         or structural_move
         or collapsed_outline_scene_move
+        or cross_parent_scene_container_move
         or cross_parent_outline_move
         or prose_move
         or outline_insert_shortcuts
@@ -7804,6 +7806,39 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after moving into collapsed branch")
             print("PTY collapsed-branch move passed: Shift+Down expanded the destination and kept the scene visible.")
+            return
+
+        if cross_parent_scene_container_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Moving scene" in row, "up"):
+                raise AssertionError("the source Chapter scene was not selectable")
+            down_start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Moved scene", b"Nested Section"), down_start, timeout=4.0):
+                raise AssertionError("Shift+Down did not move the scene into its adjacent Section")
+            visible = terminal_snapshot(output, 24, 80)
+            section_row = next((i for i, row in enumerate(visible) if "Nested Section" in row), None)
+            scene_row = next((i for i, row in enumerate(visible) if "Moving scene" in row), None)
+            if section_row is None or scene_row is None or scene_row <= section_row:
+                raise AssertionError(f"scene was not rendered under the destination Section: {visible!r}")
+            up_start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Moved scene", b"Chapter One"), up_start, timeout=4.0):
+                raise AssertionError("Shift+Up did not return the scene to its Chapter")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after cross-parent scene movement")
+            print("PTY scene movement passed: Shift+Down/Up moves between Chapter and Section parents.")
             return
 
         if cross_parent_outline_move:

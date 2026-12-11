@@ -1075,6 +1075,68 @@ fn moving_a_scene_into_a_collapsed_outline_branch_keeps_it_visible_in_the_produc
 
 #[cfg(target_os = "linux")]
 #[test]
+fn scene_moves_between_chapter_and_section_parents_in_both_directions_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Mixed Scene Parent Project");
+    let mut app = WriterApp::create_project(&project, "Mixed Scene Parent").unwrap();
+    let part = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(part), "Chapter One", 0).unwrap();
+    let section = app
+        .create_structural_node(
+            Some(chapter),
+            story_core::NodeKind::Section,
+            "Nested Section",
+            0,
+        )
+        .unwrap();
+    let scene = app.create_scene(chapter, "Moving scene", 0).unwrap();
+    let section_anchor = app.create_scene(section, "Section anchor", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Scene content survives parent changes.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("cross-parent-scene-container-move")
+        .output()
+        .expect("move a scene between Chapter and Section parents through production PTY input");
+    assert!(
+        result.status.success(),
+        "cross-parent scene movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(chapter));
+    assert_eq!(
+        reopened.get_scene(section_anchor).unwrap().chapter_id,
+        Some(section)
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Scene content survives parent changes."
+    );
+    assert!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .any(|node| node.id == section)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -13457,7 +13457,7 @@ impl AppState {
                     == included
             })
             .collect::<Vec<_>>();
-        let Some(chapter) = record.chapter_id else {
+        let Some(parent) = record.chapter_id else {
             let unplaced = candidates
                 .iter()
                 .filter(|candidate| candidate.chapter_id.is_none())
@@ -13473,7 +13473,13 @@ impl AppState {
             } else if direction > 0 {
                 structural_nodes_in_outline_order(&self.app.list_structural_nodes()?)?
                     .into_iter()
-                    .find(|node| node.kind == "chapter")
+                    .find(|node| {
+                        node.kind == "chapter"
+                            || (node.kind == "section"
+                                && candidates
+                                    .iter()
+                                    .any(|candidate| candidate.chapter_id == Some(node.id)))
+                    })
                     .map(|node| (Some(node.id), 0))
             } else {
                 None
@@ -13482,9 +13488,9 @@ impl AppState {
                 self.message = "Already at the end of Unplaced · no change made".into();
                 return Ok(());
             };
-            if let Some(chapter) = destination {
-                self.app.move_scene(scene, chapter, position as u32)?;
-                self.message = "Moved scene from Unplaced into the first chapter".into();
+            if let Some(parent) = destination {
+                self.app.move_scene(scene, parent, position as u32)?;
+                self.message = "Moved scene from Unplaced into the first outline container".into();
             } else {
                 self.app.reorder_unplaced_scene(scene, position as u32)?;
                 self.message = format!(
@@ -13499,40 +13505,47 @@ impl AppState {
             self.select_scene_in_current_outliner(scene);
             return Ok(());
         };
-        let same_chapter = candidates
+        let same_parent = candidates
             .iter()
-            .filter(|candidate| candidate.chapter_id == Some(chapter))
+            .filter(|candidate| candidate.chapter_id == Some(parent))
             .collect::<Vec<_>>();
-        let current = same_chapter
+        let current = same_parent
             .iter()
             .position(|candidate| candidate.scene.id == scene)
-            .ok_or("selected scene is missing from its chapter")?;
+            .ok_or("selected scene is missing from its outline parent")?;
         let destination = if direction < 0 && current > 0 {
-            let target = same_chapter[current - 1]
+            let target = same_parent[current - 1]
                 .position
                 .ok_or("target scene has no manuscript position")?;
-            Some((Some(chapter), target))
-        } else if direction > 0 && current + 1 < same_chapter.len() {
-            let target = same_chapter[current + 1]
+            Some((Some(parent), target))
+        } else if direction > 0 && current + 1 < same_parent.len() {
+            let target = same_parent[current + 1]
                 .position
                 .ok_or("target scene has no manuscript position")?;
-            Some((Some(chapter), target))
+            Some((Some(parent), target))
         } else {
+            let populated_parents = candidates
+                .iter()
+                .filter_map(|candidate| candidate.chapter_id)
+                .collect::<BTreeSet<_>>();
             let chapters = structural_nodes_in_outline_order(&self.app.list_structural_nodes()?)?
                 .into_iter()
-                .filter(|node| node.kind == "chapter")
+                .filter(|node| {
+                    node.kind == "chapter"
+                        || (node.kind == "section" && populated_parents.contains(&node.id))
+                })
                 .collect::<Vec<_>>();
-            let chapter_index = chapters
+            let parent_index = chapters
                 .iter()
-                .position(|node| node.id == chapter)
-                .ok_or("scene chapter is missing from the outline")?;
+                .position(|node| node.id == parent)
+                .ok_or("scene parent is missing from the outline")?;
             let adjacent = if direction < 0 {
-                chapter_index
+                parent_index
                     .checked_sub(1)
                     .and_then(|index| chapters.get(index))
                     .map(|node| node.id)
             } else {
-                chapters.get(chapter_index + 1).map(|node| node.id)
+                chapters.get(parent_index + 1).map(|node| node.id)
             };
             adjacent
                 .map(|destination| {
@@ -13550,13 +13563,21 @@ impl AppState {
                     };
                     (Some(destination), position)
                 })
-                .or_else(|| (direction < 0 && chapter_index == 0).then_some((None, 0)))
+                .or_else(|| {
+                    (direction < 0
+                        && parent_index == 0
+                        && chapters
+                            .iter()
+                            .find(|node| node.id == parent)
+                            .is_some_and(|node| node.kind == "chapter"))
+                    .then_some((None, 0))
+                })
         };
         let Some((destination, position)) = destination else {
             self.message = if direction < 0 {
-                "Already at the first scene in the manuscript · no change made".into()
+                "Already at the first scene container · no change made".into()
             } else {
-                "Already at the last scene in the manuscript · no change made".into()
+                "Already at the last scene container · no change made".into()
             };
             return Ok(());
         };
@@ -26726,27 +26747,42 @@ impl AppState {
             self.message = "Select a scene in the Outline before choosing Move Scene".into();
             return Ok(());
         };
-        let chapters = self
+        let destinations = self
             .app
             .list_structural_nodes()?
             .into_iter()
-            .filter(|node| node.kind == "chapter")
+            .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
             .collect::<Vec<_>>();
-        if chapters.is_empty() {
+        if destinations.is_empty() {
             self.message =
-                "There are no chapters yet · create a chapter, then move this scene".into();
+                "There are no Sections or Chapters yet · create an outline item, then move this scene".into();
             return Ok(());
         }
         self.scene_move_target = Some(scene);
-        self.selected = 0;
+        self.selected = destinations
+            .iter()
+            .position(|node| {
+                self.app
+                    .get_scene(scene)
+                    .is_ok_and(|record| record.chapter_id == Some(node.id))
+            })
+            .unwrap_or(0);
         self.mode = Some('M');
         self.prompt = "↑/↓ choose · Enter move · Esc cancel".into();
         self.message = format!(
-            "Move “{}” to a chapter: {}",
+            "Move “{}” to an outline item: {}",
             self.app.get_scene(scene)?.scene.title,
-            chapters
+            destinations
                 .iter()
-                .map(|chapter| chapter.title.clone())
+                .map(|node| format!(
+                    "{}: {}",
+                    if node.kind == "section" {
+                        "Section"
+                    } else {
+                        "Chapter"
+                    },
+                    node.title
+                ))
                 .collect::<Vec<_>>()
                 .join("  |  ")
         );
@@ -57117,11 +57153,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 return Ok(false);
             }
-            let chapters = s
+            let destinations = s
                 .app
                 .list_structural_nodes()?
                 .into_iter()
-                .filter(|node| node.kind == "chapter")
+                .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
                 .collect::<Vec<_>>();
             match k.code {
                 KeyCode::Esc => {
@@ -57133,28 +57169,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     s.message = "Move Scene cancelled · the scene was not changed".into();
                 }
-                KeyCode::Up if !chapters.is_empty() => {
+                KeyCode::Up if !destinations.is_empty() => {
                     s.selected = s.selected.saturating_sub(1);
                     s.message = format!(
-                        "Move scene to chapter: {} · {}/{}",
-                        chapters[s.selected].title,
+                        "Move scene to outline item: {} · {}/{}",
+                        destinations[s.selected].title,
                         s.selected + 1,
-                        chapters.len()
+                        destinations.len()
                     );
                 }
-                KeyCode::Down if !chapters.is_empty() => {
-                    s.selected = (s.selected + 1).min(chapters.len() - 1);
+                KeyCode::Down if !destinations.is_empty() => {
+                    s.selected = (s.selected + 1).min(destinations.len() - 1);
                     s.message = format!(
-                        "Move scene to chapter: {} · {}/{}",
-                        chapters[s.selected].title,
+                        "Move scene to outline item: {} · {}/{}",
+                        destinations[s.selected].title,
                         s.selected + 1,
-                        chapters.len()
+                        destinations.len()
                     );
                 }
-                KeyCode::Enter if !chapters.is_empty() => {
-                    if let (Some(scene), Some(chapter)) =
-                        (s.scene_move_target, chapters.get(s.selected))
-                        && s.app.get_scene(scene)?.chapter_id == Some(chapter.id)
+                KeyCode::Enter if !destinations.is_empty() => {
+                    if let (Some(scene), Some(destination)) =
+                        (s.scene_move_target, destinations.get(s.selected))
+                        && s.app.get_scene(scene)?.chapter_id == Some(destination.id)
                     {
                         let scene_title = s.app.get_scene(scene)?.scene.title;
                         s.scene_move_target = None;
@@ -57162,25 +57198,25 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.prompt.clear();
                         s.message = format!(
                             "‘{scene_title}’ is already in ‘{}’ · use Move Earlier/Later to reorder",
-                            chapter.title
+                            destination.title
                         );
                         return Ok(false);
                     }
                     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
                         let scene = s.scene_move_target.ok_or("no scene selected for moving")?;
-                        let chapter = chapters
+                        let destination = destinations
                             .get(s.selected)
-                            .ok_or("no destination chapter selected")?;
+                            .ok_or("no destination outline item selected")?;
                         let position = s
                             .app
                             .list_scenes(false)?
                             .iter()
-                            .filter(|record| record.chapter_id == Some(chapter.id))
+                            .filter(|record| record.chapter_id == Some(destination.id))
                             .count() as u32;
-                        s.app.move_scene(scene, chapter.id, position)?;
+                        s.app.move_scene(scene, destination.id, position)?;
                         s.refresh()?;
                         s.selected = scene_selection_index(s, scene).unwrap_or(s.selected);
-                        s.message = format!("Moved scene to {}", chapter.title);
+                        s.message = format!("Moved scene to {}", destination.title);
                         Ok(())
                     })();
                     s.scene_move_target = None;
