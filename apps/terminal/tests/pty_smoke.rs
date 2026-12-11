@@ -426,6 +426,14 @@ fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
     let source = app
         .create_structural_node(None, story_core::NodeKind::Section, "Part One", 0)
         .unwrap();
+    let section_scene = app.create_scene(source, "Section opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(section_scene).unwrap();
+    app.save_scene_text(
+        section_scene,
+        Some(&hash),
+        "A scene directly beneath the section.",
+    )
+    .unwrap();
     let chapter = app
         .create_structural_node(
             Some(source),
@@ -477,6 +485,22 @@ fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
         .find(|node| node.title == "Part One (copy)")
         .expect("the branch copy is persisted after close and reopen");
     assert_ne!(copy.id, source);
+    let copied_section_scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|record| {
+            record.chapter_id == Some(copy.id) && record.scene.title == "Section opening"
+        })
+        .expect("the directly attached section scene is duplicated");
+    assert_ne!(copied_section_scene.scene.id, section_scene);
+    assert_eq!(
+        reopened
+            .load_scene_text(copied_section_scene.scene.id)
+            .unwrap()
+            .0,
+        "A scene directly beneath the section."
+    );
     let copied_chapter = reopened
         .list_structural_nodes()
         .unwrap()
@@ -512,6 +536,12 @@ fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
         .unwrap();
     let compiled = String::from_utf8(compiled.bytes).unwrap();
     assert_eq!(compiled.matches("Mara watched the tide turn.").count(), 0);
+    assert_eq!(
+        compiled
+            .matches("A scene directly beneath the section.")
+            .count(),
+        2
+    );
     assert!(compiled.matches("The chapter begins in prose.").count() == 2);
 }
 

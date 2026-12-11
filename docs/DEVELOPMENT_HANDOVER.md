@@ -9,14 +9,16 @@ validation now allows conversion between these two compatible containers,
 while continuing to reject conversion to Group when Scenes exist. Scene
 placement, stable identity, and scene text are retained. Duplicating a Section
 subtree now also copies its directly attached Scenes; the regression covers
-both Section-owned and nested Chapter-owned Scene text. The upgrade test
+both Section-owned and nested Chapter-owned Scene text. A production terminal
+PTY verifies the Section Scene has a new identity, survives close/reopen, and
+appears in the duplicated compile output. The upgrade test
 recreates the schema-59 trigger, opens through the migration, and checks
 conversion and parent identity. The affected `story-storage` crate passed
 161/161 before the duplication correction; that correction's focused test,
 warnings-denied Clippy, `cargo check`, formatting, and `git diff --check` pass.
-No terminal PTY, T4, package, or human acceptance was performed.
+No T4, package, or human acceptance was performed.
 
-Latest prior pushed source is `8550484`; the current changes are not yet
+Latest prior pushed source is `b0f413d`; the current PTY regression is not yet
 committed. Next, commit and push this bounded migration, then continue the
 approved hierarchy work: direct Book children and selectable Book root,
 mixed Scene/Section/Chapter sibling ordering, import/analytics/budget
