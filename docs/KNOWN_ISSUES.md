@@ -771,19 +771,19 @@ have been exercised.
   acceptance gates open until their full criteria are independently verified.
 # Current checkpoint — 11 December 2026, schema-59 Section scenes
 
-Latest pushed source is `232b459`; a local increment adds Section → Scene
+Latest pushed source is `8550484`; schema 59 adds Section → Scene
 placement and fixes ordinary Insert so a selected Section is the actual scene
 parent. The migration retains the existing `scene_placement.chapter_id`
 column name while allowing Section or Chapter IDs; this is a compatibility
 representation, not a completed canonical parent abstraction. Targeted
 storage persistence, recursive Outline rendering, and production keyboard
 create/save/reopen tests pass. Formatting, terminal check, and warnings-denied
-Clippy are recorded in `DEVELOPMENT_HANDOVER.md` after the current run.
+Clippy and affected-crate checks are recorded in `DEVELOPMENT_HANDOVER.md`.
 Automated verification is focused only; human acceptance is open.
 
 Still incomplete under #114/#113: direct Book children and selectable Book
 root, mixed Scene/Section/Chapter sibling ordering, and full
-importer/compiler/analytics/word-budget coverage. A later local increment now
+importer/compiler/analytics/word-budget coverage. The pushed `8550484` increment now
 supports scene cross-parent movement between populated Section/Chapter
 containers; its exact tests and limits are in `DEVELOPMENT_HANDOVER.md`. Do
 not treat legacy unplaced scenes as Book-root scenes without migrating
@@ -791,10 +791,9 @@ compile/inclusion/order semantics. Keep the author UAT data directories intact.
 
 ## 11 December 2026 — scene movement across parent types
 
-After commit `8252a9c`, scene Move Earlier/Later crosses scene-bearing
+Commit `8550484` makes scene Move Earlier/Later cross scene-bearing
 Section/Chapter boundaries, while explicit Move Scene To lists both types.
 Targeted production PTYs cover collapsed Chapter destinations and a populated
 Chapter↔Section move in both directions; storage, compile-IR, Clippy and check
-evidence are recorded in the handover. This is still local/uncommitted and
-automated evidence only; author retest and all remaining #114 hierarchy cases
-remain open.
+evidence are recorded in the handover. This is automated evidence only; author
+retest and all remaining #114 hierarchy cases remain open.

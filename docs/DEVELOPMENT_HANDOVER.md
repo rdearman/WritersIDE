@@ -1,6 +1,26 @@
 # Development handover
 
-## Current pushed revision — `232b459`
+## Current pushed revision — `8550484`
+
+The latest source is pushed to `origin/master`. After schema 59 enabled
+Section-parented Scenes, `8550484` extends storage movement, Outline
+Move Earlier/Later and Move Scene To to valid Section and Chapter parents. The
+production Shift+Down/Shift+Up journey moves a populated scene from Chapter to
+Section and back, verifies each rendered destination and reopens the project to
+check parent, stable scene identity and prose. Existing collapsed-Chapter
+movement and selection/expansion regressions pass. A storage rule test, direct
+Section-scene publication IR test, warnings-denied Clippy, formatting and
+affected-crate checks pass. No T4, UAT package, or human acceptance.
+
+Remaining hierarchy blockers include a real selectable Book root and direct
+Book scene placement, interleaved scene/structural sibling order, cross-parent
+Section movement boundaries beyond current covered cases, and consistent
+import, budgets, analytics, templates and compilation behavior. The legacy
+`chapter_id` field currently carries Section parent IDs. Continue #114/#113
+without reinterpreting unplaced scenes as Book-root scenes or changing their
+existing compile/inclusion behavior implicitly.
+
+## Historical pushed revision — `232b459`
 
 Commits through `232b459` are pushed to `origin/master`. The preceding schema
 58 work permits Sections beneath Chapters and supports structural cross-parent
@@ -10,7 +30,7 @@ IDs, sibling ordering, nested Chapter/Scene, and prose after save/reopen. Its
 initial failure was an overstrict small-viewport assertion; persisted order was
 correct, and the corrected PTY passes (1/1).
 
-## Current local increment — Scenes directly beneath Sections
+## Implemented checkpoint — Scenes directly beneath Sections (`8252a9c`)
 
 The approved parent matrix allows Scenes beneath Sections as well as Chapters.
 The schema-59 migration now permits placement rows under either structural
@@ -30,12 +50,10 @@ still the legacy public field carrying this generalized parent identity and
 should be reconciled as part of the remaining hierarchy migration. No T4 or
 human acceptance was performed.
 
-Next: review the diff, commit and push the schema-59 Section-scene
-workflow, then continue the approved Book-root/direct-Book-scene and ordering
-requirements without assigning old “unplaced” semantics to Book children.
-Preserve `.serena/` and `UAT/`; never stage or remove them.
+The current code extends this checkpoint as described above. Preserve
+`.serena/` and `UAT/`; never stage or remove them.
 
-## Current local increment — Scene movement across populated parent boundaries
+## Implemented checkpoint — Scene movement across populated parent boundaries (`8550484`)
 
 After `8252a9c`, scene Move Earlier/Later traverses scene-bearing Sections and
 Chapters in manuscript order, preserving the existing behavior of crossing an
