@@ -1,5 +1,31 @@
 # Development handover
 
+## Current checkpoint — 11 December 2026, nested outline movement
+
+Latest pushed source is `66e569a` (pane focus/restore invariants). A local
+follow-up addresses UAT 108 #111/#113 movement behavior. Review the new test
+`moving_a_scene_into_a_collapsed_outline_branch_keeps_it_visible_in_the_production_pty`.
+Its first run reproduced a related failure: cross-chapter movement relied on
+the list order of structural records even though `position` is only sibling
+relative, so nested chapters with equal positions could be treated as the last
+chapter. The correction derives recursive outline order, moves the scene to
+the actual adjacent chapter, expands that chapter's ancestors in the focused
+Outline pane, and restores selection. The targeted production PTY now passes;
+it checks visible placement, clean exit, saved parent identity and manuscript
+prose after reopen. The existing structural Move To PTY passes, as does the
+focused state test for selected-scene visibility. Formatting, Python syntax,
+diff checks and warnings-denied terminal Clippy pass. Full T4 was not run.
+
+The exact British Brinkmanship project and `debug-*.jsonl` requested in #113
+were not found in the retained Alpha 108 package at the documented path. The
+new synthetic journey confirms a related movement/order cause, but does not
+prove that the author's original incorrect insertion parent had the same cause.
+Scene storage still constrains placements to chapters; direct Book/Section
+placement from the latest approved hierarchy decision is not implemented.
+This correction is local/uncommitted and should be reviewed, committed and
+pushed before the next change. `UAT/` and `.serena/` remain author/tool data and
+must not be staged or removed.
+
 ## Current checkpoint — 11 December 2026, #117 focus/restore invariant
 
 Latest source includes local changes for the #117 P0 stale-focus failure. The

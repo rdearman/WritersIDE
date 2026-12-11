@@ -13362,6 +13362,35 @@ impl AppState {
                 .unwrap_or(0)
         };
     }
+
+    /// Expand the ancestry of an outline destination in the focused Outliner
+    /// only, so a successful structural move cannot leave its selection
+    /// hidden inside a collapsed branch.
+    fn reveal_outline_ancestors(
+        &mut self,
+        parent: Option<story_core::NodeId>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let nodes = self.app.list_structural_nodes()?;
+        let mut next = parent;
+        let mut visited = BTreeSet::new();
+        while let Some(node_id) = next {
+            if !visited.insert(node_id) {
+                return Err("outline hierarchy contains a parent cycle".into());
+            }
+            let Some(node) = nodes.iter().find(|node| node.id == node_id) else {
+                return Err("moved outline parent is no longer present".into());
+            };
+            let pane_id = self.pane_states.focused_id();
+            let pane = self
+                .pane_states
+                .get_mut(pane_id)
+                .ok_or("focused outline pane is no longer registered")?;
+            pane.collapsed_outline_nodes.remove(&node_id);
+            next = node.parent_id;
+        }
+        Ok(())
+    }
+
     fn move_scene_card(&mut self, direction: isize) -> Result<(), Box<dyn std::error::Error>> {
         if self.removed_scenes_list {
             self.message = "Restore the scene before changing its manuscript position".into();
@@ -13395,8 +13424,7 @@ impl AppState {
             } else if direction > 0 && current + 1 < unplaced.len() {
                 Some((None, current + 1))
             } else if direction > 0 {
-                self.app
-                    .list_structural_nodes()?
+                structural_nodes_in_outline_order(&self.app.list_structural_nodes()?)?
                     .into_iter()
                     .find(|node| node.kind == "chapter")
                     .map(|node| (Some(node.id), 0))
@@ -13418,6 +13446,9 @@ impl AppState {
                 );
             }
             self.refresh()?;
+            if self.workspace == Workspace::Outline {
+                self.reveal_outline_ancestors(destination)?;
+            }
             self.select_scene_in_current_outliner(scene);
             return Ok(());
         };
@@ -13440,9 +13471,7 @@ impl AppState {
                 .ok_or("target scene has no manuscript position")?;
             Some((Some(chapter), target))
         } else {
-            let chapters = self
-                .app
-                .list_structural_nodes()?
+            let chapters = structural_nodes_in_outline_order(&self.app.list_structural_nodes()?)?
                 .into_iter()
                 .filter(|node| node.kind == "chapter")
                 .collect::<Vec<_>>();
@@ -13496,6 +13525,9 @@ impl AppState {
             self.app.unplace_scene(scene, unplaced_count as u32)?;
         }
         self.refresh()?;
+        if self.workspace == Workspace::Outline {
+            self.reveal_outline_ancestors(destination)?;
+        }
         self.select_scene_in_current_outliner(scene);
         self.message = format!(
             "Moved scene to position {} in {} · selection kept with this scene",
@@ -23146,6 +23178,7 @@ impl AppState {
         };
         self.app.move_structural_node(node, parent, position)?;
         self.refresh()?;
+        self.reveal_outline_ancestors(parent)?;
         self.selected = outline_rows(self)
             .iter()
             .position(|row| {
@@ -51434,6 +51467,47 @@ fn load_proposal_review_rows(app: &WriterApp) -> Result<Vec<String>, Box<dyn std
     Ok(rows)
 }
 
+/// Return structural items in their actual recursive manuscript order.
+/// Database positions are sibling-relative, so sorting all chapters by
+/// `position` alone does not define a stable order across Sections.
+fn structural_nodes_in_outline_order(
+    nodes: &[story_storage::StructuralNodeSummary],
+) -> Result<Vec<story_storage::StructuralNodeSummary>, &'static str> {
+    fn children_at(
+        nodes: &[story_storage::StructuralNodeSummary],
+        parent: Option<story_core::NodeId>,
+    ) -> Vec<&story_storage::StructuralNodeSummary> {
+        let mut children = nodes
+            .iter()
+            .filter(|node| node.parent_id == parent)
+            .collect::<Vec<_>>();
+        children.sort_by(|left, right| {
+            left.position
+                .cmp(&right.position)
+                .then_with(|| left.id.to_string().cmp(&right.id.to_string()))
+        });
+        children
+    }
+
+    let mut result = Vec::with_capacity(nodes.len());
+    let mut visited = BTreeSet::new();
+    let mut stack = children_at(nodes, None)
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>();
+    while let Some(node) = stack.pop() {
+        if !visited.insert(node.id) {
+            return Err("outline hierarchy contains a parent cycle or duplicate identity");
+        }
+        result.push(node.clone());
+        stack.extend(children_at(nodes, Some(node.id)).into_iter().rev());
+    }
+    if result.len() != nodes.len() {
+        return Err("outline hierarchy contains an unreachable structural item");
+    }
+    Ok(result)
+}
+
 fn outline_rows(s: &AppState) -> Vec<OutlineRow> {
     outline_rows_for_pane(s, s)
 }
@@ -64686,6 +64760,50 @@ mod tests {
         );
         assert!(workspace_action_hint(&state).contains("←→ move"));
         assert!(workspace_action_hint(&state).contains("Tab columns"));
+    }
+
+    #[test]
+    fn outline_scene_move_expands_destination_and_keeps_moved_scene_selected() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let first_section = app.create_section("Part One", 0).unwrap();
+        let second_section = app.create_section("Part Two", 1).unwrap();
+        let first_chapter = app
+            .create_chapter(Some(first_section), "Chapter One", 0)
+            .unwrap();
+        let second_chapter = app
+            .create_chapter(Some(second_section), "Chapter Two", 0)
+            .unwrap();
+        let moving = app.create_scene(first_chapter, "Moving scene", 0).unwrap();
+        let destination_scene = app
+            .create_scene(second_chapter, "Existing destination scene", 0)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.collapsed_outline_nodes.insert(second_section);
+        state.collapsed_outline_nodes.insert(second_chapter);
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(moving))
+            .unwrap();
+
+        state.move_scene_card(1).unwrap();
+
+        assert!(!state.collapsed_outline_nodes.contains(&second_section));
+        assert!(!state.collapsed_outline_nodes.contains(&second_chapter));
+        assert_eq!(
+            state.app.get_scene(moving).unwrap().chapter_id,
+            Some(second_chapter)
+        );
+        assert_eq!(
+            state.app.get_scene(destination_scene).unwrap().chapter_id,
+            Some(second_chapter)
+        );
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Scene(id)) if *id == moving
+        ));
     }
 
     #[test]

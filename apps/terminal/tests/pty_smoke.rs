@@ -1024,6 +1024,57 @@ fn structural_move_to_reparents_a_chapter_branch_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn moving_a_scene_into_a_collapsed_outline_branch_keeps_it_visible_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Collapsed Outline Move Project");
+    let mut app = WriterApp::create_project(&project, "Collapsed Outline Move").unwrap();
+    let first_section = app.create_section("Part One", 0).unwrap();
+    let second_section = app.create_section("Part Two", 1).unwrap();
+    let first_chapter = app
+        .create_chapter(Some(first_section), "Chapter One", 0)
+        .unwrap();
+    let second_chapter = app
+        .create_chapter(Some(second_section), "Chapter Two", 0)
+        .unwrap();
+    let moving = app.create_scene(first_chapter, "Moving scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(moving).unwrap();
+    app.save_scene_text(moving, Some(&hash), "The moved prose remains here.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("collapsed-outline-scene-move")
+        .output()
+        .expect("move a scene into a collapsed branch through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "collapsed-branch scene movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.get_scene(moving).unwrap().chapter_id,
+        Some(second_chapter)
+    );
+    assert_eq!(
+        reopened.load_scene_text(moving).unwrap().0,
+        "The moved prose remains here."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn prose_move_to_changes_heading_owner_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

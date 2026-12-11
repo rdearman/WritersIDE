@@ -268,6 +268,7 @@ def main():
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
+    collapsed_outline_scene_move = modes == ["collapsed-outline-scene-move"]
     prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
@@ -400,6 +401,7 @@ def main():
         or mouse_input_isolation
         or editor_mouse_selection
         or structural_move
+        or collapsed_outline_scene_move
         or prose_move
         or outline_insert_shortcuts
         or structural_synopsis_display
@@ -7757,6 +7759,48 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after structural Move To")
             print("PTY structural Move To passed: chapter branch reparented through Outline > Move To.")
+            return
+
+        if collapsed_outline_scene_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Part Two" in row, "down"):
+                raise AssertionError("the destination section was not selectable")
+            os.write(master, b"\x1b[D")  # Collapse Part Two and conceal Chapter Two.
+            read_for(0.25)
+            visible = terminal_snapshot(output, 24, 80)
+            if any("Chapter Two" in row for row in visible):
+                raise AssertionError("the setup did not collapse the destination branch")
+            if not move_outline_selection_until(lambda row: "Moving scene" in row, "up"):
+                raise AssertionError("the source scene was not selectable after collapsing Part Two")
+            start = len(output)
+            os.write(master, b"\x1b[1;2B")  # Approved Shift+Down move operation.
+            if not wait_for_screen_fragments((b"Moved scene", b"Chapter Two"), start, timeout=4.0):
+                raise AssertionError(
+                    "moving into the collapsed destination did not report completion; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            visible = terminal_snapshot(output, 24, 80)
+            chapter_row = next((i for i, row in enumerate(visible) if "Chapter Two" in row), None)
+            scene_row = next((i for i, row in enumerate(visible) if "Moving scene" in row), None)
+            if chapter_row is None or scene_row is None or scene_row <= chapter_row:
+                raise AssertionError(
+                    "the moved scene was not visible under the expanded destination; screen: "
+                    + repr(visible)
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after moving into collapsed branch")
+            print("PTY collapsed-branch move passed: Shift+Down expanded the destination and kept the scene visible.")
             return
 
         if prose_move:

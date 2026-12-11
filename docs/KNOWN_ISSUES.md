@@ -1,5 +1,26 @@
 # Outstanding v1.0 requirements and known defects
 
+## 11 December 2026 — latest corrective evidence
+
+- **#117 stale pane focus:** pushed fixes `b2d339c` and `66e569a` validate
+  focus IDs and replace restored pane registries atomically. Targeted registry,
+  close/reorder and warnings-denied Clippy checks pass. Human/host acceptance
+  and the wider #79 equal-pane migration remain open.
+- **#111/#113 nested movement:** local PTY coverage initially reproduced a
+  related failure: sibling-relative positions were interpreted as a global
+  chapter order, so a later nested chapter could be missed. Recursive outline
+  traversal plus focused-pane ancestor expansion now passes a production PTY
+  that moves a scene into a collapsed destination and verifies the persisted
+  parent and prose. The author's original wrong-parent trigger is not yet
+  reproduced. The documented Alpha 108 diagnostics path contained no
+  `debug-*.jsonl` logs or British Brinkmanship project. The fix is local and
+  uncommitted. Do not mark #111/#113 resolved.
+- The approved 8 December hierarchy/custom metadata/word-budget/heading
+  decisions are recorded in `approved-uat-108-decisions-2026-12-08.md`; they
+  remain in scope. Scene placement still has chapter-only storage, so the
+  approved direct Book/Section placement and full recursive parent matrix are
+  not implemented.
+
 ## Alpha 108 preparation checkpoint — 7 December 2026
 
 Pushed source commit `caeb0b4` adds plotline and character coverage summaries

@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — UAT 108 collapsed-branch movement
+
+The exact reproduction project and `debug-*.jsonl` files requested in #113
+were not present under Alpha 108's documented diagnostics path. A synthetic
+production PTY reproduces a related failure with nested chapters: the scene
+move handler treated sibling-relative structural positions as one global
+chapter order and could report “last scene” despite a later chapter under the
+next Section. Scene movement now uses recursive manuscript order, and successful
+moves expand only the focused Outline pane's destination ancestry before
+restoring selection. The PTY sends Shift+Down, verifies the scene appears under
+the formerly collapsed Chapter Two, quits, reopens storage and checks its
+parent and prose. The formerly failing PTY passed after the correction; its
+initial failure is retained in tool output, not a repository diagnostic file.
+The focused movement unit test and existing structural Move To PTY also pass;
+T0 formatting and warnings-denied terminal Clippy pass. This confirms a root
+cause for the synthetic cross-section workflow, not the author's exact original
+wrong-parent reproduction. Scene placement still uses chapter-only storage;
+the newer approved hierarchy decisions and #113's exact insertion behavior
+remain outstanding. Human acceptance is open.
+
 ## 11 December 2026 — #117 focus and restore identity invariant
 
 The current implementation checkpoint makes the focused pane ID private to
