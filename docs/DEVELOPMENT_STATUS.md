@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — local schema-60 conversion checkpoint
+
+The approved hierarchy allows Scenes beneath both Chapters and Sections, but
+legacy Rust/SQLite conversion guards still rejected Chapter→Section conversion
+with attached Scenes. Schema 60 updates those guards and storage validation:
+conversion between the two compatible scene containers preserves the Scene's
+stable identity, content, and parent; conversion to Group remains rejected.
+The migration-upgrade regression recreates the schema-59 guard and verifies
+that opening upgrades the project before conversion. Verification: storage
+crate 161/161; focused conversion and migration tests pass; warnings-denied
+Clippy, `cargo check`, formatting, and diff checks pass. No PTY/T4/UAT or human
+acceptance was performed. This checkpoint is local and not yet committed.
+
 ## 11 December 2026 — pushed scene cross-parent movement `8550484`
 
 After pushed `8252a9c`, Shift+Up/Down moves scenes across scene-bearing Section

@@ -769,7 +769,16 @@ have been exercised.
   acceptance blockers.
 - GitHub CLI authentication is currently available. Keep #79 and human
   acceptance gates open until their full criteria are independently verified.
-# Current checkpoint — 11 December 2026, schema-59 Section scenes
+# Current checkpoint — 11 December 2026, local schema-60 conversion
+
+## Local follow-up — schema-60 compatible container conversion
+
+The Chapter→Section conversion guard still rejected Scenes attached to a
+Chapter despite both types being approved Scene containers. The local schema
+60 migration and storage validation now allow Section↔Chapter conversion while
+preserving scene parent identity, and reject conversion to Group where that
+would strand Scenes. The affected storage crate passes 161/161 tests and the
+schema upgrade path is covered. This is not yet committed or human accepted.
 
 Latest pushed source is `8550484`; schema 59 adds Section → Scene
 placement and fixes ordinary Insert so a selected Section is the actual scene

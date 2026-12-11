@@ -1,6 +1,27 @@
 # Development handover
 
-## Current pushed revision — `8550484`
+## Current local checkpoint — Section/Chapter conversion with Scenes
+
+The approved hierarchy permits both Sections and Chapters to own Scenes, but
+the old conversion guard still rejected Chapter→Section conversion whenever
+Scenes were attached. Schema 60 replaces the SQLite guards and the storage
+validation now allows conversion between these two compatible containers,
+while continuing to reject conversion to Group when Scenes exist. Scene
+placement, stable identity, and scene text are retained. An upgrade test recreates
+the schema-59 trigger, opens the project through the new migration, and checks
+conversion and parent identity. The affected `story-storage` crate passed
+161/161 tests; targeted conversion and upgrade tests, warnings-denied Clippy,
+`cargo check`, formatting, and `git diff --check` also pass. No terminal PTY,
+T4, package, or human acceptance was performed for this storage-only change.
+
+Latest prior pushed source is `8550484`; the current changes are not yet
+committed. Next, commit and push this bounded migration, then continue the
+approved hierarchy work: direct Book children and selectable Book root,
+mixed Scene/Section/Chapter sibling ordering, import/analytics/budget
+propagation, and their production authoring workflows. The schema-60
+migration is an implementation correction, not human UAT acceptance.
+
+## Previous pushed revision — `8550484`
 
 The latest source is pushed to `origin/master`. After schema 59 enabled
 Section-parented Scenes, `8550484` extends storage movement, Outline

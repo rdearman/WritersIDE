@@ -81,6 +81,7 @@ const MIGRATION_56: &str = include_str!("../migrations/0056_archived_custom_fiel
 const MIGRATION_57: &str = include_str!("../migrations/0057_structural_node_synopsis.sql");
 const MIGRATION_58: &str = include_str!("../migrations/0058_chapter_section_children.sql");
 const MIGRATION_59: &str = include_str!("../migrations/0059_scene_parent_sections.sql");
+const MIGRATION_60: &str = include_str!("../migrations/0060_scene_preserving_node_conversion.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -1768,6 +1769,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_57}\nINSERT INTO schema_migrations(version,applied_at) VALUES(57,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         let observed_database_version =
@@ -1795,7 +1797,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..59).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..60).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1841,7 +1843,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 59 {
+        if version > 60 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2078,6 +2080,10 @@ impl ProjectStore {
         }
         if current_version == 58 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
+            current_version = 59;
+        }
+        if current_version == 59 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -3030,9 +3036,10 @@ impl ProjectStore {
             [id.to_string()],
             |row| row.get(0),
         )?;
-        if source == NodeKind::Chapter.as_str() && target != NodeKind::Chapter && has_scenes {
+        if !matches!(target, NodeKind::Chapter | NodeKind::Section) && has_scenes {
             return Err(StorageError::Invalid(
-                "this chapter contains scenes; move them to another chapter or Unplaced before converting it".into(),
+                "this item contains scenes; move them before converting it to an incompatible type"
+                    .into(),
             ));
         }
 
@@ -15412,7 +15419,7 @@ mod tests {
         store
             .conn
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59)",
+                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60)",
                 [],
             )
             .unwrap();
@@ -15459,7 +15466,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            59
+            60
         );
     }
 
@@ -16069,7 +16076,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 59);
+        assert_eq!(version, 60);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -16128,7 +16135,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 59);
+        assert_eq!(schema_version, 60);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -17067,13 +17074,9 @@ mod tests {
                 .to_string()
                 .contains("child documents")
         );
-        assert!(
-            store
-                .convert_structural_node(chapter, NodeKind::Section)
-                .unwrap_err()
-                .to_string()
-                .contains("contains scenes")
-        );
+        store
+            .convert_structural_node(chapter, NodeKind::Section)
+            .unwrap();
         assert_eq!(store.get_scene(scene).unwrap().scene.title, "Opening");
 
         assert!(
@@ -17089,7 +17092,7 @@ mod tests {
             store
                 .conn
                 .execute(
-                    "UPDATE structural_node SET kind='section' WHERE id=?1",
+                    "UPDATE structural_node SET kind='group' WHERE id=?1",
                     [chapter.to_string()],
                 )
                 .is_err()
@@ -17108,7 +17111,60 @@ mod tests {
         assert!(
             nodes
                 .iter()
-                .any(|node| node.id == chapter && node.kind == "chapter")
+                .any(|node| node.id == chapter && node.kind == "section")
+        );
+        assert_eq!(store.get_scene(scene).unwrap().chapter_id, Some(chapter));
+        store
+            .convert_structural_node(chapter, NodeKind::Chapter)
+            .unwrap();
+    }
+
+    #[test]
+    fn schema_60_allows_scene_container_conversion_after_upgrade() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        let (_, scene_hash) = store.load_text(scene).unwrap();
+        store
+            .save_text(scene, Some(&scene_hash), "Retained scene prose.")
+            .unwrap();
+        drop(store);
+
+        // Recreate the schema 59 conversion trigger and remove the schema 60
+        // marker so ProjectStore::open must apply the corrective migration.
+        let connection = Connection::open(project.join("story.db")).unwrap();
+        connection.execute_batch(MIGRATION_58).unwrap();
+        connection
+            .execute("DELETE FROM schema_migrations WHERE version=60", [])
+            .unwrap();
+        drop(connection);
+
+        let mut upgraded = ProjectStore::open(&project).unwrap();
+        let version: i64 = upgraded
+            .conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 60);
+        upgraded
+            .convert_structural_node(chapter, NodeKind::Section)
+            .unwrap();
+        let scene_after = upgraded.get_scene(scene).unwrap();
+        assert_eq!(scene_after.scene.title, "Scene");
+        assert_eq!(scene_after.chapter_id, Some(chapter));
+        assert_eq!(
+            upgraded.load_text(scene).unwrap().0,
+            "Retained scene prose."
+        );
+        assert!(
+            upgraded
+                .convert_structural_node(chapter, NodeKind::Group)
+                .is_err()
         );
     }
 
@@ -19075,7 +19131,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 59))
+            .map(|version| assert_eq!(version, 60))
             .unwrap();
     }
 
@@ -19497,7 +19553,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 59);
+        assert_eq!(version, 60);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -21289,7 +21345,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 59);
+        assert_eq!(version, 60);
     }
 
     #[test]
@@ -22514,7 +22570,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 59);
+        assert_eq!(version, 60);
     }
 
     #[test]
@@ -23131,7 +23187,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 59);
+        assert_eq!(version, 60);
     }
 
     #[test]
