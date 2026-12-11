@@ -1,5 +1,17 @@
 # Outstanding v1.0 requirements and known defects
 
+## 11 December 2026 — checkpoint pushed
+
+The Section-under-Chapter increment is now pushed as `6405960`; the previous
+“local pending commit” note is historical. No UAT candidate was generated.
+Automated verification and human acceptance are still separate: the targeted
+production PTY and storage/rendering checks pass, but the exact author UAT
+retest remains pending and full T4 has not been run. Next hierarchy gaps are
+Book-root and Section-parented Scenes, mixed-type sibling order, and propagation
+through import, analysis, budgets and compilation. Avoid changing an existing
+unplaced Scene's compile behavior until its distinction from a direct Book
+child is represented explicitly.
+
 ## 11 December 2026 — nested Section hierarchy progress
 
 Schema 58 and Outline command handling now allow a Section beneath a Chapter;

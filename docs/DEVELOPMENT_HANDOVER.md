@@ -1,5 +1,17 @@
 # Development handover
 
+## Latest pushed revision — `6405960`
+
+This revision contains schema 58 and working Outline insertion/rendering for a
+Section beneath the selected Chapter. It is a partial implementation of the
+approved parent/type matrix. See the status entry below and
+`KNOWN_ISSUES.md` for exact test evidence and remaining gaps. Next, continue
+the approved hierarchy work at scene placement under Sections/Book while
+preserving scene identity, inclusion, associations, word counts and compile
+ordering. That migration must first establish one canonical scene-parent and
+ordering representation; do not label existing unplaced scenes as Book-root
+scenes without explicitly migrating their semantics.
+
 ## Current local checkpoint — 11 December 2026, nested outline Sections
 
 Latest pushed source is `3d01a42`. The local increment implements the approved

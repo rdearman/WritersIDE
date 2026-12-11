@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — pushed checkpoint `6405960`
+
+The nested Section hierarchy increment is committed and pushed. The local
+schema-58 and authoring changes described below are now in `origin/master`.
+Focused verification includes the storage structural regression group (12/12),
+the Outline tree ordering test (1/1), and production PTY shortcut/save/reopen
+journey (1/1), plus `cargo check`, warnings-denied Clippy, formatting and diff
+checks. The preceding full storage run was 157/159 before two obsolete
+assertions were corrected; do not describe it as a full passing crate run. No
+T4 or new UAT package was produced. Implementation is partial, automated
+verification is focused, and human acceptance remains open.
+
 ## 11 December 2026 — approved nested Sections under Chapters
 
 The approved hierarchy now permits a Chapter to contain Sections, while still
