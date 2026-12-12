@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 const MAX_SOURCE_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_SOURCE_TREE_FILES: usize = 100_000;
+const MAX_SOURCE_TREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 const MAX_ARCHIVE_MEMBER_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_ARCHIVE_EXPANDED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -2066,7 +2068,22 @@ fn locate_scrivener_manifest(input: &Path) -> Result<(PathBuf, PathBuf), ImportE
 }
 
 fn fingerprint_source_tree(root: &Path) -> Result<String, ImportError> {
-    fn collect(root: &Path, directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), ImportError> {
+    fingerprint_source_tree_with_limits(root, MAX_SOURCE_TREE_FILES, MAX_SOURCE_TREE_BYTES)
+}
+
+fn fingerprint_source_tree_with_limits(
+    root: &Path,
+    max_files: usize,
+    max_bytes: u64,
+) -> Result<String, ImportError> {
+    fn collect(
+        root: &Path,
+        directory: &Path,
+        files: &mut Vec<PathBuf>,
+        bytes: &mut u64,
+        max_files: usize,
+        max_bytes: u64,
+    ) -> Result<(), ImportError> {
         let entries =
             fs::read_dir(directory).map_err(|error| ImportError::Io(error.to_string()))?;
         for entry in entries {
@@ -2082,8 +2099,26 @@ fn fingerprint_source_tree(root: &Path) -> Result<String, ImportError> {
                 )));
             }
             if kind.is_dir() {
-                collect(root, &path, files)?;
+                collect(root, &path, files, bytes, max_files, max_bytes)?;
             } else if kind.is_file() {
+                if files.len() >= max_files {
+                    return Err(ImportError::Archive(format!(
+                        "Scrivener source contains more than {max_files} files"
+                    )));
+                }
+                let size = entry
+                    .metadata()
+                    .map_err(|error| ImportError::Io(error.to_string()))?
+                    .len();
+                *bytes = bytes.checked_add(size).ok_or_else(|| {
+                    ImportError::Archive("Scrivener source size exceeds supported limits".into())
+                })?;
+                if *bytes > max_bytes {
+                    return Err(ImportError::Archive(format!(
+                        "Scrivener source files exceed the {} MiB total size limit",
+                        max_bytes / (1024 * 1024)
+                    )));
+                }
                 files.push(path);
             }
         }
@@ -2091,13 +2126,22 @@ fn fingerprint_source_tree(root: &Path) -> Result<String, ImportError> {
     }
 
     let mut paths = Vec::new();
-    collect(root, root, &mut paths)?;
+    let mut declared_bytes = 0;
+    collect(
+        root,
+        root,
+        &mut paths,
+        &mut declared_bytes,
+        max_files,
+        max_bytes,
+    )?;
     paths.sort_by(|left, right| {
         left.strip_prefix(root)
             .unwrap_or(left)
             .cmp(right.strip_prefix(root).unwrap_or(right))
     });
     let mut hasher = Sha256::new();
+    let mut actual_bytes = 0_u64;
     for path in paths {
         let relative = path
             .strip_prefix(root)
@@ -2105,6 +2149,17 @@ fn fingerprint_source_tree(root: &Path) -> Result<String, ImportError> {
             .to_string_lossy()
             .replace('\\', "/");
         let contents = read_source_bytes(&path)?;
+        actual_bytes = actual_bytes
+            .checked_add(contents.len() as u64)
+            .ok_or_else(|| {
+                ImportError::Archive("Scrivener source size exceeds supported limits".into())
+            })?;
+        if actual_bytes > max_bytes {
+            return Err(ImportError::Archive(format!(
+                "Scrivener source files exceeded the {} MiB total size limit while reading",
+                max_bytes / (1024 * 1024)
+            )));
+        }
         hasher.update((relative.len() as u64).to_be_bytes());
         hasher.update(relative.as_bytes());
         hasher.update((contents.len() as u64).to_be_bytes());
@@ -4605,6 +4660,21 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("expanded-size limit"));
+    }
+
+    #[test]
+    fn scrivener_source_fingerprint_enforces_tree_file_and_byte_limits() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("one.txt"), b"1234").unwrap();
+        fs::write(directory.path().join("two.txt"), b"5678").unwrap();
+
+        let error = fingerprint_source_tree_with_limits(directory.path(), 1, 16).unwrap_err();
+        assert!(error.to_string().contains("more than 1 files"));
+
+        let error = fingerprint_source_tree_with_limits(directory.path(), 4, 7).unwrap_err();
+        assert!(error.to_string().contains("total size limit"));
+
+        assert!(fingerprint_source_tree_with_limits(directory.path(), 4, 8).is_ok());
     }
 
     #[test]
