@@ -859,6 +859,9 @@ pub(super) struct PaneState {
     pub(super) workspace: Workspace,
     pub(super) display: EditorDisplay,
     pub(super) collapsed_outline_nodes: BTreeSet<NodeId>,
+    /// Expansion state for the selectable Book root belongs to this Outline
+    /// pane just like expansion state for Sections and Chapters.
+    pub(super) outline_book_collapsed: bool,
     pub(super) selected_card_chapter: Option<(NodeId, bool)>,
     pub(super) selected_scenes: BTreeSet<SceneId>,
     pub(super) removed_scenes_list: bool,
@@ -996,6 +999,7 @@ impl PaneState {
             workspace: Workspace::Editor,
             display: EditorDisplay::default(),
             collapsed_outline_nodes: BTreeSet::new(),
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,

@@ -1,5 +1,86 @@
 # Development handover
 
+## 12 December 2026 — Alpha 110 corrective implementation checkpoint
+
+The post-Alpha 110 correction is implemented locally on `3548546`. The
+selectable Book root now has visible Outline-menu guidance for creating direct
+children, moving items to Book root, and collapsing/expanding the Book. Root
+collapse is pane-local and restored with the workspace; Section collapse is
+also covered. Direct Book-level Scene creation/compile, Section/Chapter
+creation, and branch movement to Book root have targeted terminal tests.
+
+The existing typed custom-field system and hierarchical budget implementation
+from `3548546` were verified in this checkpoint: all 44 `story-document` tests
+and 87 `story-app` tests pass. The focused Outline workflow creates an
+author-defined Book field applicable to Book/Section/Chapter, edits the Book
+value through the Outline inspector, and verifies all three owner values after
+reopen. Scene values remain supported by the same owner-scoped infrastructure.
+
+The publication profile dialogue exposes separate Section/Chapter/Scene heading
+visibility and TOC inclusion; selected-item overrides remain independent. Its
+focused workflow persists settings across reopen. Menu roots now omit redundant
+Alt labels and color the effective mnemonic (including the `o` in Format).
+Paragraph indentation now renders as actual four-cell horizontal displacement,
+survives reopening, and is present in compiled Markdown. The Spell Check footer
+also names its action keys when a short pane clips the detailed controls.
+
+Verification: `story-document` 44/44; `story-app` 87/87; focused terminal
+Book-root insertion, Book/Section collapse and session restore, branch Move To,
+rendered indentation/save/reopen/compile, publication visibility/TOC, custom
+metadata, and shared-document undo/view-state tests pass. Production PTY
+`production_pty_structural_insert_preserves_unfocused_outline_selection` passes
+after separating its pre-move insertion-order assertion from the subsequent
+Move Item Earlier assertion. Strict affected-target Clippy, formatting and
+`git diff --check` pass. No full T4 run or UAT package was performed. Human
+acceptance remains open.
+
+GitHub comment reads for #105, #106, #112 and #114 were attempted but
+`api.github.com` was unreachable. This increment was checked against the
+author-provided Alpha 110 requirements and checked-in approved decisions. Do
+not claim the latest remote comments were reconciled. Previously recorded
+full-terminal-suite failures have not been rerun as a complete suite; retain
+that limitation for the next coherent T4 checkpoint.
+
+## Next actions
+
+Commit/push this verified increment, then continue approved Beta 1 work under
+#102 and the remaining authoring backlog. Repeat human acceptance for all
+Alpha 110 findings, especially operations inside migrated projects and
+publication output fidelity. Do not implement the future #118 Repeat Last
+Command/macro suggestion without its separate approval.
+
+## Follow-on work after Alpha 110 — outline and publication UAT corrections
+
+The current uncommitted increment addresses three Alpha 110 findings and the
+approved publication controls: Book-root expand/collapse is now per-pane state
+included in session restoration, and the Outline cache key includes that state
+(the stale projection was why collapsing appeared ineffective). Publication
+profiles now expose named controls for Section/Chapter/Scene heading defaults
+and the independent contents page; a selected Section, Chapter or Scene can
+override heading visibility (Inherit/Show/Hide) and TOC inclusion. Profile
+updates use validated atomic writes. The menu bar keeps its Alt bindings but
+uses compact labels and highlights the effective mnemonic in blue. Paragraph
+indentation now uses non-breaking spaces to avoid Markdown interpreting a
+leading tab/four-space run as code; a TestBackend assertion checks the actual
+four-cell horizontal displacement and save/reopen. Root collapse is tested
+through the terminal key handler and workspace restoration.
+
+Targeted tests completed so far: publication controls, Book root
+collapse/session restore, existing Chapter collapse, existing menu layout and
+paragraph rendered columns/save-reopen. `story-document` full-crate tests are
+running; no full T4 was started. Human acceptance for all new behavior remains
+open. Alpha 110 predates this increment and must not be represented as
+containing these changes. GitHub API reads failed with a network connectivity
+error in this session, so newer issue comments were unavailable beyond the
+author-provided UAT 110 message.
+
+Next: complete the paragraph compile/output check; run affected terminal and
+app tests plus strict Clippy/formatting; review root insertion/movement through
+the menu and direct key routes; commit and push this correction set. Then
+continue the approved Beta 1 work, with comprehensive hierarchical analytics
+under #102 as the next large feature workstream. Full T4 and final human
+acceptance remain release gates.
+
 ## Follow-on implementation — typed structural metadata, word budgets, compiler variables
 
 Work in progress from Alpha 110 adds schema 62 custom metadata ownership for

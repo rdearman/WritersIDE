@@ -3560,6 +3560,54 @@ impl WriterApp {
         Ok(path)
     }
 
+    pub fn get_compile_configuration(&self, name: &str) -> Result<story_document::EditionRecipe> {
+        validate_compile_configuration_name(name)?;
+        let path = self
+            .compile_configurations_dir()
+            .join(format!("{name}.toml"));
+        reject_project_symlink_components(
+            self.store.project_root(),
+            &format!(".writers-ide/compile-configurations/{name}.toml"),
+        )?;
+        let source = fs::read_to_string(&path).map_err(|error| {
+            AppError::Domain(format!("read compile configuration '{name}': {error}"))
+        })?;
+        story_document::EditionRecipe::from_toml(&source).map_err(AppError::Domain)
+    }
+
+    /// Replace an existing named publication profile atomically after full
+    /// validation. The profile name remains the filename identity; changing
+    /// it requires creating a separate profile explicitly.
+    pub fn update_compile_configuration(
+        &self,
+        name: &str,
+        recipe: &story_document::EditionRecipe,
+    ) -> Result<PathBuf> {
+        validate_compile_configuration_name(name)?;
+        recipe.validate().map_err(AppError::Domain)?;
+        validate_managed_compile_output(name, &recipe.output)?;
+        let path = self
+            .compile_configurations_dir()
+            .join(format!("{name}.toml"));
+        reject_project_symlink_components(
+            self.store.project_root(),
+            &format!(".writers-ide/compile-configurations/{name}.toml"),
+        )?;
+        let existing = fs::read_to_string(&path).map_err(|error| {
+            AppError::Domain(format!("read compile configuration '{name}': {error}"))
+        })?;
+        let existing =
+            story_document::EditionRecipe::from_toml(&existing).map_err(AppError::Domain)?;
+        if existing.name != recipe.name {
+            return Err(AppError::Domain(
+                "publication profile identity cannot be changed while editing it".into(),
+            ));
+        }
+        let bytes = recipe.to_toml().map_err(AppError::Domain)?;
+        write_project_file_atomically(&path, bytes.as_bytes())?;
+        Ok(path)
+    }
+
     pub fn create_builtin_compile_configuration(
         &self,
         name: &str,

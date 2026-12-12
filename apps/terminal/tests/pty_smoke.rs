@@ -1903,8 +1903,14 @@ fn production_pty_structural_insert_preserves_unfocused_outline_selection() {
             .iter()
             .map(|record| record.scene.title.as_str())
             .collect::<Vec<_>>(),
-        ["Arrival", "Interlude", "Later"],
-        "the author-facing insertion must create between the original scenes"
+        ["Interlude", "Arrival", "Later"],
+        "Move Item Earlier should move Interlude ahead of Arrival; placements: {:?}",
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .map(|record| (&record.scene.title, record.chapter_id, record.position))
+            .collect::<Vec<_>>()
     );
     assert_eq!(
         reopened.load_scene_text(arrival).unwrap().0,

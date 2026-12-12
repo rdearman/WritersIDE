@@ -1838,6 +1838,8 @@ struct PaneViewSnapshot {
     #[serde(default)]
     collapsed_outline_nodes: Option<Vec<String>>,
     #[serde(default)]
+    outline_book_collapsed: bool,
+    #[serde(default)]
     outliner_columns: Vec<OutlinerColumn>,
     #[serde(default)]
     outliner_column_widths: Vec<(OutlinerColumn, u16)>,
@@ -2759,6 +2761,8 @@ enum CommandAction {
     ProcessSelected { expand_transclusions: bool },
     LegacyPalette,
     CompileWorkflow,
+    EditPublicationPresentation,
+    EditSelectedItemPublication,
     CompileScrivenerLayout,
     ToggleFormattingMarks,
     ToggleRenderedMarkdown,
@@ -3439,6 +3443,36 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::CompileScrivenerLayout,
             task_group: "Compile",
             menu_priority: 2,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "compile.publication-presentation",
+            label: "Publication Headings and Contents…",
+            description: "Configure heading visibility by structural type and independent contents-page inclusion for a named publication profile",
+            category: "Publish",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["publication headings", "table of contents settings"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::EditPublicationPresentation,
+            task_group: "Compile",
+            menu_priority: 3,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "compile.selected-item-presentation",
+            label: "Heading and Contents for Selected Item…",
+            description: "Override publication heading visibility and contents-page inclusion for the selected section, chapter or scene",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["selected item publication settings", "item heading visibility"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::EditSelectedItemPublication,
+            task_group: "Outline",
+            menu_priority: 28,
             advanced: false,
         },
         legacy_command(
@@ -11594,6 +11628,7 @@ impl AppState {
                                 .map(ToString::to_string)
                                 .collect(),
                         ),
+                        outline_book_collapsed: pane.outline_book_collapsed,
                         outliner_columns: pane.outliner_columns.clone(),
                         outliner_column_widths: pane.outliner_column_widths.clone(),
                         scene_presentation_sort: pane.scene_presentation_sort,
@@ -12483,6 +12518,8 @@ impl AppState {
                             || legacy_collapsed_outline_nodes.clone(),
                             |collapsed| restore_outline_expansion(collapsed),
                         ),
+                    outline_book_collapsed: saved_view
+                        .is_some_and(|pane| pane.outline_book_collapsed),
                     outliner_columns: saved_view
                         .map(|pane| pane.outliner_columns.clone())
                         .filter(|columns| !columns.is_empty())
@@ -17868,6 +17905,7 @@ impl AppState {
         self.pane_states.push(PaneState {
             pane_id,
             collapsed_outline_nodes,
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
@@ -17985,6 +18023,7 @@ impl AppState {
         let new_pane = PaneState {
             pane_id: new_pane_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
@@ -20467,10 +20506,12 @@ impl AppState {
                 let removed_content_units_list = pane.removed_content_units_list;
                 let removed_structural_nodes_list = pane.removed_structural_nodes_list;
                 let outline_root = pane.outline_root;
+                let outline_book_collapsed = pane.outline_book_collapsed;
                 let scene_search_ids = pane.scene_search_ids.take();
                 *pane = PaneState {
                     pane_id: focused,
                     collapsed_outline_nodes,
+                    outline_book_collapsed,
                     selected_card_chapter,
                     selected_scenes,
                     removed_scenes_list,
@@ -20584,6 +20625,7 @@ impl AppState {
             let scroll = existing.scroll;
             let display = existing.display;
             let collapsed_outline_nodes = existing.collapsed_outline_nodes.clone();
+            let outline_book_collapsed = existing.outline_book_collapsed;
             let selected_card_chapter = existing.selected_card_chapter;
             let selected_scenes = existing.selected_scenes.clone();
             let removed_scenes_list = existing.removed_scenes_list;
@@ -20601,6 +20643,7 @@ impl AppState {
                 *existing = PaneState {
                     pane_id,
                     collapsed_outline_nodes,
+                    outline_book_collapsed,
                     selected_card_chapter,
                     selected_scenes,
                     removed_scenes_list,
@@ -20687,6 +20730,7 @@ impl AppState {
             self.pane_states.push(PaneState {
                 pane_id,
                 collapsed_outline_nodes: BTreeSet::new(),
+                outline_book_collapsed: false,
                 selected_card_chapter: None,
                 selected_scenes: BTreeSet::new(),
                 removed_scenes_list: false,
@@ -24671,7 +24715,31 @@ impl AppState {
         let Some(row) = rows.get(self.selected).cloned() else {
             return Ok(());
         };
-        if matches!(&row, OutlineRow::Book(_)) && expand {
+        if matches!(&row, OutlineRow::Book(_)) {
+            if expand
+                && self
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_book_collapsed)
+            {
+                let focused_id = self.pane_states.focused_id();
+                if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                    pane.outline_book_collapsed = false;
+                }
+                self.message = "Book outline expanded".into();
+                self.refresh()?;
+                self.save_session()?;
+                return Ok(());
+            }
+            if !expand {
+                let focused_id = self.pane_states.focused_id();
+                if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                    pane.outline_book_collapsed = true;
+                }
+                self.message = "Book outline collapsed".into();
+                self.refresh()?;
+                self.save_session()?;
+                return Ok(());
+            }
             let first_book_child =
                 rows.iter()
                     .enumerate()
@@ -24721,7 +24789,16 @@ impl AppState {
                 OutlineRow::ContentUnit(id) => self.app.get_content_unit(*id)?.parent_id.is_none(),
                 OutlineRow::Book(_) => false,
             };
+            let is_structural_container =
+                matches!(row, OutlineRow::Section { .. } | OutlineRow::Chapter { .. });
+            let is_already_collapsed = match row {
+                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                    self.collapsed_outline_nodes.contains(&id)
+                }
+                _ => false,
+            };
             if is_direct_book_child
+                && (!is_structural_container || is_already_collapsed)
                 && let Some(book_index) = rows
                     .iter()
                     .position(|candidate| matches!(candidate, OutlineRow::Book(_)))
@@ -27049,24 +27126,21 @@ impl AppState {
             self.message = "Select a scene in the Outline before choosing Move Scene".into();
             return Ok(());
         };
-        let destinations = self
-            .app
-            .list_structural_nodes()?
-            .into_iter()
-            .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
-            .collect::<Vec<_>>();
-        if destinations.is_empty() {
-            self.message =
-                "There are no Sections or Chapters yet · create an outline item, then move this scene".into();
-            return Ok(());
-        }
+        let mut destinations = vec![(None, "Book root".to_owned())];
+        destinations.extend(
+            self.app
+                .list_structural_nodes()?
+                .into_iter()
+                .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
+                .map(|node| (Some(node.id), format!("{}: {}", node.kind, node.title))),
+        );
         self.scene_move_target = Some(scene);
         self.selected = destinations
             .iter()
-            .position(|node| {
+            .position(|(parent, _)| {
                 self.app
                     .get_scene(scene)
-                    .is_ok_and(|record| record.chapter_id == Some(node.id))
+                    .is_ok_and(|record| record.chapter_id == *parent)
             })
             .unwrap_or(0);
         self.mode = Some('M');
@@ -27076,15 +27150,7 @@ impl AppState {
             self.app.get_scene(scene)?.scene.title,
             destinations
                 .iter()
-                .map(|node| format!(
-                    "{}: {}",
-                    if node.kind == "section" {
-                        "Section"
-                    } else {
-                        "Chapter"
-                    },
-                    node.title
-                ))
+                .map(|(_, label)| label.clone())
                 .collect::<Vec<_>>()
                 .join("  |  ")
         );
@@ -27108,7 +27174,7 @@ impl AppState {
                 }
             }
         }
-        let mut destinations = vec![(None, "Top level".to_owned())];
+        let mut destinations = vec![(None, "Book root".to_owned())];
         destinations.extend(outline_rows(self).into_iter().filter_map(|row| {
             let id = match row {
                 OutlineRow::Section { id, .. } => id,
@@ -30613,6 +30679,17 @@ impl AppState {
                     self.message = format!("Could not open the Compile browser: {error}");
                 }
             }
+            CommandAction::EditPublicationPresentation => {
+                self.open_publication_profile_chooser(None)?;
+            }
+            CommandAction::EditSelectedItemPublication => {
+                let Some(identity) = self.selected_publication_item_identity() else {
+                    self.message =
+                        "Select a Section, Chapter or Scene in the Outliner first".into();
+                    return Ok(());
+                };
+                self.open_publication_profile_chooser(Some(identity))?;
+            }
             CommandAction::CompileScrivenerLayout => {
                 match self.app.list_scrivener_edition_profiles() {
                     Ok(profiles) if !profiles.is_empty() => {
@@ -31060,6 +31137,75 @@ impl AppState {
         }
     }
 
+    fn selected_publication_item_identity(&self) -> Option<String> {
+        match outline_rows(self).get(self.selected)? {
+            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                Some(format!("group:{id}"))
+            }
+            OutlineRow::Scene(id) => Some(format!("unit:{id}")),
+            OutlineRow::ContentUnit(id) => Some(format!("unit:{id}")),
+            OutlineRow::Book(_) => None,
+        }
+    }
+
+    fn open_publication_profile_chooser(
+        &mut self,
+        item_identity: Option<String>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let names = self.app.list_compile_configurations()?;
+        if names.is_empty() {
+            self.help_panel = None;
+            self.message =
+                "Create a named publication profile before configuring its headings and contents"
+                    .into();
+            return Ok(());
+        }
+        self.help_panel = Some(HelpPanel {
+            title: item_identity.map_or_else(
+                || "Publication Profiles".into(),
+                |identity| format!("Publication Profiles · Item {identity}"),
+            ),
+            lines: names
+                .into_iter()
+                .map(|name| format!("Edit · {name}"))
+                .collect(),
+            scroll: 0,
+        });
+        self.message =
+            "Choose a named publication profile · Enter opens settings · Esc cancels".into();
+        Ok(())
+    }
+
+    fn open_publication_profile_editor(
+        &mut self,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recipe = self.app.get_compile_configuration(name)?;
+        self.help_panel = Some(HelpPanel {
+            title: format!("Edit Publication Profile · {name}"),
+            lines: publication_profile_presentation_lines(&recipe),
+            scroll: 0,
+        });
+        self.message =
+            "↑/↓ select · Enter toggles and saves immediately · Esc returns to profiles".into();
+        Ok(())
+    }
+
+    fn open_publication_item_editor(
+        &mut self,
+        name: &str,
+        identity: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recipe = self.app.get_compile_configuration(name)?;
+        self.help_panel = Some(HelpPanel {
+            title: format!("Edit Item Publication · {name} · {identity}"),
+            lines: publication_item_presentation_lines(&recipe, identity),
+            scroll: 0,
+        });
+        self.message = "Heading: Enter cycles Inherit/Show/Hide · Contents: Enter toggles · saved immediately · Esc returns".into();
+        Ok(())
+    }
+
     fn open_compile_configurations(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let mut lines = vec!["Create a configuration from a built-in preset…".into()];
         lines.extend(
@@ -31076,6 +31222,151 @@ impl AppState {
         self.message =
             "Choose a configuration to compile, or create one · Enter selects · Esc cancels".into();
         Ok(())
+    }
+
+    fn handle_publication_presentation_dialog_key(
+        &mut self,
+        key: KeyEvent,
+        title: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if !(title == "Publication Profiles"
+            || title.starts_with("Publication Profiles · Item ")
+            || title.starts_with("Edit Publication Profile · ")
+            || title.starts_with("Edit Item Publication · "))
+        {
+            return Ok(false);
+        }
+        let Some(panel) = self.help_panel.as_ref() else {
+            return Ok(true);
+        };
+        match key.code {
+            KeyCode::Esc => {
+                if let Some(rest) = title.strip_prefix("Edit Item Publication · ") {
+                    if let Some((name, identity)) = rest.split_once(" · ") {
+                        self.open_publication_profile_chooser(Some(identity.into()))?;
+                        self.message = format!(
+                            "Editing profile {name} · choose another profile or Esc to close"
+                        );
+                    }
+                } else if title.starts_with("Edit Publication Profile · ") {
+                    self.open_publication_profile_chooser(None)?;
+                } else {
+                    self.help_panel = None;
+                    self.message = "Publication presentation settings closed".into();
+                }
+            }
+            KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                if let Some(panel) = self.help_panel.as_mut() {
+                    panel.scroll = match key.code {
+                        KeyCode::Up => panel.scroll.saturating_sub(1),
+                        KeyCode::Down => panel
+                            .scroll
+                            .saturating_add(1)
+                            .min(panel.lines.len().saturating_sub(1)),
+                        KeyCode::Home => 0,
+                        KeyCode::End => panel.lines.len().saturating_sub(1),
+                        _ => unreachable!(),
+                    };
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let selected = panel.scroll;
+                if title.starts_with("Publication Profiles") {
+                    let Some(name) = panel
+                        .lines
+                        .get(selected)
+                        .and_then(|line| line.strip_prefix("Edit · "))
+                    else {
+                        return Ok(true);
+                    };
+                    let name = name.to_owned();
+                    if let Some(rest) = title.strip_prefix("Publication Profiles · Item ") {
+                        self.open_publication_item_editor(&name, rest)?;
+                    } else {
+                        self.open_publication_profile_editor(&name)?;
+                    }
+                    return Ok(true);
+                }
+                if let Some(name) = title.strip_prefix("Edit Publication Profile · ") {
+                    let mut recipe = self.app.get_compile_configuration(name)?;
+                    match selected {
+                        0 => {
+                            recipe.presentation.include_section_titles =
+                                !recipe.presentation.include_section_titles
+                        }
+                        1 => {
+                            recipe.presentation.include_chapter_titles =
+                                !recipe.presentation.include_chapter_titles
+                        }
+                        2 => {
+                            recipe.presentation.include_scene_titles =
+                                !recipe.presentation.include_scene_titles
+                        }
+                        3 => {
+                            recipe.presentation.include_table_of_contents =
+                                !recipe.presentation.include_table_of_contents
+                        }
+                        _ => return Ok(true),
+                    }
+                    self.app.update_compile_configuration(name, &recipe)?;
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.lines = publication_profile_presentation_lines(&recipe);
+                    }
+                    self.message = format!(
+                        "Publication profile {name} saved · setting applies to future compiles"
+                    );
+                } else if let Some(rest) = title.strip_prefix("Edit Item Publication · ")
+                    && let Some((name, identity)) = rest.split_once(" · ")
+                {
+                    let mut recipe = self.app.get_compile_configuration(name)?;
+                    if selected == 0 {
+                        let current = recipe
+                            .presentation
+                            .heading_overrides
+                            .get(identity)
+                            .copied()
+                            .unwrap_or_default();
+                        let next = match current {
+                            story_document::HeadingVisibility::Inherit => {
+                                story_document::HeadingVisibility::Show
+                            }
+                            story_document::HeadingVisibility::Show => {
+                                story_document::HeadingVisibility::Hide
+                            }
+                            story_document::HeadingVisibility::Hide => {
+                                story_document::HeadingVisibility::Inherit
+                            }
+                        };
+                        recipe
+                            .presentation
+                            .heading_overrides
+                            .insert(identity.into(), next);
+                    } else if selected == 1 {
+                        let included = recipe
+                            .presentation
+                            .toc_overrides
+                            .get(identity)
+                            .copied()
+                            .unwrap_or(true);
+                        recipe
+                            .presentation
+                            .toc_overrides
+                            .insert(identity.into(), !included);
+                    } else {
+                        return Ok(true);
+                    }
+                    self.app.update_compile_configuration(name, &recipe)?;
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.lines = publication_item_presentation_lines(&recipe, identity);
+                    }
+                    self.message = format!(
+                        "Publication settings for {identity} saved · manuscript source unchanged"
+                    );
+                }
+            }
+            _ => {}
+        }
+        Ok(true)
     }
 
     fn prompt_for_registered_command(
@@ -31636,38 +31927,46 @@ impl AppState {
                 self.message = "Scene not created · enter a title or press Esc to cancel".into();
                 return Ok(());
             }
-            let selected_parent = self
-                .selected_card_chapter
+            let (return_workspace, selected_card_chapter, selected_outline_row) = self
+                .focused_registered_pane()
+                .map(|pane| {
+                    (
+                        pane.workspace,
+                        pane.selected_card_chapter,
+                        (pane.workspace == Workspace::Outline)
+                            .then(|| {
+                                outline_rows_for_pane(self, pane)
+                                    .get(pane.selected)
+                                    .cloned()
+                            })
+                            .flatten(),
+                    )
+                })
+                .unwrap_or((self.workspace, self.selected_card_chapter, None));
+            let selected_parent = selected_card_chapter
                 .map(|(chapter, _)| chapter)
-                .or_else(
-                    || match (self.workspace, outline_rows(self).get(self.selected)) {
-                        (
-                            Workspace::Outline,
-                            Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }),
-                        ) => Some(*id),
-                        _ => None,
-                    },
-                )
-                .or_else(|| {
-                    selected_scene_for_workspace(self)
-                        .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
-                });
-            let selected_root_position =
-                match (self.workspace, outline_rows(self).get(self.selected)) {
-                    (Workspace::Outline, Some(OutlineRow::Book(_))) => {
-                        Some(self.app.next_structural_node_position(None)?)
-                    }
-                    (Workspace::Outline, Some(OutlineRow::Scene(id))) => {
-                        let selected = self.app.get_scene(*id)?;
-                        (selected.chapter_id.is_none() && selected.position.is_some())
-                            .then(|| selected.position.unwrap().saturating_add(1))
+                .or(match selected_outline_row.as_ref() {
+                    Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
+                        Some(*id)
                     }
                     _ => None,
-                };
-            let return_workspace = self.workspace;
+                })
+                .or_else(|| {
+                    selected_scene_for_focused_pane(self)
+                        .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
+                });
+            let selected_root_position = match selected_outline_row.as_ref() {
+                Some(OutlineRow::Book(_)) => Some(self.app.next_structural_node_position(None)?),
+                Some(OutlineRow::Scene(id)) => {
+                    let selected = self.app.get_scene(*id)?;
+                    (selected.chapter_id.is_none() && selected.position.is_some())
+                        .then(|| selected.position.unwrap().saturating_add(1))
+                }
+                _ => None,
+            };
             let created = if let Some(parent) = selected_parent {
-                let position = match (self.workspace, outline_rows(self).get(self.selected)) {
-                    (Workspace::Outline, Some(OutlineRow::Scene(id)))
+                let position = match selected_outline_row.as_ref() {
+                    Some(OutlineRow::Scene(id))
                         if self.app.get_scene(*id)?.chapter_id == Some(parent) =>
                     {
                         self.app
@@ -38795,11 +39094,11 @@ impl AppState {
             end_row
         };
         let width = self.editor_preferences.indent_width.max(1);
-        let indent_text = if self.editor_preferences.indentation == "tabs" {
-            "\t".to_owned()
-        } else {
-            " ".repeat(width)
-        };
+        // Leading tabs/four-space runs are parsed as Markdown indented code,
+        // which changes styling but does not represent prose indentation.
+        // Non-breaking spaces preserve visible displacement in source and
+        // rendered prose without triggering code-block semantics.
+        let indent_text = "\u{00a0}".repeat(width);
         let mut updated = source.clone();
         let mut delta_before_cursor = 0isize;
         let cursor_byte = editor_position_byte(lines, self.cursor.0, self.cursor.1);
@@ -38815,6 +39114,14 @@ impl AppState {
             let line = &source[line_start..line_end];
             let change = if indent {
                 Some((line_start, line_start, indent_text.as_str()))
+            } else if line.starts_with('\u{00a0}') {
+                let count = line
+                    .chars()
+                    .take_while(|character| *character == '\u{00a0}')
+                    .count();
+                let remove = count.min(width);
+                let end = line_start + line.chars().take(remove).map(char::len_utf8).sum::<usize>();
+                Some((line_start, end, ""))
             } else if line.starts_with('\t') {
                 Some((line_start, line_start + 1, ""))
             } else {
@@ -42688,17 +42995,35 @@ fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
         } else {
             Style::default().add_modifier(Modifier::BOLD)
         };
-        let shortcuts = if show_shortcuts {
-            effective_shortcut_label(s, MENU_CATEGORY_COMMAND_IDS[index], "")
-        } else {
-            String::new()
-        };
-        let label = if shortcuts.is_empty() {
-            category.to_owned()
-        } else {
-            format!("{category} {shortcuts}")
-        };
-        spans.push(Span::styled(label, style));
+        let mnemonic = effective_shortcut_label(s, MENU_CATEGORY_COMMAND_IDS[index], "")
+            .split(" or ")
+            .next()
+            .and_then(|shortcut| shortcut.rsplit('+').next())
+            .and_then(|key| {
+                (key.chars().count() == 1)
+                    .then(|| key.chars().next())
+                    .flatten()
+            });
+        let mnemonic_index = mnemonic.and_then(|mnemonic| {
+            category
+                .chars()
+                .position(|character| character.eq_ignore_ascii_case(&mnemonic))
+        });
+        for (char_index, character) in category.chars().enumerate() {
+            let char_style = if Some(char_index) == mnemonic_index {
+                Style::default()
+                    .fg(Color::Blue)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+                    .patch(if active == Some(index) {
+                        Style::default().bg(Color::Yellow)
+                    } else {
+                        Style::default()
+                    })
+            } else {
+                style
+            };
+            spans.push(Span::styled(character.to_string(), char_style));
+        }
     }
     Line::from(spans)
 }
@@ -42712,22 +43037,8 @@ fn menu_bar_show_shortcuts(state: &AppState, width: usize) -> Option<bool> {
     if names + visible.len() > width {
         return None;
     }
-    let shortcuts = visible
-        .iter()
-        .map(|index| {
-            let shortcut = effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[*index], "");
-            if shortcut.is_empty() {
-                0
-            } else {
-                1 + UnicodeWidthStr::width(shortcut.as_str())
-            }
-        })
-        .sum::<usize>();
-    if 1 + names + shortcuts + visible.len().saturating_sub(1) * 2 <= width {
-        Some(true)
-    } else {
-        Some(false)
-    }
+    let _ = state;
+    Some(false)
 }
 
 fn menu_category_x(state: &AppState, category_index: usize, width: usize) -> u16 {
@@ -42857,7 +43168,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                         node.synopsis.clone()
                     };
                     format!(
-                        "{}: {}\nPlanned words: {}\nSynopsis: {}\nCustom metadata…",
+                        "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nCustom metadata…",
                         if node.kind == "section" {
                             "Section"
                         } else {
@@ -42885,9 +43196,9 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     .iter()
                     .any(|candidate| !matches!(candidate, OutlineRow::Book(_)));
                 let guidance = if has_children {
-                    "Enter opens this item in the manuscript. Use the Outline menu to edit or organise it.".to_owned()
+                    "Outline menu · New Section/Chapter/Scene creates directly under Book.\nMove To… · relocate a selected item to Book root.\nLeft collapses Book · Right expands it.".to_owned()
                 } else {
-                    "No outline items yet.\nInsert · create a scene\nShift+Insert · create a chapter\nCtrl+Shift+Insert · create a section\nOutline menu · more structure and planning options".to_owned()
+                    "No outline items yet.\nOutline menu · New Section/Chapter/Scene creates directly under Book.\nLeft collapses Book · Right expands it.".to_owned()
                 };
                 let _ = id;
                 let planned_words =
@@ -46154,7 +46465,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
-                    "Spell Check · {} finding(s) · review actions listed in pane · Esc closes",
+                    "Spell Check · {} finding(s) · Replace C · Ignore I/A · Add D · ↑↓ Next/Prev · Esc closes",
                     review.occurrences.len(),
                 )
             } else if let Some(pane) = s.focused_registered_pane()
@@ -47148,6 +47459,10 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
         panel.title.as_str(),
         "Compile Configurations" | "Choose Compile Preset"
     );
+    let publication_presentation_dialog = panel.title == "Publication Profiles"
+        || panel.title.starts_with("Publication Profiles · Item ")
+        || panel.title.starts_with("Edit Publication Profile · ")
+        || panel.title.starts_with("Edit Item Publication · ");
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
     let scene_character_chooser = panel.title == "Edit Scene Characters";
@@ -47221,7 +47536,11 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 }
             })
             .collect::<Text>()
-    } else if compile_configuration_chooser || outliner_column_chooser || scene_sort_chooser {
+    } else if compile_configuration_chooser
+        || publication_presentation_dialog
+        || outliner_column_chooser
+        || scene_sort_chooser
+    {
         let visible = usize::from(rect.height.saturating_sub(2)).max(1);
         let start = panel.scroll.saturating_sub(visible - 1);
         panel
@@ -47286,6 +47605,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     " Choose Scrivener Layout · ↑/↓ select · Enter continue · Esc cancel ".into()
                 } else if compile_configuration_chooser {
                     format!(" {} · ↑/↓ select · Enter choose · Esc cancel ", panel.title)
+                } else if publication_presentation_dialog {
+                    format!(" {} · ↑/↓ select · Enter change/save · Esc back ", panel.title)
                 } else if outliner_column_chooser {
                     " Outliner Columns · ↑/↓ select · Space toggles · ←/→ reorder · [/] width · Backspace auto · Esc close ".into()
                 } else if scene_sort_chooser {
@@ -47306,6 +47627,70 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
         ),
         rect,
     );
+}
+
+fn publication_profile_presentation_lines(recipe: &story_document::EditionRecipe) -> Vec<String> {
+    vec![
+        format!(
+            "Section headings: {}",
+            if recipe.presentation.include_section_titles {
+                "Show"
+            } else {
+                "Hide"
+            }
+        ),
+        format!(
+            "Chapter headings: {}",
+            if recipe.presentation.include_chapter_titles {
+                "Show"
+            } else {
+                "Hide"
+            }
+        ),
+        format!(
+            "Scene headings: {}",
+            if recipe.presentation.include_scene_titles {
+                "Show"
+            } else {
+                "Hide"
+            }
+        ),
+        format!(
+            "Contents page: {}",
+            if recipe.presentation.include_table_of_contents {
+                "Include"
+            } else {
+                "Omit"
+            }
+        ),
+    ]
+}
+
+fn publication_item_presentation_lines(
+    recipe: &story_document::EditionRecipe,
+    identity: &str,
+) -> Vec<String> {
+    let heading = recipe
+        .presentation
+        .heading_overrides
+        .get(identity)
+        .copied()
+        .unwrap_or_default();
+    let heading = match heading {
+        story_document::HeadingVisibility::Inherit => "Inherit profile",
+        story_document::HeadingVisibility::Show => "Show",
+        story_document::HeadingVisibility::Hide => "Hide",
+    };
+    let toc = recipe
+        .presentation
+        .toc_overrides
+        .get(identity)
+        .copied()
+        .unwrap_or(true);
+    vec![
+        format!("Heading visibility: {heading}"),
+        format!("Contents entry: {}", if toc { "Include" } else { "Omit" }),
+    ]
 }
 
 fn is_welcome_choice(line: &str) -> bool {
@@ -47902,7 +48287,7 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
     let status = notice
         .unwrap_or("Ready")
         .chars()
-        .take(38)
+        .take(80)
         .collect::<String>();
     let suggestions = review
         .suggestions
@@ -52667,42 +53052,44 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         if let Ok(project) = s.app.get_project() {
             rows.push(OutlineRow::Book(project.id));
         }
-        enum RootChild<'a> {
-            Scene(SceneId),
-            Structural(&'a story_storage::StructuralNodeSummary),
-        }
-        let mut root_children = scenes
-            .iter()
-            .filter(|(_, parent, position)| parent.is_none() && position.is_some())
-            .map(|(id, _, position)| {
-                (
-                    position.unwrap_or_default(),
-                    0u8,
-                    id.to_string(),
-                    RootChild::Scene(*id),
+        if !pane.outline_book_collapsed {
+            enum RootChild<'a> {
+                Scene(SceneId),
+                Structural(&'a story_storage::StructuralNodeSummary),
+            }
+            let mut root_children = scenes
+                .iter()
+                .filter(|(_, parent, position)| parent.is_none() && position.is_some())
+                .map(|(id, _, position)| {
+                    (
+                        position.unwrap_or_default(),
+                        0u8,
+                        id.to_string(),
+                        RootChild::Scene(*id),
+                    )
+                })
+                .chain(
+                    nodes
+                        .iter()
+                        .filter(|node| node.parent_id.is_none())
+                        .map(|node| {
+                            (
+                                node.position,
+                                1u8,
+                                node.id.to_string(),
+                                RootChild::Structural(node),
+                            )
+                        }),
                 )
-            })
-            .chain(
-                nodes
-                    .iter()
-                    .filter(|node| node.parent_id.is_none())
-                    .map(|node| {
-                        (
-                            node.position,
-                            1u8,
-                            node.id.to_string(),
-                            RootChild::Structural(node),
-                        )
-                    }),
-            )
-            .collect::<Vec<_>>();
-        root_children.sort_by(|left, right| {
-            (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2))
-        });
-        for (_, _, _, child) in root_children {
-            match child {
-                RootChild::Scene(id) => rows.push(OutlineRow::Scene(id)),
-                RootChild::Structural(node) => append_node(node, &tree_context, &mut rows),
+                .collect::<Vec<_>>();
+            root_children.sort_by(|left, right| {
+                (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2))
+            });
+            for (_, _, _, child) in root_children {
+                match child {
+                    RootChild::Scene(id) => rows.push(OutlineRow::Scene(id)),
+                    RootChild::Structural(node) => append_node(node, &tree_context, &mut rows),
+                }
             }
         }
     } else {
@@ -52715,7 +53102,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             append_node(node, &tree_context, &mut rows);
         }
     }
-    if pane.outline_root.is_none() {
+    if pane.outline_root.is_none() && !pane.outline_book_collapsed {
         rows.extend(
             content_units
                 .iter()
@@ -53477,7 +53864,14 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     .map(|project| project.title)
                     .unwrap_or_else(|_| "Book".into());
                 let _ = id;
-                format!("▾ {title} · Book")
+                format!(
+                    "{} {title} · Book",
+                    if pane.outline_book_collapsed {
+                        "▸"
+                    } else {
+                        "▾"
+                    }
+                )
             }
             OutlineRow::Section {
                 id,
@@ -56615,6 +57009,18 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if let Some(title) = panel_title
+            .filter(|title| {
+                *title == "Publication Profiles"
+                    || title.starts_with("Publication Profiles · Item ")
+                    || title.starts_with("Edit Publication Profile · ")
+                    || title.starts_with("Edit Item Publication · ")
+            })
+            .map(str::to_owned)
+        {
+            s.handle_publication_presentation_dialog_key(k, &title)?;
+            return Ok(false);
+        }
         let save_query_filter_picker = panel_title == Some("Save Scene Query Filter");
         let save_query_enum_choice_picker = panel_title == Some("Query by Enum Choice");
         let save_query_condition_picker = panel_title == Some("Save Scene Query Conditions");
@@ -58229,12 +58635,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 return Ok(false);
             }
-            let destinations = s
-                .app
-                .list_structural_nodes()?
-                .into_iter()
-                .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
-                .collect::<Vec<_>>();
+            let mut destinations = vec![(None, "Book root".to_owned())];
+            destinations.extend(
+                s.app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
+                    .map(|node| (Some(node.id), format!("{}: {}", node.kind, node.title))),
+            );
             match k.code {
                 KeyCode::Esc => {
                     let target = s.scene_move_target.take();
@@ -58249,7 +58657,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.selected = s.selected.saturating_sub(1);
                     s.message = format!(
                         "Move scene to outline item: {} · {}/{}",
-                        destinations[s.selected].title,
+                        destinations[s.selected].1,
                         s.selected + 1,
                         destinations.len()
                     );
@@ -58258,7 +58666,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.selected = (s.selected + 1).min(destinations.len() - 1);
                     s.message = format!(
                         "Move scene to outline item: {} · {}/{}",
-                        destinations[s.selected].title,
+                        destinations[s.selected].1,
                         s.selected + 1,
                         destinations.len()
                     );
@@ -58266,7 +58674,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Enter if !destinations.is_empty() => {
                     if let (Some(scene), Some(destination)) =
                         (s.scene_move_target, destinations.get(s.selected))
-                        && s.app.get_scene(scene)?.chapter_id == Some(destination.id)
+                        && s.app.get_scene(scene)?.chapter_id == destination.0
                     {
                         let scene_title = s.app.get_scene(scene)?.scene.title;
                         s.scene_move_target = None;
@@ -58274,7 +58682,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.prompt.clear();
                         s.message = format!(
                             "‘{scene_title}’ is already in ‘{}’ · use Move Earlier/Later to reorder",
-                            destination.title
+                            destination.1
                         );
                         return Ok(false);
                     }
@@ -58283,16 +58691,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         let destination = destinations
                             .get(s.selected)
                             .ok_or("no destination outline item selected")?;
+                        let parent = destination.0;
                         let position = s
                             .app
-                            .list_scenes(false)?
+                            .list_structural_nodes()?
                             .iter()
-                            .filter(|record| record.chapter_id == Some(destination.id))
-                            .count() as u32;
-                        s.app.move_scene(scene, destination.id, position)?;
+                            .filter(|node| node.parent_id == parent)
+                            .count()
+                            + s.app
+                                .list_content_units(false)?
+                                .iter()
+                                .filter(|unit| unit.parent_id == parent)
+                                .count()
+                            + s.app
+                                .list_scenes(false)?
+                                .iter()
+                                .filter(|record| {
+                                    record.chapter_id == parent
+                                        && record.position.is_some()
+                                        && record.scene.id != scene
+                                })
+                                .count();
+                        if let Some(parent) = parent {
+                            s.app.move_scene(scene, parent, position as u32)?;
+                        } else {
+                            s.app.move_scene_to_book(scene, position as u32)?;
+                        }
                         s.refresh()?;
                         s.selected = scene_selection_index(s, scene).unwrap_or(s.selected);
-                        s.message = format!("Moved scene to {}", destination.title);
+                        s.message = format!("Moved scene to {}", destination.1);
                         Ok(())
                     })();
                     s.scene_move_target = None;
@@ -62987,7 +63414,7 @@ mod tests {
                 .iter()
                 .map(|(_, label)| label.as_str())
                 .collect::<Vec<_>>(),
-            ["Top level", "Section: Part Two"],
+            ["Book root", "Section: Part Two"],
             "a section cannot be moved into itself or its descendant branch"
         );
         state.selected = outline_rows(&state)
@@ -62998,7 +63425,7 @@ mod tests {
         state.dispatch_registered_command_id("scene.move").unwrap();
         assert_eq!(state.mode, Some('M'));
         assert_eq!(state.structural_move_target, Some(chapter));
-        // Destination list follows the visible outline: Top level, Part One,
+        // Destination list follows the visible outline: Book root, Part One,
         // Part One A, Part Two.
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
@@ -63046,6 +63473,55 @@ mod tests {
             reopened.load_scene_text(scene).unwrap().0,
             "The train arrived in the rain."
         );
+        let root_move_project = root.path().join("Root move");
+        let mut root_move_app = WriterApp::create_project(&root_move_project, "Root move").unwrap();
+        let root_move_section = root_move_app.create_section("Part", 0).unwrap();
+        let root_chapter = root_move_app
+            .create_chapter(Some(root_move_section), "Chapter", 0)
+            .unwrap();
+        let root_scene = root_move_app
+            .create_scene(root_chapter, "Scene", 0)
+            .unwrap();
+        let (_, root_scene_hash) = root_move_app.load_scene_text(root_scene).unwrap();
+        root_move_app
+            .save_scene_text(root_scene, Some(&root_scene_hash), "Root move prose")
+            .unwrap();
+        let mut root_move_state = AppState::new(root_move_app, default_bindings());
+        root_move_state.workspace = Workspace::Outline;
+        root_move_state.refresh().unwrap();
+        root_move_state.selected = outline_rows(&root_move_state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == root_chapter))
+            .unwrap();
+        root_move_state
+            .dispatch_registered_command_id("scene.move")
+            .unwrap();
+        assert!(root_move_state.message.contains("Book root"));
+        handle(
+            &mut root_move_state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            root_move_state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == root_chapter)
+                .unwrap()
+                .parent_id,
+            None
+        );
+        assert!(matches!(
+            outline_rows(&root_move_state).get(root_move_state.selected),
+            Some(OutlineRow::Chapter { id, .. }) if *id == root_chapter
+        ));
+        assert_eq!(
+            root_move_state.app.load_scene_text(root_scene).unwrap().0,
+            "Root move prose"
+        );
+
         let mut cards_state = AppState::new(reopened, default_bindings());
         cards_state.switch(Workspace::Cards);
         cards_state.selected_card_chapter = Some((chapter, true));
@@ -63510,12 +63986,20 @@ mod tests {
         state.workspace = Workspace::Outline;
 
         let rows = outline_rows(&state);
-        assert!(matches!(rows.first(), Some(OutlineRow::Section { id, .. }) if *id == section));
+        assert!(matches!(rows.first(), Some(OutlineRow::Book(_))));
+        assert!(
+            rows.iter()
+                .any(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+        );
         let chapter_row = rows
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
             .unwrap();
-        assert_eq!(workspace_items(&state)[0], "▾ Part One · 0 words");
+        assert!(
+            workspace_items(&state)
+                .iter()
+                .any(|row| row == "▾ Part One · 0 words")
+        );
 
         state.selected = chapter_row;
         state
@@ -63531,7 +64015,11 @@ mod tests {
             state.app.load_content_unit_text(unit).unwrap().0,
             "Evidence belongs in the chapter."
         );
-        assert_eq!(outline_workspace_items(&state)[0], "▾ Part One · 5 words");
+        assert!(
+            outline_workspace_items(&state)
+                .iter()
+                .any(|row| row == "▾ Part One · 5 words")
+        );
         assert!(state.app.list_scenes(false).unwrap().is_empty());
 
         let compile = state
@@ -65805,6 +66293,13 @@ mod tests {
         let rows = outline_rows(&state);
         assert!(matches!(rows.first(), Some(OutlineRow::Book(_))));
         state.selected = 0;
+        let root_detail = selected_outline_detail(&state);
+        assert!(
+            root_detail.contains("New Section/Chapter/Scene"),
+            "{root_detail}"
+        );
+        assert!(root_detail.contains("Move To…"), "{root_detail}");
+        assert!(root_detail.contains("Left collapses Book"), "{root_detail}");
         state.move_outline_horizontal(true).unwrap();
         assert_eq!(
             outline_rows(&state).get(state.selected),
@@ -65827,6 +66322,80 @@ mod tests {
             .expect("direct Book scene should appear in Scene Cards");
         assert!(book_heading < book_scene);
         state.switch(Workspace::Outline);
+
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Book(_)))
+            .unwrap();
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        state.menu.as_mut().unwrap().selected = state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "structure.chapter")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.mode, Some('H'));
+        for character in "Book-level Chapter".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let direct_chapter = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Book-level Chapter")
+            .expect("Outline menu should create a Chapter beneath the selected Book root");
+        assert_eq!(direct_chapter.parent_id, None);
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Chapter { id, .. }) if *id == direct_chapter.id
+        ));
+
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Book(_)))
+            .unwrap();
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        state.menu.as_mut().unwrap().selected = state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "structure.section")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.mode, Some('P'));
+        for character in "Book-level Section".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let direct_section = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Book-level Section")
+            .expect("Outline menu should create a Section beneath the selected Book root");
+        assert_eq!(direct_section.parent_id, None);
 
         let chapter = state.app.create_chapter(None, "Chapter One", 0).unwrap();
         state.refresh().unwrap();
@@ -65858,6 +66427,19 @@ mod tests {
         assert_eq!(state.mode, Some('M'));
         assert!(state.prompt.contains("choose"));
         assert!(state.message.contains("Chapter One"));
+        let chapter_destination = 1 + state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .position(|node| node.id == chapter)
+            .unwrap();
+        while state.selected < chapter_destination {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        while state.selected > chapter_destination {
+            handle(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)).unwrap();
+        }
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -65867,6 +66449,31 @@ mod tests {
             state.app.get_scene(created.scene.id).unwrap().chapter_id,
             Some(chapter)
         );
+        state.select_scene_in_current_outliner(created.scene.id);
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        state.menu.as_mut().unwrap().selected = state
+            .menu_visible_entries()
+            .iter()
+            .position(|spec| spec.id == "scene.move")
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.mode, Some('M'));
+        assert!(state.message.contains("Book root"));
+        while state.selected > 0 {
+            handle(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let root_scene = state.app.get_scene(created.scene.id).unwrap();
+        assert_eq!(root_scene.chapter_id, None);
+        assert!(root_scene.position.is_some());
+        assert_eq!(state.app.load_scene_text(created.scene.id).unwrap().0, "");
+        assert_eq!(selected_scene_for_workspace(&state), Some(created.scene.id));
         assert!(
             story_pipeline::compile_ir(&state.app.processing_input().unwrap())
                 .units
@@ -66154,6 +66761,8 @@ mod tests {
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == second))
             .unwrap();
+        let focused_pane_id = state.pane_states.focused_id();
+        state.pane_states.get_mut(focused_pane_id).unwrap().selected = state.selected;
         assert!(
             matches!(outline_rows(&state).get(state.selected), Some(OutlineRow::Chapter { id, .. }) if *id == second)
         );
@@ -66166,11 +66775,16 @@ mod tests {
             outline_rows(&state).get(state.selected),
             Some(OutlineRow::Chapter { id, .. }) if *id == second
         ));
+        assert_eq!(
+            state.pane_states.get(focused_pane_id).unwrap().selected,
+            state.selected
+        );
 
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| *row == OutlineRow::Scene(turning))
             .unwrap();
+        state.pane_states.get_mut(focused_pane_id).unwrap().selected = state.selected;
         state.dispatch_registered_command_id("view.cards").unwrap();
         assert_eq!(state.workspace, Workspace::Cards);
         assert_eq!(selected_scene_for_workspace(&state), Some(turning));
@@ -66366,7 +66980,7 @@ mod tests {
         assert!(state.editor.iter().all(String::is_empty));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
-        let chapter = state.app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = state.app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = state.app.create_scene(chapter, "Scene", 0).unwrap();
         state.open_scene(scene).unwrap();
         handle(
@@ -66445,6 +67059,116 @@ mod tests {
                 .unwrap()
                 .contains("short-chapter")
         );
+    }
+
+    #[test]
+    fn publication_heading_and_toc_controls_are_menu_accessible_and_persisted() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Presentation");
+        let mut app = WriterApp::create_project(&project, "Presentation").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Arrival", 0).unwrap();
+        let scene = app.create_scene(chapter, "Station", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The train arrived.")
+            .unwrap();
+        app.create_builtin_compile_configuration("review", "markdown")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene))
+            .unwrap();
+
+        state
+            .dispatch_registered_command_id("compile.selected-item-presentation")
+            .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Publication Profiles · Item unit:")
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Edit Item Publication · review · unit:")
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let mut recipe = state.app.get_compile_configuration("review").unwrap();
+        let identity = format!("unit:{scene}");
+        assert_eq!(
+            recipe.presentation.heading_overrides.get(&identity),
+            Some(&story_document::HeadingVisibility::Show)
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert_eq!(
+            recipe.presentation.toc_overrides.get(&identity),
+            Some(&false)
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(state.help_panel.is_none());
+
+        state
+            .dispatch_registered_command_id("compile.publication-presentation")
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Edit Publication Profile · review")
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(recipe.presentation.include_table_of_contents);
+        assert!(!recipe.presentation.include_section_titles);
+        drop(state);
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        let reopened_recipe = reopened.get_compile_configuration("review").unwrap();
+        assert_eq!(reopened_recipe, recipe);
     }
 
     #[test]
@@ -69869,7 +70593,8 @@ mod tests {
         assert_eq!(review.occurrences[0].word, "Baad");
         assert!(review.occurrences[0].byte_range.start > 0);
         assert!(pane.content.contains("ignored for this review"));
-        assert!(pane.content.contains("Baad · line 1, column 15"));
+        assert!(pane.content.contains("Not in dictionary: Baad"));
+        assert!(pane.content.contains("Line 1, column 15"));
         assert!(state.message.contains("ignored for this review"));
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
@@ -69881,7 +70606,8 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect::<String>();
-        assert!(rendered.contains("Ignore once (I)"), "{rendered}");
+        assert!(rendered.contains("Replace C"), "{rendered}");
+        assert!(rendered.contains("Ignore I/A"), "{rendered}");
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             source_text,
@@ -73169,7 +73895,7 @@ mod tests {
     fn question_mark_remains_manuscript_text() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
@@ -73186,7 +73912,7 @@ mod tests {
     fn quit_letter_remains_manuscript_text_and_ctrl_q_quits_from_editor() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
@@ -73330,7 +74056,7 @@ mod tests {
     fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let saved_hash = app.load_scene_text(scene).unwrap().1;
         let mut state = AppState {
@@ -75160,6 +75886,72 @@ mod tests {
     }
 
     #[test]
+    fn book_root_collapse_is_pane_local_and_restored_with_its_outline() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Outline");
+        let mut app = WriterApp::create_project(&project, "Outline").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        state.refresh().unwrap();
+        let expanded = workspace_items(&state);
+        assert!(expanded.len() > 1);
+        state.selected = 0;
+        handle(&mut state, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
+        assert_eq!(workspace_items(&state).len(), 1);
+        assert!(workspace_items(&state)[0].contains("▸"));
+        assert!(
+            state
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.outline_book_collapsed)
+        );
+        state.save_session().unwrap();
+
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        reopened.switch(Workspace::Outline);
+        assert_eq!(workspace_items(&reopened).len(), 1);
+        handle(
+            &mut reopened,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(workspace_items(&reopened), expanded);
+        assert!(outline_rows(&reopened).contains(&OutlineRow::Scene(scene)));
+        let section_index = outline_rows(&reopened)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .unwrap();
+        reopened.selected = section_index;
+        let focused = reopened.pane_states.focused_id();
+        reopened.pane_states.get_mut(focused).unwrap().selected = section_index;
+        handle(
+            &mut reopened,
+            KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            !workspace_items(&reopened)
+                .iter()
+                .any(|row| row.contains("Chapter One") || row.contains("Opening")),
+            "Sections and Parts must collapse their own descendants; message: {}; rows: {:?}",
+            reopened.message,
+            workspace_items(&reopened)
+        );
+        handle(
+            &mut reopened,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(workspace_items(&reopened), expanded);
+    }
+
+    #[test]
     fn removed_scene_view_does_not_replace_another_panes_manuscript() {
         fn assert_both_views(state: &mut AppState) {
             let normal = scene_card_ids_for_pane(state, state.pane_states.get(1).unwrap());
@@ -75177,15 +75969,13 @@ mod tests {
                 .iter()
                 .map(|cell| cell.symbol())
                 .collect::<String>();
-            for text in [
-                "Included",
-                "Excluded",
-                "Removed Scenes",
-                "Discarded letter",
-                "Lost map",
-            ] {
+            for text in ["Included", "Removed Scenes", "Discarded letter", "Lost map"] {
                 assert!(screen.contains(text), "missing {text:?}: {screen}");
             }
+            assert!(
+                !screen.contains("Excluded"),
+                "the superseded separate Included/Excluded list must not be rendered: {screen}"
+            );
         }
 
         let root = tempfile::tempdir().unwrap();
@@ -75294,10 +76084,12 @@ mod tests {
         assert_eq!(state.app.load_content_unit_text(prose).unwrap().0, "");
         assert!(state.app.list_scenes(false).unwrap().is_empty());
         state.undo_edit();
+        let rows = outline_workspace_items(&state);
         assert!(
-            outline_workspace_items(&state)
-                .iter()
-                .all(|row| row.contains("0 words"))
+            rows.iter()
+                .filter(|row| !row.contains("Book ·"))
+                .all(|row| row.contains("0 words")),
+            "undo must immediately restore live aggregate word counts: {rows:?}"
         );
     }
 
@@ -75760,7 +76552,10 @@ mod tests {
                 .collect::<Vec<_>>();
             let text = rows.join("\n");
             assert!(text.contains("Included"), "{text}");
-            assert!(text.contains("Excluded"), "{text}");
+            assert!(
+                !text.contains("Excluded"),
+                "Scene Cards use per-item inclusion status instead of the superseded Included/Excluded collections: {text}"
+            );
             assert!(text.contains("Opening") && text.contains("Later"), "{text}");
             assert!(text.contains("Second synopsis"), "{text}");
             assert!(
@@ -78213,7 +79008,11 @@ mod tests {
             state.pane_states.get(pane_id).unwrap().workspace,
             Workspace::Outline
         );
-        assert_eq!(selected_scene_for_workspace(&state), Some(scene));
+        assert_eq!(state.focused_scene_id(), Some(scene));
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Chapter { id, .. }) if *id == chapter
+        ));
         assert!(
             workspace_items(&state)
                 .iter()
@@ -78911,6 +79710,12 @@ mod tests {
         state
             .switch_view_in_focused_window(Workspace::Outline)
             .unwrap();
+        let chapter_row = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+        state.selected = chapter_row;
+        state.pane_states.get_mut(1).unwrap().selected = chapter_row;
         assert!(state.focus_manual_pane(editor_pane));
         state.open_scene(scene).unwrap();
         state.refresh().unwrap();
@@ -78932,7 +79737,7 @@ mod tests {
         assert!(rendered.contains("Selected Outline Item"), "{rendered}");
         assert!(
             rendered.contains("Chapter: Chapter One")
-                && rendered.contains("Enter opens this item · Tab edits its fields"),
+                && rendered.contains("Enter opens this item in the manuscript"),
             "{rendered}"
         );
     }
@@ -78956,8 +79761,14 @@ mod tests {
         assert!(rendered.contains("Empty · Book"), "{rendered}");
         let detail = selected_outline_detail(&state);
         assert!(detail.contains("No outline items yet"), "{detail}");
-        assert!(detail.contains("Shift+Insert"), "{detail}");
-        assert!(detail.contains("Ctrl+Shift+Insert"), "{detail}");
+        assert!(
+            !detail.contains("Shift+Insert"),
+            "unverified shortcut: {detail}"
+        );
+        assert!(
+            !detail.contains("Ctrl+Shift+Insert"),
+            "unverified shortcut: {detail}"
+        );
         assert!(detail.contains("Outline menu"), "{detail}");
     }
 
@@ -80551,13 +81362,13 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let second = state
-            .pane_states
-            .panes
-            .iter()
-            .find(|pane| pane.workspace == Workspace::Editor)
+        let second = *state
+            .pane_layout
+            .as_ref()
             .unwrap()
-            .pane_id;
+            .panes()
+            .last()
+            .expect("split creates a second independently addressable pane");
 
         assert!(state.focus_manual_pane(second));
         state.open_scene(scene).unwrap();
@@ -81299,11 +82110,7 @@ mod tests {
         state.cursor = (0, 0);
         state.adjust_paragraph_indentation(true);
 
-        let indent = if state.editor_preferences.indentation == "tabs" {
-            "\t".to_owned()
-        } else {
-            " ".repeat(state.editor_preferences.indent_width.max(1))
-        };
+        let indent = "\u{00a0}".repeat(state.editor_preferences.indent_width.max(1));
         assert_eq!(
             state
                 .editor
@@ -81316,6 +82123,79 @@ mod tests {
         let unrelated = state.editor.get_buffer("scratch-buffer:unrelated").unwrap();
         assert_eq!(unrelated.lines(), ["Other text"]);
         assert!(!unrelated.dirty);
+    }
+
+    #[test]
+    fn paragraph_indentation_changes_rendered_columns_and_survives_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Indent");
+        let mut app = WriterApp::create_project(&project, "Indent").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "QZX paragraph wraps across the narrow editor viewport and remains prose.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_preferences.indent_width = 4;
+        let indent = "\u{00a0}".repeat(4);
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let find_x = |terminal: &ratatui::Terminal<ratatui::backend::TestBackend>| {
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .position(|cell| cell.symbol() == "Q")
+                .map(|index| index % 100)
+                .unwrap()
+        };
+        let before_x = find_x(&terminal);
+        state.adjust_paragraph_indentation(true);
+        assert!(state.message.contains("Paragraph indented"));
+        let indented = state.editor.join("\n");
+        assert!(indented.starts_with("\u{00a0}\u{00a0}\u{00a0}\u{00a0}QZX"));
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let after_x = find_x(&terminal);
+        assert_eq!(
+            after_x,
+            before_x + 4,
+            "rendered text must move right by four terminal cells"
+        );
+
+        state.adjust_paragraph_indentation(false);
+        assert_eq!(state.editor.join("\n"), source);
+        state.adjust_paragraph_indentation(true);
+        state.save_all_dirty_buffers().unwrap();
+        let (persisted, _) = state.app.load_scene_text(scene).unwrap();
+        assert_eq!(persisted, indented);
+        let compiled = state
+            .app
+            .compile_artifact(story_document::CompileFormat::Markdown, false)
+            .unwrap();
+        let compiled_text = String::from_utf8(compiled.bytes).unwrap();
+        assert!(
+            compiled_text.contains(&format!("{indent}QZX")),
+            "compiled Markdown must preserve the indentation semantics: {compiled_text:?}"
+        );
+        assert!(
+            !compiled_text.contains("\n    QZX"),
+            "indentation must not convert prose into a Markdown code block"
+        );
+        drop(state);
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, indented);
+
+        let projection = story_document::SemanticDocument::parse(&indented).rendered_projection();
+        assert!(
+            projection
+                .text
+                .starts_with("\u{00a0}\u{00a0}\u{00a0}\u{00a0}QZX")
+        );
+        assert_eq!(projection.mode, story_document::ProjectionMode::Rendered);
     }
 
     #[test]
@@ -87280,12 +88160,12 @@ mod tests {
         // Use a width that actually displays effective shortcuts alongside
         // the menu roots; at 160 cells this many roots hides those labels.
         let menu_width = 220;
-        let bar = menu_bar_line(&state, menu_width);
-        let expected_x = bar.spans[1..(1 + menu.top * 2)]
-            .iter()
-            .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
-            .sum::<usize>()
-            + 1;
+        let _bar = menu_bar_line(&state, menu_width);
+        let expected_x = 1 + visible_menu_category_indices(&state)
+            .into_iter()
+            .take_while(|index| *index != menu.top)
+            .map(|index| UnicodeWidthStr::width(MENU_CATEGORIES[index]) + 1)
+            .sum::<usize>();
         assert_eq!(
             menu_category_x(&state, menu.top, menu_width) as usize,
             expected_x
@@ -87316,12 +88196,9 @@ mod tests {
             "menu.file".into(),
         )];
         let remapped_x = menu_category_x(&state, menu.top, menu_width);
-        assert!(
-            remapped_x > wide.x,
-            "custom File mnemonic should shift later menu anchors: remapped={remapped_x}, original={}, shortcut={}, bar={:?}",
-            wide.x,
-            effective_shortcut_label(&state, "menu.file", ""),
-            menu_bar_line(&state, 160)
+        assert_eq!(
+            remapped_x, wide.x,
+            "mnemonic reassignment highlights a different character without widening menu roots"
         );
     }
 
@@ -87765,7 +88642,29 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>();
-        assert!(bar.contains("File Alt+F"), "{bar:?}");
+        assert!(bar.contains("File"), "{bar:?}");
+        assert!(!bar.contains("Alt+F"), "menu labels stay compact: {bar:?}");
+        assert!(menu_bar_line(&state, 300).spans.iter().any(|span| {
+            span.content.as_ref() == "F"
+                && span.style.fg == Some(Color::Blue)
+                && span.style.add_modifier.contains(Modifier::UNDERLINED)
+        }));
+        state.command_bindings = load_command_bindings(state.app.project_root()).unwrap();
+        let format_line = menu_bar_line(&state, 300);
+        let format_index = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Format")
+            .unwrap();
+        let format_o_cell = menu_category_x(&state, format_index, 300) as usize + 1;
+        let mut cell = 0usize;
+        let format_o = format_line.spans.iter().find(|span| {
+            let found = cell == format_o_cell;
+            cell += UnicodeWidthStr::width(span.content.as_ref());
+            found
+        });
+        assert!(format_o.is_some(), "Format's Alt+O mnemonic is highlighted");
+        assert_eq!(format_o.unwrap().content.as_ref(), "o");
+        assert_eq!(format_o.unwrap().style.fg, Some(Color::Blue));
 
         state.menu = Some(MenuState {
             top: 0,
@@ -95260,7 +96159,7 @@ mod tests {
         state.cursor = (0, 0);
         run_menu(&mut state, FORMAT_MENU_INDEX, "edit.indent");
         assert!(
-            state.editor[0].starts_with("\tthe FIRST"),
+            state.editor[0].starts_with("\u{00a0}\u{00a0}\u{00a0}\u{00a0}the FIRST"),
             "{} / {:?}",
             state.message,
             state.editor
@@ -95567,7 +96466,10 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Outline;
         state.refresh().unwrap();
-        assert!(!outline_rows(&state).contains(&OutlineRow::ContentUnit(prose)));
+        assert!(
+            outline_rows(&state).contains(&OutlineRow::ContentUnit(prose)),
+            "direct Chapter prose is a navigable document in the unified hierarchy"
+        );
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
@@ -96155,7 +97057,7 @@ mod tests {
     fn formatting_marks_are_display_only_toggle_and_persist() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
@@ -96240,7 +97142,7 @@ mod tests {
     fn rendered_markdown_view_hides_supported_syntax_without_changing_source() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let original_source = "# Heading\nA **bold** and *italic* line.";
         let (_, hash) = app.load_scene_text(scene).unwrap();
@@ -96626,7 +97528,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 10).unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let source = "A **bold** and *italic* line.";
         let (_, hash) = app.load_scene_text(scene).unwrap();
@@ -96735,6 +97637,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: reference_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
@@ -96907,6 +97810,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: second_pane,
             collapsed_outline_nodes: BTreeSet::new(),
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
@@ -97050,6 +97954,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: reference_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,
@@ -97192,6 +98097,7 @@ mod tests {
         state.pane_states.push(PaneState {
             pane_id: peer_id,
             collapsed_outline_nodes: BTreeSet::new(),
+            outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
             removed_scenes_list: false,

@@ -1000,6 +1000,83 @@ impl CompileIr {
         self.units.push(unit);
     }
 
+    fn contents_entries(&self) -> Vec<CompileContentsEntry> {
+        let groups = self
+            .groups
+            .iter()
+            .map(|group| (group.id.as_str(), group))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut entries = Vec::new();
+        let mut seen_groups = std::collections::BTreeSet::new();
+        let mut chapter_numbers = std::collections::BTreeMap::<String, u64>::new();
+        let mut next_chapter_number = 1u64;
+        for unit in &self.units {
+            let mut path = Vec::new();
+            let mut parent = unit.parent_id.as_deref();
+            while let Some(id) = parent {
+                let Some(group) = groups.get(id) else {
+                    break;
+                };
+                path.push(group);
+                parent = group.parent_id.as_deref();
+            }
+            path.reverse();
+            let unit_depth = path.len();
+            for (depth, group) in path.into_iter().enumerate() {
+                if group.kind == StructuralKind::Chapter {
+                    chapter_numbers.entry(group.id.clone()).or_insert_with(|| {
+                        let number = next_chapter_number;
+                        next_chapter_number = next_chapter_number.saturating_add(1);
+                        number
+                    });
+                }
+                let identity = format!("group:{}", group.id);
+                if !seen_groups.insert(group.id.as_str())
+                    || !self.presentation.included_in_toc(&identity)
+                {
+                    continue;
+                }
+                let title = if group.kind == StructuralKind::Chapter {
+                    let number = chapter_numbers.get(&group.id).copied().unwrap_or(1);
+                    self.presentation
+                        .chapter_title_template
+                        .as_ref()
+                        .map_or_else(
+                            || group.title.clone(),
+                            |template| {
+                                template
+                                    .replace("{number}", &number.to_string())
+                                    .replace("{title}", &group.title)
+                            },
+                        )
+                } else {
+                    group.title.clone()
+                };
+                entries.push(CompileContentsEntry {
+                    title,
+                    anchor: compile_heading_id("group", &group.id),
+                    depth,
+                });
+            }
+            let identity = format!("unit:{}", unit.id);
+            if self.presentation.included_in_toc(&identity)
+                && matches!(
+                    unit.kind,
+                    ContentUnitKind::Scene
+                        | ContentUnitKind::FrontMatter
+                        | ContentUnitKind::BackMatter
+                )
+            {
+                entries.push(CompileContentsEntry {
+                    title: unit.title.clone(),
+                    anchor: compile_heading_id("unit", &unit.id),
+                    depth: unit_depth,
+                });
+            }
+        }
+        entries
+    }
+
     pub fn validate(&self) -> bool {
         if self.version != COMPILE_IR_VERSION {
             return false;
@@ -1078,6 +1155,23 @@ impl CompileIr {
             .iter()
             .map(|group| (group.id.as_str(), group))
             .collect::<std::collections::BTreeMap<_, _>>();
+        let include_stable_heading_ids =
+            include_stable_heading_ids || self.presentation.include_table_of_contents;
+        if self.presentation.include_table_of_contents {
+            let entries = self.contents_entries();
+            if !entries.is_empty() {
+                output.push_str("# Contents\n\n");
+                for entry in entries {
+                    output.push_str(&"  ".repeat(entry.depth));
+                    output.push_str("- [");
+                    output.push_str(&escape_toc_label(&entry.title));
+                    output.push_str("](#");
+                    output.push_str(&entry.anchor);
+                    output.push_str(")\n");
+                }
+                output.push('\n');
+            }
+        }
         let mut active_group_path: Vec<&str> = Vec::new();
         let mut chapter_numbers = std::collections::BTreeMap::<String, u64>::new();
         let mut next_chapter_number = 1u64;
@@ -1116,7 +1210,19 @@ impl CompileIr {
                                 next_chapter_number = next_chapter_number.saturating_add(1);
                                 number
                             });
-                        if !self.presentation.include_chapter_titles {
+                        let identity = format!("group:{}", group.id);
+                        if !self
+                            .presentation
+                            .heading_visible(&identity, self.presentation.include_chapter_titles)
+                        {
+                            if self.presentation.include_table_of_contents
+                                && self.presentation.included_in_toc(&identity)
+                            {
+                                append_compile_anchor(
+                                    &mut output,
+                                    &compile_heading_id("group", &group.id),
+                                );
+                            }
                             continue;
                         }
                         let title = self
@@ -1146,7 +1252,16 @@ impl CompileIr {
                         StructuralKind::Group => self.presentation.include_group_titles,
                         StructuralKind::Chapter => unreachable!(),
                     };
-                    if !include_title {
+                    let identity = format!("group:{}", group.id);
+                    if !self.presentation.heading_visible(&identity, include_title) {
+                        if self.presentation.include_table_of_contents
+                            && self.presentation.included_in_toc(&identity)
+                        {
+                            append_compile_anchor(
+                                &mut output,
+                                &compile_heading_id("group", &group.id),
+                            );
+                        }
                         continue;
                     }
                     let level = match group.kind {
@@ -1183,7 +1298,17 @@ impl CompileIr {
                 }
                 ContentUnitKind::SectionBody | ContentUnitKind::ChapterBody => false,
             };
-            if include_unit_title {
+            let identity = format!("unit:{}", unit.id);
+            let show_unit_title = self
+                .presentation
+                .heading_visible(&identity, include_unit_title);
+            if !show_unit_title
+                && self.presentation.include_table_of_contents
+                && self.presentation.included_in_toc(&identity)
+            {
+                append_compile_anchor(&mut output, &compile_heading_id("unit", &unit.id));
+            }
+            if show_unit_title {
                 let level = if active_group_path.is_empty() { 2 } else { 3 };
                 append_compile_heading(
                     &mut output,
@@ -1250,6 +1375,15 @@ pub struct CompilePresentation {
     pub include_group_titles: bool,
     pub include_scene_titles: bool,
     pub include_matter_titles: bool,
+    /// Generate a contents page from the profile and per-item TOC choices.
+    #[serde(default)]
+    pub include_table_of_contents: bool,
+    /// Stable compile identity (`group:<id>` or `unit:<id>`) to heading override.
+    #[serde(default)]
+    pub heading_overrides: std::collections::BTreeMap<String, HeadingVisibility>,
+    /// Stable compile identity (`group:<id>` or `unit:<id>`) to TOC inclusion.
+    #[serde(default)]
+    pub toc_overrides: std::collections::BTreeMap<String, bool>,
     /// Optional replacement chapter heading template using `{number}` and
     /// `{title}`. For example, `Chapter {number}` replaces binder titles.
     pub chapter_title_template: Option<String>,
@@ -1271,6 +1405,9 @@ impl Default for CompilePresentation {
             include_group_titles: true,
             include_scene_titles: true,
             include_matter_titles: true,
+            include_table_of_contents: false,
+            heading_overrides: std::collections::BTreeMap::new(),
+            toc_overrides: std::collections::BTreeMap::new(),
             chapter_title_template: None,
             scene_separator: None,
             suppress_body_unit_ids: std::collections::BTreeSet::new(),
@@ -1278,7 +1415,35 @@ impl Default for CompilePresentation {
     }
 }
 
+/// Profile-specific per-item heading behavior. `Inherit` uses the matching
+/// structural-type switch in `CompilePresentation`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeadingVisibility {
+    #[default]
+    Inherit,
+    Show,
+    Hide,
+}
+
 impl CompilePresentation {
+    fn heading_visible(&self, identity: &str, inherited: bool) -> bool {
+        match self
+            .heading_overrides
+            .get(identity)
+            .copied()
+            .unwrap_or_default()
+        {
+            HeadingVisibility::Inherit => inherited,
+            HeadingVisibility::Show => true,
+            HeadingVisibility::Hide => false,
+        }
+    }
+
+    fn included_in_toc(&self, identity: &str) -> bool {
+        self.toc_overrides.get(identity).copied().unwrap_or(true)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if let Some(template) = self.chapter_title_template.as_deref()
             && (!template.contains("{number}")
@@ -1352,6 +1517,28 @@ fn append_compile_heading(
         output.push('}');
     }
     output.push_str("\n\n");
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct CompileContentsEntry {
+    title: String,
+    anchor: String,
+    depth: usize,
+}
+
+fn escape_toc_label(title: &str) -> String {
+    title.replace('\\', "\\\\").replace(']', "\\]")
+}
+
+fn append_compile_anchor(output: &mut String, anchor: &str) {
+    if !output.is_empty() && !output.ends_with("\n\n") {
+        output.push_str("\n\n");
+    }
+    // Pandoc's empty attributed span creates a bookmark/anchor without a
+    // visible heading, allowing a TOC entry to exist independently.
+    output.push_str("[]{#");
+    output.push_str(anchor);
+    output.push_str("}\n\n");
 }
 
 fn compile_heading_id(kind: &str, source_id: &str) -> String {
@@ -3810,6 +3997,136 @@ output = "exports/old.md"
         assert!(compiled.contains("## Chapter 1\n\nMara entered.\n\n* * *\n\nThe door closed."));
         assert!(compiled.contains("## Chapter 2\n\nMorning came."));
         assert!(!compiled.contains("Chapter 3"));
+    }
+
+    #[test]
+    fn compile_heading_and_toc_visibility_are_independent_per_structural_item() {
+        let mut ir = CompileIr::new("Novel");
+        ir.push_group(CompileGroup {
+            id: "section".into(),
+            parent_id: None,
+            kind: StructuralKind::Section,
+            title: "Part One".into(),
+        });
+        ir.push_group(CompileGroup {
+            id: "chapter".into(),
+            parent_id: Some("section".into()),
+            kind: StructuralKind::Chapter,
+            title: "The Arrival".into(),
+        });
+        ir.push(CompileUnit {
+            id: "scene-visible".into(),
+            parent_id: Some("chapter".into()),
+            kind: ContentUnitKind::Scene,
+            title: "At the Station".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("scene-visible", "Thomas waited.")],
+        });
+        ir.push(CompileUnit {
+            id: "scene-hidden".into(),
+            parent_id: Some("chapter".into()),
+            kind: ContentUnitKind::Scene,
+            title: "The Informant".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("scene-hidden", "No one came.")],
+        });
+        ir.presentation.include_section_titles = false;
+        ir.presentation.include_chapter_titles = true;
+        ir.presentation.include_scene_titles = false;
+        ir.presentation.include_table_of_contents = true;
+        ir.presentation
+            .heading_overrides
+            .insert("group:section".into(), HeadingVisibility::Hide);
+        ir.presentation
+            .toc_overrides
+            .insert("group:section".into(), true);
+        ir.presentation
+            .heading_overrides
+            .insert("unit:scene-visible".into(), HeadingVisibility::Show);
+        ir.presentation
+            .toc_overrides
+            .insert("unit:scene-visible".into(), false);
+        ir.presentation
+            .heading_overrides
+            .insert("unit:scene-hidden".into(), HeadingVisibility::Hide);
+        ir.presentation
+            .toc_overrides
+            .insert("unit:scene-hidden".into(), true);
+
+        let (compiled, _) = ir.render_markdown();
+        assert!(compiled.contains("# Contents"));
+        assert!(compiled.contains(&format!(
+            "- [Part One](#{})",
+            compile_heading_id("group", "section")
+        )));
+        assert!(compiled.contains(&format!(
+            "- [The Arrival](#{})",
+            compile_heading_id("group", "chapter")
+        )));
+        assert!(!compiled.contains("At the Station](#"));
+        assert!(compiled.contains(&format!(
+            "The Informant](#{})",
+            compile_heading_id("unit", "scene-hidden")
+        )));
+        assert!(!compiled.contains("# Part One"));
+        assert!(compiled.contains("## The Arrival"));
+        assert!(compiled.contains("### At the Station"));
+        assert!(!compiled.contains("The Informant\n"));
+        assert!(compiled.contains("Thomas waited."));
+        assert!(compiled.contains("No one came."));
+        assert!(compiled.contains(&format!(
+            "[]{{#{}}}",
+            compile_heading_id("group", "section")
+        )));
+        assert!(compiled.contains(&format!(
+            "[]{{#{}}}",
+            compile_heading_id("unit", "scene-hidden")
+        )));
+        assert!(ir.validate());
+    }
+
+    #[test]
+    fn compile_presentation_round_trips_heading_and_toc_controls_and_defaults_legacy_profiles() {
+        let presentation = CompilePresentation {
+            include_section_titles: false,
+            include_table_of_contents: true,
+            heading_overrides: std::collections::BTreeMap::from([(
+                "group:section-42".into(),
+                HeadingVisibility::Show,
+            )]),
+            toc_overrides: std::collections::BTreeMap::from([("unit:scene-42".into(), false)]),
+            ..CompilePresentation::default()
+        };
+        let recipe = EditionRecipe {
+            version: 1,
+            name: "Reader EPUB".into(),
+            format: CompileFormat::Epub,
+            assembly_id: None,
+            output: "exports/reader.epub".into(),
+            metadata_title: None,
+            metadata_author: None,
+            cover_image: None,
+            design: BookDesign::Nonfiction,
+            expand_transclusions: false,
+            spellcheck: false,
+            language: None,
+            dictionary: None,
+            spelling_engine: SpellcheckEngine::default(),
+            diagnostics: DiagnosticPolicy::default(),
+            presentation,
+        };
+        let encoded = recipe.to_toml().unwrap();
+        assert_eq!(EditionRecipe::from_toml(&encoded).unwrap(), recipe);
+
+        let legacy = r#"version = 1
+name = "Old recipe"
+format = "markdown"
+output = "exports/old.md"
+"#;
+        let parsed = EditionRecipe::from_toml(legacy).unwrap();
+        assert!(!parsed.presentation.include_table_of_contents);
+        assert!(parsed.presentation.heading_overrides.is_empty());
+        assert!(parsed.presentation.toc_overrides.is_empty());
     }
 
     #[test]

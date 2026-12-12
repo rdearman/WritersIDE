@@ -51,6 +51,7 @@ fn key(state: &AppState, pane: &PaneState) -> u64 {
         revision.hash(&mut hash);
     }
     pane.collapsed_outline_nodes.hash(&mut hash);
+    pane.outline_book_collapsed.hash(&mut hash);
     pane.selected_scenes.hash(&mut hash);
     pane.removed_content_units_list.hash(&mut hash);
     pane.removed_structural_nodes_list.hash(&mut hash);

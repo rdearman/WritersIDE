@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **426 IDs**, **423 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **428 IDs**, **425 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **426 IDs**, **423 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/423 (24.6%)** distinct registry actions have a proposed route, of which **46/423 (10.9%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/425 (24.5%)** distinct registry actions have a proposed route, of which **46/425 (10.8%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -802,6 +802,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Compile with Transclusions | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.expand-transclusions` — Compile a derived view with scene inclusions expanded |
 | Create Manuscript Assembly | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `assembly.create` — Create an independent edition ordering |
 | Diagnostic Suppressions | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.suppressions` — Review active, stale, expired, and revoked finding suppressions |
+| Heading and Contents for Selected Item… | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.selected-item-presentation` — Override publication heading visibility and contents-page inclusion for the selected section, chapter or scene |
 | Include or Exclude Assembly Item | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `assembly.include` — Control edition membership |
 | Jump to Compile Diagnostic | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `compile.jump-diagnostic` — Open the source entity for a numbered Compile diagnostic |
 | List Manuscript Assemblies | **UNBOUND — no explicit proposal; author allocation needed** |  | `assembly.list` — Inspect alternate manuscript arrangements |
@@ -810,6 +811,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Preview Document Inclusions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `compile.preview-inclusions` — Preview a derived scene inclusion view |
 | Preview Latest Compile Output | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.preview-output` — Open the latest successful Compile artifact in the system viewer |
 | Previous Compile Diagnostic | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.previous-diagnostic` — Navigate to the previous current Compile finding |
+| Publication Headings and Contents… | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.publication-presentation` — Configure heading visibility by structural type and independent contents-page inclusion for a named publication profile |
 | Reorder Assembly Item | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `assembly.move` — Reorder content in an assembly only |
 | Revoke Diagnostic Suppression | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `compile.unsuppress` — Revoke a persisted diagnostic suppression by ID |
 | Suppress Compile Finding | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `compile.suppress` — Suppress a current finding by rule, scene, or exact finding with a reason |
@@ -958,7 +960,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Narrow Outline to Selection | `Alt+U, h` (menu) |  | `outline.hoist` — Show only the selected branch in this pane |
 | New Chapter | `Alt+U, c` (menu); `Shift+Insert` (navigation) | `Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |
-| New Section | `Alt+U, s` (menu); `Ctrl+Shift+Insert` (navigation) | `Ctrl+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section in the manuscript outline |
+| New Section | `Alt+U, s` (menu); `Ctrl+Shift+Insert` (navigation) | `Ctrl+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section at the selected outline location |
 | Rename | `Alt+U, r` (menu); `Ctrl+R` (navigation) | `Ctrl+R (Outline/Cards)` | `document.rename-heading` — Change the title of the selected section, chapter, scene or prose document |
 | Set Status… | `Alt+U, v` (menu) |  | `scene.status` — Set a project manuscript status for the current or selected scenes |
 | Widen Outline | `Alt+U, w` (menu) |  | `outline.widen` — Show the complete manuscript outline in this pane |

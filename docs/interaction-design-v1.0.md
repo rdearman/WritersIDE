@@ -67,6 +67,13 @@ effective publication counts. No explicit Save or later structural mutation
 may be required to refresh them. Use document-revision-based targeted
 invalidation; do not reintroduce per-keystroke whole-manuscript scans.
 
+OUT-08 (Alpha 110 acceptance clarification): the Book root, Sections and
+Chapters are all expandable outline containers. Left/Right collapse or expand
+the selected container consistently; expansion state belongs to each Outline
+pane and is restored with its workspace. Inserting at the selected Book root
+creates a direct Book child. Structural operations and their named Outline menu
+actions remain available when the root is selected.
+
 ## 4. Workspace (WS)
 
 WS-01: Project owns content; workspace is an arrangement of panes; pane is independently focused; view is a presentation. No task-specific application modes. Every registered author-facing view must provide the same functional capabilities whether displayed full-screen or within a split pane. Pane size may affect presentation, but not functionality. Four visible panes maximum for v1. Flexible recursive horizontal/vertical splits, resize, swap, balance, close, change view, cycle focus, maximise any pane and restore exact previous layout. Maximising hides other panes without unregistering or discarding their view state; restore reinstates the exact layout. Closing any pane, including the first pane created, removes that view from the registry with the same lifecycle semantics; its buffers remain available for reopening. No detached or hidden pane may remain solely because it was historically the primary pane. Closing last pane restores a default view, not project closure. A static or read-only projection is supplementary and never substitutes for the selected view's functional implementation.
@@ -204,7 +211,15 @@ SHELL-04 import acceptance clarification (#53, Alpha 65): Import Scrivener as Ne
 
 PUB-01: File > Publish or F9 opens named reusable profiles for existing approved formats. Default manuscript inclusion plus per-profile overrides; container inclusion inherited unless explicitly overridden. Shared effective inclusion resolver for outline, cards, counts, preview and compiler. Explicit descendant override must not bypass private/research or Trash safety boundaries.
 
-PUB-02: Select front/back matter independently per profile. Configurable heading visibility, numbering, formatting and scene separators. Preview effective order, headings and inclusion before publishing. Resolve project/manuscript variables; unresolved values diagnosed. Compiler-style errors/warnings/information; truthful completion and output location.
+PUB-02: Select front/back matter independently per profile. Configurable
+Section, Chapter and Scene heading visibility and scene separators. Each
+applicable item may inherit, show or hide its heading, with contents-page
+inclusion controlled independently of heading visibility and manuscript
+content inclusion. Preview effective order, headings and inclusion before
+publishing. Resolve project/manuscript variables; unresolved values diagnosed.
+Compiler-style errors/warnings/information; truthful completion and output
+location. The top-level menu bar shows compact menu names and highlights the
+active Alt mnemonic within its menu name; submenu commands may show shortcuts.
 
 PUB-03: Research and private metadata excluded unless explicitly selected through an appropriate publication mechanism; never silently publish private notes, character sheets or Trash. Publishing is non-mutating, including profile-specific suppression of bodies/headings. Preserve supported Scrivener settings and report unsupported settings. Use common Compile IR, semantic structural comparisons and independent format validation; EPUBCheck alone is insufficient. Retain existing approved formats and publication compatibility requirements.
 

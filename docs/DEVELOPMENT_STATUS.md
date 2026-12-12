@@ -1,5 +1,38 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Alpha 110 corrections implemented; human retest open
+
+The local follow-up closes several reported workflow gaps: Book-root direct
+insertion and Move To are named in the selected-root guidance; Book and
+Section collapse/expand state is per-pane and persisted; selected Book/Section/
+Chapter/Scene custom metadata uses the existing typed owner model; hierarchical
+manual/calculated budgets are retained; publication heading visibility and TOC
+inclusion are separately editable; menu roots are compact with colored
+mnemonics; and indentation visibly shifts rendered prose and survives compile.
+
+Evidence: `story-document` 44/44, `story-app` 87/87; focused terminal tests
+cover root insertion/movement/collapse, metadata, budgets, publication
+settings, rendered indentation and shared-document view state. The production
+PTY outline insertion/reordering journey passes with distinct checks before
+and after Move Item Earlier. Strict affected-target Clippy, formatting and diff
+checks pass. This is not a full T4 run, UAT package or human acceptance. Latest
+GitHub comments could not be fetched because the API was unreachable; see
+[`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md) for evidence and limits.
+
+## 12 December 2026 — Alpha 110 corrections in progress
+
+The current increment responds to Alpha 110: Book-root collapse is pane-local,
+cached with the view identity and persisted; Section/Chapter/Scene heading and
+independent TOC controls are being exposed through named publication-profile
+dialogues; the menu bar uses compact labels with colored mnemonic letters; and
+paragraph indentation uses whitespace that renders as prose instead of
+Markdown code. Targeted production-handler and TestBackend tests pass so far,
+including horizontal cell displacement, profile save/reopen and Book-root
+collapse/session restoration. The affected crate run and strict linting remain
+to be completed. No T4 run or UAT packaging occurred in this increment. Human
+acceptance and all Beta 1 release gates remain open. Exact current evidence and
+next actions are in [`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md).
+
 ## 12 December 2026 — typed structural metadata, budgets and Book compile variables
 
 Implementation is in progress after Alpha 110. Schema 62 adds typed custom

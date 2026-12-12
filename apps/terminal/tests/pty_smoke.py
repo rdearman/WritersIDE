@@ -3646,6 +3646,16 @@ def main():
             os.write(master, b"Interlude\r")
             if not wait_for_screen_fragments((b"Interlude",), insertion_start, timeout=3.0):
                 raise AssertionError("inserted scene did not appear in the primary outline")
+            inserted_outline = current_pane_text(1) or ""
+            inserted_positions = tuple(
+                inserted_outline.find(title)
+                for title in ("Arrival", "Interlude", "Later")
+            )
+            if not (0 <= inserted_positions[0] < inserted_positions[1] < inserted_positions[2]):
+                raise AssertionError(
+                    "New Scene should insert after the selected Arrival and before Later; "
+                    f"pane text: {inserted_outline!r}"
+                )
             if not wait_for_pane_fragments(
                 2, ("[ ] Later", "Scene: Later"), timeout=3.0
             ):
