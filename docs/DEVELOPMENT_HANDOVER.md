@@ -2,21 +2,25 @@
 
 ## Current checkpoint — 12 December 2026
 
-Latest pushed commits: `62d9660` (explicit, cancellable Save As folder
-creation) and `5f16d40` (mixed Section/Chapter sibling movement). Their
+Latest pushed commits: `b4d4288` (discoverable Keybinding Manager shortcut
+assignment), `62d9660` (explicit, cancellable Save As folder creation) and
+`5f16d40` (mixed Section/Chapter sibling movement). Their
 production PTY journeys and adjacent hierarchy journeys pass; strict terminal
 Clippy, formatting and diff checks passed at the time of each commit. No T4
 suite, UAT package or human retest has been performed for these changes.
 
-Current uncommitted work addresses #108 Keybinding Manager discoverability:
+The #108 Keybinding Manager discoverability correction is committed as
+`b4d4288`:
 Enter/Right starts assignment, the capture panel displays chord/context and
 save/cancel instructions, and title-case search accepts shifted characters.
 Verification is green: five focused manager unit tests, two manager-related
 production PTYs, and the explicit full search → select New Chapter → assign
 Alt+K → invoke → create → save → reopen workflow; strict Clippy, formatting and
-diff checks pass. Commit/push this coherent increment and update #108 before
-moving to the next authoring defect. The keyboard test is Linux PTY evidence
-only; Windows Terminal/SSH delivery and human acceptance remain open.
+diff checks pass. The keyboard test is Linux PTY evidence only; Windows
+Terminal/SSH delivery and human acceptance remain open. No UAT package or T4
+run was produced. Next, update #108 with this evidence, then continue the
+remaining UAT blockers; do not treat this correction as resolving the author's
+original standard-shortcut transport failure.
 
 The latest issue review covered current open issues and the new UAT/approved
 clarifications on #105, #108, #111, #113, #114 and #117, alongside #31 and

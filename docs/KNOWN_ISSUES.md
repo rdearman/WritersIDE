@@ -12,12 +12,12 @@ the production correction pushed as `62d9660`.
 
 Mixed Section/Chapter sibling movement is implemented and pushed as `5f16d40`;
 targeted production PTYs and adjacent cross-parent movements pass. The broader
-cross-parent hierarchy and human retest remain open. Current uncommitted #108
-work improves Keybinding Manager discoverability and title-case filtering. Its
+cross-parent hierarchy and human retest remain open. Commit `b4d4288` improves
+Keybinding Manager discoverability and title-case filtering. Its
 production PTY now passes search → assign Alt+K → invoke → create Chapter →
 save/reopen; five focused manager unit tests and two manager-related production
-PTYs pass, as do strict Clippy, formatting and diff checks. The change is ready
-for commit. It does not change the default profile; Windows Terminal/SSH
+PTYs pass, as do strict Clippy, formatting and diff checks. It does not change
+the default profile; Windows Terminal/SSH
 delivery and author acceptance are unverified.
 
 ## 11 December 2026 — Save As folder creation retest pending
