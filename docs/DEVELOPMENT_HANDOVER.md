@@ -1,5 +1,28 @@
 # Development handover
 
+## Alpha 110 follow-up — Book-root author workflow
+
+The latest author clarifications on #105, #106, #112 and #114 were reviewed.
+The scope remains a single Book root, direct Book children and the approved
+Section/Chapter/Scene parent matrix; multi-book/series outlining remains
+deferred. The report that Book-level insertion/movement and Book/Section
+collapse were unusable is now covered by a production PTY journey that selects
+the Book, inserts a direct Scene from the Outline menu, moves a Chapter to the
+Book root with Move To, collapses/expands the Book and Section, then saves,
+quits and verifies the persisted parent identities. The test also caught and
+prevented a duplicate Outline row for a positioned Book Scene: such scenes are
+rendered under Book children and are no longer repeated by the legacy
+unplaced-scene fallback.
+
+The new journey and the prior Book/Section insertion workflow pass. This is
+automated production-terminal evidence; Alpha 110's human rejection remains
+valid pending author retest. Menu mnemonic presentation and actual rendered
+indentation already have focused checks from earlier increments. Structural
+metadata has existing shared typed-owner and Book/Section/Chapter persistence
+coverage, but the alpha report's inspector discoverability and metadata filter/
+report acceptance still need an author-facing production workflow. Latest
+GitHub comments confirmed these requirements and hierarchy boundaries.
+
 **Current implementation revision:** `01d70b6` (`master` / `origin/master`,
 12 Dec 2026). Alpha 113 is packaged from this exact revision at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package

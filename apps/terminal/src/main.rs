@@ -53432,7 +53432,10 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         );
         let mut unplaced = scenes
             .iter()
-            .filter(|(_, chapter, _)| chapter.is_none())
+            // Positioned scene placements at the Book level are already
+            // included in `root_children` above. Only show legacy/unplaced
+            // scenes here so a Book-owned scene has one visible row.
+            .filter(|(_, chapter, position)| chapter.is_none() && position.is_none())
             .map(|(id, _, _)| *id)
             .collect::<Vec<_>>();
         sort_scene_ids_for_presentation(s, pane.scene_presentation_sort, &mut unplaced);

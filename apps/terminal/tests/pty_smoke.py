@@ -304,6 +304,7 @@ def main():
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     word_budget_workflow = modes == ["word-budget-workflow"]
+    book_root_workflow = modes == ["book-root-workflow"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
     character_role_label = modes == ["character-role-label"]
@@ -1405,6 +1406,87 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after word-budget editing")
             print("PTY word-budget workflow passed: Book and Section targets, manual Chapter override, save and clean exit.")
+            return
+
+        if book_root_workflow:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_to_title("Book Root Journey"):
+                raise AssertionError("the Book root was not selectable in the Outline")
+            open_named_menu("Outline")
+            select_visible_menu_item("New Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New Scene directly in the Book",), timeout=3.0):
+                raise AssertionError("New Scene did not identify direct Book placement")
+            os.write(master, b"Prologue\r")
+            if not wait_for_screen_fragments(
+                ("Created “Prologue” directly in the Book outline".encode("utf-8"),),
+                timeout=3.0,
+            ):
+                raise AssertionError("the Book-level Scene was not rendered after insertion")
+            inserted_scene_rows = sum(
+                row.count("Prologue ✓")
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            )
+            if inserted_scene_rows != 1:
+                raise AssertionError(
+                    "a Book-level Scene must render exactly once; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Chapter One" in row, "up", attempts=20
+            ):
+                raise AssertionError("Chapter One could not be selected for Book-root movement")
+            open_named_menu("Outline")
+            select_visible_menu_item("Move To…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Book root",), timeout=3.0):
+                raise AssertionError("Move To did not offer Book root as a destination")
+            os.write(master, b"\r")  # Book root is the first valid destination.
+            if not wait_for_screen_fragments(("Moved “Chapter One” to Book root".encode("utf-8"),), timeout=3.0):
+                raise AssertionError(
+                    "Chapter One was not moved to the Book root; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Book Root Journey" in row, "up", attempts=20
+            ):
+                raise AssertionError("the Book root could not regain outline selection")
+            os.write(master, b"\x1b[D")
+            read_for(0.3)
+            collapsed = terminal_snapshot(output, screen_rows, screen_columns)
+            if any("Chapter Two" in row or "Part One" in row for row in collapsed):
+                raise AssertionError("Left did not collapse the Book root: " + repr(collapsed))
+            os.write(master, b"\x1b[C")
+            if not wait_for_screen_fragments((b"Chapter Two", b"Part One"), timeout=3.0):
+                raise AssertionError("Right did not restore the expanded Book outline")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Part One" in row, "down", attempts=12
+            ):
+                raise AssertionError("the Section/Part could not be selected for collapse")
+            os.write(master, b"\x1b[D")
+            read_for(0.3)
+            collapsed_section = terminal_snapshot(output, screen_rows, screen_columns)
+            if any("Chapter Two" in row for row in collapsed_section):
+                raise AssertionError("Left did not collapse the Section/Part")
+            os.write(master, b"\x1b[C")
+            if not wait_for_screen_fragments((b"Chapter Two",), timeout=3.0):
+                raise AssertionError("Right did not expand the Section/Part")
+
+            request_saved_quit()
+            finished_pid, status = 0, 0
+            deadline = time.monotonic() + 5.0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Book hierarchy workflow")
+            print("PTY Book-root workflow passed: visible direct insertion, Move To Book, and Book/Section collapse and expansion.")
             return
 
         if compile_diagnostic_navigation:

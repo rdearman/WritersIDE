@@ -1332,6 +1332,57 @@ fn selectable_book_root_builds_a_mixed_hierarchy_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Book Root Journey");
+    let mut app = WriterApp::create_project(&project, "Book Root Journey").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter_one = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    let chapter_two = app.create_chapter(Some(section), "Chapter Two", 1).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("book-root-workflow")
+        .output()
+        .expect("run Book-root operations through the production terminal");
+    assert!(
+        result.status.success(),
+        "Book-root outline author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let section_node = nodes.iter().find(|node| node.id == section).unwrap();
+    let chapter_one_node = nodes.iter().find(|node| node.id == chapter_one).unwrap();
+    let chapter_two_node = nodes.iter().find(|node| node.id == chapter_two).unwrap();
+    assert_eq!(section_node.parent_id, None);
+    assert_eq!(chapter_one_node.parent_id, None);
+    assert_eq!(chapter_two_node.parent_id, Some(section));
+    let prologues = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .filter(|scene| scene.scene.title == "Prologue" && scene.chapter_id.is_none())
+        .count();
+    assert_eq!(
+        prologues, 1,
+        "direct insertion creates exactly one Book scene"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+Alpha 110 Book-root findings were reconciled against the latest #105/#106/#112/
+#114 author comments. A production PTY workflow now verifies direct Book Scene
+insertion, moving a Chapter into Book, Book and Section collapse/expand, and
+save/reopen identity. It also asserts a positioned Book Scene appears once in
+the rendered Outline; the common tree builder previously appended it again via
+the unplaced-scene fallback. Targeted PTY passes. This is automated evidence,
+not human acceptance; Alpha 110 remains rejected until author retest. Structural
+metadata inspector/filter/report acceptance still needs end-to-end verification.
+
 Current pushed source is `01d70b6` on `master`. Alpha 113 has been packaged
 from that exact source at `test-builds/alpha-uat-113-01d70b6`; isolated build,
 package integrity, startup/sample-open/clean-exit, pane and diagnostic smoke
