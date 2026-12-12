@@ -1,5 +1,12 @@
 # Development handover
 
+**Current pushed source:** `abb4616` (`master` / `origin/master`, 12 Dec 2026).
+The preceding implementation commit is `c54f894`. Targeted terminal unit and
+production Analytics PTY workflows pass; strict terminal Clippy, formatting
+and diff checks pass. This is not a T4 checkpoint. Latest package remains the
+exploratory Alpha 111 from older source `a6e60bf`; no package was created for
+these analytics increments. Human acceptance is open.
+
 ## 12 December 2026 — Alpha 110 corrective implementation checkpoint
 
 The post-Alpha 110 correction is committed and pushed as `be8bb60`, based on

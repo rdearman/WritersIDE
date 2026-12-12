@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+Current pushed source is `abb4616` on `master`. The latest verified feature
+increment adds hierarchical word-budget progress to the Analytics menu
+workflow, and its report PTY asserts actual rendered budget rows. A preceding
+test correction exercises Book, Section and Chapter custom metadata editing
+through the Outline selector. Focused tests, strict terminal Clippy, formatting
+and diff checks pass; no T4 or human acceptance. Alpha 111 remains the latest
+exploratory package and predates these changes.
+
 ## 12 December 2026 — Alpha 110 corrections pushed (`be8bb60`); human retest open
 
 The local follow-up closes several reported workflow gaps: Book-root direct
