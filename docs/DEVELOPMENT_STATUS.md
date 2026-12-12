@@ -40,6 +40,10 @@ checks pass. Structural custom-metadata filtering and analytics remain
 outstanding; no PTY/T4 or package was run for this small follow-up. Human UAT
 remains open.
 
+This follow-up is pushed as `3170b73`. Next: complete structural metadata
+filter/report coverage and continue the approved hierarchical analytics browser
+under #102. No human acceptance is implied.
+
 ## 12 December 2026 — Alpha 110 corrections in progress
 
 The current increment responds to Alpha 110: Book-root collapse is pane-local,

@@ -77,7 +77,8 @@ Book/Section/Chapter-applicable field, edits values, reopens the project, and
 asserts each value in the rendered Outliner projection. The initial test failed
 on the Book row and exposed the missing render branch; after correction, the
 targeted test and warnings-denied terminal Clippy, formatting and diff checks
-pass. No PTY/T4 or new package was run for this follow-up; human acceptance
+pass. The correction is pushed as `3170b73`. No PTY/T4 or new package was run
+for this follow-up; human acceptance
 remains open. Custom metadata filtering and analytics across structural owners
 remain incomplete and are not claimed as implemented by this correction.
 
