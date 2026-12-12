@@ -1,21 +1,23 @@
 # Development handover
 
-## Current checkpoint — 12 December 2026 (Alpha 109 packaged)
+## Current checkpoint — 12 December 2026 (Alpha 110 packaged)
 
-Alpha UAT 109 has been built and verified from exact pushed source revision
-`11209c81257c20df2479f671a2c3ad67e77f162b`. Package:
-`test-builds/alpha-uat-109-11209c8`; launch with
-`./test-builds/current-test/run.sh` (`current-test` resolves to Alpha 109).
+Alpha UAT 110 has been built and verified from exact pushed source revision
+`d2abde6b5afb2725612764f70610cc22d354369f`. Package:
+`test-builds/alpha-uat-110-d2abde6`; launch with
+`./test-builds/current-test/run.sh` (`current-test` resolves to Alpha 110).
 Its manifest, verification record, author checklist and known limitations are
 inside the package. Locked release build, sample DB integrity, package hashes,
 startup/sample-open/clean-exit, pane create/restore and diagnostic-sidebar
 smoke checks passed before and after relocation. Full T4 was not run; the
 earlier terminal unit result of 682 passed, 21 failed, 4 ignored remains
-unclassified as a whole and was not rerun at this packaged revision. Alpha
-109 is exploratory; human acceptance is pending.
+unclassified as a whole and was not rerun at this packaged revision. Alpha 110
+is exploratory; human acceptance is pending. For its new bulk outlining
+workflow, use Outline > Insert Multiple Items, set Quantity to 20 and Scenes
+per chapter to 3, then verify names, order and parentage after reopening.
 
-Retention is now verified: managed successful packages are exactly Alpha 107,
-108 and 109; `test-builds/current-test` points at 109. The old incomplete
+Retention is now verified: managed successful packages are exactly Alpha 108,
+109 and 110; `test-builds/current-test` points at 110. The old incomplete
 Alpha 89 bundle was inspected and removed only after its sole unique
 LibreOffice profile file was checksum-copied to
 `test-builds/preserved-uat-data/alpha-uat-89-d627096/`. Its preservation hash
@@ -23,13 +25,13 @@ is recorded in `PRESERVED-SHA256.json`. Author-created data from Alpha 105 and
 106 remains under `preserved-uat-data`. No package or author data was pruned
 to make room for the successful build.
 
-The immediate implementation criteria for Alpha 109 are complete. Resume the
-approved v1.0 backlog from the next dependency-ordered item: bulk hierarchical
-creation (#109), then typed custom metadata at every structural level (#112,
-#68), hierarchical word budgets (#105), canonical Book metadata/compiler
-substitution (#115), publication heading/TOC controls (#105, #93), and the
-remaining hierarchical analytics (#102). Keep all human acceptance gates
-open. Do not describe Alpha 109 as Beta-ready or as a full regression pass.
+Bulk hierarchical creation (#109) is implemented and verified by storage and
+production PTY tests. Continue the approved v1.0 backlog with typed custom
+metadata at every structural level (#112, #68), hierarchical word budgets
+(#105), canonical Book metadata/compiler substitution (#115), publication
+heading/TOC controls (#105, #93), and remaining analytics (#102). Keep all
+human acceptance gates open. Do not describe Alpha 110 as Beta-ready or as a
+full regression pass.
 
 ### Pushed follow-on — transactional bulk Chapter/Scene generation (`c911ffa`)
 

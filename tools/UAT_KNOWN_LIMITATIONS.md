@@ -1,5 +1,21 @@
 # Current Alpha UAT limitations
 
+## Alpha 110 checkpoint (12 December 2026)
+
+Alpha 110 is frozen from `d2abde6b5afb2725612764f70610cc22d354369f`. It adds
+one-operation hierarchical bulk insertion: the author can create a numbered
+Chapter run and an equal number of numbered Scenes under each Chapter. A
+production Linux PTY created 20 Chapters × 3 Scenes through the Outline menu,
+then cleanly quit; storage verification after reopening confirmed all 20
+Chapter titles, 60 Scene titles and parent assignments. Storage/app suites
+passed 164/164 and 86/86; the prior single-level insertion PTY and related
+Outline unit test pass. Full terminal suite/T4 was not run, and the earlier
+Alpha 109 full-terminal result of 682 passed, 21 failed and 4 ignored remains
+unclassified. Human acceptance is pending. Retest this workflow in Alpha 110,
+including the exact generated names, ordering and placement in the author's
+own terminal. All other Alpha 109 and earlier limitations below remain unless
+explicitly retested.
+
 ## Alpha 109 checkpoint (12 December 2026)
 
 The current implementation adds a selectable Book root, direct Book-level

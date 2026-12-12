@@ -1,5 +1,25 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Alpha 110 packaged; hierarchical bulk outlining pushed
+
+Alpha 110 (`d2abde6b5afb2725612764f70610cc22d354369f`) is verified at
+`test-builds/alpha-uat-110-d2abde6`; launch with
+`./test-builds/current-test/run.sh`. Its clean isolated locked build, synthetic
+sample integrity, checksums, startup/sample-open/clean-exit, pane restoration
+and diagnostic sidebar checks passed. This is exploratory; full T4 and human
+acceptance are not claimed. See the immutable package manifest and verification
+record.
+
+The new #109 workflow in `c911ffa` creates 20 Chapters with three Scenes each
+in one Outline operation. One storage transaction writes all 20 Chapters and
+60 Scene placements; production PTY creates via the dialogue, quits, reopens
+and verifies titles, order and parentage. The affected storage/app suites
+passed (164/164 and 86/86), as did the new and existing bulk PTYs, strict
+Clippy and formatting. Retained managed packages are 108–110. Alpha 89's
+duplicate incomplete bundle was removed after verifying its only file matches
+the checksum-preserved copy in `preserved-uat-data`; no private project data
+was removed. Next: #112/#68 custom metadata applicability and editing.
+
 ## 12 December 2026 — Pushed #109 bulk hierarchy increment (`c911ffa`)
 
 Outline > Insert Multiple Items now optionally creates Scenes for every
