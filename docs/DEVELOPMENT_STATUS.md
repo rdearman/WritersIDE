@@ -54,6 +54,12 @@ Clippy, formatting and diff checks. This does not complete the hierarchical
 analytics browser or the remaining #102 reports/exports; no T4 or package was
 run. Human acceptance remains open.
 
+Follow-up: Analytics now presents POV distribution by character plus scenes
+without recorded POV, with explicit denominators. The focused calculation test
+and production Analysis menu PTY pass, as do strict terminal Clippy, formatting
+and diff checks. Remaining #102 browser, drill-down, report configuration and
+CSV work are still open; no package/T4 run.
+
 ## 12 December 2026 — Alpha 110 corrections in progress
 
 The current increment responds to Alpha 110: Book-root collapse is pane-local,

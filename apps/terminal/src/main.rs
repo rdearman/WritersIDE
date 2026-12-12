@@ -52335,6 +52335,53 @@ fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
     rows
 }
 
+fn analytics_pov_distribution_rows(data: &[story_analysis::SceneAnalysisInput]) -> Vec<String> {
+    let denominator = data.len();
+    let mut pov_by_character = BTreeMap::<String, (String, usize)>::new();
+    let mut no_pov = 0usize;
+    for scene in data {
+        let mut scene_pov = BTreeSet::new();
+        for character in &scene.characters {
+            if character.role == story_core::ParticipationRole::Pov
+                && scene_pov.insert(character.id.as_str())
+            {
+                let entry = pov_by_character
+                    .entry(character.id.clone())
+                    .or_insert_with(|| (character.name.clone(), 0));
+                entry.1 += 1;
+            }
+        }
+        no_pov += usize::from(scene_pov.is_empty());
+    }
+    let percent = |count: usize| {
+        if denominator == 0 {
+            return "n/a".to_owned();
+        }
+        let tenths = (count as u128)
+            .saturating_mul(1_000)
+            .saturating_add(denominator as u128 / 2)
+            / denominator as u128;
+        format!("{}.{:01}%", tenths / 10, tenths % 10)
+    };
+    let mut rows = vec![format!(
+        "POV distribution · denominator {denominator} manuscript scenes"
+    )];
+    if pov_by_character.is_empty() {
+        rows.push("No scenes have a recorded POV character".into());
+    }
+    rows.extend(pov_by_character.into_values().map(|(name, count)| {
+        format!(
+            "POV · {name} · {count}/{denominator} scenes ({})",
+            percent(count)
+        )
+    }));
+    rows.push(format!(
+        "No recorded POV · {no_pov}/{denominator} scenes ({})",
+        percent(no_pov)
+    ));
+    rows
+}
+
 fn analytics_chapter_progress_rows(
     data: &[story_analysis::SceneAnalysisInput],
     prose: &[(String, u32, Option<u64>)],
@@ -54472,7 +54519,8 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 .map(|preferences| preferences.enabled)
                 .unwrap_or(false);
             let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
-            let status_rows = analytics_scene_status_rows(&s.app);
+            let mut status_rows = analytics_scene_status_rows(&s.app);
+            status_rows.extend(analytics_pov_distribution_rows(&data));
             if let Some(index) = rows
                 .iter()
                 .position(|row| row.starts_with("Character appearance heatmap"))
@@ -91328,6 +91376,50 @@ mod tests {
             [
                 "Scene status · denominator 0 manuscript scenes",
                 "No manuscript scenes to classify"
+            ]
+        );
+    }
+
+    #[test]
+    fn analytics_pov_distribution_reports_each_character_and_unassigned_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        app.create_scene(chapter, "Third", 2).unwrap();
+        let mara = app.create_character("Mara").unwrap();
+        let orin = app.create_character("Orin").unwrap();
+        app.set_scene_characters(first, &[(mara, story_core::ParticipationRole::Pov)])
+            .unwrap();
+        app.set_scene_characters(second, &[(orin, story_core::ParticipationRole::Pov)])
+            .unwrap();
+
+        let rows = analytics_pov_distribution_rows(&app.analytics_dataset().unwrap());
+        assert_eq!(
+            rows[0],
+            "POV distribution · denominator 3 manuscript scenes"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "POV · Mara · 1/3 scenes (33.3%)")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "POV · Orin · 1/3 scenes (33.3%)")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "No recorded POV · 1/3 scenes (33.3%)")
+        );
+
+        let empty = WriterApp::create_project(directory.path().join("Empty"), "Empty").unwrap();
+        assert_eq!(
+            analytics_pov_distribution_rows(&empty.analytics_dataset().unwrap()),
+            [
+                "POV distribution · denominator 0 manuscript scenes",
+                "No scenes have a recorded POV character",
+                "No recorded POV · 0/0 scenes (n/a)"
             ]
         );
     }

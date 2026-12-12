@@ -94,6 +94,15 @@ formatting and diff checks pass. The hierarchical analytical browser,
 structural statistics, configurable report definitions, exports and full #102
 scope remain outstanding. No T4 or package was run for this increment.
 
+Follow-on #102 adds a read-only POV distribution: each POV character's scene
+count/percentage and scenes without a recorded POV, with a stated all-scene
+denominator and deterministic one-decimal rounding. Unit tests cover two POV
+characters, an unassigned scene, and the empty project. The production Analytics
+menu PTY checks the rendered figures. Targeted tests, strict terminal Clippy,
+formatting and diff checks pass. Hierarchical browsing, drill-down,
+configurable reports and export remain outstanding; no T4 or new package was
+run.
+
 ## Follow-on work after Alpha 110 — outline and publication UAT corrections
 
 The current uncommitted increment addresses three Alpha 110 findings and the
