@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Local #109 bulk hierarchy increment
+
+Outline > Insert Multiple Items now optionally creates Scenes for every
+generated Chapter. A single operation creates 20 numbered Chapters and 60
+ordered Scenes. Storage runs the structural and scene-record writes in one
+transaction, prepares empty manuscript files first, and cleans those files if
+the operation fails. Production PTY covers the dialogue, completion, clean
+exit and reopen; assertions verify all Chapter/Scene titles, counts and parent
+identities. Verification: focused storage test; story-storage 164/164;
+story-app 86/86; new hierarchical-bulk PTY and existing single-level-bulk PTY;
+related Outline unit test; strict affected-crate Clippy, formatting, Python
+syntax and diff checks. No full terminal suite or T4 run. This increment is
+local and not yet committed, packaged or human-accepted.
+
 ## 12 December 2026 — Alpha 109 packaged and verified
 
 Alpha UAT 109 is published at `test-builds/alpha-uat-109-11209c8` from

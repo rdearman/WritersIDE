@@ -348,6 +348,8 @@ struct BulkNodeInsertDialog {
     count: String,
     first_number: String,
     pattern: String,
+    scenes_per_chapter: String,
+    scene_pattern: String,
     focus: usize,
 }
 
@@ -21981,6 +21983,8 @@ impl AppState {
             count: "5".into(),
             first_number: "1".into(),
             pattern: format!("{} {{n}}", kind.label()),
+            scenes_per_chapter: "0".into(),
+            scene_pattern: "Scene {n}".into(),
             focus: 0,
         });
         Ok(())
@@ -22495,6 +22499,64 @@ impl AppState {
                 format!("{} {number}", dialog.pattern.trim())
             };
             titles.push(title);
+        }
+        if dialog.kind == BulkItemKind::Chapter {
+            let scenes_per_chapter = match dialog.scenes_per_chapter.parse::<usize>() {
+                Ok(value) if value <= 100 => value,
+                _ => {
+                    self.message =
+                        "Scenes per chapter must be from 0 to 100 · outline unchanged".into();
+                    return Ok(());
+                }
+            };
+            if scenes_per_chapter > 0 {
+                if count.saturating_mul(scenes_per_chapter) > 1_000 {
+                    self.message =
+                        "A single operation can create at most 1,000 scenes · outline unchanged"
+                            .into();
+                    return Ok(());
+                }
+                let scene_groups = (0..count)
+                    .map(|_| {
+                        (1..=scenes_per_chapter)
+                            .map(|number| {
+                                if dialog.scene_pattern.contains("{n}") {
+                                    dialog.scene_pattern.replace("{n}", &number.to_string())
+                                } else {
+                                    format!("{} {number}", dialog.scene_pattern.trim())
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>();
+                match self.app.create_chapters_with_scenes_batch(
+                    dialog.parent,
+                    &titles,
+                    &scene_groups,
+                    dialog.position,
+                ) {
+                    Ok(created) => {
+                        self.bulk_node_insert = None;
+                        self.refresh()?;
+                        self.selected = outline_rows(self)
+                            .iter()
+                            .position(|row| {
+                                matches!(row,
+                                OutlineRow::Chapter { id, .. } if *id == created[0].0)
+                            })
+                            .unwrap_or(0);
+                        self.message = format!(
+                            "Inserted {} chapters and {} scenes · first chapter selected",
+                            created.len(),
+                            created.len() * scenes_per_chapter
+                        );
+                    }
+                    Err(error) => {
+                        self.message = format!("Outline was not changed: {error}");
+                    }
+                }
+                return Ok(());
+            }
         }
         if dialog.kind == BulkItemKind::Scene {
             match self.app.create_scenes_batch(
@@ -46220,7 +46282,7 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
-    let height = area.height.saturating_sub(4).min(13);
+    let height = area.height.saturating_sub(2).min(15);
     if width < 32 || height < 9 {
         return;
     }
@@ -46244,6 +46306,8 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
             Constraint::Min(1),
             Constraint::Length(1),
         ])
@@ -46253,6 +46317,8 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         format!("Quantity: {}", dialog.count),
         format!("Name pattern: {}", dialog.pattern),
         format!("Starting number: {}", dialog.first_number),
+        format!("Scenes per chapter: {}", dialog.scenes_per_chapter),
+        format!("Scene name pattern: {}", dialog.scene_pattern),
     ];
     for (index, label) in labels.iter().enumerate() {
         let style = if dialog.focus == index {
@@ -46263,12 +46329,14 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         f.render_widget(Paragraph::new(label.as_str()).style(style), chunks[index]);
     }
     f.render_widget(
-        Paragraph::new("Use {n} in the pattern; without it, the number is appended."),
-        chunks[4],
+        Paragraph::new(
+            "Use {n} in either pattern; 0 scenes keeps ordinary single-level insertion.",
+        ),
+        chunks[6],
     );
     f.render_widget(
         Paragraph::new("Tab fields · ↑/↓ or Space changes type · Enter inserts · Esc cancels"),
-        chunks[5],
+        chunks[7],
     );
 }
 
@@ -55768,9 +55836,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     dialog.focus = if k.code == KeyCode::BackTab
                         || k.modifiers.contains(KeyModifiers::SHIFT)
                     {
-                        (dialog.focus + 3) % 4
+                        (dialog.focus + 5) % 6
                     } else {
-                        (dialog.focus + 1) % 4
+                        (dialog.focus + 1) % 6
                     };
                 }
             }
@@ -55800,6 +55868,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         3 => {
                             dialog.first_number.pop();
                         }
+                        4 => {
+                            dialog.scenes_per_chapter.pop();
+                        }
+                        5 => {
+                            dialog.scene_pattern.pop();
+                        }
                         _ => {}
                     }
                 }
@@ -55811,6 +55885,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         1 if character.is_ascii_digit() => dialog.count.push(character),
                         2 => dialog.pattern.push(character),
                         3 if character.is_ascii_digit() => dialog.first_number.push(character),
+                        4 if character.is_ascii_digit() => {
+                            dialog.scenes_per_chapter.push(character)
+                        }
+                        5 => dialog.scene_pattern.push(character),
                         _ => {}
                     }
                 }

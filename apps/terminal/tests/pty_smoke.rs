@@ -2513,7 +2513,12 @@ fn bulk_outline_insertion_uses_the_production_menu_and_persists_through_reopen()
         .into_iter()
         .filter(|node| node.parent_id == Some(section) && node.kind == "chapter")
         .collect::<Vec<_>>();
-    assert_eq!(chapters.len(), 5);
+    assert_eq!(
+        chapters.len(),
+        5,
+        "expected 5 chapters below section {section}, got {:?}",
+        reopened.list_structural_nodes().unwrap()
+    );
     assert_eq!(
         chapters
             .iter()
@@ -2543,6 +2548,54 @@ fn bulk_outline_insertion_uses_the_production_menu_and_persists_through_reopen()
         ["Scene 1", "Scene 2", "Scene 3", "Scene 4", "Scene 5"]
     );
     assert_eq!(reopened.get_project().unwrap().title, "Bulk Outline");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bulk_hierarchical_outline_generation_creates_twenty_chapters_and_sixty_scenes() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Novel");
+    WriterApp::create_project(&project, "Bulk Novel").unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-hierarchical-outline")
+        .output()
+        .expect("run hierarchical bulk creation through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "hierarchical bulk creation PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    assert_eq!(nodes.len(), 20);
+    let scenes = reopened.list_scenes(false).unwrap();
+    assert_eq!(scenes.len(), 60);
+    for (number, chapter) in nodes.iter().enumerate() {
+        assert_eq!(chapter.title, format!("Chapter {}", number + 1));
+        let chapter_scenes = scenes
+            .iter()
+            .filter(|scene| scene.chapter_id == Some(chapter.id))
+            .collect::<Vec<_>>();
+        assert_eq!(chapter_scenes.len(), 3);
+        assert_eq!(
+            chapter_scenes
+                .iter()
+                .map(|scene| scene.scene.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Scene 1", "Scene 2", "Scene 3"]
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]

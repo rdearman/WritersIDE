@@ -2875,6 +2875,225 @@ impl ProjectStore {
         tx.commit()?;
         Ok(ids)
     }
+
+    /// Atomically create a batch of Chapters and their initially empty Scenes.
+    /// Scene files are prepared before the database transaction and removed if
+    /// any validation or database write fails, so callers never observe a
+    /// partially generated outline.
+    pub fn create_chapters_with_scenes_batch(
+        &mut self,
+        parent: Option<NodeId>,
+        chapter_titles: &[String],
+        scene_titles: &[Vec<String>],
+        position: u32,
+    ) -> Result<Vec<(NodeId, Vec<SceneId>)>> {
+        if chapter_titles.is_empty() || chapter_titles.len() != scene_titles.len() {
+            return Err(StorageError::Invalid(
+                "chapter titles and scene groups must contain the same non-zero number of items"
+                    .into(),
+            ));
+        }
+        if chapter_titles.iter().any(|title| title.trim().is_empty())
+            || scene_titles
+                .iter()
+                .flatten()
+                .any(|title| title.trim().is_empty())
+        {
+            return Err(StorageError::Invalid(
+                "generated outline titles cannot be empty".into(),
+            ));
+        }
+        let total_scenes: usize = scene_titles.iter().map(Vec::len).sum();
+        if total_scenes > 1_000 {
+            return Err(StorageError::Invalid(
+                "a single outline generation cannot create more than 1,000 scenes".into(),
+            ));
+        }
+
+        let chapter_ids = chapter_titles
+            .iter()
+            .map(|_| NodeId::new())
+            .collect::<Vec<_>>();
+        let scene_ids = scene_titles
+            .iter()
+            .map(|titles| titles.iter().map(|_| SceneId::new()).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let mut prepared_paths = Vec::with_capacity(total_scenes);
+        for id in scene_ids.iter().flatten() {
+            let relative = format!("manuscript/{id}.md");
+            let path = self.safe_path(Path::new(&relative))?;
+            if path.exists() {
+                return Err(StorageError::Invalid(
+                    "a generated scene file already exists; no outline items were inserted".into(),
+                ));
+            }
+            prepared_paths.push((relative, path));
+        }
+        let mut written_paths = Vec::with_capacity(prepared_paths.len());
+        for (_, path) in &prepared_paths {
+            if let Err(error) = atomic_write(path, b"") {
+                let _ = fs::remove_file(path);
+                for written in &written_paths {
+                    let _ = fs::remove_file(written);
+                }
+                return Err(error);
+            }
+            written_paths.push(path.clone());
+        }
+
+        let result = (|| -> Result<()> {
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+            if let Some(parent_id) = parent {
+                let parent_kind: Option<String> = tx
+                    .query_row(
+                        "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                        [parent_id.to_string()],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                match parent_kind.as_deref() {
+                    None => return Err(StorageError::NotFound(parent_id.to_string())),
+                    Some("section" | "group") => {}
+                    Some("chapter") => {
+                        return Err(StorageError::Invalid(
+                            "chapters cannot be nested beneath chapters".into(),
+                        ));
+                    }
+                    Some(other) => {
+                        return Err(StorageError::Invalid(format!(
+                            "unsupported chapter parent kind {other}"
+                        )));
+                    }
+                }
+            }
+            let parent_id = parent.map(|id| id.to_string());
+            let mut siblings = query_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+            if position as usize > siblings.len() {
+                return Err(StorageError::Invalid(
+                    "outline insertion position is beyond the sibling list".into(),
+                ));
+            }
+            let staging = stage_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+            for (index, (id, title)) in chapter_ids.iter().zip(chapter_titles).enumerate() {
+                let timestamp = now();
+                tx.execute(
+                    "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,'chapter',?3,?4,?5,?5)",
+                    params![
+                        id.to_string(),
+                        parent_id,
+                        title.trim(),
+                        staging.saturating_add(index as i64 + 1),
+                        timestamp
+                    ],
+                )?;
+            }
+            siblings.splice(
+                position as usize..position as usize,
+                chapter_ids
+                    .iter()
+                    .map(|id| MixedOutlineItem::Structural(id.to_string())),
+            );
+            write_mixed_outline_order(&tx, parent_id.as_deref(), &siblings)?;
+
+            let defaults: Vec<CustomDefaultRow> = {
+                let mut query = tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
+                query
+                    .query_map([], |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                            row.get(6)?,
+                        ))
+                    })?
+                    .collect::<std::result::Result<_, _>>()?
+            };
+            let hash = hash_bytes(b"");
+            let mut path_index = 0;
+            for ((chapter_id, chapter_scene_ids), titles) in
+                chapter_ids.iter().zip(&scene_ids).zip(scene_titles)
+            {
+                for (scene_index, (scene_id, title)) in
+                    chapter_scene_ids.iter().zip(titles).enumerate()
+                {
+                    let (relative, _) = &prepared_paths[path_index];
+                    let timestamp = now();
+                    tx.execute(
+                        "INSERT INTO scene(id,title,created_at,updated_at) VALUES(?1,?2,?3,?3)",
+                        params![scene_id.to_string(), title.trim(), timestamp],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
+                        params![scene_id.to_string(), chapter_id.to_string(), scene_index],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length) VALUES(?1,?2,?3,0)",
+                        params![scene_id.to_string(), relative, hash],
+                    )?;
+                    for (field_id, field_type, text, integer, decimal, boolean, reference_kind) in
+                        &defaults
+                    {
+                        match field_type.as_str() {
+                            "text" | "long_text" | "enum" | "datetime" => {
+                                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,text_value) VALUES(?1,?2,?3)", params![scene_id.to_string(), field_id, text])?;
+                            }
+                            "integer" => {
+                                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,integer_value) VALUES(?1,?2,?3)", params![scene_id.to_string(), field_id, integer])?;
+                            }
+                            "decimal" => {
+                                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,decimal_value) VALUES(?1,?2,?3)", params![scene_id.to_string(), field_id, decimal])?;
+                            }
+                            "boolean" => {
+                                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,boolean_value) VALUES(?1,?2,?3)", params![scene_id.to_string(), field_id, boolean])?;
+                            }
+                            "entity_ref" => {
+                                let target = text.as_ref().ok_or_else(|| {
+                                    StorageError::Invalid(
+                                        "entity reference default must be text ID".into(),
+                                    )
+                                })?;
+                                let target_kind = reference_kind.as_deref().ok_or_else(|| {
+                                    StorageError::Invalid(
+                                        "entity reference field lacks target kind".into(),
+                                    )
+                                })?;
+                                validate_entity_ref(&tx, Some(target_kind), target)?;
+                                tx.execute("INSERT INTO custom_field_value(scene_id,field_id,entity_ref) VALUES(?1,?2,?3)", params![scene_id.to_string(), field_id, target])?;
+                                insert_ref(
+                                    &tx,
+                                    *scene_id,
+                                    FieldId(Uuid::parse_str(field_id).map_err(|error| {
+                                        StorageError::Invalid(error.to_string())
+                                    })?),
+                                    0,
+                                    target_kind,
+                                    target,
+                                )?;
+                            }
+                            _ => {
+                                return Err(StorageError::Invalid(
+                                    "unsupported custom field default type".into(),
+                                ));
+                            }
+                        }
+                    }
+                    path_index += 1;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            for path in &written_paths {
+                let _ = fs::remove_file(path);
+            }
+            return Err(error);
+        }
+        Ok(chapter_ids.into_iter().zip(scene_ids).collect())
+    }
     pub fn list_structural_nodes(&self) -> Result<Vec<StructuralNodeSummary>> {
         let mut stmt = self.conn.prepare("SELECT id,parent_id,kind,title,synopsis,position,target_words FROM structural_node WHERE archived=0 ORDER BY parent_id,position,id")?;
         let rows = stmt.query_map([], |row| {
@@ -17074,6 +17293,74 @@ mod tests {
         assert_eq!(reopened_nodes.len(), 3);
         assert_eq!(reopened_nodes[1].id, second[0]);
         assert_eq!(reopened_nodes[2].position, 2);
+    }
+
+    #[test]
+    fn chapter_and_scene_generation_is_single_transaction_and_reopens_in_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let part = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapters = (1..=20)
+            .map(|number| format!("Chapter {number}"))
+            .collect::<Vec<_>>();
+        let scenes = (1..=20)
+            .map(|_| (1..=3).map(|number| format!("Scene {number}")).collect())
+            .collect::<Vec<Vec<String>>>();
+        let created = store
+            .create_chapters_with_scenes_batch(Some(part), &chapters, &scenes, 0)
+            .unwrap();
+        assert_eq!(created.len(), 20);
+        assert!(created.iter().all(|(_, scenes)| scenes.len() == 3));
+        assert_eq!(store.list_structural_nodes().unwrap().len(), 21);
+        assert_eq!(store.list_scenes(false).unwrap().len(), 60);
+        assert_eq!(
+            store
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .filter(|scene| scene.chapter_id == Some(created[0].0))
+                .map(|scene| scene.scene.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Scene 1", "Scene 2", "Scene 3"]
+        );
+        assert!(
+            store
+                .create_chapters_with_scenes_batch(
+                    Some(created[0].0),
+                    &["Invalid".into()],
+                    &[vec!["Scene".into()]],
+                    0
+                )
+                .is_err()
+        );
+        assert_eq!(store.list_structural_nodes().unwrap().len(), 21);
+        assert_eq!(store.list_scenes(false).unwrap().len(), 60);
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert_eq!(reopened.list_structural_nodes().unwrap().len(), 21);
+        assert_eq!(reopened.list_scenes(false).unwrap().len(), 60);
+        for (chapter, scene_ids) in created {
+            assert_eq!(
+                reopened
+                    .list_scenes(false)
+                    .unwrap()
+                    .iter()
+                    .filter(|scene| scene.chapter_id == Some(chapter))
+                    .count(),
+                3
+            );
+            assert!(scene_ids.iter().all(|scene| {
+                project
+                    .join("manuscript")
+                    .join(format!("{scene}.md"))
+                    .is_file()
+            }));
+        }
     }
 
     #[test]

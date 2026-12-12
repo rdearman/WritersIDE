@@ -2256,6 +2256,20 @@ impl WriterApp {
             .store
             .create_nodes_batch(parent, kind, titles, position)?)
     }
+    pub fn create_chapters_with_scenes_batch(
+        &mut self,
+        parent: Option<NodeId>,
+        chapter_titles: &[String],
+        scene_titles: &[Vec<String>],
+        position: u32,
+    ) -> Result<Vec<(NodeId, Vec<SceneId>)>> {
+        Ok(self.store.create_chapters_with_scenes_batch(
+            parent,
+            chapter_titles,
+            scene_titles,
+            position,
+        )?)
+    }
     pub fn move_structural_node(
         &mut self,
         node: NodeId,

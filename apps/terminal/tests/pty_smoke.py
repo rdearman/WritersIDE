@@ -186,6 +186,7 @@ def main():
     authoring_audit = modes == ["authoring-audit"]
     cross_document_clipboard = modes == ["cross-document-clipboard"]
     bulk_outline_insert = modes == ["bulk-outline-insert"]
+    bulk_hierarchical_outline = modes == ["bulk-hierarchical-outline"]
     scene_status_picker = modes == ["scene-status-picker"]
     bulk_scene_status = modes == ["bulk-scene-status"]
     bulk_scene_planned_words = modes == ["bulk-scene-planned-words"]
@@ -389,6 +390,7 @@ def main():
         or rendered_newlines
         or cross_document_clipboard
         or bulk_outline_insert
+        or bulk_hierarchical_outline
         or scene_status_picker
         or bulk_scene_status
         or manuscript_status_settings
@@ -9133,6 +9135,7 @@ def main():
 
         if bulk_outline_insert:
             show_outline_tree_presentation()
+            os.write(master, b"\x1b[B")  # Skip the selectable Book root to Part One.
             menu_start = open_outline_menu()
             select_visible_menu_item("Insert Multiple Items…")
             os.write(master, b"\r")
@@ -9173,6 +9176,37 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("the application did not exit cleanly after bulk outline insertion")
             print("PTY bulk outline insertion passed: numbered chapters and scenes were created through the production Outline menu.")
+            return
+
+        if bulk_hierarchical_outline:
+            show_outline_tree_presentation()
+            dialog_start = open_outline_menu()
+            select_visible_menu_item("Insert Multiple Items…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Insert Multiple Outline Items".encode("utf-8"), b"Scenes per chapter: 0"),
+                dialog_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("hierarchical bulk creation controls were not visible")
+            # Quantity 5 -> 20, then Tab through pattern and starting number
+            # to the nested Scene count. Set 0 -> 3; Enter performs one batch.
+            os.write(master, b"\t\x7f20\t\t\t\x7f3\t\r")
+            if not wait_for_screen_fragments((b"Inserted 20 chapters and 60 scenes",), dialog_start, timeout=8.0):
+                raise AssertionError(
+                    "20 chapter / 60 scene generation did not complete atomically; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after hierarchical bulk creation")
+            print("PTY hierarchical bulk creation passed: the Outline dialogue created 20 numbered Chapters with three Scenes each in one operation.")
             return
 
         if outliner_saved_view:
