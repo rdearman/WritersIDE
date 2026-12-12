@@ -36,8 +36,9 @@ unverified and outstanding. Field definition lifecycle beyond create/value
 editing through the inspector also needs review against the requirement for
 removal.
 
-**Current implementation revision:** `01d70b6` (`master` / `origin/master`,
-12 Dec 2026). Alpha 113 is packaged from this exact revision at
+**Current implementation revision:** `f05204a` (`master` / `origin/master`,
+12 Dec 2026). Alpha 113 is packaged from earlier exact revision
+`01d70b6` at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package
 integrity, synthetic database checks, startup/sample-open/clean-exit, pane and
 diagnostic smoke checks passed. Targeted hierarchy/budget PTY, focused #102

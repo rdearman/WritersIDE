@@ -7,7 +7,8 @@ save/reopen identity. It also asserts a positioned Book Scene appears once in
 the rendered Outline; the common tree builder previously appended it again via
 the unplaced-scene fallback. Targeted PTY passes. This is automated evidence,
 not human acceptance; Alpha 110 remains rejected until author retest. Structural
-metadata inspector/filter/report acceptance still needs end-to-end verification.
+metadata inspector editing is now covered; generic filtering/report coverage is
+still outstanding.
 
 Structural inspector follow-up: Book, Section and Chapter detail panes now show
 their custom metadata values and the selected field row aligns with editing.
@@ -17,8 +18,8 @@ values after reopen. Targeted PTY, custom-owner unit test, menu label,
 indentation, Clippy, format and diff checks pass. Structural custom-field
 filtering/report coverage and author acceptance remain outstanding.
 
-Current pushed source is `01d70b6` on `master`. Alpha 113 has been packaged
-from that exact source at `test-builds/alpha-uat-113-01d70b6`; isolated build,
+Current pushed source is `f05204a` on `master`. Alpha 113 was packaged from
+earlier exact source `01d70b6` at `test-builds/alpha-uat-113-01d70b6`; isolated build,
 package integrity, startup/sample-open/clean-exit, pane and diagnostic smoke
 checks passed. The checklist includes the new Book/Section/Chapter word-budget
 author journey and other UAT 110 retests. Full T4 and human acceptance remain
