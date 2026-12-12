@@ -19,6 +19,16 @@ checks pass. This is not a full T4 run, UAT package or human acceptance. Latest
 GitHub comments could not be fetched because the API was unreachable; see
 [`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md) for evidence and limits.
 
+## 12 December 2026 — Alpha 111 packaged from `a6e60bf`; exploratory
+
+The isolated package `test-builds/alpha-uat-111-a6e60bf` is verified and
+`test-builds/current-test` points to it. Offline locked workspace release build,
+sample DB integrity, checksums before/after relocation, startup/open-sample/
+clean-exit, pane-prefix create/restore and diagnostic-sidebar PTY smoke passed.
+No T4 regression was run. Human acceptance is pending. The package checklist
+and known limitations identify the outstanding UAT retests and analytics gaps.
+See the immutable package manifest and verification record.
+
 ## 12 December 2026 — Alpha 110 corrections in progress
 
 The current increment responds to Alpha 110: Book-root collapse is pane-local,

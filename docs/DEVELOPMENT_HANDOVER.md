@@ -42,6 +42,20 @@ not claim the latest remote comments were reconciled. Previously recorded
 full-terminal-suite failures have not been rerun as a complete suite; retain
 that limitation for the next coherent T4 checkpoint.
 
+Alpha UAT 111 was subsequently packaged and verified from exact pushed source
+`a6e60bf7e7435fbb85826b6ada36c6e6702b4e92` at
+`test-builds/alpha-uat-111-a6e60bf`; `current-test` points to it and the
+managed successful packages are 109–111. Isolated offline release build,
+sample database integrity, checksums before/after relocation, launch/sample
+open/clean exit, pane-prefix create/restore and diagnostic-sidebar PTY smoke
+passed. The package is exploratory: T4 was not run and human acceptance is
+pending. Its checklist includes Book-root hierarchy, movement, insertion,
+metadata, indentation, publication, and UAT 104 regression retests. It clearly
+marks hierarchical analytics/drill-down/configurable reports/CSV as
+outstanding. Alpha 108 was removed only after Alpha 111 passed verification;
+incomplete Alpha 89 and missing historical registration paths were left
+untouched by the safe retention manager.
+
 ## Next actions
 
 Continue approved Beta 1 work under #102 and the remaining authoring backlog.
