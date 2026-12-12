@@ -304,6 +304,7 @@ def main():
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     word_budget_workflow = modes == ["word-budget-workflow"]
+    structural_custom_metadata = modes == ["structural-custom-metadata"]
     book_root_workflow = modes == ["book-root-workflow"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
@@ -1406,6 +1407,94 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after word-budget editing")
             print("PTY word-budget workflow passed: Book and Section targets, manual Chapter override, save and clean exit.")
+            return
+
+        if structural_custom_metadata:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+
+            def create_and_set_structural_field(title, field_name, value):
+                if not move_outline_selection_until_in_pane(
+                    1, lambda row: title in row, "down", attempts=16
+                ):
+                    raise AssertionError(
+                        f"could not select structural item {title!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not wait_for_screen_fragments(
+                    (b"Custom metadata: none yet",), timeout=2.0
+                ):
+                    raise AssertionError(
+                        f"{title!r} inspector did not expose its custom metadata control; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\t")
+                if not wait_for_screen_fragments((b"Selected Outline Item", b"choose"), timeout=2.0):
+                    raise AssertionError("Tab did not focus structural metadata fields")
+                os.write(master, b"\x1b[B\r")  # Synopsis -> Custom metadata.
+                if not wait_for_screen_fragments(
+                    (b"Outline Item Custom Metadata", b"Add Custom Field"), timeout=2.0
+                ):
+                    raise AssertionError(
+                        f"{title!r} custom metadata inspector did not open; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b[B\r")  # Add Custom Field.
+                if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), timeout=2.0):
+                    raise AssertionError("custom metadata type selector did not open")
+                os.write(master, b"\r")  # Text.
+                if not wait_for_screen_fragments((b"Custom Metadata Applicability",), timeout=2.0):
+                    raise AssertionError("custom metadata applicability selector did not open")
+                # The selected structural type is prechecked; accept that scope.
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Name the optional custom metadata field",), timeout=2.0):
+                    raise AssertionError(
+                        "custom metadata name editor did not open; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, field_name.encode("utf-8") + b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Added optional text field", field_name.encode("utf-8")), timeout=3.0
+                ):
+                    raise AssertionError(
+                        f"custom field {field_name!r} was not created; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                # Detail focus remains on the metadata control; reopen its selector
+                # and edit the newly created value through the author-facing panel.
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Outline Item Custom Metadata", field_name.encode("utf-8")), timeout=2.0
+                ):
+                    raise AssertionError("new structural field was not available for editing")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Edit " + field_name.encode("utf-8"),), timeout=2.0):
+                    raise AssertionError("structural custom field value editor did not open")
+                os.write(master, value.encode("utf-8") + b"\r")
+                if not wait_for_screen_fragments(
+                    (field_name.encode("utf-8"), value.encode("utf-8")), timeout=3.0
+                ):
+                    raise AssertionError(
+                        f"{title!r} inspector did not show the saved custom value; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+            create_and_set_structural_field("Part One", "Section Theme", "Betrayal")
+            os.write(master, b"\t")  # Return to the tree before selecting its Chapter.
+            create_and_set_structural_field("Chapter One", "Chapter Focus", "Revelation")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("structural metadata workflow did not exit cleanly")
+            print("PTY structural custom metadata passed: create and edit Section and Chapter fields through their inspectors.")
             return
 
         if book_root_workflow:

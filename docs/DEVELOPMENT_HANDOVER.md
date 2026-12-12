@@ -23,6 +23,19 @@ coverage, but the alpha report's inspector discoverability and metadata filter/
 report acceptance still need an author-facing production workflow. Latest
 GitHub comments confirmed these requirements and hierarchy boundaries.
 
+Follow-up implementation now presents custom values directly in the Book,
+Section and Chapter inspector rows and aligns the selected detail row with its
+editor command. The synopsis summary keeps multiline text in one logical field
+row, preventing it from shifting the custom metadata control out of focus.
+A second production PTY creates separate author-defined fields from the Section
+and Chapter inspectors, edits both values, checks the displayed values, then
+reopens the project and verifies owner-scoped definitions and values. This
+journey passes. The Outliner already renders applicable structural values in
+its custom columns; generic structural metadata filtering and analytics remain
+unverified and outstanding. Field definition lifecycle beyond create/value
+editing through the inspector also needs review against the requirement for
+removal.
+
 **Current implementation revision:** `01d70b6` (`master` / `origin/master`,
 12 Dec 2026). Alpha 113 is packaged from this exact revision at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package

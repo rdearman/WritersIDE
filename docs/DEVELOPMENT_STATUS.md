@@ -9,6 +9,14 @@ the unplaced-scene fallback. Targeted PTY passes. This is automated evidence,
 not human acceptance; Alpha 110 remains rejected until author retest. Structural
 metadata inspector/filter/report acceptance still needs end-to-end verification.
 
+Structural inspector follow-up: Book, Section and Chapter detail panes now show
+their custom metadata values and the selected field row aligns with editing.
+A production PTY creates author-defined fields from Section and Chapter
+inspectors, edits them, verifies visible values, and checks both definitions and
+values after reopen. Targeted PTY, custom-owner unit test, menu label,
+indentation, Clippy, format and diff checks pass. Structural custom-field
+filtering/report coverage and author acceptance remain outstanding.
+
 Current pushed source is `01d70b6` on `master`. Alpha 113 has been packaged
 from that exact source at `test-builds/alpha-uat-113-01d70b6`; isolated build,
 package integrity, startup/sample-open/clean-exit, pane and diagnostic smoke

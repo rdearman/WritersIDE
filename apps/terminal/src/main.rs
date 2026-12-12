@@ -43180,10 +43180,20 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     let synopsis = if node.synopsis.trim().is_empty() {
                         "—".to_owned()
                     } else {
-                        node.synopsis.clone()
+                        node.synopsis
+                            .lines()
+                            .map(str::trim)
+                            .collect::<Vec<_>>()
+                            .join(" ↵ ")
                     };
+                    let owner = if node.kind == "section" {
+                        story_core::CustomFieldOwner::Section(node.id)
+                    } else {
+                        story_core::CustomFieldOwner::Chapter(node.id)
+                    };
+                    let custom_metadata = outline_item_custom_metadata_summary(state, owner);
                     format!(
-                        "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nCustom metadata…",
+                        "{}: {}\nPlanned words: {}\nSynopsis: {}\nCustom metadata: {} · Enter to edit",
                         if node.kind == "section" {
                             "Section"
                         } else {
@@ -43198,7 +43208,8 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                                 story_core::WordBudgetOwner::Chapter(node.id)
                             },
                         ),
-                        synopsis
+                        synopsis,
+                        custom_metadata
                     )
                 }),
             OutlineRow::Book(id) => {
@@ -43215,11 +43226,14 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                 } else {
                     "No outline items yet.\nOutline menu · New Section/Chapter/Scene creates directly under Book.\nLeft collapses Book · Right expands it.".to_owned()
                 };
-                let _ = id;
                 let planned_words =
                     word_budget_label(&state.app, story_core::WordBudgetOwner::Book(*id));
+                let custom_metadata = outline_item_custom_metadata_summary(
+                    state,
+                    story_core::CustomFieldOwner::Book(*id),
+                );
                 Some(format!(
-                    "Book: {title}\nPlanned words: {planned_words}\nCustom metadata…\n{guidance}"
+                    "Book: {title} · Planned words: {planned_words}\nCustom metadata: {custom_metadata} · Enter to edit\n{guidance}"
                 ))
             }
             _ => None,
@@ -43337,6 +43351,29 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
             custom_fields.join(" · ")
         },
     )
+}
+
+fn outline_item_custom_metadata_summary(
+    state: &AppState,
+    owner: story_core::CustomFieldOwner,
+) -> String {
+    let Ok(fields) = state.app.custom_field_values_for_owner(owner) else {
+        return "unavailable".into();
+    };
+    if fields.is_empty() {
+        return "none yet".into();
+    }
+    fields
+        .into_iter()
+        .map(|(definition, value)| {
+            format!(
+                "{}: {}",
+                definition.name,
+                custom_field_display_value(state, &definition, value)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn word_budget_label(app: &WriterApp, owner: story_core::WordBudgetOwner) -> String {
@@ -80308,6 +80345,18 @@ mod tests {
             handle(state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
             state.prompt = value.to_owned();
             state.command().unwrap();
+            let detail = selected_outline_detail(state);
+            let metadata_line = match owner {
+                story_core::CustomFieldOwner::Book(_) => detail.lines().nth(1),
+                story_core::CustomFieldOwner::Section(_)
+                | story_core::CustomFieldOwner::Chapter(_) => detail.lines().nth(3),
+                story_core::CustomFieldOwner::Scene(_) => None,
+            }
+            .expect("the owner custom metadata line is visible in the inspector");
+            assert!(
+                metadata_line.contains("planned-words:") && metadata_line.contains(value),
+                "owner inspector did not display the persisted custom value: {detail}"
+            );
         }
 
         let directory = tempfile::tempdir().unwrap();
@@ -80409,6 +80458,14 @@ mod tests {
                 .unwrap()[0]
                 .1,
             Some(story_core::FieldValue::Integer(52_000))
+        );
+        let book_detail = selected_outline_detail(&state);
+        assert!(
+            book_detail
+                .lines()
+                .nth(1)
+                .unwrap()
+                .contains("planned-words: 52000")
         );
         set_owner_value(
             &mut state,

@@ -2134,6 +2134,60 @@ fn production_pty_hierarchical_word_budget_editing_persists_author_allocations()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_creates_and_edits_section_and_chapter_custom_metadata() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::CustomFieldOwner;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Structural Metadata Novel");
+    let mut app = WriterApp::create_project(&project, "Structural Metadata Novel").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("structural-custom-metadata")
+        .output()
+        .expect("create structural metadata through the production terminal inspector");
+    assert!(
+        result.status.success(),
+        "structural custom-metadata PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let section_field = reopened
+        .custom_field_values_for_owner(CustomFieldOwner::Section(section))
+        .unwrap()
+        .into_iter()
+        .find(|(field, _)| field.name == "Section Theme")
+        .expect("the Section-scoped field definition and value survive reopening");
+    assert_eq!(
+        section_field.1,
+        Some(story_core::FieldValue::Text("Betrayal".into()))
+    );
+    let chapter_field = reopened
+        .custom_field_values_for_owner(CustomFieldOwner::Chapter(chapter))
+        .unwrap()
+        .into_iter()
+        .find(|(field, _)| field.name == "Chapter Focus")
+        .expect("the Chapter-scoped field definition and value survive reopening");
+    assert_eq!(
+        chapter_field.1,
+        Some(story_core::FieldValue::Text("Revelation".into()))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_keybinding_manager_shows_direct_and_menu_routes() {
     let _guard = lock_pty_test();
     use std::process::Command;
