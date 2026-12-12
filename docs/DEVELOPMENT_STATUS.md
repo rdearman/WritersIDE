@@ -1,6 +1,6 @@
 # Writer's IDE Development Status
 
-## 12 December 2026 — Local #109 bulk hierarchy increment
+## 12 December 2026 — Pushed #109 bulk hierarchy increment (`c911ffa`)
 
 Outline > Insert Multiple Items now optionally creates Scenes for every
 generated Chapter. A single operation creates 20 numbered Chapters and 60
@@ -11,8 +11,8 @@ exit and reopen; assertions verify all Chapter/Scene titles, counts and parent
 identities. Verification: focused storage test; story-storage 164/164;
 story-app 86/86; new hierarchical-bulk PTY and existing single-level-bulk PTY;
 related Outline unit test; strict affected-crate Clippy, formatting, Python
-syntax and diff checks. No full terminal suite or T4 run. This increment is
-local and not yet committed, packaged or human-accepted.
+syntax and diff checks. No full terminal suite or T4 run. Commit `c911ffa` is
+pushed to `origin/master`; it is not yet packaged or human-accepted.
 
 ## 12 December 2026 — Alpha 109 packaged and verified
 

@@ -31,7 +31,7 @@ substitution (#115), publication heading/TOC controls (#105, #93), and the
 remaining hierarchical analytics (#102). Keep all human acceptance gates
 open. Do not describe Alpha 109 as Beta-ready or as a full regression pass.
 
-### Local follow-on — transactional bulk Chapter/Scene generation
+### Pushed follow-on — transactional bulk Chapter/Scene generation (`c911ffa`)
 
 The next #109 increment adds an optional Scenes-per-Chapter count and Scene
 name pattern to Outline > Insert Multiple Items. One operation can create 20
@@ -43,8 +43,10 @@ quits; reopened storage verifies each Chapter, its three ordered Scenes and
 parent identity. Focused storage test passes; full story-storage suite 164/164
 and story-app suite 86/86 pass. The prior single-level bulk-insert PTY and unit
 test also pass. Strict Clippy, formatting, Python syntax and diff checks pass.
-This local change is not yet committed, packaged or human-tested. Next: review
-the diff, commit/push, then produce a verified Alpha 110 if packaging succeeds.
+Committed and pushed to `origin/master`; it is not yet included in a UAT
+package or human-tested. Alpha 109 remains immutable and is based on the
+previous revision. Package a later checkpoint when the normal interval or a
+coherent UAT milestone is reached.
 
 ## Implementation checkpoint — 12 December 2026 (Alpha 109 source)
 
