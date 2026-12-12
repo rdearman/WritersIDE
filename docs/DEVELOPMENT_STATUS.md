@@ -2,6 +2,9 @@
 
 ## 12 December 2026 — Alpha 109 hierarchy and pane-safety checkpoint
 
+Implementation commit `72e037ccd533eac70d1643b0a7176e8ebe06fbf8` is pushed to
+`origin/master`.
+
 Local candidate completes the selectable Book root and direct Book-level
 Scenes, mixed root ordering, and the approved hierarchy matrix. Schema 61
 distinguishes a placed Book-level Scene (`chapter_id`/parent absent but
@@ -33,8 +36,9 @@ A full terminal unit run earlier in this implementation increment reported
 reran several hierarchy/pane failures caused by old expectations; the other
 failures remain unclassified. The precise list is in
 `tools/UAT_KNOWN_LIMITATIONS.md`; do not claim that the full terminal suite or
-T4 is green. Formatting and cargo check pass. Alpha 109 packaging is pending
-the final Clippy/diff gate, commit and push. Author acceptance remains open.
+T4 is green. Formatting, cargo check, warnings-denied affected-crate Clippy,
+Python syntax and diff checks pass. Alpha 109 packaging is pending. Author
+acceptance remains open.
 
 ## 12 December 2026 — bounded loose Scrivener source trees
 

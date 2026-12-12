@@ -2,8 +2,9 @@
 
 ## Current checkpoint — 12 December 2026 (Alpha 109 preparation)
 
-Current local increment completes the approved #105/#111/#113/#114 hierarchy
-steps and adds the focused-pane wrong-document safeguard requested during this
+Implementation commit `72e037ccd533eac70d1643b0a7176e8ebe06fbf8` is pushed to
+`origin/master`. It completes the approved #105/#111/#113/#114 hierarchy steps
+and adds the focused-pane wrong-document safeguard requested during this
 checkpoint. Schema 61 stores active Book-level Scenes in the same positional
 space as root Sections and Chapters; no placement row still means genuinely
 unplaced. Structural containers can contain prose and children, Sections can
@@ -44,15 +45,16 @@ unclassified. The package known-limitations file records the full list and
 clearly states that the 21-result run has not been repeated at the final
 revision. Do not describe this as a full green regression.
 
-Next: run final post-Clippy targeted checks, commit and push, then package Alpha
-UAT 109 with the isolated package script.
+Next: package Alpha UAT 109 from `72e037ccd533eac70d1643b0a7176e8ebe06fbf8`
+with the isolated package script; then record its exact package verification.
 Packaging runs locked release build, synthetic sample integrity checks,
 checksums, startup/sample-open/clean-exit and pane smoke verification; it does
 not imply T4. Existing Alpha 108 and author data remain untouched until a new
 verified package is published. Human UAT 109 acceptance is open.
 
-Latest pushed revision: `046c40a`. `fingerprint_source_tree_with_limits`
-caps loose Scrivener source trees at 100,000 files, 200,000 total entries,
+Latest pushed revision: `72e037c` (hierarchy and stale-focus increment above).
+Earlier, `046c40a` added `fingerprint_source_tree_with_limits`, which caps
+loose Scrivener source trees at 100,000 files, 200,000 total entries,
 nesting depth 256, and 2 GiB, enforcing declared file sizes and bytes actually
 read. Focused regressions reject file-count, entry-count, depth and total-byte
 overages. `story-import` passes 47/47, strict all-target Clippy, formatting and
