@@ -1,5 +1,20 @@
 # Development handover
 
+## Current local checkpoint — safe Save As folder creation
+
+Issue #105 UAT104-001/108-008 reported Alt+N immediately creating a directory
+from the project-name field, conflating the folder and project names. Alt+N now
+opens a separate folder-name dialogue; Enter creates the named directory,
+Escape cancels without filesystem changes, and invalid/colliding names remain
+visible without overwriting. Save As retains its original project name while
+the author selects the new directory. Production PTY verifies cancellation,
+no pre-confirmation mutation, explicit creation, navigation and a copied
+project that reopens with its manuscript intact. The new journey and existing
+populated Save As PTY pass; warnings-denied terminal Clippy, fmt and diff
+checks pass. No T4, package or human acceptance. Changes are local and
+uncommitted; next commit/push and post issue evidence, then continue the
+approved backlog.
+
 ## Current local checkpoint — mixed-type outline movement
 
 Outliner Move Earlier/Later now handles mixed structural types among siblings

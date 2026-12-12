@@ -226,6 +226,7 @@ def main():
     scrivener_import = modes == ["scrivener-import"]
     scrivener_current_exclude = modes == ["scrivener-current-exclude"]
     save_as_populated = modes == ["save-as-populated"]
+    save_as_new_folder = modes == ["save-as-new-folder"]
     recent_projects = modes == ["recent-projects"]
     insert_edit_actions = modes == ["insert-edit-actions"]
     outline_enter = modes == ["outline-enter"]
@@ -4805,6 +4806,109 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Save As")
             print("PTY Save As workflow passed: File menu → destination browser → independent copy → explicit success.")
+            return
+
+        if save_as_new_folder:
+            os.write(master, b"\x1b")
+            read_for(0.2)
+            open_global_menu_category("File")
+            select_visible_menu_item("Save Project As")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save Project As", b"Folder contents"), timeout=5.0):
+                raise AssertionError("Save Project As did not open its folder browser")
+
+            # Make the test destination explicit instead of depending on the
+            # user's remembered starting folder.
+            os.write(master, b"\x1b[13~")  # F3 path entry
+            if not wait_for_screen_fragments((b"Enter an absolute path",), timeout=3.0):
+                raise AssertionError("the Save As browser did not expose path entry")
+            os.write(master, b"\x15" + isolated_home.encode("utf-8") + b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Selected path:", "isolated-home/A Serious Test".encode()), timeout=3.0
+            ):
+                raise AssertionError(
+                    "the Save As browser did not navigate to the isolated test home: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            # Opening New Folder must be non-destructive. Cancelling leaves
+            # the browser and project name unchanged and creates no directory.
+            os.write(master, b"\x1bn")  # Alt+N
+            if not wait_for_screen_fragments((b"Create Folder", b"Folder name"), timeout=3.0):
+                raise AssertionError("Alt+N did not open the separate Create Folder dialogue")
+            os.write(master, b"UAT")
+            if not wait_for_screen_fragments((b"UAT",), timeout=2.0):
+                raise AssertionError("the new folder name was not visibly editable")
+            if os.path.exists(os.path.join(isolated_home, "UAT")):
+                raise AssertionError("opening/typing in New Folder created a directory before confirmation")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"no directory was created",), timeout=3.0):
+                raise AssertionError("Escape did not cancel New Folder without filesystem changes")
+            if os.path.exists(os.path.join(isolated_home, "UAT")):
+                raise AssertionError("cancelling New Folder still created a directory")
+            if not wait_for_screen_fragments((b"A Serious Test",), timeout=2.0):
+                raise AssertionError("cancelling New Folder changed the project-copy name")
+
+            os.write(master, b"\x1bn")
+            if not wait_for_screen_fragments((b"Create Folder",), timeout=3.0):
+                raise AssertionError("New Folder could not be reopened after cancellation")
+            os.write(master, b"../unsafe\r")
+            if not wait_for_screen_fragments((b"Enter a valid folder name",), timeout=3.0):
+                raise AssertionError("unsafe folder path was not rejected in the dialogue")
+            os.write(master, b"\x01config\r")  # Ctrl+A replaces the invalid name.
+            if not wait_for_screen_fragments((b"Could not create folder",), timeout=3.0):
+                raise AssertionError("an existing directory did not produce a visible collision error")
+            if not os.path.isdir(os.path.join(isolated_home, "config")):
+                raise AssertionError("folder collision changed the existing configuration directory")
+            os.write(master, b"\x01UAT\r")
+            if not wait_for_screen_fragments((b"Created folder UAT",), timeout=4.0):
+                raise AssertionError(
+                    "Enter did not create the explicitly named folder; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not os.path.isdir(os.path.join(isolated_home, "UAT")):
+                raise AssertionError("confirmed New Folder was not created on disk")
+            if not wait_for_screen_fragments((b"A Serious Test",), timeout=2.0):
+                raise AssertionError("creating a folder overwrote the independent project-copy name")
+
+            os.write(master, b"\x1b[13~")  # F3 path entry into the new directory
+            if not wait_for_screen_fragments((b"Enter an absolute path",), timeout=3.0):
+                raise AssertionError("the browser could not open its directory path field")
+            target_directory = os.path.join(isolated_home, "UAT")
+            os.write(master, b"\x15" + target_directory.encode("utf-8") + b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Selected path:", "isolated-home/UAT/A Serious Test".encode()), timeout=3.0
+            ):
+                raise AssertionError(
+                    "the author could not navigate into the explicitly created folder; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")  # the project-name control is the browser's default focus
+            if not wait_for_screen_fragments((b"Create an independent project copy at",), timeout=5.0):
+                raise AssertionError(
+                    "Save As did not enter its explicit copy confirmation; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            copied_project = os.path.join(isolated_home, "UAT", "A Serious Test", "project.toml")
+            deadline = time.monotonic() + 10.0
+            while not os.path.isfile(copied_project) and time.monotonic() < deadline:
+                read_for(0.1)
+            if not os.path.isfile(copied_project):
+                raise AssertionError(
+                    "Save As did not write the project under the named folder; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after named-folder Save As")
+            print("PTY Save As New Folder passed: prompt, cancel safety, explicit create, independent project title, and copy.")
             return
 
         if scrivener_current_exclude:

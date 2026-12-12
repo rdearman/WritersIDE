@@ -1,5 +1,16 @@
 # Outstanding v1.0 requirements and known defects
 
+## 11 December 2026 — Save As folder creation retest pending
+
+UAT104-001/108-008 (issue #105) reported that Alt+N created a directory
+immediately from the project-copy name, rather than asking for an independent
+folder name. The production PTY now verifies a separate New Folder dialogue,
+cancel-without-mutation, explicit named creation, Save As into that folder,
+and reopened manuscript integrity. Automated targeted checks pass; author
+human retest remains required. Invalid names and existing-folder collisions
+are handled in the dialogue; additional platform-specific file-system UAT is
+still pending.
+
 ## 11 December 2026 — mixed structural sibling reordering
 
 The Outliner Move Earlier/Later command now supports a Chapter and Section

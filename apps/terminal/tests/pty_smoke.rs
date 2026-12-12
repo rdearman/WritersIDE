@@ -4471,6 +4471,75 @@ fn save_as_preserves_populated_project_trees_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn save_as_new_folder_is_separate_cancellable_and_uses_the_project_title() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("Temporary Source");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&source, "A Serious Test").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "Folder creation preserves the source book.",
+    )
+    .unwrap();
+    let project_id = app.get_project().unwrap().id;
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&source)
+        .arg(&home)
+        .arg("save-as-new-folder")
+        .output()
+        .expect("create a named Save As folder through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Save As New Folder PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let destination = home.join("UAT").join("A Serious Test");
+    let copied = WriterApp::open_project(&destination).unwrap_or_else(|error| {
+        let entries = std::fs::read_dir(&home)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        panic!(
+            "open the saved project copy at {}: {error}; HOME entries: {entries:#?}; UAT entries: {:#?}; PTY stdout: {}",
+            destination.display(),
+            std::fs::read_dir(home.join("UAT"))
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>(),
+            String::from_utf8_lossy(&result.stdout)
+        )
+    });
+    assert_eq!(copied.get_project().unwrap().id, project_id);
+    assert_eq!(
+        copied.load_scene_text(scene).unwrap().0,
+        "Folder creation preserves the source book."
+    );
+    let original = WriterApp::open_project(&source).expect("open the source project");
+    assert_eq!(original.get_project().unwrap().id, project_id);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn recent_projects_opens_the_selected_book_from_the_production_menu_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -1077,6 +1077,7 @@ struct FileBrowserState {
     name: String,
     name_cursor: usize,
     name_selection_anchor: Option<usize>,
+    new_folder_dialog: Option<NewFolderDialog>,
     folder_name: String,
     folder_name_overridden: bool,
     new_project_book_type: Option<story_core::BookType>,
@@ -1090,6 +1091,15 @@ struct FileBrowserState {
     path_input: String,
     path_cursor: usize,
     path_selection_anchor: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct NewFolderDialog {
+    name: String,
+    cursor: usize,
+    selection_anchor: Option<usize>,
+    /// 0 = name, 1 = create, 2 = cancel.
+    focus: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -13871,6 +13881,7 @@ impl AppState {
             name,
             name_cursor,
             name_selection_anchor: None,
+            new_folder_dialog: None,
             folder_name,
             folder_name_overridden: false,
             new_project_book_type: (purpose == FileBrowserPurpose::NewProject)
@@ -13909,7 +13920,7 @@ impl AppState {
         } else if purpose == FileBrowserPurpose::OpenProject {
             "Choose a Writer's IDE project · Enter opens a project or browses a folder · Esc cancels".into()
         } else {
-            "Choose a folder or filename · Enter confirms · Alt+N creates a folder · Esc cancels"
+            "Choose a folder or filename · Enter confirms · Alt+N opens New Folder · Esc cancels"
                 .into()
         };
         Ok(())
@@ -14054,6 +14065,80 @@ impl AppState {
         let Some(mut browser) = self.file_browser.take() else {
             return Ok(());
         };
+        if let Some(mut dialog) = browser.new_folder_dialog.take() {
+            match key.code {
+                KeyCode::Esc => {
+                    self.message = "New folder cancelled; no directory was created".into()
+                }
+                KeyCode::Tab => dialog.focus = (dialog.focus + 1) % 3,
+                KeyCode::BackTab => dialog.focus = (dialog.focus + 2) % 3,
+                KeyCode::Enter | KeyCode::Char(' ') if dialog.focus == 2 => {
+                    self.message = "New folder cancelled; no directory was created".into()
+                }
+                KeyCode::Enter | KeyCode::Char(' ')
+                    if dialog.focus == 1 || (key.code == KeyCode::Enter && dialog.focus == 0) =>
+                {
+                    let name = dialog.name.trim();
+                    if !file_browser_leaf_name_is_safe(name) {
+                        self.message = "Enter a valid folder name without path separators".into();
+                        browser.new_folder_dialog = Some(dialog);
+                    } else {
+                        let path = browser.current_dir.join(name);
+                        match fs::create_dir(&path) {
+                            Ok(()) => {
+                                let current_dir = browser.current_dir.clone();
+                                match set_file_browser_directory(&mut browser, current_dir) {
+                                    Ok(()) => {
+                                        self.message = format!(
+                                            "Created folder {}",
+                                            path.file_name().unwrap_or_default().to_string_lossy()
+                                        )
+                                    }
+                                    Err(error) => {
+                                        self.message = format!(
+                                            "Created folder, but could not refresh the browser: {error}"
+                                        )
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                self.message = format!("Could not create folder: {error}");
+                                browser.new_folder_dialog = Some(dialog);
+                            }
+                        }
+                    }
+                }
+                KeyCode::Char(_)
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Home
+                | KeyCode::End
+                | KeyCode::Backspace
+                | KeyCode::Delete
+                    if dialog.focus == 0 =>
+                {
+                    match edit_single_line(
+                        &mut dialog.name,
+                        &mut dialog.cursor,
+                        &mut dialog.selection_anchor,
+                        key,
+                        &mut self.clipboard,
+                    ) {
+                        SingleLineEditResult::Copied => {
+                            self.message = "Folder name copied to WIDE's clipboard".into()
+                        }
+                        SingleLineEditResult::Cut => {
+                            self.message = "Folder name cut to WIDE's clipboard".into()
+                        }
+                        SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+                    }
+                    browser.new_folder_dialog = Some(dialog);
+                }
+                _ => browser.new_folder_dialog = Some(dialog),
+            }
+            self.file_browser = Some(browser);
+            return Ok(());
+        }
         if browser.path_editing {
             match key.code {
                 KeyCode::Esc => {
@@ -14708,28 +14793,9 @@ impl AppState {
                 if browser.purpose != FileBrowserPurpose::NewProject
                     && (key.code == KeyCode::F(7) || key.modifiers == KeyModifiers::ALT) =>
             {
-                let folder = browser.name.trim();
-                if !file_browser_leaf_name_is_safe(folder) {
-                    self.message = "Enter a valid folder name, then use Alt+N to create it".into();
-                } else {
-                    let path = browser.current_dir.join(folder);
-                    match fs::create_dir(&path) {
-                        Ok(()) => {
-                            let current_dir = browser.current_dir.clone();
-                            match set_file_browser_directory(&mut browser, current_dir) {
-                                Ok(()) => {
-                                    self.message = format!("Created folder {}", path.display())
-                                }
-                                Err(error) => {
-                                    self.message = format!(
-                                        "Created folder, but could not refresh the browser: {error}"
-                                    )
-                                }
-                            }
-                        }
-                        Err(error) => self.message = format!("Could not create folder: {error}"),
-                    }
-                }
+                browser.new_folder_dialog = Some(NewFolderDialog::default());
+                self.message =
+                    "Enter a folder name · Enter creates it · Esc cancels without changes".into();
             }
             KeyCode::F(5) | KeyCode::Enter if browser.focus == 2 || key.code == KeyCode::F(5) => {
                 let name = browser.name.trim();
@@ -46433,7 +46499,7 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
         ),
     ];
     if state.file_browser.is_some() {
-        lines.push("File browser: Tab/Shift+Tab moves between controls; Enter opens or confirms; Alt+F changes compile format; Alt+N creates a folder; Backspace goes to the parent; Home opens your home folder; / opens filesystem root; Esc cancels.".into());
+        lines.push("File browser: Tab/Shift+Tab moves between controls; Enter opens or confirms; Alt+F changes compile format; Alt+N opens a folder-name dialogue; Enter creates that folder and Esc cancels without changes; Backspace goes to the parent; Home opens your home folder; / opens filesystem root; Esc cancels.".into());
     }
     if state.special_character_picker.is_some() {
         lines.push(
@@ -50218,7 +50284,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         (action, "Review the selected destination before confirming")
     } else if matches!(browser.purpose, FileBrowserPurpose::Compile(_)) {
         (
-            "Enter Compile · Alt+F Format · Alt+N New Folder · Esc Cancel",
+            "Enter Compile · Alt+F Format · Alt+N New Folder… · Esc Cancel",
             "Tab/Shift+Tab: panes and filename · Home: Home · /: Root · Backspace: Parent",
         )
     } else if browser.purpose == FileBrowserPurpose::OpenProject {
@@ -50238,12 +50304,12 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             | FileBrowserPurpose::ImportScrivenerSeries
     ) {
         (
-            "Enter imports selected project or browses folders · Alt+N New Folder · Esc Cancel",
+            "Enter imports selected project or browses folders · Alt+N New Folder… · Esc Cancel",
             "Tab/Shift+Tab: tree → contents → name · Home: Home · /: Root · Backspace: Parent",
         )
     } else if browser.purpose == FileBrowserPurpose::ImportScrivenerDestination {
         (
-            "Enter selects destination · Alt+N New Folder · Esc Back to Import Preview",
+            "Enter selects destination · Alt+N New Folder… · Esc Back to Import Preview",
             "Tab/Shift+Tab: tree → contents → folder name · Enter opens folders · Backspace: Parent",
         )
     } else if browser.purpose == FileBrowserPurpose::NewProject {
@@ -50253,17 +50319,17 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         )
     } else if browser.purpose == FileBrowserPurpose::SaveProjectAs {
         (
-            "Enter Save Project Copy · Alt+N New Folder · Esc Cancel",
+            "Enter Save Project Copy · Alt+N New Folder… · Esc Cancel",
             "Tab/Shift+Tab: panes and project name · Parent = current folder",
         )
     } else if browser.purpose == FileBrowserPurpose::BackupProjectArchive {
         (
-            "Enter Create Backup Archive · Alt+N New Folder · Esc Cancel",
+            "Enter Create Backup Archive · Alt+N New Folder… · Esc Cancel",
             "Includes all project files and Git history; keep backups private",
         )
     } else {
         (
-            "Enter Confirm · Alt+N New Folder · Esc Cancel",
+            "Enter Confirm · Alt+N New Folder… · Esc Cancel",
             "Parent = current folder · Tab/Shift+Tab: panes and project name",
         )
     };
@@ -50288,6 +50354,88 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             )),
         ]),
         chunks[7],
+    );
+    if let Some(dialog) = browser.new_folder_dialog.as_ref() {
+        draw_new_folder_dialog(f, area, dialog, &s.message);
+    }
+}
+
+fn draw_new_folder_dialog(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    dialog: &NewFolderDialog,
+    message: &str,
+) {
+    if area.width < 30 || area.height < 8 {
+        return;
+    }
+    let width = area.width.saturating_sub(4).clamp(30, 64);
+    let height = 8;
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Block::default()
+            .title(" Create Folder ")
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan)),
+        popup,
+    );
+    let inner = Rect {
+        x: popup.x + 1,
+        y: popup.y + 1,
+        width: popup.width.saturating_sub(2),
+        height: popup.height.saturating_sub(2),
+    };
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+    frame.render_widget(
+        Paragraph::new(single_line_field_line(
+            &dialog.name,
+            dialog.cursor,
+            dialog.selection_anchor,
+            "Folder name: ",
+            dialog.focus == 0,
+            inner.width as usize,
+        )),
+        rows[0],
+    );
+    frame.render_widget(
+        Paragraph::new(format!(
+            "{}  {}",
+            if dialog.focus == 1 {
+                "[ Create folder ]"
+            } else {
+                "  Create folder  "
+            },
+            if dialog.focus == 2 {
+                "[ Cancel ]"
+            } else {
+                "  Cancel  "
+            }
+        )),
+        rows[1],
+    );
+    frame.render_widget(
+        Paragraph::new("Enter confirms · Tab/Shift+Tab moves controls · Esc cancels"),
+        rows[2],
+    );
+    frame.render_widget(
+        Paragraph::new(truncate_display_cells(message, inner.width as usize))
+            .style(Style::default().fg(Color::Yellow)),
+        rows[3],
     );
 }
 

@@ -1,5 +1,18 @@
 # Writer's IDE Development Status
 
+## 11 December 2026 — local safe Save As folder dialogue
+
+UAT 104-001/108-008 showed Alt+N immediately creating a folder using the
+project-copy name. It now opens a separate editable New Folder dialogue.
+Enter explicitly creates a safe leaf name, Escape cancels without touching
+the filesystem, invalid/colliding names remain editable, and the project's
+name field is preserved. A production PTY creates an isolated `UAT` folder,
+proves it is absent before confirmation and after cancellation, then confirms
+creation, navigates to it, saves the copy as `A Serious Test`, and reopens it
+to verify project identity and prose. This new PTY and the existing populated
+Save As PTY pass. Warnings-denied terminal Clippy, formatting and diff checks
+pass. No T4 or human retest; local/uncommitted.
+
 ## 11 December 2026 — local mixed-type outline movement correction
 
 Move Item Earlier/Later previously considered only same-type targets, so
