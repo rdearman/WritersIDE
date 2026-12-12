@@ -19,6 +19,14 @@ workflow pass. Strict Clippy, formatting and diff checks pass. No default
 profile change is made. Windows Terminal/SSH input and human acceptance remain
 unverified. No UAT package or full T4 regression was produced.
 
+Local #108 follow-on groups command results by task group, and corrects the
+Outline registry classification so structural commands appear under
+Manuscript Structure rather than Other Commands. Group rows do not intercept
+arrow navigation. The search/assignment PTY verifies the visible group and the
+existing assignment/save/reopen workflow; five focused manager unit tests, two
+manager PTYs, strict Clippy, formatting and diff checks pass. The increment is
+ready for commit; default keys and host-terminal acceptance remain unchanged.
+
 Latest GitHub review reconciled open issue comments and the recent #105/#108
 UAT reports, #111/#113/#114 hierarchy clarifications, #117 pane evidence, and
 #31/#77 keybinding requirements. No confirmed manuscript data loss was reported

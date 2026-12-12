@@ -23,6 +23,16 @@ run was produced. Do not treat this correction as resolving the author's
 original standard-shortcut transport failure. Evidence was posted to #108 in
 comment `7639872888`.
 
+A verified #108 follow-on now groups command search results by derived task
+group and fixes the command taxonomy so Outline commands appear under
+Manuscript Structure instead of Other Commands. Group headings are skipped by
+arrow selection. The production keybinding PTY verifies title-case search,
+visible group, assigning and dispatching Alt+K for New Chapter, and save/reopen;
+five manager unit tests and both manager-related PTYs pass, with strict Clippy,
+formatting and diff checks. This follow-on is local and ready for a coherent
+commit. It does not change defaults or resolve the author's host-terminal
+shortcut failure.
+
 Commit `c705cad` corrects #107 by routing bracketed `Event::Paste` into whichever
 file-browser text field is focused, including New Project title, folder name
 and path; it maintains the same selection/cursor editing state as typed input

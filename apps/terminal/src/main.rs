@@ -6322,6 +6322,14 @@ fn task_group_for_command(command: CommandSpec) -> &'static str {
         }
         "Edit" if id.starts_with("edit.") || id.starts_with("macro.") => "Text & Editing Tools",
         "Edit" => "Editing Preferences",
+        "Outline"
+            if id.starts_with("structure.")
+                || id.starts_with("scene.")
+                || id.starts_with("document.") =>
+        {
+            "Manuscript Structure"
+        }
+        "Outline" => "Outline & Planning",
         "Insert"
             if id.starts_with("structure.")
                 || id.starts_with("scene.")
@@ -7020,16 +7028,37 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
     }
 }
 
+fn keybinding_manager_group(command: &CommandSpec) -> &str {
+    if !command.task_group.is_empty() {
+        command.task_group
+    } else if command.id.starts_with("scene.") || command.id.starts_with("structure.") {
+        "Manuscript Structure"
+    } else if command.id.starts_with("document.") || command.id.starts_with("edit.") {
+        "Manuscript Editing"
+    } else if command.category.is_empty() {
+        "Other Commands"
+    } else {
+        command.category
+    }
+}
+
 fn keybinding_manager_commands(manager: &KeybindingManagerState) -> Vec<CommandSpec> {
     let needle = manager.filter.to_ascii_lowercase();
-    command_registry()
+    let mut commands = command_registry()
         .into_iter()
         .filter(|command| {
             needle.is_empty()
                 || command.label.to_ascii_lowercase().contains(&needle)
                 || command.id.to_ascii_lowercase().contains(&needle)
         })
-        .collect()
+        .collect::<Vec<_>>();
+    commands.sort_by(|left, right| {
+        keybinding_manager_group(left)
+            .cmp(keybinding_manager_group(right))
+            .then_with(|| left.label.cmp(right.label))
+            .then_with(|| left.id.cmp(right.id))
+    });
+    commands
 }
 
 fn command_menu_route(state: &AppState, command: CommandSpec) -> Option<String> {
@@ -50756,36 +50785,49 @@ fn draw_keybinding_manager_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let inner = block.inner(popup);
     f.render_widget(block, popup);
     let commands = keybinding_manager_commands(manager);
-    let items = if commands.is_empty() {
-        vec![ListItem::new("No commands match the filter")]
+    let mut items = Vec::new();
+    let mut selected_row = None;
+    let mut previous_group = None;
+    if commands.is_empty() {
+        items.push(ListItem::new("No commands match the filter"));
     } else {
-        commands
-            .iter()
-            .map(|command| {
-                let binding = if context == "global" {
-                    effective_command_shortcuts(s, *command).join(", ")
-                } else {
-                    s.context_command_bindings
-                        .iter()
-                        .filter(|binding| {
-                            binding.context == context && binding.command_id == command.id
-                        })
-                        .map(|binding| format_key_sequence(&binding.sequence))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                };
-                let binding = if binding.is_empty() {
-                    "no direct shortcut".to_owned()
-                } else {
-                    binding
-                };
-                let route = command_menu_route(s, *command)
-                    .map(|route| format!("  ·  {route}"))
-                    .unwrap_or_default();
-                ListItem::new(format!("{}  [{binding}]{route}", command.label))
-            })
-            .collect()
-    };
+        for (command_index, command) in commands.iter().enumerate() {
+            let group = keybinding_manager_group(command);
+            if previous_group != Some(group) {
+                items.push(
+                    ListItem::new(format!("── {group} ──")).style(Style::default().fg(Color::Gray)),
+                );
+                previous_group = Some(group);
+            }
+            if command_index == manager.selected {
+                selected_row = Some(items.len());
+            }
+            let binding = if context == "global" {
+                effective_command_shortcuts(s, *command).join(", ")
+            } else {
+                s.context_command_bindings
+                    .iter()
+                    .filter(|binding| {
+                        binding.context == context && binding.command_id == command.id
+                    })
+                    .map(|binding| format_key_sequence(&binding.sequence))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let binding = if binding.is_empty() {
+                "no direct shortcut".to_owned()
+            } else {
+                binding
+            };
+            let route = command_menu_route(s, *command)
+                .map(|route| format!("  ·  {route}"))
+                .unwrap_or_default();
+            items.push(ListItem::new(format!(
+                "{}  [{binding}]{route}",
+                command.label
+            )));
+        }
+    }
     f.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
@@ -50797,8 +50839,7 @@ fn draw_keybinding_manager_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             })),
         inner,
         &mut ListState::default().with_selected(
-            (!commands.is_empty())
-                .then_some(manager.selected.min(commands.len().saturating_sub(1))),
+            selected_row,
         ),
     );
     if let Some(command_id) = manager.capture_command_id.as_deref() {
@@ -64294,7 +64335,29 @@ mod tests {
 
         let manager = state.keybinding_manager.as_ref().unwrap();
         assert_eq!(manager.filter, "New Chapter");
-        assert_eq!(keybinding_manager_commands(manager).len(), 2);
+        let matches = keybinding_manager_commands(manager);
+        assert_eq!(matches.len(), 2);
+        assert_eq!(
+            matches
+                .iter()
+                .map(|command| command.label)
+                .collect::<Vec<_>>(),
+            ["New Chapter", "New Chapter in Section"]
+        );
+        assert!(
+            matches
+                .iter()
+                .all(|command| keybinding_manager_group(command) == "Manuscript Structure"),
+            "{:?}",
+            matches
+                .iter()
+                .map(|command| (
+                    command.id,
+                    command.task_group,
+                    keybinding_manager_group(command)
+                ))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

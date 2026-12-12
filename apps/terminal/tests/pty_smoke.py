@@ -4937,9 +4937,11 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            # The title search also finds “New Chapter in Section”; select the
-            # general command explicitly rather than assigning the first match.
-            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments(("── Manuscript Structure ──".encode("utf-8"),), timeout=3.0):
+                raise AssertionError(
+                    "search results were not grouped under Manuscript Structure; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Assign Shortcut", b"New Chapter", b"Enter saves"), timeout=3.0
