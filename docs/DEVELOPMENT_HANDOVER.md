@@ -1,6 +1,32 @@
 # Development handover
 
-## Current local checkpoint — safe Save As folder creation
+## Current checkpoint — 12 December 2026
+
+Latest pushed commits: `62d9660` (explicit, cancellable Save As folder
+creation) and `5f16d40` (mixed Section/Chapter sibling movement). Their
+production PTY journeys and adjacent hierarchy journeys pass; strict terminal
+Clippy, formatting and diff checks passed at the time of each commit. No T4
+suite, UAT package or human retest has been performed for these changes.
+
+Current uncommitted work addresses #108 Keybinding Manager discoverability:
+Enter/Right starts assignment, the capture panel displays chord/context and
+save/cancel instructions, and title-case search accepts shifted characters.
+Verification is green: five focused manager unit tests, two manager-related
+production PTYs, and the explicit full search → select New Chapter → assign
+Alt+K → invoke → create → save → reopen workflow; strict Clippy, formatting and
+diff checks pass. Commit/push this coherent increment and update #108 before
+moving to the next authoring defect. The keyboard test is Linux PTY evidence
+only; Windows Terminal/SSH delivery and human acceptance remain open.
+
+The latest issue review covered current open issues and the new UAT/approved
+clarifications on #105, #108, #111, #113, #114 and #117, alongside #31 and
+#77. The 8 December hierarchy, word-budget, custom metadata/compiler-variable
+and heading/TOC decisions remain authoritative. #113's apparent missing scenes
+were found under a collapsed Chapter Two; no data loss was confirmed. The
+wrong-parent/selection report remains open. New Folder (UAT104-001/108-008)
+and chapter-shortcut author failures remain human acceptance gates.
+
+## Pushed checkpoint — safe Save As folder creation (`62d9660`)
 
 Issue #105 UAT104-001/108-008 reported Alt+N immediately creating a directory
 from the project-name field, conflating the folder and project names. Alt+N now
@@ -11,11 +37,10 @@ the author selects the new directory. Production PTY verifies cancellation,
 no pre-confirmation mutation, explicit creation, navigation and a copied
 project that reopens with its manuscript intact. The new journey and existing
 populated Save As PTY pass; warnings-denied terminal Clippy, fmt and diff
-checks pass. No T4, package or human acceptance. Changes are local and
-uncommitted; next commit/push and post issue evidence, then continue the
-approved backlog.
+checks pass. No T4, package or human acceptance. The author retest remains
+open.
 
-## Current local checkpoint — mixed-type outline movement
+## Pushed checkpoint — mixed-type outline movement (`5f16d40`)
 
 Outliner Move Earlier/Later now handles mixed structural types among siblings
 (for example, moving a root Chapter past a Section), while cross-parent moves
@@ -25,9 +50,7 @@ between Parts. Production PTY coverage verifies visible order in both
 directions, then saves/quits and checks persisted order. The new mixed-type
 journey and existing Chapter-across-Sections and Section-across-Chapters PTY
 journeys pass (3/3). Warnings-denied terminal Clippy, formatting and diff
-checks pass. No full T4, package or human acceptance was performed. The fix is
-local and uncommitted; next commit/push this increment, then continue the
-approved hierarchy and latest UAT 108 corrective requirements. The initial
+checks pass. No full T4, package or human acceptance was performed. The initial
 simple type-filter removal caused the existing Chapter-across-Sections PTY to
 fail, so it was corrected before this checkpoint.
 

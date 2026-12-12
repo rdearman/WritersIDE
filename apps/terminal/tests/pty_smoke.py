@@ -227,6 +227,7 @@ def main():
     scrivener_current_exclude = modes == ["scrivener-current-exclude"]
     save_as_populated = modes == ["save-as-populated"]
     save_as_new_folder = modes == ["save-as-new-folder"]
+    keybinding_manager_shortcut = modes == ["keybinding-manager-shortcut"]
     recent_projects = modes == ["recent-projects"]
     insert_edit_actions = modes == ["insert-edit-actions"]
     outline_enter = modes == ["outline-enter"]
@@ -371,6 +372,7 @@ def main():
         create_fiction
         or create_nonfiction
         or recent_projects
+        or keybinding_manager_shortcut
         or backup_archive
         or review_proofread
         or pty_wrapper is not None
@@ -4909,6 +4911,69 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after named-folder Save As")
             print("PTY Save As New Folder passed: prompt, cancel safety, explicit create, independent project title, and copy.")
+            return
+
+        if keybinding_manager_shortcut:
+            show_outline_tree_presentation()
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Keybinding Manager")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Keybinding Manager", b"global"), timeout=5.0):
+                raise AssertionError(
+                    "Tools > Keybinding Manager did not open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"/")
+            if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
+                raise AssertionError("the Keybinding Manager search field was not visible")
+            for character in "New Chapter":
+                os.write(master, character.encode("ascii"))
+                read_for(0.05)
+            if not wait_for_screen_fragments((b"Search commands: New Chapter",), timeout=3.0):
+                raise AssertionError(
+                    "title-case command search was not rendered; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            # The title search also finds “New Chapter in Section”; select the
+            # general command explicitly rather than assigning the first match.
+            os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Assign Shortcut", b"New Chapter", b"Enter saves"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Enter did not open the visible shortcut-assignment dialogue; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1bk")  # xterm Alt+K; Ctrl+/ style plus notation is simultaneous.
+            if not wait_for_screen_fragments((b"Alt+K",), timeout=3.0):
+                raise AssertionError("the assignment dialogue did not capture Alt+K")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New Chapter  [Alt+K]",), timeout=3.0):
+                raise AssertionError(
+                    "Enter did not show the assigned Alt+K binding; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence(b"Assign Shortcut", timeout=3.0):
+                raise AssertionError("Escape did not return from shortcut assignment")
+            os.write(master, b"\x1bk")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
+                raise AssertionError("the captured Alt+K chord did not dispatch New Chapter")
+            os.write(master, b"Shortcut Chapter\r")
+            if not wait_for_screen_fragments((b"Shortcut Chapter",), timeout=3.0):
+                raise AssertionError("Alt+K did not create the requested Chapter")
+            request_saved_quit()
+            deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after assigned shortcut creation")
+            print("PTY keybinding workflow passed: search, assign Alt+K, dispatch, create Chapter, save and quit.")
             return
 
         if scrivener_current_exclude:

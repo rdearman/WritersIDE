@@ -1,5 +1,25 @@
 # Outstanding v1.0 requirements and known defects
 
+## 12 December 2026 — latest review and active Keybinding Manager correction
+
+Open issues and recent comments on #105, #108, #111, #113, #114, #117, #31
+and #77 were reconciled. The approved 8 December hierarchy, word-budget,
+custom-metadata/compiler-variable and heading/TOC decisions remain in force.
+Issue #113's reported missing scenes were later found beneath a collapsed
+Chapter Two; no data loss was confirmed. The wrong-parent/selection problem
+remains open. New Folder UAT104-001/108-008 remains a human retest gate despite
+the production correction pushed as `62d9660`.
+
+Mixed Section/Chapter sibling movement is implemented and pushed as `5f16d40`;
+targeted production PTYs and adjacent cross-parent movements pass. The broader
+cross-parent hierarchy and human retest remain open. Current uncommitted #108
+work improves Keybinding Manager discoverability and title-case filtering. Its
+production PTY now passes search → assign Alt+K → invoke → create Chapter →
+save/reopen; five focused manager unit tests and two manager-related production
+PTYs pass, as do strict Clippy, formatting and diff checks. The change is ready
+for commit. It does not change the default profile; Windows Terminal/SSH
+delivery and author acceptance are unverified.
+
 ## 11 December 2026 — Save As folder creation retest pending
 
 UAT104-001/108-008 (issue #105) reported that Alt+N created a directory

@@ -26295,7 +26295,11 @@ impl AppState {
                 KeyCode::Backspace => {
                     manager.filter.pop();
                 }
-                KeyCode::Char(character) if key.modifiers.is_empty() => {
+                KeyCode::Char(character)
+                    if !key.modifiers.intersects(
+                        KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                    ) =>
+                {
                     manager.filter.push(character);
                 }
                 _ => {}
@@ -26350,11 +26354,20 @@ impl AppState {
                 self.message = format!("Manuscript keymap profile set to {profile:?}");
             }
             KeyCode::Char('/') if key.modifiers.is_empty() => manager.filtering = true,
+            KeyCode::Enter | KeyCode::Right => {
+                if let Some(command) = keybinding_manager_commands(&manager).get(manager.selected) {
+                    manager.capture_command_id = Some(command.id.to_owned());
+                    self.message = format!(
+                        "Assign shortcut to {} · press the shortcut, then Enter to save · Esc cancels",
+                        command.label
+                    );
+                }
+            }
             KeyCode::Char('b') if key.modifiers.is_empty() => {
                 if let Some(command) = keybinding_manager_commands(&manager).get(manager.selected) {
                     manager.capture_command_id = Some(command.id.to_owned());
                     self.message = format!(
-                        "Capture one or more modified chords; Enter finishes {}",
+                        "Assign shortcut to {} · press the shortcut, then Enter to save · Esc cancels",
                         command.label
                     );
                 }
@@ -31628,7 +31641,9 @@ impl AppState {
             });
             self.mode = None;
             self.prompt.clear();
-            self.message = "Keybinding Manager · Tab changes context · p profile · b binds · u scope · r removes · Shift+R resets".into();
+            self.message =
+                "Keybinding Manager · Enter/Right assigns · / searches · Tab context · u scope"
+                    .into();
             return Ok(());
         }
         if cmd == "keybinding-list" {
@@ -50717,15 +50732,101 @@ fn draw_keybinding_manager_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             .highlight_symbol("▸ ")
             .highlight_style(Style::default().bg(Color::Blue).fg(Color::White))
             .block(Block::default().title(if manager.filtering {
-                format!("Filter: {}_", manager.filter)
+                format!("Search commands: {}_", manager.filter)
             } else {
-                "Commands · b bind · u scope · p profile · r remove · Shift-R reset scope · Tab context".into()
+                "Commands · Enter/Right assign · / search · u scope · p profile · r remove · Shift-R reset · Tab context".into()
             })),
         inner,
         &mut ListState::default().with_selected(
             (!commands.is_empty())
                 .then_some(manager.selected.min(commands.len().saturating_sub(1))),
         ),
+    );
+    if let Some(command_id) = manager.capture_command_id.as_deref() {
+        draw_keybinding_capture_dialog(f, area, manager, command_id, &s.message);
+    } else if let Some((chord, command_id)) = manager.pending_capture.as_ref() {
+        let message =
+            format!("{chord} conflicts with an existing shortcut. Enter replaces it; Esc cancels.");
+        draw_keybinding_capture_dialog(f, area, manager, command_id, &message);
+    }
+}
+
+fn draw_keybinding_capture_dialog(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    manager: &KeybindingManagerState,
+    command_id: &str,
+    message: &str,
+) {
+    let Some(command) = command_by_id(command_id) else {
+        return;
+    };
+    if area.width < 32 || area.height < 8 {
+        return;
+    }
+    let width = area.width.saturating_sub(4).clamp(32, 72);
+    let height = 8;
+    let popup = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Block::default()
+            .title(format!(" Assign Shortcut · {} ", command.label))
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan)),
+        popup,
+    );
+    let inner = Rect {
+        x: popup.x + 1,
+        y: popup.y + 1,
+        width: popup.width.saturating_sub(2),
+        height: popup.height.saturating_sub(2),
+    };
+    let sequence = manager
+        .capture_sequence
+        .iter()
+        .map(|event| format_key_event(*event))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let captured = if sequence.is_empty() {
+        "Press a key chord…".to_owned()
+    } else {
+        sequence
+    };
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+    frame.render_widget(
+        Paragraph::new(format!(
+            "Context: {}",
+            KEYBINDING_CONTEXTS[manager.context_index]
+        )),
+        rows[0],
+    );
+    frame.render_widget(
+        Paragraph::new(captured).style(Style::default().fg(Color::Yellow)),
+        rows[1],
+    );
+    let instructions = if KEYBINDING_CONTEXTS[manager.context_index] == "global" {
+        "Enter saves · Esc cancels"
+    } else {
+        "Press another chord for a sequence · Enter saves · Esc cancels"
+    };
+    frame.render_widget(Paragraph::new(instructions), rows[2]);
+    frame.render_widget(
+        Paragraph::new(truncate_display_cells(message, inner.width as usize)),
+        rows[3],
     );
 }
 fn pane_direction(width: usize) -> Direction {
@@ -64104,6 +64205,37 @@ mod tests {
             .collect::<String>();
         assert!(screen.contains("Timeline"));
         assert!(!screen.contains("view.timeline"), "{screen:?}");
+    }
+
+    #[test]
+    fn keybinding_manager_search_accepts_shifted_letters_in_command_titles() {
+        let root = tempfile::tempdir().unwrap();
+        let project = WriterApp::create_project(root.path().join("Keys"), "Keys").unwrap();
+        let mut state = AppState::new(project, default_bindings());
+        state
+            .execute_legacy_palette_command("keybinding-manager")
+            .unwrap();
+
+        for key in [
+            KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('N'), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE),
+        ] {
+            state.handle_keybinding_manager_key(key).unwrap();
+        }
+
+        let manager = state.keybinding_manager.as_ref().unwrap();
+        assert_eq!(manager.filter, "New Chapter");
+        assert_eq!(keybinding_manager_commands(manager).len(), 2);
     }
 
     #[test]

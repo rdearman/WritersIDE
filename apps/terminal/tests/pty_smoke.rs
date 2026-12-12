@@ -4540,6 +4540,49 @@ fn save_as_new_folder_is_separate_cancellable_and_uses_the_project_title() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn keybinding_manager_assigns_and_dispatches_captured_alt_k_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Shortcut Assignment Project");
+    let app = WriterApp::create_project(&project, "Shortcut Assignment Project").unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("keybinding-manager-shortcut")
+        .output()
+        .expect("assign and use a chapter shortcut through production terminal input");
+    assert!(
+        result.status.success(),
+        "Keybinding Manager shortcut PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let bindings = std::fs::read_to_string(project.join(".writers-ide/keybindings.toml"))
+        .expect("the project keymap was persisted");
+    assert!(bindings.contains("Alt+K"), "{bindings}");
+    assert!(bindings.contains("structure.chapter"), "{bindings}");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let chapters = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .filter(|node| node.kind == "chapter")
+        .map(|node| node.title)
+        .collect::<Vec<_>>();
+    assert_eq!(chapters, ["Shortcut Chapter"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn recent_projects_opens_the_selected_book_from_the_production_menu_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

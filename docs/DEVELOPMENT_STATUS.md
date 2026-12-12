@@ -1,6 +1,32 @@
 # Writer's IDE Development Status
 
-## 11 December 2026 — local safe Save As folder dialogue
+## 12 December 2026 — pushed authoring corrections and active keybinding work
+
+Pushed `5f16d40` corrects mixed Section/Chapter sibling reordering; its new
+production PTY and existing cross-parent Chapter/Section journeys pass (3/3).
+Pushed `62d9660` makes Save As folder creation separate, named and cancellable;
+the new workflow plus existing populated Save As PTY pass. Both commits passed
+warnings-denied terminal Clippy, formatting and diff checks. They have not had
+a full T4 run, a new UAT package or human acceptance.
+
+Uncommitted #108 work makes the Keybinding Manager's ordinary workflow
+discoverable through Enter/Right and an explicit capture panel. The search
+handler now accepts shifted/title-case letters. A production PTY passes
+title-case search, assigning Alt+K to New Chapter, invoking the captured chord,
+creating the chapter and verifying persisted structure after reopen. Adjacent
+manager unit tests (5), manager-related production PTYs (2), and the explicit
+workflow pass. Strict Clippy, formatting and diff checks pass. No default
+profile change is made. Windows Terminal/SSH input and human acceptance remain
+unverified.
+
+Latest GitHub review reconciled open issue comments and the recent #105/#108
+UAT reports, #111/#113/#114 hierarchy clarifications, #117 pane evidence, and
+#31/#77 keybinding requirements. No confirmed manuscript data loss was reported
+in #113; the scenes were located under a collapsed chapter. The wrong-parent
+selection report remains unresolved. UAT104-001/108-008 New Folder and the
+chapter shortcut failure remain open for author retesting.
+
+## 11 December 2026 — safe Save As folder dialogue, pushed in `62d9660`
 
 UAT 104-001/108-008 showed Alt+N immediately creating a folder using the
 project-copy name. It now opens a separate editable New Folder dialogue.
@@ -11,9 +37,9 @@ proves it is absent before confirmation and after cancellation, then confirms
 creation, navigates to it, saves the copy as `A Serious Test`, and reopens it
 to verify project identity and prose. This new PTY and the existing populated
 Save As PTY pass. Warnings-denied terminal Clippy, formatting and diff checks
-pass. No T4 or human retest; local/uncommitted.
+pass. No T4 or human retest; author acceptance remains open.
 
-## 11 December 2026 — local mixed-type outline movement correction
+## 11 December 2026 — mixed-type outline movement, pushed in `5f16d40`
 
 Move Item Earlier/Later previously considered only same-type targets, so
 adjacent mixed structural siblings could not be reordered. It now allows a
@@ -26,7 +52,7 @@ passes. Existing cross-parent Chapter and Section PTY journeys also pass (3/3).
 Warnings-denied terminal Clippy, `cargo fmt --check`, and `git diff --check`
 pass. A first unconstrained candidate search broke the existing Chapter-across-
 Sections journey and was corrected before this checkpoint. No T4, UAT package,
-or human acceptance. This implementation is local and uncommitted.
+or human acceptance.
 
 ## 11 December 2026 — local schema-60 conversion checkpoint
 
