@@ -1759,7 +1759,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "window.close-buffer",
         "window.close-buffer-and-pane",
     ],
-    &["writing.stats"],
+    &["writing.stats", "analysis.export-csv"],
 ];
 
 const FORMAT_MENU_INDEX: usize = 3;
@@ -6143,6 +6143,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 1,
             advanced: false,
             action: CommandAction::Workspace(Workspace::Analytics),
+        },
+        CommandSpec {
+            id: "analysis.export-csv",
+            label: "Export Analysis Report as CSV…",
+            description: "Export the current project's analysis categories and results to a timestamped CSV file",
+            category: "Analysis",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["export analysis csv", "analysis csv"],
+            palette_prefix: Some("analytics-export-csv"),
+            takes_arguments: false,
+            task_group: "Analysis & Reporting",
+            menu_priority: 2,
+            advanced: false,
+            action: CommandAction::LegacyPalette,
         },
         legacy_command("edit.snippet-save", "Define Session Snippet", "Store a reusable snippet with an optional ${cursor} marker", "Insert", "snippet", true),
         legacy_command("edit.snippet-list", "Manage Snippets…", "Find commands to add, preview, insert, or remove project and personal snippets", "Tools", "snippet-list", false),
@@ -32250,6 +32265,14 @@ impl AppState {
         &mut self,
         cmd: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if cmd == "analytics-export-csv" {
+            if self.workspace != Workspace::Analytics {
+                self.switch(Workspace::Analytics);
+            }
+            let path = write_analytics_csv(self)?;
+            self.message = format!("Analysis CSV exported · {}", path.display());
+            return Ok(());
+        }
         if matches!(
             cmd,
             "spellcheck" | "spellcheck current" | "spellcheck branch" | "spellcheck manuscript"
@@ -52337,6 +52360,51 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             .map(|items| (category.to_owned(), items))
     })
     .collect()
+}
+
+fn csv_escape_field(value: &str) -> String {
+    if value
+        .chars()
+        .any(|character| matches!(character, ',' | '"' | '\n' | '\r'))
+    {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
+}
+
+fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let sections = analytics_sections(&workspace_items(state));
+    let exports = state.app.project_root().join("exports");
+    fs::create_dir_all(&exports)?;
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let relative = PathBuf::from("exports").join(format!("analysis-report-{timestamp}.csv"));
+    let destination = state.app.project_root().join(&relative);
+    if destination.exists() {
+        return Err(format!(
+            "refusing to overwrite existing report {}",
+            destination.display()
+        )
+        .into());
+    }
+
+    let mut temporary = tempfile::NamedTempFile::new_in(&exports)?;
+    use std::io::Write;
+    writeln!(temporary, "Category,Result")?;
+    for (category, rows) in sections {
+        for row in rows {
+            writeln!(
+                temporary,
+                "{},{}",
+                csv_escape_field(&category),
+                csv_escape_field(&row)
+            )?;
+        }
+    }
+    temporary.as_file().sync_all()?;
+    temporary.persist_noclobber(&destination)?;
+    fs::File::open(&exports)?.sync_all()?;
+    Ok(relative)
 }
 
 fn draw_analytics_browser(
@@ -92366,6 +92434,14 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("multiple scenes"), "{error}");
+    }
+
+    #[test]
+    fn analytics_csv_escaping_quotes_commas_quotes_and_multiline_values() {
+        assert_eq!(csv_escape_field("plain value"), "plain value");
+        assert_eq!(csv_escape_field("series, title"), "\"series, title\"");
+        assert_eq!(csv_escape_field("the \"first\""), "\"the \"\"first\"\"\"");
+        assert_eq!(csv_escape_field("two\nlines"), "\"two\nlines\"");
     }
 
     #[test]

@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Analysis CSV export
+
+Added a visible Analysis-menu CSV export for the selected analytics category,
+with safe non-overwriting file publication. The production PTY verified the
+menu route, generated file and plotline coverage content. The first PTY run
+found that command registration alone did not make the command visible; adding
+it to the Analysis common menu entries corrected the author workflow. CSV
+escaping unit test, targeted PTY, formatting, strict terminal Clippy, Python
+syntax and diff checks pass. No T4 or human acceptance. Remaining #102 scope
+includes subcategories, broader drill-down, configurable/saved reports and
+additional analytics coverage.
+
 ## 12 December 2026 — Pane recovery safety
 
 After a stale focused-pane identity is repaired during rendering, the next

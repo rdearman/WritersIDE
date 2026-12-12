@@ -2,6 +2,7 @@
 """Exercise the built terminal application through a real Linux PTY."""
 
 import atexit
+import csv
 from collections import deque
 import fcntl
 import gzip
@@ -1400,6 +1401,23 @@ def main():
                     "custom metadata category did not show its report rows; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Analysis Report as CSV…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Analysis CSV exported",), menu_start, timeout=4.0):
+                raise AssertionError("Analysis menu did not export the report as CSV")
+            exports = pathlib.Path(project) / "exports"
+            reports = list(exports.glob("analysis-report-*.csv"))
+            if len(reports) != 1:
+                raise AssertionError(f"expected one exported Analysis CSV, found {reports!r}")
+            with reports[0].open(encoding="utf-8", newline="") as report_file:
+                report_rows = list(csv.DictReader(report_file))
+            if not any(
+                row["Category"] == "Plots and subplots"
+                and "Plotline · Main Plot" in row["Result"]
+                for row in report_rows
+            ):
+                raise AssertionError("exported Analysis CSV omitted the plotline coverage result")
             for _ in range(3):
                 os.write(master, b"k")
                 read_for(0.05)

@@ -1,5 +1,23 @@
 # Development handover
 
+## 12 December 2026 — Analysis CSV export checkpoint (working tree)
+
+Analysis now has an author-facing **Export Analysis Report as CSV…** menu
+command. It writes the current category report as UTF-8 CSV beneath the
+project's `exports/` directory, quotes commas/quotes/newlines, uses a
+non-overwriting temporary-file publication, and syncs the file and directory.
+A production PTY exposed that command registration alone did not make the
+command visible; adding it to the Analysis common menu entries fixed the
+workflow. The corrected PTY opens Analytics from the author menu, exports,
+reads the file back, and verifies the plotline coverage row.
+
+Verification: CSV escaping unit test (1), production PTY export workflow (1),
+format check, terminal all-target Clippy with warnings denied, Python harness
+syntax and diff checks pass. This is targeted verification, not T4. CSV export
+currently exports the selected category's result rows as Category/Result; it
+does not yet provide configurable/saved report definitions or CSV field
+schemas. No human acceptance is implied.
+
 ## 12 December 2026 — Stale-focus recovery input guard
 
 Pane recovery previously selected a registered fallback pane, but the normal
