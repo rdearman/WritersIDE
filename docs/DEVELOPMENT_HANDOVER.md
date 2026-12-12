@@ -2,7 +2,8 @@
 
 ## Current checkpoint — 12 December 2026
 
-Latest pushed commits: `0b47ddf` (Keybinding Manager grouping), `c705cad`
+Latest pushed commits: `3c6515f` (bounded import reads), `0b47ddf`
+(Keybinding Manager grouping), `c705cad`
 (file-browser clipboard paste), `b4d4288` (discoverable Keybinding Manager
 shortcut assignment), `62d9660` (explicit,
 cancellable Save As folder creation) and
@@ -11,15 +12,16 @@ production PTY journeys and adjacent hierarchy journeys pass; strict terminal
 Clippy, formatting and diff checks passed at the time of each commit. No T4
 suite, UAT package or human retest has been performed for these changes.
 
-Current local increment addresses #117 archive-import resource limits: source
+Pushed increment `3c6515f` addresses #117 archive-import resource limits: source
 files are capped at 512 MiB; ZIP archives at 100,000 entries, 256 MiB per
 expanded member, 2 GiB total expanded data, and a 2,000:1 maximum compression
 ratio. ZIP preflight checks the central directory before parsing; member reads
 also enforce a streaming byte limit instead of trusting declared size. Bounded
 file readers cover imported manuscript bytes and Scrivener XML/text helpers.
 The entire `story-import` crate passes 45/45 tests, strict all-target Clippy,
-formatting and diff checks. Not yet committed or pushed; no production UAT or
-T4 was run. Continue with the remaining P0 pane and approved hierarchy work.
+formatting and diff checks. Evidence is on #117 comment `7640621829`; no
+production UAT or T4 was run. Continue with the remaining P0 pane and approved
+hierarchy work.
 
 The #108 Keybinding Manager discoverability correction is committed as
 `b4d4288`:

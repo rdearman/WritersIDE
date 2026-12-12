@@ -2,11 +2,11 @@
 
 ## 12 December 2026 — pushed authoring corrections and keybinding manager fix
 
-Local #117 import-safety increment bounds source files and ZIP archive entry,
+Pushed `3c6515f` #117 import-safety increment bounds source files and ZIP archive entry,
 expanded-size and compression-ratio limits, and applies a streaming cap to ZIP
 member reads. Full `story-import` tests pass 45/45; strict all-target Clippy,
-formatting and diff checks pass. It remains uncommitted/unpushed pending this
-checkpoint. No UAT or T4 was run.
+formatting and diff checks pass. No UAT or T4 was run; see #117 comment
+`7640621829`.
 
 Pushed `5f16d40` corrects mixed Section/Chapter sibling reordering; its new
 production PTY and existing cross-parent Chapter/Section journeys pass (3/3).
