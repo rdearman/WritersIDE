@@ -9246,6 +9246,14 @@ def main():
         if format_menu:
             os.write(master, b"\x1b")  # dismiss first-run onboarding
             read_for(0.25)
+            before_rows = terminal_snapshot(output, 24, 80)
+            before_row = next(
+                (row for row in before_rows if "An author can format this paragraph." in row),
+                None,
+            )
+            if before_row is None:
+                raise AssertionError("the paragraph was not visible before indentation: " + repr(before_rows))
+            before_x = before_row.index("An author can format this paragraph.")
             format_start = open_global_menu_category("Format")
             select_visible_menu_item("Indent Paragraph")
             os.write(master, b"\r")
@@ -9255,6 +9263,19 @@ def main():
                 raise AssertionError(
                     "Format > Indent Paragraph did not dispatch; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
+                )
+            after_rows = terminal_snapshot(output, 24, 80)
+            after_row = next(
+                (row for row in after_rows if "An author can format this paragraph." in row),
+                None,
+            )
+            if after_row is None:
+                raise AssertionError("the indented paragraph disappeared from the rendered editor")
+            after_x = after_row.index("An author can format this paragraph.")
+            if after_x - before_x != 4:
+                raise AssertionError(
+                    f"Format > Indent Paragraph moved rendered text by {after_x - before_x} columns, "
+                    f"expected 4: before={before_row!r}, after={after_row!r}"
                 )
             os.write(master, b"\x13")  # Save
             if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
@@ -9268,7 +9289,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Format-menu action")
-            print("PTY Format menu passed: visible menu action indented and saved the manuscript paragraph.")
+            print("PTY Format menu passed: paragraph moved four rendered columns and saved.")
             return
 
         if outline_unfocused_selection:

@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — paragraph indentation PTY acceptance
+
+Corrected the Format-menu PTY's obsolete expectation of a literal tab. It now
+measures the rendered paragraph before and after indentation and requires an
+actual four-column shift, then verifies persisted nonbreaking-space
+indentation after Save/Quit. Production PTY (1/1), formatting and Python syntax
+checks pass. Existing unit rendering coverage checks unindent and compiled
+Markdown semantics. Human UAT still needs to retest this correction; no T4.
+
 ## 12 December 2026 — Analysis CSV export
 
 Added a visible Analysis-menu CSV export for the selected analytics category,

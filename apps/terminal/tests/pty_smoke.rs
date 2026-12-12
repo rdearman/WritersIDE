@@ -8010,7 +8010,7 @@ fn format_menu_is_visible_and_dispatches_formatting_in_a_real_pty() {
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "\tAn author can format this paragraph."
+        "\u{00a0}\u{00a0}\u{00a0}\u{00a0}An author can format this paragraph."
     );
 }
 

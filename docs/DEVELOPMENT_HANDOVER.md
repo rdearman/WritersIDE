@@ -1,5 +1,21 @@
 # Development handover
 
+## 12 December 2026 — paragraph indentation PTY acceptance repair
+
+The focused Format-menu PTY previously proved that Indent Paragraph dispatched
+and saved, but its storage assertion expected a literal tab. That contradicted
+the implementation's nonbreaking-space representation, which avoids Markdown
+code-block semantics. The test now compares actual rendered terminal columns
+before and after the menu operation and requires a four-column shift; after
+Save/Quit it verifies the four nonbreaking spaces persisted. The stale tab
+expectation is corrected.
+
+The production PTY passes (1/1), along with formatting and harness syntax
+checks. The existing renderer unit check also verifies displacement, unindent,
+reopen and compiled Markdown semantics. This addresses automated evidence for
+the reported formatting defect; Alpha 110 human acceptance remains failed and
+requires retest. No full T4 was run.
+
 ## 12 December 2026 — Analysis CSV export checkpoint (working tree)
 
 Analysis now has an author-facing **Export Analysis Report as CSV…** menu
