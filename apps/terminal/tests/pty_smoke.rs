@@ -1929,6 +1929,7 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Plot Coverage Analysis");
     let mut app = WriterApp::create_project(&project, "Plot Coverage Analysis").unwrap();
+    let project_id = app.get_project().unwrap().id;
     let chapter = app.create_chapter(None, "Part One", 0).unwrap();
     let first = app.create_scene(chapter, "First", 0).unwrap();
     let second = app.create_scene(chapter, "Second", 1).unwrap();
@@ -1936,6 +1937,12 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     app.update_scene_statuses(&[first], story_core::SceneStatus::Drafting)
         .unwrap();
     app.update_scene_statuses(&[second], story_core::SceneStatus::Complete)
+        .unwrap();
+    app.set_word_budget_target(story_core::WordBudgetOwner::Book(project_id), Some(100))
+        .unwrap();
+    app.set_word_budget_target(story_core::WordBudgetOwner::Chapter(chapter), Some(50))
+        .unwrap();
+    app.set_word_budget_target(story_core::WordBudgetOwner::Scene(first), Some(10))
         .unwrap();
     for (scene, text) in [
         (first, "one two"),

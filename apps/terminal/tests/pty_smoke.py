@@ -1309,6 +1309,10 @@ def main():
                     "Plotline · Subplot · 1/3 scenes (33.3%)",
                     "Unassigned · 1/3 scenes",
                     "Associated-word totals may exceed 100%",
+                    "Hierarchical word budget · actual words include descendant prose",
+                    "Book · 7/100 words",
+                    "Part One · 7/50 words",
+                    "First · 2/10 words",
                 )
             )
             if not wait_for_screen_fragments(required, menu_start, timeout=4.0):

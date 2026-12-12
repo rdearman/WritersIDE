@@ -103,6 +103,33 @@ formatting and diff checks pass. Hierarchical browsing, drill-down,
 configurable reports and export remain outstanding; no T4 or new package was
 run.
 
+## Follow-on #102 — hierarchical word-budget progress
+
+The author-facing Analytics report now includes a Book-to-structure progress
+tree. It aggregates actual prose words from scene documents and structural prose
+units through their owning Section/Chapter ancestors, then compares each level
+with the existing manual or calculated allocation. Book totals include both
+direct Book-level Scenes and prose nested below containers. Unsaved scene and
+prose-unit counts use the currently displayed editor buffers. The feature uses
+existing structural placement and word-budget services; it does not create a
+second budget model.
+
+Verification: a focused unit workflow creates a Book, Section, Chapter, two
+Scenes at different levels, assigns manual and calculated targets, saves text,
+and checks exact aggregate counts and allocation labels. The production
+Analysis > Writing Progress PTY journey now also asserts visible Book,
+Chapter and Scene budget rows alongside plot, character, status and POV
+coverage. Both tests, strict terminal Clippy, formatting and diff checks pass.
+This is report coverage only; the hierarchical analytics browser, scene
+drill-down, configurable reports and CSV export remain outstanding. Full T4
+and human acceptance have not been performed.
+
+The attempt to fetch new comments on #105, #106, #112 and #114 again failed
+because `api.github.com` was unreachable; the public issue pages were also
+unavailable to the browser tool. This increment follows the author-provided
+Alpha 110 requirements and repository-approved decisions; remote comment
+reconciliation remains pending connectivity.
+
 ## Follow-on work after Alpha 110 — outline and publication UAT corrections
 
 The current uncommitted increment addresses three Alpha 110 findings and the

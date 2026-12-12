@@ -52427,6 +52427,198 @@ fn analytics_chapter_progress_rows(
         .collect()
 }
 
+/// Build an outline-shaped word-budget report from the same structural
+/// identities used by the manuscript. Actual counts include prose owned by
+/// each container and all descendants; targets retain their manual or
+/// calculated allocation mode.
+fn analytics_hierarchical_word_budget_rows(
+    app: &WriterApp,
+    scenes: &[story_analysis::SceneAnalysisInput],
+    units: &[story_storage::ContentUnitRecord],
+) -> Vec<String> {
+    let Ok(project) = app.get_project() else {
+        return vec!["Word budgets unavailable: project could not be read".into()];
+    };
+    let (Ok(nodes), Ok(placements)) = (
+        app.list_structural_nodes(),
+        app.list_scene_placement_summaries(false),
+    ) else {
+        return vec!["Word budgets unavailable: manuscript hierarchy could not be read".into()];
+    };
+    let mut parents = BTreeMap::<String, Option<String>>::new();
+    let mut titles = BTreeMap::<String, String>::new();
+    for node in &nodes {
+        let id = node.id.to_string();
+        parents.insert(id.clone(), node.parent_id.map(|parent| parent.to_string()));
+        titles.insert(id.clone(), node.title.clone());
+    }
+    let scene_parents = placements
+        .iter()
+        .map(|placement| {
+            (
+                placement.scene_id.to_string(),
+                placement.parent_id.map(|id| id.to_string()),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut scenes_by_parent =
+        BTreeMap::<Option<String>, Vec<&story_analysis::SceneAnalysisInput>>::new();
+    for scene in scenes {
+        scenes_by_parent
+            .entry(scene_parents.get(&scene.scene_id).cloned().flatten())
+            .or_default()
+            .push(scene);
+    }
+    let scene_words = scenes
+        .iter()
+        .map(|scene| (scene.scene_id.clone(), u64::from(scene.actual_words)))
+        .collect::<BTreeMap<_, _>>();
+    let mut totals = BTreeMap::<String, u64>::new();
+    // Walk each document's owning node chain so every structural ancestor
+    // receives its descendants' actual manuscript words exactly once.
+    fn add_document_words(
+        totals: &mut BTreeMap<String, u64>,
+        parents: &BTreeMap<String, Option<String>>,
+        start: Option<String>,
+        words: u64,
+    ) {
+        let book_total = totals.entry("book".to_owned()).or_default();
+        *book_total = book_total.saturating_add(words);
+        let mut cursor = start;
+        let mut seen = BTreeSet::new();
+        while let Some(id) = cursor {
+            if !seen.insert(id.clone()) {
+                break;
+            }
+            let entry = totals.entry(id.clone()).or_default();
+            *entry = entry.saturating_add(words);
+            cursor = parents.get(&id).cloned().flatten();
+        }
+    }
+    for (scene_id, parent) in &scene_parents {
+        add_document_words(
+            &mut totals,
+            &parents,
+            parent.clone(),
+            scene_words.get(scene_id).copied().unwrap_or_default(),
+        );
+    }
+    for unit in units {
+        add_document_words(
+            &mut totals,
+            &parents,
+            unit.parent_id.map(|id| id.to_string()),
+            u64::from(unit.actual_words),
+        );
+    }
+    let mut rows =
+        vec!["Hierarchical word budget · actual words include descendant prose".to_owned()];
+    let book_target = app
+        .word_budget_allocation(story_core::WordBudgetOwner::Book(project.id))
+        .ok();
+    rows.push(format_budget_row(
+        "Book",
+        totals.get("book").copied().unwrap_or_default(),
+        book_target,
+    ));
+    let mut children =
+        BTreeMap::<Option<String>, Vec<&story_storage::StructuralNodeSummary>>::new();
+    for node in &nodes {
+        children
+            .entry(node.parent_id.map(|id| id.to_string()))
+            .or_default()
+            .push(node);
+    }
+    for siblings in children.values_mut() {
+        siblings.sort_by_key(|node| node.position);
+    }
+    fn append_budget_children(
+        app: &WriterApp,
+        parent: Option<String>,
+        depth: usize,
+        children: &BTreeMap<Option<String>, Vec<&story_storage::StructuralNodeSummary>>,
+        scenes_by_parent: &BTreeMap<Option<String>, Vec<&story_analysis::SceneAnalysisInput>>,
+        totals: &BTreeMap<String, u64>,
+        rows: &mut Vec<String>,
+    ) {
+        if let Some(nodes) = children.get(&parent) {
+            for node in nodes {
+                let id = node.id.to_string();
+                let owner = match node.kind.as_str() {
+                    "section" => Some(story_core::WordBudgetOwner::Section(node.id)),
+                    "chapter" => Some(story_core::WordBudgetOwner::Chapter(node.id)),
+                    _ => None,
+                };
+                rows.push(format_budget_row(
+                    &format!("{}{}", "  ".repeat(depth + 1), node.title),
+                    totals.get(&id).copied().unwrap_or_default(),
+                    owner.and_then(|owner| app.word_budget_allocation(owner).ok()),
+                ));
+                append_budget_children(
+                    app,
+                    Some(id),
+                    depth + 1,
+                    children,
+                    scenes_by_parent,
+                    totals,
+                    rows,
+                );
+            }
+        }
+        if let Some(scenes) = scenes_by_parent.get(&parent) {
+            for scene in scenes {
+                let owner = uuid::Uuid::parse_str(&scene.scene_id)
+                    .ok()
+                    .map(story_core::SceneId)
+                    .map(story_core::WordBudgetOwner::Scene);
+                rows.push(format_budget_row(
+                    &format!("{}{}", "  ".repeat(depth + 1), scene.title),
+                    u64::from(scene.actual_words),
+                    owner.and_then(|owner| app.word_budget_allocation(owner).ok()),
+                ));
+            }
+        }
+    }
+    append_budget_children(
+        app,
+        None,
+        0,
+        &children,
+        &scenes_by_parent,
+        &totals,
+        &mut rows,
+    );
+    rows
+}
+
+fn format_budget_row(
+    label: &str,
+    actual: u64,
+    allocation: Option<story_core::WordBudgetAllocation>,
+) -> String {
+    let target = allocation.and_then(|allocation| {
+        allocation.target_words.map(|words| {
+            let mode = match allocation.mode {
+                story_core::WordBudgetMode::Manual => "manual",
+                story_core::WordBudgetMode::Calculated => "calculated",
+                story_core::WordBudgetMode::Unallocated => "unallocated",
+            };
+            (words, mode)
+        })
+    });
+    match target {
+        Some((target, mode)) if target > 0 => format!(
+            "{label} · {actual}/{target} words ({:.1}%) · {mode}",
+            actual as f64 * 100.0 / target as f64
+        ),
+        Some((0, mode)) => {
+            format!("{label} · {actual} words · target is zero; percentage unavailable · {mode}")
+        }
+        Some((target, mode)) => format!("{label} · {actual}/{target} words · {mode}"),
+        None => format!("{label} · {actual} words · target not set"),
+    }
+}
+
 fn format_story_tick(tick: i64) -> String {
     let day = tick.div_euclid(story_core::STORY_TICKS_PER_DAY);
     let day_seconds = tick.rem_euclid(story_core::STORY_TICKS_PER_DAY);
@@ -54568,6 +54760,19 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &data,
                 &chapter_prose,
                 &names,
+            ));
+            let budget_units = units
+                .iter()
+                .cloned()
+                .map(|mut unit| {
+                    unit.actual_words = s.displayed_content_unit_words(&unit);
+                    unit
+                })
+                .collect::<Vec<_>>();
+            rows.extend(analytics_hierarchical_word_budget_rows(
+                &s.app,
+                &data,
+                &budget_units,
             ));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
@@ -91421,6 +91626,59 @@ mod tests {
                 "No scenes have a recorded POV character",
                 "No recorded POV · 0/0 scenes (n/a)"
             ]
+        );
+    }
+
+    #[test]
+    fn analytics_hierarchical_word_budget_counts_descendants_and_modes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let project = app.get_project().unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let book_scene = app.create_book_scene("Prologue", 0).unwrap();
+        for (id, text) in [(scene, "one two three"), (book_scene, "four five")] {
+            let hash = app.get_scene(id).unwrap().content_hash;
+            app.save_scene_text(id, Some(&hash), text).unwrap();
+        }
+        app.set_word_budget_target(story_core::WordBudgetOwner::Book(project.id), Some(100))
+            .unwrap();
+        app.set_word_budget_target(story_core::WordBudgetOwner::Section(section), Some(80))
+            .unwrap();
+        app.set_word_budget_target(story_core::WordBudgetOwner::Chapter(chapter), Some(40))
+            .unwrap();
+        app.set_word_budget_target(story_core::WordBudgetOwner::Scene(scene), Some(20))
+            .unwrap();
+        let data = app.analytics_dataset().unwrap();
+        let rows = analytics_hierarchical_word_budget_rows(
+            &app,
+            &data,
+            &app.list_content_units(false).unwrap(),
+        );
+        assert!(
+            rows.iter().any(|row| row.starts_with("Book · 5/100 words")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Part One · 3/80 words") && row.contains("manual")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Chapter One · 3/40 words") && row.contains("manual")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Opening · 3/20 words") && row.contains("manual")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Prologue · 2/20 words") && row.contains("calculated")),
+            "{rows:#?}"
         );
     }
 

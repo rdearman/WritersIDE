@@ -60,6 +60,17 @@ and production Analysis menu PTY pass, as do strict terminal Clippy, formatting
 and diff checks. Remaining #102 browser, drill-down, report configuration and
 CSV work are still open; no package/T4 run.
 
+## 12 December 2026 — hierarchical word-budget report
+
+The Analytics author journey now displays actual-versus-planned word progress
+for the Book, structural containers and Scenes, retaining Manual/Calculated
+allocation labels. It aggregates Book-level scenes and descendant prose, using
+live editor word counts where available. Targeted report unit and production
+Analysis-menu PTY tests pass; warnings-denied terminal Clippy, formatting and
+diff checks pass. This is incremental #102 coverage; hierarchical analytics
+browsing, drill-down, report configuration and CSV export remain outstanding.
+No full T4 or human acceptance was performed.
+
 ## 12 December 2026 — Alpha 110 corrections in progress
 
 The current increment responds to Alpha 110: Book-root collapse is pane-local,
