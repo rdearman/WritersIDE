@@ -30,14 +30,17 @@ row, preventing it from shifting the custom metadata control out of focus.
 A second production PTY creates separate author-defined fields from the Section
 and Chapter inspectors, edits both values, checks the displayed values, then
 reopens the project and verifies owner-scoped definitions and values. This
-journey passes. The Outliner already renders applicable structural values in
-its custom columns; generic structural metadata filtering and analytics remain
-unverified and outstanding. Field definition lifecycle beyond create/value
-editing through the inspector also needs review against the requirement for
-removal.
+journey passes. The Outliner renders applicable structural values in its custom
+columns. Saved Scene Queries now accept Book, Section and Chapter fields and
+match scenes through the applicable structural owner ancestry; the production
+PTY creates a Section-scoped query, applies it through the Outline menu, and
+checks both matching descendants and an unrelated branch. This workflow and
+the storage query/reopen tests pass. Analytics aggregation by structural
+metadata, and field rename/removal through the inspector, remain outstanding.
 
 **Current implementation revision:** `f05204a` (`master` / `origin/master`,
-12 Dec 2026). Alpha 113 is packaged from earlier exact revision
+12 Dec 2026), with structural metadata query filtering currently uncommitted.
+Alpha 113 is packaged from earlier exact revision
 `01d70b6` at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package
 integrity, synthetic database checks, startup/sample-open/clean-exit, pane and

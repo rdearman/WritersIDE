@@ -220,7 +220,7 @@ fn validate_custom_metadata_filter(conn: &Connection, filter: &SceneQueryFilter)
     };
     let field_type: Option<String> = conn
         .query_row(
-            "SELECT field_type FROM custom_field_definition WHERE id=?1 AND EXISTS(SELECT 1 FROM custom_field_applicability WHERE field_id=?1 AND owner_kind='scene') AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
+            "SELECT field_type FROM custom_field_definition WHERE id=?1 AND EXISTS(SELECT 1 FROM custom_field_applicability WHERE field_id=?1) AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
             [field_id.to_string()],
             |row| row.get(0),
         )
@@ -246,6 +246,16 @@ fn validate_custom_metadata_filter(conn: &Connection, filter: &SceneQueryFilter)
         }
     }
     Ok(())
+}
+
+/// Custom metadata queries match a Scene's own value or an applicable value
+/// on its containing Book, Section, or Chapter. The recursive walk follows
+/// the authoritative structural hierarchy, so nested Sections work without
+/// duplicating ancestry in the metadata tables.
+fn custom_metadata_owner_scope_sql(alias: &str) -> String {
+    format!(
+        "(({alias}.owner_kind='book' AND {alias}.owner_id=(SELECT id FROM project WHERE singleton=1)) OR ({alias}.owner_kind IN ('section','chapter') AND {alias}.owner_id IN (WITH RECURSIVE metadata_ancestors(id,parent_id) AS (SELECT node.id,node.parent_id FROM structural_node node JOIN scene_placement placement ON placement.chapter_id=node.id WHERE placement.scene_id=s.id UNION ALL SELECT parent.id,parent.parent_id FROM structural_node parent JOIN metadata_ancestors child ON parent.id=child.parent_id) SELECT id FROM metadata_ancestors)))"
+    )
 }
 
 fn validate_custom_metadata_expression(
@@ -399,38 +409,51 @@ fn compile_query_expression(
                     FieldValue::EntityRefs(_) => return Err(StorageError::Invalid("querying entity-reference lists for equality is unsupported; use a related-entity filter".into())),
                 };
                 values.push(field_id.to_string());
+                values.push(encoded.clone());
+                values.push(field_id.to_string());
                 values.push(encoded);
-                format!("EXISTS(SELECT 1 FROM custom_field_value cv WHERE cv.scene_id=s.id AND cv.field_id=? AND CAST(cv.{column} AS TEXT)=?)")
+                let owner_scope = custom_metadata_owner_scope_sql("owner_cv");
+                format!("(EXISTS(SELECT 1 FROM custom_field_value cv WHERE cv.scene_id=s.id AND cv.field_id=? AND CAST(cv.{column} AS TEXT)=?) OR EXISTS(SELECT 1 FROM custom_field_owner_value owner_cv WHERE owner_cv.field_id=? AND CAST(owner_cv.{column} AS TEXT)=? AND {owner_scope}))")
             }
             SceneQueryFilter::CustomMetadataContainsEntity { field_id, target_kind, target_id } => {
                 if !matches!(target_kind.as_str(), "scene" | "character" | "location" | "object" | "plotline" | "event") {
                     return Err(StorageError::Invalid(format!("unsupported custom-metadata entity kind: {target_kind}")));
                 }
                 values.extend([field_id.to_string(), target_kind.clone(), target_id.clone()]);
-                "EXISTS(SELECT 1 FROM custom_field_entity_ref r WHERE r.scene_id=s.id AND r.field_id=? AND r.target_kind=? AND r.target_id=?)".into()
+                let owner_scope = custom_metadata_owner_scope_sql("owner_cv");
+                values.extend([field_id.to_string(), target_id.clone(), target_id.clone()]);
+                format!("(EXISTS(SELECT 1 FROM custom_field_entity_ref r WHERE r.scene_id=s.id AND r.field_id=? AND r.target_kind=? AND r.target_id=?) OR EXISTS(SELECT 1 FROM custom_field_owner_value owner_cv WHERE owner_cv.field_id=? AND (owner_cv.entity_ref=? OR EXISTS(SELECT 1 FROM json_each(owner_cv.entity_refs) WHERE value=?)) AND {owner_scope}))")
             }
             SceneQueryFilter::CustomMetadataExists { field_id } => {
                 values.push(field_id.to_string());
-                "EXISTS(SELECT 1 FROM custom_field_value cv WHERE cv.scene_id=s.id AND cv.field_id=?)".into()
+                values.push(field_id.to_string());
+                let owner_scope = custom_metadata_owner_scope_sql("owner_cv");
+                format!("(EXISTS(SELECT 1 FROM custom_field_value cv WHERE cv.scene_id=s.id AND cv.field_id=?) OR EXISTS(SELECT 1 FROM custom_field_owner_value owner_cv WHERE owner_cv.field_id=? AND {owner_scope}))")
             }
             SceneQueryFilter::CustomMetadataTextContains { field_id, text } => {
                 if text.trim().is_empty() {
                     return Err(StorageError::Invalid("custom metadata text query cannot be empty".into()));
                 }
                 let pattern = format!("%{}%", text.replace('%', "\\%").replace('_', "\\_"));
+                values.extend([field_id.to_string(), pattern.clone()]);
                 values.extend([field_id.to_string(), pattern]);
-                "EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type IN('text','long_text','enum','datetime') AND cv.text_value LIKE ? ESCAPE '\\')".into()
+                let owner_scope = custom_metadata_owner_scope_sql("owner_cv");
+                format!("(EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type IN('text','long_text','enum','datetime') AND cv.text_value LIKE ? ESCAPE '\\') OR EXISTS(SELECT 1 FROM custom_field_owner_value owner_cv JOIN custom_field_definition d ON d.id=owner_cv.field_id WHERE owner_cv.field_id=? AND d.field_type IN('text','long_text','enum','datetime') AND owner_cv.text_value LIKE ? ESCAPE '\\' AND {owner_scope}))")
             }
             SceneQueryFilter::CustomMetadataNumberCompare { field_id, comparison, value } => {
                 let operator = comparison.sql_operator();
                 match value {
                     FieldValue::Integer(value) => {
                         values.extend([field_id.to_string(), value.to_string()]);
-                        format!("EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type='integer' AND cv.integer_value {operator} CAST(? AS INTEGER))")
+                        values.extend([field_id.to_string(), value.to_string()]);
+                        let owner_scope = custom_metadata_owner_scope_sql("owner_cv");
+                        format!("(EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type='integer' AND cv.integer_value {operator} CAST(? AS INTEGER)) OR EXISTS(SELECT 1 FROM custom_field_owner_value owner_cv JOIN custom_field_definition d ON d.id=owner_cv.field_id WHERE owner_cv.field_id=? AND d.field_type='integer' AND owner_cv.integer_value {operator} CAST(? AS INTEGER) AND {owner_scope}))")
                     }
                     FieldValue::Decimal(value) if matches!(value.parse::<f64>(), Ok(number) if number.is_finite()) => {
                         values.extend([field_id.to_string(), value.clone()]);
-                        format!("EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type='decimal' AND CAST(cv.decimal_value AS REAL) {operator} CAST(? AS REAL))")
+                        values.extend([field_id.to_string(), value.clone()]);
+                        let owner_scope = custom_metadata_owner_scope_sql("owner_cv");
+                        format!("(EXISTS(SELECT 1 FROM custom_field_value cv JOIN custom_field_definition d ON d.id=cv.field_id WHERE cv.scene_id=s.id AND cv.field_id=? AND d.field_type='decimal' AND CAST(cv.decimal_value AS REAL) {operator} CAST(? AS REAL)) OR EXISTS(SELECT 1 FROM custom_field_owner_value owner_cv JOIN custom_field_definition d ON d.id=owner_cv.field_id WHERE owner_cv.field_id=? AND d.field_type='decimal' AND CAST(owner_cv.decimal_value AS REAL) {operator} CAST(? AS REAL) AND {owner_scope}))")
                     }
                     _ => return Err(StorageError::Invalid("numeric metadata comparisons require a finite decimal or integer operand".into())),
                 }
@@ -19824,6 +19847,165 @@ mod tests {
 
         let reopened = ProjectStore::open(&project).unwrap();
         assert_eq!(reopened.run_scene_query(query.id).unwrap(), vec![scene]);
+    }
+
+    #[test]
+    fn saved_custom_metadata_queries_match_book_section_and_chapter_owners() {
+        let directory = tempdir().unwrap();
+        let project_path = directory.path().join("Outline metadata queries");
+        let mut store = ProjectStore::create(&project_path, "Outline metadata queries").unwrap();
+        let section_one = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let section_two = store
+            .create_node(None, NodeKind::Section, "Part Two", 1)
+            .unwrap();
+        let chapter_one = store
+            .create_node(Some(section_one), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let chapter_two = store
+            .create_node(Some(section_two), NodeKind::Chapter, "Chapter Two", 0)
+            .unwrap();
+        let section_scene = store.create_scene(section_one, 0, "Section scene").unwrap();
+        let chapter_scene = store.create_scene(chapter_one, 0, "Chapter scene").unwrap();
+        let other_chapter_scene = store.create_scene(chapter_two, 0, "Other chapter").unwrap();
+        let book_scene = store.create_book_scene(0, "Book scene").unwrap();
+        let book_id = store.get_project().unwrap().id;
+
+        let section_field = FieldId::new();
+        store
+            .define_custom_field_for_owners(
+                &CustomFieldDefinition {
+                    id: section_field,
+                    name: "Section Theme".into(),
+                    field_type: FieldType::Text,
+                    required: false,
+                    default_value: None,
+                    enum_values: Vec::new(),
+                    reference_kind: None,
+                },
+                &[CustomFieldOwnerKind::Section],
+            )
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Section(section_one),
+                section_field,
+                &FieldValue::Text("Betrayal".into()),
+            )
+            .unwrap();
+
+        let chapter_field = FieldId::new();
+        store
+            .define_custom_field_for_owners(
+                &CustomFieldDefinition {
+                    id: chapter_field,
+                    name: "Chapter Focus".into(),
+                    field_type: FieldType::Text,
+                    required: false,
+                    default_value: None,
+                    enum_values: Vec::new(),
+                    reference_kind: None,
+                },
+                &[CustomFieldOwnerKind::Chapter],
+            )
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Chapter(chapter_one),
+                chapter_field,
+                &FieldValue::Text("Revelation".into()),
+            )
+            .unwrap();
+
+        let book_field = FieldId::new();
+        store
+            .define_custom_field_for_owners(
+                &CustomFieldDefinition {
+                    id: book_field,
+                    name: "Book Mood".into(),
+                    field_type: FieldType::Text,
+                    required: false,
+                    default_value: None,
+                    enum_values: Vec::new(),
+                    reference_kind: None,
+                },
+                &[CustomFieldOwnerKind::Book],
+            )
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Book(book_id),
+                book_field,
+                &FieldValue::Text("Gothic".into()),
+            )
+            .unwrap();
+
+        let save_query = |store: &mut ProjectStore, name: &str, filter| {
+            let query = SavedSceneQuery {
+                id: QueryId::new(),
+                name: name.into(),
+                description: String::new(),
+                filters: vec![filter],
+            };
+            store.save_scene_query(&query).unwrap();
+            query
+        };
+        let section_query = save_query(
+            &mut store,
+            "Betrayal Sections",
+            SceneQueryFilter::CustomMetadataTextContains {
+                field_id: section_field,
+                text: "Betrayal".into(),
+            },
+        );
+        let chapter_query = save_query(
+            &mut store,
+            "Revelation Chapters",
+            SceneQueryFilter::CustomMetadataTextContains {
+                field_id: chapter_field,
+                text: "Revelation".into(),
+            },
+        );
+        let book_query = save_query(
+            &mut store,
+            "Gothic Book",
+            SceneQueryFilter::CustomMetadataTextContains {
+                field_id: book_field,
+                text: "Gothic".into(),
+            },
+        );
+        let as_set = |scenes: Vec<SceneId>| {
+            scenes
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(
+            as_set(store.run_scene_query(section_query.id).unwrap()),
+            [section_scene, chapter_scene].into_iter().collect()
+        );
+        assert_eq!(
+            as_set(store.run_scene_query(chapter_query.id).unwrap()),
+            [chapter_scene].into_iter().collect()
+        );
+        assert_eq!(
+            as_set(store.run_scene_query(book_query.id).unwrap()),
+            [
+                section_scene,
+                chapter_scene,
+                other_chapter_scene,
+                book_scene
+            ]
+            .into_iter()
+            .collect()
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project_path).unwrap();
+        assert_eq!(
+            as_set(reopened.run_scene_query(section_query.id).unwrap()),
+            [section_scene, chapter_scene].into_iter().collect()
+        );
     }
 
     #[test]

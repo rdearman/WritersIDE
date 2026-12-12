@@ -2188,6 +2188,82 @@ fn production_pty_creates_and_edits_section_and_chapter_custom_metadata() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_filters_outline_by_structural_custom_metadata() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{
+        CustomFieldDefinition, CustomFieldOwner, CustomFieldOwnerKind, FieldId, FieldType,
+        FieldValue,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Structural Metadata Filter Novel");
+    let mut app = WriterApp::create_project(&project, "Structural Metadata Filter Novel").unwrap();
+    let section_one = app.create_section("Part One", 0).unwrap();
+    let section_two = app.create_section("Part Two", 1).unwrap();
+    let chapter_one = app
+        .create_chapter(Some(section_one), "Chapter One", 0)
+        .unwrap();
+    let chapter_two = app
+        .create_chapter(Some(section_two), "Chapter Two", 0)
+        .unwrap();
+    let section_scene = app.create_scene(section_one, "Section clue", 0).unwrap();
+    let chapter_scene = app.create_scene(chapter_one, "Chapter clue", 0).unwrap();
+    let unrelated_scene = app.create_scene(chapter_two, "Nonmatching", 0).unwrap();
+    let field = FieldId::new();
+    app.define_custom_field_for_owners(
+        &CustomFieldDefinition {
+            id: field,
+            name: "Section Theme".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[CustomFieldOwnerKind::Section],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Section(section_one),
+        field,
+        &FieldValue::Text("Betrayal".into()),
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("structural-metadata-filter")
+        .output()
+        .expect("save and apply an owner-scoped metadata query through the production terminal");
+    assert!(
+        result.status.success(),
+        "structural metadata filter PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let query = reopened
+        .list_saved_queries()
+        .unwrap()
+        .into_iter()
+        .find(|query| query.name == "Betrayal Descendants")
+        .expect("the author-created metadata query is saved in the project");
+    let matches = reopened.run_scene_query(query.id).unwrap();
+    assert!(matches.contains(&section_scene));
+    assert!(matches.contains(&chapter_scene));
+    assert!(!matches.contains(&unrelated_scene));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_keybinding_manager_shows_direct_and_menu_routes() {
     let _guard = lock_pty_test();
     use std::process::Command;

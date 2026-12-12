@@ -22229,10 +22229,33 @@ impl AppState {
                                 | story_core::FieldType::DateTime
                         )
                     })
-                    .map(|field| field.name)
                     .collect::<Vec<_>>();
-                fields.sort_by_key(|name| name.to_lowercase());
+                fields.sort_by_key(|field| field.name.to_lowercase());
+                let owners = [
+                    story_core::CustomFieldOwnerKind::Book,
+                    story_core::CustomFieldOwnerKind::Section,
+                    story_core::CustomFieldOwnerKind::Chapter,
+                    story_core::CustomFieldOwnerKind::Scene,
+                ];
+                let mut field_scopes = HashMap::new();
+                for owner in owners {
+                    for field in self.app.custom_field_definitions_for_owner(owner)? {
+                        field_scopes
+                            .entry(field.id)
+                            .or_insert_with(Vec::new)
+                            .push(custom_field_owner_label(owner));
+                    }
+                }
                 fields
+                    .into_iter()
+                    .map(|field| {
+                        let applicability = field_scopes
+                            .get(&field.id)
+                            .map(|scope| scope.join(", "))
+                            .unwrap_or_else(|| "unavailable".into());
+                        format!("{} · {applicability}", field.name)
+                    })
+                    .collect()
             }
             _ => return Err(format!("unsupported saved query entity type: {kind}").into()),
         };
@@ -22259,6 +22282,10 @@ impl AppState {
         });
         let label = kind.to_lowercase();
         self.message = format!("Choose a {label} · Enter saves · Esc cancels");
+        if kind == "Custom Metadata" {
+            self.message =
+                "Choose metadata and owner scopes to match · Enter saves · Esc cancels".into();
+        }
         Ok(())
     }
 

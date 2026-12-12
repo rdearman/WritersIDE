@@ -305,6 +305,7 @@ def main():
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     word_budget_workflow = modes == ["word-budget-workflow"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
+    structural_metadata_filter = modes == ["structural-metadata-filter"]
     book_root_workflow = modes == ["book-root-workflow"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
@@ -1495,6 +1496,63 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("structural metadata workflow did not exit cleanly")
             print("PTY structural custom metadata passed: create and edit Section and Chapter fields through their inspectors.")
+            return
+
+        if structural_metadata_filter:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            open_global_menu_category("View")
+            select_visible_menu_item("Save Scene Query…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save Scene Query", b"Enter chooses what to match"), timeout=2.0):
+                raise AssertionError("the scene-query name editor did not open")
+            os.write(master, b"Betrayal Descendants\r")
+            if not wait_for_screen_fragments((b"Save Scene Query Filter", b"Custom metadata"), timeout=2.0):
+                raise AssertionError("the scene-query condition selector did not open")
+            for _ in range(5):
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Query by Custom Metadata", b"Section Theme", b"Section"), timeout=2.0
+            ):
+                raise AssertionError(
+                    "metadata query did not display its structural owner scope; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Enter text to find in custom field",), timeout=2.0):
+                raise AssertionError("the custom metadata query value editor did not open")
+            os.write(master, b"Betrayal\r")
+            if not wait_for_screen_fragments((b"Save Scene Query Conditions", b"Save query"), timeout=2.0):
+                raise AssertionError("the metadata query could not proceed to saving")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved scene query", b"Betrayal Descendants"), timeout=3.0):
+                raise AssertionError("the structural metadata query was not saved")
+
+            open_named_menu("Outline")
+            select_visible_menu_item("Filter Outline by Saved Query…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Filter Outline", b"Betrayal Descendants"), timeout=2.0):
+                raise AssertionError("the saved metadata query was unavailable to the Outliner")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments(
+                (b"2 matching scenes", b"Part One", b"Chapter One", b"Section clue", b"Chapter clue"),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "applying Section metadata did not show its descendant hierarchy; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            filtered_rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if any("Part Two" in row or "Nonmatching" in row for row in filtered_rows):
+                raise AssertionError("the metadata filter retained unrelated outline branches: " + repr(filtered_rows))
+            if not request_saved_quit():
+                raise AssertionError("filtered metadata query did not exit cleanly")
+            print("PTY structural metadata filter passed: saved Section-owner query reveals matching descendant Scenes only.")
             return
 
         if book_root_workflow:
