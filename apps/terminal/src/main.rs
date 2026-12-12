@@ -80231,6 +80231,39 @@ mod tests {
 
     #[test]
     fn book_custom_metadata_workflow_defines_shared_scope_and_saves_value() {
+        fn set_owner_value(state: &mut AppState, owner: story_core::CustomFieldOwner, value: &str) {
+            let rows = {
+                let pane = state.focused_registered_pane().unwrap();
+                outline_rows_for_pane(state, pane)
+            };
+            let selected = rows
+                .iter()
+                .position(|row| match (owner, row) {
+                    (story_core::CustomFieldOwner::Book(id), OutlineRow::Book(row_id)) => {
+                        id == *row_id
+                    }
+                    (
+                        story_core::CustomFieldOwner::Section(id),
+                        OutlineRow::Section { id: row_id, .. },
+                    ) => id == *row_id,
+                    (
+                        story_core::CustomFieldOwner::Chapter(id),
+                        OutlineRow::Chapter { id: row_id, .. },
+                    ) => id == *row_id,
+                    (story_core::CustomFieldOwner::Scene(id), OutlineRow::Scene(row_id)) => {
+                        id == *row_id
+                    }
+                    _ => false,
+                })
+                .expect("owner is visible in the active Outline");
+            state.focused_registered_pane_mut().unwrap().selected = selected;
+            assert_eq!(state.selected_custom_metadata_owner(), Some(owner));
+            state.dispatch_registered_command_id("scene.field").unwrap();
+            handle(state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
+            state.prompt = value.to_owned();
+            state.command().unwrap();
+        }
+
         let directory = tempfile::tempdir().unwrap();
         let project_path = directory.path().join("Book Metadata");
         let mut app = WriterApp::create_project(project_path.clone(), "Book Metadata").unwrap();
@@ -80331,22 +80364,16 @@ mod tests {
                 .1,
             Some(story_core::FieldValue::Integer(52_000))
         );
-        state
-            .app
-            .set_custom_field_for_owner(
-                story_core::CustomFieldOwner::Section(section),
-                definition.id,
-                &story_core::FieldValue::Integer(45_000),
-            )
-            .unwrap();
-        state
-            .app
-            .set_custom_field_for_owner(
-                story_core::CustomFieldOwner::Chapter(chapter),
-                definition.id,
-                &story_core::FieldValue::Integer(3_500),
-            )
-            .unwrap();
+        set_owner_value(
+            &mut state,
+            story_core::CustomFieldOwner::Section(section),
+            "45000",
+        );
+        set_owner_value(
+            &mut state,
+            story_core::CustomFieldOwner::Chapter(chapter),
+            "3500",
+        );
         drop(state);
 
         let reopened = WriterApp::open_project(project_path).unwrap();

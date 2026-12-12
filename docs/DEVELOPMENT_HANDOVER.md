@@ -73,8 +73,9 @@ words/synopsis. The Outline projection now resolves owner-scoped typed custom
 values for Book, Section and Chapter rows, including aggregate Custom Metadata
 and individual custom-field columns. It reuses the existing custom-field
 applicability/value service. The focused workflow creates a
-Book/Section/Chapter-applicable field, edits values, reopens the project, and
-asserts each value in the rendered Outliner projection. The initial test failed
+Book/Section/Chapter-applicable field and edits Book, Section and Chapter
+values through the Outline custom-metadata selector, then reopens the project
+and asserts each value in the rendered Outliner projection. The initial test failed
 on the Book row and exposed the missing render branch; after correction, the
 targeted test and warnings-denied terminal Clippy, formatting and diff checks
 pass. The correction is pushed as `3170b73`. No PTY/T4 or new package was run
