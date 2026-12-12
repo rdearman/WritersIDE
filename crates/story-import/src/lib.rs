@@ -7,6 +7,8 @@ use thiserror::Error;
 
 const MAX_SOURCE_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SOURCE_TREE_FILES: usize = 100_000;
+const MAX_SOURCE_TREE_ENTRIES: usize = 200_000;
+const MAX_SOURCE_TREE_DEPTH: usize = 256;
 const MAX_SOURCE_TREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 const MAX_ARCHIVE_MEMBER_BYTES: u64 = 256 * 1024 * 1024;
@@ -2068,26 +2070,59 @@ fn locate_scrivener_manifest(input: &Path) -> Result<(PathBuf, PathBuf), ImportE
 }
 
 fn fingerprint_source_tree(root: &Path) -> Result<String, ImportError> {
-    fingerprint_source_tree_with_limits(root, MAX_SOURCE_TREE_FILES, MAX_SOURCE_TREE_BYTES)
+    fingerprint_source_tree_with_limits(
+        root,
+        MAX_SOURCE_TREE_FILES,
+        MAX_SOURCE_TREE_ENTRIES,
+        MAX_SOURCE_TREE_DEPTH,
+        MAX_SOURCE_TREE_BYTES,
+    )
 }
 
 fn fingerprint_source_tree_with_limits(
     root: &Path,
     max_files: usize,
+    max_entries: usize,
+    max_depth: usize,
     max_bytes: u64,
 ) -> Result<String, ImportError> {
+    struct Limits {
+        files: usize,
+        entries: usize,
+        depth: usize,
+        bytes: u64,
+    }
+    struct Inventory {
+        paths: Vec<PathBuf>,
+        declared_bytes: u64,
+        entries_seen: usize,
+    }
     fn collect(
         root: &Path,
         directory: &Path,
-        files: &mut Vec<PathBuf>,
-        bytes: &mut u64,
-        max_files: usize,
-        max_bytes: u64,
+        depth: usize,
+        limits: &Limits,
+        inventory: &mut Inventory,
     ) -> Result<(), ImportError> {
+        if depth > limits.depth {
+            return Err(ImportError::Archive(format!(
+                "Scrivener source nesting exceeds the maximum depth of {}",
+                limits.depth
+            )));
+        }
         let entries =
             fs::read_dir(directory).map_err(|error| ImportError::Io(error.to_string()))?;
         for entry in entries {
             let entry = entry.map_err(|error| ImportError::Io(error.to_string()))?;
+            inventory.entries_seen = inventory.entries_seen.checked_add(1).ok_or_else(|| {
+                ImportError::Archive("Scrivener source entry count exceeds supported limits".into())
+            })?;
+            if inventory.entries_seen > limits.entries {
+                return Err(ImportError::Archive(format!(
+                    "Scrivener source contains more than {} entries",
+                    limits.entries
+                )));
+            }
             let path = entry.path();
             let kind = entry
                 .file_type()
@@ -2099,42 +2134,49 @@ fn fingerprint_source_tree_with_limits(
                 )));
             }
             if kind.is_dir() {
-                collect(root, &path, files, bytes, max_files, max_bytes)?;
+                collect(root, &path, depth + 1, limits, inventory)?;
             } else if kind.is_file() {
-                if files.len() >= max_files {
+                if inventory.paths.len() >= limits.files {
                     return Err(ImportError::Archive(format!(
-                        "Scrivener source contains more than {max_files} files"
+                        "Scrivener source contains more than {} files",
+                        limits.files
                     )));
                 }
                 let size = entry
                     .metadata()
                     .map_err(|error| ImportError::Io(error.to_string()))?
                     .len();
-                *bytes = bytes.checked_add(size).ok_or_else(|| {
-                    ImportError::Archive("Scrivener source size exceeds supported limits".into())
-                })?;
-                if *bytes > max_bytes {
+                inventory.declared_bytes =
+                    inventory.declared_bytes.checked_add(size).ok_or_else(|| {
+                        ImportError::Archive(
+                            "Scrivener source size exceeds supported limits".into(),
+                        )
+                    })?;
+                if inventory.declared_bytes > limits.bytes {
                     return Err(ImportError::Archive(format!(
                         "Scrivener source files exceed the {} MiB total size limit",
-                        max_bytes / (1024 * 1024)
+                        limits.bytes / (1024 * 1024)
                     )));
                 }
-                files.push(path);
+                inventory.paths.push(path);
             }
         }
         Ok(())
     }
 
-    let mut paths = Vec::new();
-    let mut declared_bytes = 0;
-    collect(
-        root,
-        root,
-        &mut paths,
-        &mut declared_bytes,
-        max_files,
-        max_bytes,
-    )?;
+    let limits = Limits {
+        files: max_files,
+        entries: max_entries,
+        depth: max_depth,
+        bytes: max_bytes,
+    };
+    let mut inventory = Inventory {
+        paths: Vec::new(),
+        declared_bytes: 0,
+        entries_seen: 0,
+    };
+    collect(root, root, 0, &limits, &mut inventory)?;
+    let mut paths = inventory.paths;
     paths.sort_by(|left, right| {
         left.strip_prefix(root)
             .unwrap_or(left)
@@ -4668,13 +4710,30 @@ mod tests {
         fs::write(directory.path().join("one.txt"), b"1234").unwrap();
         fs::write(directory.path().join("two.txt"), b"5678").unwrap();
 
-        let error = fingerprint_source_tree_with_limits(directory.path(), 1, 16).unwrap_err();
+        let error =
+            fingerprint_source_tree_with_limits(directory.path(), 1, 16, 8, 16).unwrap_err();
         assert!(error.to_string().contains("more than 1 files"));
 
-        let error = fingerprint_source_tree_with_limits(directory.path(), 4, 7).unwrap_err();
+        let error = fingerprint_source_tree_with_limits(directory.path(), 4, 8, 8, 7).unwrap_err();
         assert!(error.to_string().contains("total size limit"));
 
-        assert!(fingerprint_source_tree_with_limits(directory.path(), 4, 8).is_ok());
+        assert!(fingerprint_source_tree_with_limits(directory.path(), 4, 8, 8, 8).is_ok());
+    }
+
+    #[test]
+    fn scrivener_source_fingerprint_bounds_directory_count_and_depth() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::create_dir(directory.path().join("one")).unwrap();
+        fs::create_dir(directory.path().join("two")).unwrap();
+        let error =
+            fingerprint_source_tree_with_limits(directory.path(), 8, 1, 8, 1024).unwrap_err();
+        assert!(error.to_string().contains("more than 1 entries"));
+
+        let deep = tempfile::tempdir().unwrap();
+        fs::create_dir(deep.path().join("one")).unwrap();
+        fs::create_dir(deep.path().join("one/two")).unwrap();
+        let error = fingerprint_source_tree_with_limits(deep.path(), 8, 8, 1, 1024).unwrap_err();
+        assert!(error.to_string().contains("maximum depth of 1"));
     }
 
     #[test]

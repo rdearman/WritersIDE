@@ -3,11 +3,12 @@
 ## Current checkpoint — 12 December 2026
 
 Latest pushed revision: `8f9145f`. `fingerprint_source_tree_with_limits`
-caps loose Scrivener source trees at 100,000 files and 2 GiB, enforcing both
-declared file sizes and bytes actually read. Its focused regression rejects
-file-count and total-byte overages. `story-import` passes 46/46 tests, strict
-all-target Clippy, formatting and diff checks. No full T4, UAT package or
-human acceptance has occurred.
+caps loose Scrivener source trees at 100,000 files, 200,000 total entries,
+nesting depth 256, and 2 GiB, enforcing declared file sizes and bytes actually
+read. Focused regressions reject file-count, entry-count, depth and total-byte
+overages. The follow-on is not yet committed. The current local `story-import`
+suite passes 47/47, strict all-target Clippy, formatting and diff checks. No
+full T4, UAT package or human acceptance has occurred.
 
 Latest pushed commits: `3c6515f` (bounded import reads), `0b47ddf`
 (Keybinding Manager grouping), `c705cad`
