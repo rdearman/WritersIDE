@@ -1,5 +1,23 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — publication heading and TOC workflow
+
+The actual Publish and Outline menus now expose the existing publication
+profile heading/contents command and selected-item override. A production PTY
+configures a Markdown profile, compiles it, and verifies independently hidden
+Section/Scene headings, retained Chapter headings, a Scene-level Show override,
+independent Scene TOC omission, and Book metadata substitution in the generated
+file. This PTY also exposed that the registered actions were not in either
+curated menu; the menu entries were added. Focused PTY (1/1, 30.12s), menu
+registry/visibility and publication persistence unit tests pass; strict
+terminal Clippy, formatting, Python syntax and diff checks pass. Automated
+verification does not close Alpha 110 human acceptance; no T4 was run.
+
+The empty-fiction insertion-shortcut journey also passes after its helper was
+aligned with the approved unified Scene Cards presentation; it now reaches the
+actual Chapter/Section/Scene shortcut checks instead of expecting the
+superseded Included/Excluded layout.
+
 ## 12 December 2026 — outline shortcut regression uses current unified Scene Cards
 
 Corrected a production PTY helper that still expected the obsolete Included /

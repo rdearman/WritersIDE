@@ -11766,6 +11766,55 @@ def main():
                 (b"Compile Configurations", b"markdown"), start, timeout=4.0
             ):
                 raise AssertionError("Markdown configuration was not created")
+            # Configure the named profile through its author-facing menu.
+            # Heading visibility and TOC membership are independent: hide
+            # Section/Scene headings, retain the Chapter heading, and include
+            # all three structural titles in the contents page.
+            os.write(master, b"\x1b")  # close Compile Configurations
+            open_global_menu_category("Publish")
+            select_visible_menu_item("Publication Headings and Contents")
+            profile_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Publication Profiles", "Edit · markdown".encode("utf-8")), profile_start, timeout=4.0):
+                raise AssertionError("the publication profile chooser did not open from Publish")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Edit Publication Profile · markdown".encode("utf-8"), b"Section headings: Show"), profile_start, timeout=4.0):
+                raise AssertionError("named publication heading controls did not open")
+            os.write(master, b"\r")  # Section headings: Show -> Hide
+            if not wait_for_screen_fragments((b"Section headings: Hide",), profile_start, timeout=3.0):
+                raise AssertionError("the profile could not hide Section headings")
+            os.write(master, b"\x1b[B\x1b[B\r")  # Scene headings: Show -> Hide
+            if not wait_for_screen_fragments((b"Scene headings: Hide",), profile_start, timeout=3.0):
+                raise AssertionError("the profile could not hide Scene headings")
+            os.write(master, b"\x1b[B\r")  # Contents page: Omit -> Include
+            if not wait_for_screen_fragments((b"Contents page: Include",), profile_start, timeout=3.0):
+                raise AssertionError("the profile could not enable its contents page")
+            os.write(master, b"\x1b\x1b")  # profile list, then close it
+            show_outline_tree_presentation()
+            if not move_outline_selection_to_title("Arrival"):
+                raise AssertionError("the compile test could not select the Arrival scene in Outline")
+            open_outline_menu()
+            select_visible_menu_item("Heading and Contents for Selected Item")
+            item_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Publication Profiles",), item_start, timeout=4.0):
+                raise AssertionError("selected-item heading/contents controls were not accessible from Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Heading visibility: Inherit profile",), item_start, timeout=4.0):
+                raise AssertionError("the selected-item publication settings did not open")
+            os.write(master, b"\r")  # Profile hides Scenes; override to Show.
+            if not wait_for_screen_fragments((b"Heading visibility: Show",), item_start, timeout=3.0):
+                raise AssertionError("the selected scene could not override the hidden profile heading")
+            os.write(master, b"\x1b[B\r")  # Include -> Omit in the TOC.
+            if not wait_for_screen_fragments((b"Contents entry: Omit",), item_start, timeout=3.0):
+                raise AssertionError("the selected scene could not independently omit its TOC entry")
+            os.write(master, b"\x1b\x1b")  # profile list, then close it
+            open_global_menu_category("Publish")
+            select_visible_menu_item("Compile Configuration")
+            start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Compile Configurations", "Run · markdown".encode("utf-8")), start, timeout=4.0):
+                raise AssertionError("the configured Markdown profile was not available to compile")
             start = len(output)
             os.write(master, b"\x1b[B\r")
             if not wait_for_screen_fragments(

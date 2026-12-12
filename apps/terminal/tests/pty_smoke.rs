@@ -6818,7 +6818,8 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     let project = root.path().join("Publish Project");
     let mut app = WriterApp::create_project(&project, "Publish Project").unwrap();
     let project_id = app.get_project().unwrap().id;
-    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(section), "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
     let cover_artist = story_core::FieldId::new();
     app.define_custom_field_for_owners(
@@ -6869,6 +6870,30 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     assert!(
         !compiled.contains("<$cover-artist>"),
         "custom Book metadata token must be resolved at compile time: {compiled:?}"
+    );
+    assert!(
+        compiled.contains("# Contents"),
+        "contents page missing: {compiled:?}"
+    );
+    assert!(
+        compiled.contains("[Part One]"),
+        "suppressed Section heading should remain in the TOC: {compiled:?}"
+    );
+    assert!(
+        compiled.contains("## Opening"),
+        "Chapter heading should remain visible: {compiled:?}"
+    );
+    assert!(
+        compiled.contains("### Arrival"),
+        "per-item override should show a Scene heading despite the profile setting: {compiled:?}"
+    );
+    assert!(
+        !compiled.contains("[Arrival]"),
+        "the independently omitted Scene should not have a TOC entry: {compiled:?}"
+    );
+    assert!(
+        !compiled.lines().any(|line| line == "# Part One"),
+        "Section heading should be suppressed: {compiled:?}"
     );
     assert_eq!(
         WriterApp::open_project(project)

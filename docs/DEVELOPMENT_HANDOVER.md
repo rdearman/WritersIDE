@@ -1,5 +1,21 @@
 # Development handover
 
+## 12 December 2026 — publication heading/contents workflow made discoverable and verified
+
+A production PTY journey found that `compile.publication-presentation` and
+`compile.selected-item-presentation` were registered but absent from the
+curated Publish and Outline menus. Added the profile controls to Publish and
+the selected-item override to Outline. The PTY now edits a named profile from
+Publish, suppresses Section and Scene headings, preserves Chapter headings,
+enables the contents page, then sets one selected Scene to Show while omitting
+that Scene from the TOC. It compiles Markdown and verifies the real output:
+hidden Section heading with a TOC entry, visible Chapter heading, visible
+per-item Scene override without a TOC entry, and unchanged Book metadata
+substitution. Existing unit coverage confirms immediate save and reopen of
+profile settings.
+
+Verification: production PTY `publish_menu_creates_and_runs_compile_configuration_in_a_real_pty` passed (1/1, 30.12s); menu registry/visibility unit tests passed (1 each); targeted publication persistence test passed (1/1); strict terminal Clippy, formatting, Python syntax and diff checks pass. This is automated evidence only; Alpha 110 human acceptance remains failed pending retest. No full T4 was run.
+
 ## 12 December 2026 — empty-project outline shortcut regression aligned with approved presentation
 
 The empty-fiction production PTY journey for chapter/section/scene shortcuts
