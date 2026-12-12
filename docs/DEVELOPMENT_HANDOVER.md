@@ -2,6 +2,22 @@
 
 ## Current checkpoint — 12 December 2026
 
+The latest local corrective increment adds a defensive focused-pane identity
+repair at event dispatch, render, and application-loop boundaries. If runtime
+state presents a focused ID not registered in `PaneStates`, WIDE restores focus
+to a registered pane and records the recovery rather than panicking through
+`AppState`'s focused-pane projection. The pane-registry regression passes, as
+does the production PTY pane restore/close journey; terminal Clippy with
+warnings denied, formatting, and diff checks pass. This is a narrow #79/#117
+safety guard; it does not complete the hierarchy migration or prove the source
+of the stale identity seen in UAT. It is not yet committed.
+
+The priority hierarchy work remains outstanding: Book root is still implicit,
+Book-level scenes are still treated as unplaced, and Scene/structural sibling
+order is still stored in separate position spaces. Do not package Alpha 109
+until those author workflows and the approved hierarchy acceptance matrix are
+implemented and verified.
+
 Latest pushed revision: `046c40a`. `fingerprint_source_tree_with_limits`
 caps loose Scrivener source trees at 100,000 files, 200,000 total entries,
 nesting depth 256, and 2 GiB, enforcing declared file sizes and bytes actually

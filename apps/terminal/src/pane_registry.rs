@@ -1112,6 +1112,23 @@ impl PaneStates {
         !self.panes.is_empty() && self.get(self.focused_id).is_some()
     }
 
+    /// Repair stale runtime focus at application boundaries. Normal focus and
+    /// lifecycle operations preserve this invariant; this guard also protects
+    /// dispatch and rendering from malformed restored or legacy state.
+    pub(super) fn repair_focus(&mut self) -> Option<u64> {
+        if self.has_valid_focus() {
+            return None;
+        }
+        let replacement = self.panes.first()?.pane_id;
+        self.focused_id = replacement;
+        self.preferred_other_pane_id = self
+            .panes
+            .iter()
+            .map(|pane| pane.pane_id)
+            .find(|id| *id != replacement);
+        Some(replacement)
+    }
+
     /// Replace a restored pane set without ever exposing a focused identity
     /// that is absent from the replacement registry. The caller may apply a
     /// validated session focus later; until then, the prior focus is retained
@@ -1604,6 +1621,19 @@ mod tests {
         assert_eq!(panes.focus(99).unwrap_err().0, 99);
         assert_eq!(panes.focused_id(), 1);
         assert!(panes.has_valid_focus());
+    }
+
+    #[test]
+    fn stale_focus_is_repaired_to_a_registered_pane_before_dispatch() {
+        let mut panes = PaneStates::default();
+        panes.push(PaneState::new(7));
+        panes.focused_id = 99;
+
+        assert_eq!(panes.repair_focus(), Some(1));
+        assert!(panes.has_valid_focus());
+        assert_eq!(panes.focused_id(), 1);
+        assert_eq!(panes.preferred_other_pane_id, Some(7));
+        assert_eq!(panes.repair_focus(), None);
     }
 
     #[test]

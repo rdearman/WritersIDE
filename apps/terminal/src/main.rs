@@ -17425,6 +17425,12 @@ impl AppState {
     fn focused_registered_pane(&self) -> Option<&PaneState> {
         self.pane_states.get(self.pane_states.focused_id())
     }
+    fn repair_focused_pane_identity(&mut self) {
+        if self.pane_states.repair_focus().is_some() {
+            diagnostics::lifecycle("pane-focus-invariant-repaired", "restored");
+            self.message = "Workspace focus was recovered to an open pane".into();
+        }
+    }
     fn focused_pane_number_for_source(&self, source_key: &str) -> Option<u64> {
         self.focused_registered_pane()
             .filter(|pane| pane.source_key == source_key)
@@ -41692,6 +41698,7 @@ fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    s.repair_focused_pane_identity();
     let mut autosave_deadline: Option<Instant> = None;
     let mut autosave_max_deadline: Option<Instant> = None;
     let mut session_save_deadline: Option<Instant> = None;
@@ -44469,6 +44476,7 @@ fn single_line_field_line(
 }
 
 fn draw(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
+    s.repair_focused_pane_identity();
     draw_workspace(f, s);
     diagnostics::draw(f);
 }
@@ -55302,6 +55310,7 @@ fn handle_window_prefix_key(
 }
 
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
+    s.repair_focused_pane_identity();
     let k = normalize_standard_terminal_key(s, k);
     if s.window_prefix_active {
         handle_window_prefix_key(s, k)?;
