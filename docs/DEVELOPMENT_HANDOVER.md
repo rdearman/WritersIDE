@@ -1,14 +1,12 @@
 # Development handover
 
-**Current implementation revision:** `a424266` (`master` / `origin/master`,
-12 Dec 2026). Alpha 112 is packaged from this exact revision at
-`test-builds/alpha-uat-112-a424266`; `current-test` points to it. Package
+**Current implementation revision:** `01d70b6` (`master` / `origin/master`,
+12 Dec 2026). Alpha 113 is packaged from this exact revision at
+`test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package
 integrity, synthetic database checks, startup/sample-open/clean-exit, pane and
-diagnostic smoke checks passed. The focused #102 tests, production Analytics
-PTY, strict Clippy, formatting and diff checks pass. Full T4 was not run and
-human acceptance is open. The package checklist does not yet include explicit
-word-budget, menu-mnemonic, or heading/TOC output checks; add these to the next
-candidate checklist without modifying this immutable bundle.
+diagnostic smoke checks passed. Targeted hierarchy/budget PTY, focused #102
+tests, strict Clippy, formatting and diff checks pass. Full T4 was not run and
+human acceptance is open. Alpha 112 is preserved as a prior immutable package.
 
 ## Follow-on #105 — Book target dialogue and editable numeric field
 
@@ -35,6 +33,19 @@ The next packaging checklist template now includes Book/Section/Chapter budget
 editing, Ctrl+A input replacement, compact colored top-level mnemonics,
 independent heading/TOC compilation checks, and status/POV/budget analytics.
 Alpha 112 remains immutable with its earlier checklist.
+
+## 12 December 2026 — Alpha UAT 113
+
+The independent packager fetched and built exact pushed source
+`01d70b6e3a0adc803f18dfcdfddc7bef4b3ef58c`. Clean isolated workspace release
+build completed in 4m15s. Sample DB integrity, checksum/relocation, launch and
+sample open/clean exit, pane prefix and production diagnostic sidebar smoke all
+passed. The immutable checklist now adds the #105 Book/Section/Chapter budget
+journey, Ctrl+A text replacement in the budget dialogue, compact top-level
+mnemonics, independent heading/TOC output and visible status/POV/budget
+analytics checks. No full T4 or human acceptance is claimed. Retention kept
+Alpha 111–113 and removed Alpha 110 only after successful package verification;
+incomplete Alpha 89 and unavailable registered paths were left untouched.
 
 ## 12 December 2026 — Alpha 110 corrective implementation checkpoint
 

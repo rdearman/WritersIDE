@@ -1,13 +1,11 @@
 # Writer's IDE Development Status
 
-Current pushed source is `a424266` on `master`. Alpha 112 has been packaged
-from that exact source at `test-builds/alpha-uat-112-a424266`; packaged launch,
-sample-open/clean-exit, sample database integrity, checksums, pane and
-diagnostic smoke checks passed. The latest feature adds hierarchical
-word-budget progress to Analytics; its calculation test and production PTY
-assert rendered budget rows. Structural custom metadata values are now tested
-through the Outline selector for Book, Section and Chapter. Strict terminal
-Clippy, formatting and diff checks pass. No full T4 or human acceptance.
+Current pushed source is `01d70b6` on `master`. Alpha 113 has been packaged
+from that exact source at `test-builds/alpha-uat-113-01d70b6`; isolated build,
+package integrity, startup/sample-open/clean-exit, pane and diagnostic smoke
+checks passed. The checklist includes the new Book/Section/Chapter word-budget
+author journey and other UAT 110 retests. Full T4 and human acceptance remain
+open.
 
 Follow-up production PTY found and fixed Book target editing being rejected by
 Set Planned Words despite storage/save support. It also verified full single-
