@@ -82,6 +82,18 @@ for this follow-up; human acceptance
 remains open. Custom metadata filtering and analytics across structural owners
 remain incomplete and are not claimed as implemented by this correction.
 
+## Follow-on #102 — scene status distribution
+
+The Analytics report now includes per-status scene counts and percentages, with
+an explicit denominator and project-configured status labels. This is a
+read-only calculation; the production Analytics menu journey verifies the
+rendered report alongside the existing plot/character overlap metrics. A
+focused test checks exact 1/3 counts, 33.3% rounding, and the empty-manuscript
+case. Targeted production PTY and unit tests, warnings-denied terminal Clippy,
+formatting and diff checks pass. The hierarchical analytical browser,
+structural statistics, configurable report definitions, exports and full #102
+scope remain outstanding. No T4 or package was run for this increment.
+
 ## Follow-on work after Alpha 110 — outline and publication UAT corrections
 
 The current uncommitted increment addresses three Alpha 110 findings and the

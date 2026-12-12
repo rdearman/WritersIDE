@@ -1933,6 +1933,10 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     let first = app.create_scene(chapter, "First", 0).unwrap();
     let second = app.create_scene(chapter, "Second", 1).unwrap();
     let unassigned = app.create_scene(chapter, "Unassigned", 2).unwrap();
+    app.update_scene_statuses(&[first], story_core::SceneStatus::Drafting)
+        .unwrap();
+    app.update_scene_statuses(&[second], story_core::SceneStatus::Complete)
+        .unwrap();
     for (scene, text) in [
         (first, "one two"),
         (second, "one two three four"),

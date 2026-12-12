@@ -1298,6 +1298,10 @@ def main():
                 for marker in (
                     "Plotline coverage",
                     "denominator 3 manuscript scenes",
+                    "Scene status · denominator 3 manuscript scenes",
+                    "Status · First Draft · 1/3 scenes (33.3%)",
+                    "Status · Final Draft · 1/3 scenes (33.3%)",
+                    "Status · Not Started · 1/3 scenes (33.3%)",
                     "Plotline · Main Plot · 2/3 scenes (66.7%)",
                     "Plotline · Subplot · 1/3 scenes (33.3%)",
                     "Unassigned · 1/3 scenes",

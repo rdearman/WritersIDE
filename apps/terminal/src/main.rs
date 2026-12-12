@@ -52281,6 +52281,60 @@ fn analytics_character_coverage_rows(
     rows
 }
 
+fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
+    let scenes = match app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Scene status unavailable: {error}")],
+    };
+    let denominator = scenes.len();
+    let mut counts = BTreeMap::<String, usize>::new();
+    for scene in scenes {
+        *counts.entry(scene.scene.status.as_str()).or_default() += 1;
+    }
+    let labels = app
+        .list_manuscript_statuses()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|definition| (definition.status.as_str(), definition.label))
+        .collect::<BTreeMap<_, _>>();
+    let percent = |count: usize| {
+        if denominator == 0 {
+            return "n/a".to_owned();
+        }
+        let tenths = (count as u128)
+            .saturating_mul(1_000)
+            .saturating_add(denominator as u128 / 2)
+            / denominator as u128;
+        format!("{}.{:01}%", tenths / 10, tenths % 10)
+    };
+    let mut rows = vec![format!(
+        "Scene status · denominator {denominator} manuscript scenes"
+    )];
+    let mut reported = BTreeSet::new();
+    for (code, label) in labels {
+        let count = counts.get(&code).copied().unwrap_or_default();
+        if count > 0 {
+            rows.push(format!(
+                "Status · {label} · {count}/{denominator} scenes ({})",
+                percent(count)
+            ));
+            reported.insert(code);
+        }
+    }
+    for (code, count) in counts {
+        if !reported.contains(&code) {
+            rows.push(format!(
+                "Status · {code} · {count}/{denominator} scenes ({})",
+                percent(count)
+            ));
+        }
+    }
+    if denominator == 0 {
+        rows.push("No manuscript scenes to classify".into());
+    }
+    rows
+}
+
 fn analytics_chapter_progress_rows(
     data: &[story_analysis::SceneAnalysisInput],
     prose: &[(String, u32, Option<u64>)],
@@ -54418,6 +54472,13 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 .map(|preferences| preferences.enabled)
                 .unwrap_or(false);
             let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
+            let status_rows = analytics_scene_status_rows(&s.app);
+            if let Some(index) = rows
+                .iter()
+                .position(|row| row.starts_with("Character appearance heatmap"))
+            {
+                rows.splice(index..index, status_rows);
+            }
             let plotlines = match s.app.list_plotlines() {
                 Ok(plotlines) => plotlines
                     .into_iter()
@@ -54436,7 +54497,12 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             let character_coverage = analytics_character_coverage_rows(&data, &characters);
             // Put the complete character summary near the top of the report so
             // it remains immediately visible in the ordinary split layout.
-            rows.splice(9..9, character_coverage);
+            if let Some(index) = rows
+                .iter()
+                .position(|row| row.starts_with("Character appearance heatmap"))
+            {
+                rows.splice(index..index, character_coverage);
+            }
             let chapter_prose = units
                 .iter()
                 .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
@@ -91227,6 +91293,43 @@ mod tests {
             .map(|span| span.content.as_ref())
             .collect::<String>();
         assert_eq!(rendered_text, text);
+    }
+
+    #[test]
+    fn analytics_scene_status_rows_report_counts_and_explicit_denominators() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        app.create_scene(chapter, "Third", 2).unwrap();
+        app.update_scene_statuses(&[first], SceneStatus::Drafting)
+            .unwrap();
+        app.update_scene_statuses(&[second], SceneStatus::Complete)
+            .unwrap();
+        let rows = analytics_scene_status_rows(&app);
+        assert_eq!(rows[0], "Scene status · denominator 3 manuscript scenes");
+        assert!(
+            rows.iter()
+                .any(|row| row == "Status · First Draft · 1/3 scenes (33.3%)")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Status · Final Draft · 1/3 scenes (33.3%)")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Status · Not Started · 1/3 scenes (33.3%)")
+        );
+
+        let empty = WriterApp::create_project(directory.path().join("Empty"), "Empty").unwrap();
+        assert_eq!(
+            analytics_scene_status_rows(&empty),
+            [
+                "Scene status · denominator 0 manuscript scenes",
+                "No manuscript scenes to classify"
+            ]
+        );
     }
 
     #[test]

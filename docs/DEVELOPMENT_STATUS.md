@@ -44,6 +44,16 @@ This follow-up is pushed as `3170b73`. Next: complete structural metadata
 filter/report coverage and continue the approved hierarchical analytics browser
 under #102. No human acceptance is implied.
 
+## 12 December 2026 — Analytics scene-status distribution
+
+Analytics now reports status counts/percentages using configured project labels
+and an explicit denominator. Empty manuscripts are called out without a
+division-by-zero result. Exact unit coverage and the production
+Analysis > Writing Progress PTY journey pass, alongside strict terminal
+Clippy, formatting and diff checks. This does not complete the hierarchical
+analytics browser or the remaining #102 reports/exports; no T4 or package was
+run. Human acceptance remains open.
+
 ## 12 December 2026 — Alpha 110 corrections in progress
 
 The current increment responds to Alpha 110: Book-root collapse is pane-local,
