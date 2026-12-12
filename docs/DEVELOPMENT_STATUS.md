@@ -9,9 +9,19 @@ indentation after Save/Quit. Production PTY (1/1), formatting and Python syntax
 checks pass. Existing unit rendering coverage checks unindent and compiled
 Markdown semantics. Human UAT still needs to retest this correction; no T4.
 
+## 12 December 2026 — location coverage analysis
+
+Added a Locations category reporting distinct scene coverage and associated
+words per location, with explicit scene and word denominators and a
+no-location count. Duplicate start/end assignment within one scene is counted
+once. The production PTY checks shared and unused locations plus an unassigned
+scene. Initial assertions exceeded the visible width of the split report pane;
+compact headers fixed the visibility issue. Targeted unit/PTY, strict Clippy,
+formatting, Python syntax and diff checks pass. No T4 or human acceptance.
+
 ## 12 December 2026 — Analysis CSV export
 
-Added a visible Analysis-menu CSV export for the selected analytics category,
+Added a visible Analysis-menu CSV export for the full current analytics report,
 with safe non-overwriting file publication. The production PTY verified the
 menu route, generated file and plotline coverage content. The first PTY run
 found that command registration alone did not make the command visible; adding

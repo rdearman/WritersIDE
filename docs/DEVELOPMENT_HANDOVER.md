@@ -16,10 +16,23 @@ reopen and compiled Markdown semantics. This addresses automated evidence for
 the reported formatting defect; Alpha 110 human acceptance remains failed and
 requires retest. No full T4 was run.
 
+## 12 December 2026 — location coverage analysis
+
+The Analysis browser now includes a Locations category. It reports each
+defined location's distinct scene count and associated scene-word count against
+explicit manuscript-scene and total-scene-word denominators, plus scenes with
+no location. A scene with the same start and end location counts once. The
+production PTY checks a shared Harbor across two scenes, a defined but unused
+location, the unassigned scene, and visible denominators. The initial PTY
+expectation exposed text clipping in the narrow result pane; report headers
+were shortened to keep both denominators visible, then the PTY passed. The
+focused unit and production PTY pass, as do strict terminal Clippy, formatting,
+Python syntax and diff checks. No T4; remaining analytics work is still open.
+
 ## 12 December 2026 — Analysis CSV export checkpoint (working tree)
 
 Analysis now has an author-facing **Export Analysis Report as CSV…** menu
-command. It writes the current category report as UTF-8 CSV beneath the
+command. It writes the full current analytics report as UTF-8 CSV beneath the
 project's `exports/` directory, quotes commas/quotes/newlines, uses a
 non-overwriting temporary-file publication, and syncs the file and directory.
 A production PTY exposed that command registration alone did not make the
@@ -30,7 +43,7 @@ reads the file back, and verifies the plotline coverage row.
 Verification: CSV escaping unit test (1), production PTY export workflow (1),
 format check, terminal all-target Clippy with warnings denied, Python harness
 syntax and diff checks pass. This is targeted verification, not T4. CSV export
-currently exports the selected category's result rows as Category/Result; it
+currently exports all report rows as Category/Result; it
 does not yet provide configurable/saved report definitions or CSV field
 schemas. No human acceptance is implied.
 

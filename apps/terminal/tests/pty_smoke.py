@@ -1305,6 +1305,7 @@ def main():
                     "Scene status",
                     "Point of view",
                     "Characters",
+                    "Locations",
                     "Plots and subplots",
                     "Structure & budgets",
                     "Custom metadata",
@@ -1359,6 +1360,23 @@ def main():
             if not wait_for_screen_fragments(character_markers, menu_start, timeout=4.0):
                 raise AssertionError(
                     "Analysis did not render character coverage in the initial viewport; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"j")
+            location_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Locations",
+                    "Location coverage · denominator 3 scenes",
+                    "Word denominator · 7 scene words",
+                    "Harbor · 2/3 scenes (66.7%)",
+                    "Unused Location · 0/3 scenes",
+                    "No-location scenes · 1/3",
+                )
+            )
+            if not wait_for_screen_fragments(location_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "location distribution category did not show coverage and denominators; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"j")
@@ -1418,7 +1436,7 @@ def main():
                 for row in report_rows
             ):
                 raise AssertionError("exported Analysis CSV omitted the plotline coverage result")
-            for _ in range(3):
+            for _ in range(4):
                 os.write(master, b"k")
                 read_for(0.05)
             if not wait_for_screen_fragments((b"Characters", b"Character coverage"), menu_start, timeout=3.0):

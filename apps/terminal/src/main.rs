@@ -52299,6 +52299,11 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("No-character scenes")
         {
             "Characters"
+        } else if row_start.starts_with("Location coverage")
+            || row_start.starts_with("Location ·")
+            || row_start.starts_with("No-location scenes")
+        {
+            "Locations"
         } else if row_start.starts_with("Plotline")
             || row_start.starts_with("Unassigned ·")
             || row_start.starts_with("Associated-word totals")
@@ -52347,6 +52352,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Scene status",
         "Point of view",
         "Characters",
+        "Locations",
         "Plots and subplots",
         "Structure & budgets",
         "Custom metadata",
@@ -52681,6 +52687,63 @@ fn analytics_character_coverage_rows(
         scene_count.saturating_sub(assigned_scenes as u128)
     ));
     rows.push("Character word totals overlap across multiple characters".into());
+    rows
+}
+
+fn analytics_location_coverage_rows(
+    data: &[story_analysis::SceneAnalysisInput],
+    locations: &[(String, String)],
+) -> Vec<String> {
+    let scene_count = data.len() as u128;
+    let scene_words = data
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let mut coverage = BTreeMap::<&str, (usize, u128)>::new();
+    let mut assigned_scenes = 0usize;
+    for scene in data {
+        let mut seen = BTreeSet::new();
+        for location in &scene.locations {
+            if seen.insert(location.id.as_str()) {
+                let entry = coverage.entry(location.id.as_str()).or_default();
+                entry.0 += 1;
+                entry.1 = entry.1.saturating_add(u128::from(scene.actual_words));
+            }
+        }
+        assigned_scenes += usize::from(!seen.is_empty());
+    }
+    let percent = |value: u128, denominator: u128| {
+        value
+            .saturating_mul(1000)
+            .saturating_add(denominator / 2)
+            .checked_div(denominator)
+            .map_or_else(
+                || "n/a".to_owned(),
+                |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
+            )
+    };
+    let mut rows = vec![format!(
+        "Location coverage · denominator {scene_count} scenes"
+    )];
+    rows.push(format!("Word denominator · {scene_words} scene words"));
+    if locations.is_empty() {
+        rows.push("No locations are defined in this project".into());
+    } else {
+        let mut ordered = locations.to_vec();
+        ordered.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+        for (id, name) in ordered {
+            let (scenes, words) = coverage.get(id.as_str()).copied().unwrap_or_default();
+            rows.push(format!(
+                "Location · {name} · {scenes}/{scene_count} scenes ({}) · {words} associated words ({} of scene words)",
+                percent(scenes as u128, scene_count),
+                percent(words, scene_words)
+            ));
+        }
+    }
+    rows.push(format!(
+        "No-location scenes · {}/{scene_count}",
+        scene_count.saturating_sub(assigned_scenes as u128)
+    ));
     rows
 }
 
@@ -55230,6 +55293,14 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             {
                 rows.splice(index..index, character_coverage);
             }
+            let locations = match s.app.list_locations() {
+                Ok(locations) => locations
+                    .into_iter()
+                    .map(|location| (location.id.to_string(), location.name))
+                    .collect::<Vec<_>>(),
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
+            rows.extend(analytics_location_coverage_rows(&data, &locations));
             let chapter_prose = units
                 .iter()
                 .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
@@ -92381,6 +92452,7 @@ mod tests {
             "POV distribution · denominator 3 manuscript scenes".into(),
             "POV · Mara · 1/3 scenes (33.3%)".into(),
             "Character coverage · 3 scenes · 10 scene words · associations overlap".into(),
+            "Location coverage · denominator 3 scenes".into(),
             "Plotline coverage · denominator 3 manuscript scenes, 10 scene words · associations overlap".into(),
             "Book · 10/100 words".into(),
             "Custom metadata · denominator is applicable owners".into(),
@@ -92400,6 +92472,7 @@ mod tests {
                 "Scene status",
                 "Point of view",
                 "Characters",
+                "Locations",
                 "Plots and subplots",
                 "Structure & budgets",
                 "Custom metadata",
@@ -92434,6 +92507,39 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("multiple scenes"), "{error}");
+    }
+
+    #[test]
+    fn analytics_location_coverage_uses_scene_denominator_and_deduplicates_each_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        app.create_scene(chapter, "Unassigned", 2).unwrap();
+        let harbor = app.create_location("Harbor").unwrap();
+        app.create_location("Archive").unwrap();
+        app.update_scene_start_locations(&[first], Some(harbor))
+            .unwrap();
+        app.update_scene_end_locations(&[first], Some(harbor))
+            .unwrap();
+        app.update_scene_start_locations(&[second], Some(harbor))
+            .unwrap();
+        let data = app.analytics_dataset().unwrap();
+        let locations = app
+            .list_locations()
+            .unwrap()
+            .into_iter()
+            .map(|location| (location.id.to_string(), location.name))
+            .collect::<Vec<_>>();
+        let rows = analytics_location_coverage_rows(&data, &locations);
+        assert_eq!(rows[0], "Location coverage · denominator 3 scenes");
+        assert!(rows.iter().any(|row| row == "Location · Harbor · 2/3 scenes (66.7%) · 0 associated words (n/a of scene words)"), "{rows:?}");
+        assert!(rows.iter().any(|row| row == "Location · Archive · 0/3 scenes (0.0%) · 0 associated words (n/a of scene words)"), "{rows:?}");
+        assert!(
+            rows.iter().any(|row| row == "No-location scenes · 1/3"),
+            "{rows:?}"
+        );
     }
 
     #[test]
