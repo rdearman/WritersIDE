@@ -20,13 +20,13 @@ PTYs pass, as do strict Clippy, formatting and diff checks. It does not change
 the default profile; Windows Terminal/SSH
 delivery and author acceptance are unverified.
 
-Local follow-on for #108 adds task-group headings to the Keybinding Manager and
+Pushed follow-on `0b47ddf` for #108 adds task-group headings to the Keybinding Manager and
 fixes Outline command taxonomy to “Manuscript Structure”. A production PTY
 searches a title-case command, confirms its visible group, assigns a custom
 shortcut and successfully dispatches it through save/reopen. Five focused
 manager unit tests and two manager-related PTYs pass, as do strict Clippy,
 formatting and diff checks. This does not change default bindings or resolve
-the author's Windows Terminal/SSH shortcut failure; commit is pending.
+the author's Windows Terminal/SSH shortcut failure. Human retest remains open.
 
 Issue #107 was reproduced at the application event-routing boundary: the
 New Project title is stored in `FileBrowserState`, while bracketed terminal

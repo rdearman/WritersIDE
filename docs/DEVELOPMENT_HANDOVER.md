@@ -2,8 +2,9 @@
 
 ## Current checkpoint — 12 December 2026
 
-Latest pushed commits: `c705cad` (file-browser clipboard paste), `b4d4288`
-(discoverable Keybinding Manager shortcut assignment), `62d9660` (explicit,
+Latest pushed commits: `0b47ddf` (Keybinding Manager grouping), `c705cad`
+(file-browser clipboard paste), `b4d4288` (discoverable Keybinding Manager
+shortcut assignment), `62d9660` (explicit,
 cancellable Save As folder creation) and
 `5f16d40` (mixed Section/Chapter sibling movement). Their
 production PTY journeys and adjacent hierarchy journeys pass; strict terminal
@@ -23,15 +24,15 @@ run was produced. Do not treat this correction as resolving the author's
 original standard-shortcut transport failure. Evidence was posted to #108 in
 comment `7639872888`.
 
-A verified #108 follow-on now groups command search results by derived task
+A follow-on for #108 groups command search results by derived task
 group and fixes the command taxonomy so Outline commands appear under
 Manuscript Structure instead of Other Commands. Group headings are skipped by
 arrow selection. The production keybinding PTY verifies title-case search,
 visible group, assigning and dispatching Alt+K for New Chapter, and save/reopen;
 five manager unit tests and both manager-related PTYs pass, with strict Clippy,
-formatting and diff checks. This follow-on is local and ready for a coherent
-commit. It does not change defaults or resolve the author's host-terminal
-shortcut failure.
+formatting and diff checks. It was pushed as `0b47ddf`; evidence is recorded in
+#108 comment `7640289044`. It does not change defaults or resolve the author's
+host-terminal shortcut failure.
 
 Commit `c705cad` corrects #107 by routing bracketed `Event::Paste` into whichever
 file-browser text field is focused, including New Project title, folder name
