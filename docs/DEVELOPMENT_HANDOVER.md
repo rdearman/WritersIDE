@@ -2,7 +2,8 @@
 
 ## 12 December 2026 — Alpha 110 corrective implementation checkpoint
 
-The post-Alpha 110 correction is implemented locally on `3548546`. The
+The post-Alpha 110 correction is committed and pushed as `be8bb60`, based on
+`3548546`. The
 selectable Book root now has visible Outline-menu guidance for creating direct
 children, moving items to Book root, and collapsing/expanding the Book. Root
 collapse is pane-local and restored with the workspace; Section collapse is
@@ -43,8 +44,8 @@ that limitation for the next coherent T4 checkpoint.
 
 ## Next actions
 
-Commit/push this verified increment, then continue approved Beta 1 work under
-#102 and the remaining authoring backlog. Repeat human acceptance for all
+Continue approved Beta 1 work under #102 and the remaining authoring backlog.
+Repeat human acceptance for all
 Alpha 110 findings, especially operations inside migrated projects and
 publication output fidelity. Do not implement the future #118 Repeat Last
 Command/macro suggestion without its separate approval.

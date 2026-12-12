@@ -1,6 +1,6 @@
 # Writer's IDE Development Status
 
-## 12 December 2026 — Alpha 110 corrections implemented; human retest open
+## 12 December 2026 — Alpha 110 corrections pushed (`be8bb60`); human retest open
 
 The local follow-up closes several reported workflow gaps: Book-root direct
 insertion and Move To are named in the selected-root guidance; Book and
