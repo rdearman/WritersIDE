@@ -1,5 +1,28 @@
 # Current Alpha UAT limitations
 
+## Alpha 112 checkpoint (12 December 2026)
+
+Alpha 112 is built from `a42426654e6848bf6f560f9bd54a66afd8ca2380`. Package
+launch, sample-open/clean-exit, sample database integrity, checksum/relocation,
+pane-prefix and diagnostic smoke checks passed. It is exploratory: complete T4
+and human acceptance are pending. The package contains plotline/character
+coverage plus scene-status, POV and hierarchical word-budget report rows, but
+not the complete #102 hierarchical analytical browser, drill-down, saved report
+definitions or CSV exports.
+
+The following defects were found after Alpha 112 was frozen and are not
+corrected in this package: Outline > Set Planned Words rejects the selected
+Book root, and existing-value numeric target prompts do not support normal
+selection replacement. They are corrected and targeted-verified in source
+after `a424266`; retest them only in a later package. The package checklist also
+does not explicitly cover word-budget editing, top-level menu mnemonics, or
+compiled heading/TOC combinations. Do not infer those acceptance results from
+the code or from Alpha 112's package smoke checks.
+
+Newer comments on GitHub issues #105, #106, #112 and #114 could not be retrieved
+during this session because the GitHub API was unavailable. Review those
+comments before the next acceptance cycle when connectivity permits.
+
 ## Alpha 110 checkpoint (12 December 2026)
 
 Alpha 110 is frozen from `d2abde6b5afb2725612764f70610cc22d354369f`. It adds

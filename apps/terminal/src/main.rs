@@ -28810,27 +28810,42 @@ impl AppState {
                     .cloned()
             })
             .or_else(|| outline_rows(self).get(self.selected).cloned());
-        let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) = selected_row
-        else {
-            self.message = "Select a chapter or section to edit its planned words".into();
-            return Ok(());
+        let (title, target) = match selected_row {
+            Some(OutlineRow::Book(id)) => {
+                let project = self.app.get_project()?;
+                if project.id != id {
+                    self.message = "The selected Book is no longer available".into();
+                    return Ok(());
+                }
+                ("Book".to_owned(), project.target_words)
+            }
+            Some(OutlineRow::Section { id, title, .. })
+            | Some(OutlineRow::Chapter { id, title, .. }) => {
+                let node = self
+                    .app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .find(|node| node.id == id)
+                    .ok_or("selected outline item is no longer available")?;
+                (title, node.target_words)
+            }
+            _ => {
+                self.message =
+                    "Select the Book, a chapter or a section to edit its planned words".into();
+                return Ok(());
+            }
         };
-        let node = self
-            .app
-            .list_structural_nodes()?
-            .into_iter()
-            .find(|node| node.id == id)
-            .ok_or("selected outline item is no longer available")?;
         self.mode = Some('Q');
-        self.prompt = node
-            .target_words
-            .map_or_else(String::new, |value| value.to_string());
+        self.prompt = target.map_or_else(String::new, |value| value.to_string());
         self.prompt_cursor = grapheme_count(&self.prompt);
         self.prompt_selection_anchor = None;
-        self.message = format!(
-            "Planned words for ‘{}’ · enter a whole number or leave blank to clear · Enter saves · Esc cancels",
-            node.title
-        );
+        self.message = if title == "Book" {
+            "Book word target · enter a whole number or leave blank to clear · Enter saves · Esc cancels".into()
+        } else {
+            format!(
+                "Planned words for ‘{title}’ · enter a whole number or leave blank to clear · Enter saves · Esc cancels"
+            )
+        };
         Ok(())
     }
 
@@ -58788,7 +58803,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     } else {
         "navigation"
     };
-    if !matches!(s.mode, Some('a' | 'q' | 'R' | 'K' | 'X' | 'D' | 'E'))
+    if !matches!(s.mode, Some('a' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E'))
         && s.handle_context_command_key(k, context)?
     {
         return Ok(false);
@@ -59599,6 +59614,34 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(true);
                 }
                 _ => {}
+            }
+            return Ok(false);
+        }
+        if s.mode == Some('Q') {
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.prompt_cursor = 0;
+                    s.prompt_selection_anchor = None;
+                    s.message = "Planned word target unchanged".into();
+                }
+                KeyCode::Enter => s.command()?,
+                _ => match edit_single_line(
+                    &mut s.prompt,
+                    &mut s.prompt_cursor,
+                    &mut s.prompt_selection_anchor,
+                    k,
+                    &mut s.clipboard,
+                ) {
+                    SingleLineEditResult::Copied => {
+                        s.message = "Text copied to WIDE's clipboard".into();
+                    }
+                    SingleLineEditResult::Cut => {
+                        s.message = "Text cut to WIDE's clipboard".into();
+                    }
+                    SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+                },
             }
             return Ok(false);
         }

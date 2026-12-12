@@ -10,6 +10,32 @@ human acceptance is open. The package checklist does not yet include explicit
 word-budget, menu-mnemonic, or heading/TOC output checks; add these to the next
 candidate checklist without modifying this immutable bundle.
 
+## Follow-on #105 — Book target dialogue and editable numeric field
+
+The new production PTY hierarchy workflow reproduced a user-facing gap that
+storage tests could not catch: Outline > Set Planned Words rejected the
+selected Book, although the save handler already supported Book targets. The
+prompt now accepts Book as well as Section/Chapter and reads the existing Book
+target. The same workflow found that mode `Q` numeric prompts bypassed the
+single-line field editor, making Ctrl+A, cursor movement and clipboard editing
+unavailable. Planned-word entry now routes through the shared single-line
+editor, retaining Enter to save and Esc to cancel.
+
+The production PTY creates a Book, Section and three Chapters, sets a 52,000
+Book and Section budget, overrides Chapter 1 to 8,000 using Ctrl+A replacement,
+then explicitly saves/quits and reopens. It verifies the manual target and
+22,000 calculated targets on the other two Chapters. First runs exposed the
+Book rejection and append-only input; the corrected end-to-end journey passes.
+Strict terminal Clippy, formatting, harness syntax and diff checks pass; the
+existing storage equal-distribution/remainder test is also rerun for this
+increment. Alpha 112 predates this fix. No T4 was run. Human acceptance remains
+open.
+
+The next packaging checklist template now includes Book/Section/Chapter budget
+editing, Ctrl+A input replacement, compact colored top-level mnemonics,
+independent heading/TOC compilation checks, and status/POV/budget analytics.
+Alpha 112 remains immutable with its earlier checklist.
+
 ## 12 December 2026 — Alpha 110 corrective implementation checkpoint
 
 The post-Alpha 110 correction is committed and pushed as `be8bb60`, based on

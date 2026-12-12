@@ -2008,6 +2008,81 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Budget Novel");
+    let mut app = WriterApp::create_project(&project, "Budget Novel").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter_titles = (1..=3)
+        .map(|index| format!("Chapter {index}"))
+        .collect::<Vec<_>>();
+    let chapters = app
+        .create_structural_nodes_batch(
+            Some(section),
+            story_core::NodeKind::Chapter,
+            &chapter_titles,
+            0,
+        )
+        .unwrap();
+    let project_id = app.get_project().unwrap().id;
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("word-budget-workflow")
+        .output()
+        .expect("run the production word-budget author workflow");
+    assert!(
+        result.status.success(),
+        "word-budget PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(project).unwrap();
+    assert_eq!(
+        reopened
+            .word_budget_allocation(story_core::WordBudgetOwner::Book(project_id))
+            .unwrap()
+            .target_words,
+        Some(52_000)
+    );
+    assert_eq!(
+        reopened
+            .word_budget_allocation(story_core::WordBudgetOwner::Section(section))
+            .unwrap()
+            .target_words,
+        Some(52_000)
+    );
+    let targets = chapters
+        .iter()
+        .map(|chapter| {
+            reopened
+                .word_budget_allocation(story_core::WordBudgetOwner::Chapter(*chapter))
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(targets[0].target_words, Some(8_000));
+    assert_eq!(targets[0].mode, story_core::WordBudgetMode::Manual);
+    assert_eq!(targets[1].target_words, Some(22_000));
+    assert_eq!(targets[2].target_words, Some(22_000));
+    assert!(
+        targets[1..]
+            .iter()
+            .all(|target| target.mode == story_core::WordBudgetMode::Calculated)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_keybinding_manager_shows_direct_and_menu_routes() {
     let _guard = lock_pty_test();
     use std::process::Command;

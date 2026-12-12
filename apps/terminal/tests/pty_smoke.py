@@ -303,6 +303,7 @@ def main():
     review_spellcheck_scope = modes == ["spellcheck-scope"]
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
+    word_budget_workflow = modes == ["word-budget-workflow"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
     character_role_label = modes == ["character-role-label"]
@@ -1347,6 +1348,63 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after plot coverage analysis")
             print("PTY narrative Analysis passed: menu opens plotline and character coverage with explicit denominators and overlap semantics.")
+            return
+
+        if word_budget_workflow:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            open_global_menu_category("View")
+            select_visible_menu_item("Show Outline Tree (F3)")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("View > Outline did not open the Outliner")
+            if not move_outline_selection_to_title("Budget Novel"):
+                raise AssertionError(
+                    "Book root was not selectable in the Outliner; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def set_visible_target(title, value, confirmation):
+                open_global_menu_category("Outline")
+                select_visible_menu_item("Set Planned Words…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((title.encode("utf-8"),), timeout=3.0):
+                    raise AssertionError(
+                        f"planned-word editor did not open for {title!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x01" + value.encode("ascii") + b"\r")
+                if not wait_for_screen_fragments((confirmation.encode("utf-8"),), timeout=3.0):
+                    raise AssertionError(
+                        f"planned-word target did not save for {title!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+            set_visible_target("Book word target", "52000", "Book word target set to 52000")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Part One" in row, "down", attempts=6
+            ):
+                raise AssertionError(
+                    "Section was not selectable after setting the Book target; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            set_visible_target("Part One", "52000", "Planned words for ‘Part One’ set to 52000")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Chapter 1" in row, "down", attempts=6
+            ):
+                raise AssertionError("first Chapter was not selectable for manual allocation")
+            set_visible_target("Chapter 1", "8000", "Planned words for ‘Chapter 1’ set to 8000")
+            request_saved_quit()
+            finished_pid, status = 0, 0
+            deadline = time.monotonic() + 5.0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after word-budget editing")
+            print("PTY word-budget workflow passed: Book and Section targets, manual Chapter override, save and clean exit.")
             return
 
         if compile_diagnostic_navigation:

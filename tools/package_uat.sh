@@ -208,9 +208,15 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Open Scene Cards and confirm Included and Excluded Scenes share one hierarchy with per-item inclusion state.
 - [ ] Focus two different document panes, remove/close the focused pane, then confirm the visible focus and following edits target the displayed document.
 - [ ] Compile a publication and inspect the generated output.
+- [ ] In Outline, select Book → Outline > Set Planned Words; set a Book target, then Section target, override one Chapter, save and reopen. Confirm the manual value remains and the other Chapter targets recalculate equally with deterministic remainder allocation.
+- [ ] Confirm the planned-word dialogue supports Home/End, Ctrl+A replacement, clipboard paste and Backspace without appending to its prior value.
+- [ ] Confirm the top menu shows compact File/Edit/Insert/Format labels with the existing Alt bindings and colored mnemonic letters (F, E, I, o).
+- [ ] In a publication profile, independently change Section/Chapter/Scene heading visibility and TOC inclusion; compile and verify heading display, TOC entries, manuscript prose and ordering.
 - [ ] If Shift+Insert differs in your terminal, launch diagnostic mode with ./run.sh --debug, repeat the shortcut, then share the allowlisted diagnostic log path displayed by WIDE. It never records manuscript text or paste contents.
 - [ ] Retest UAT 104-002 chapter/section shortcuts, 104-007 inline character/plot editing, 104-008 POV role label, 104-012 formatting/indentation, 104-014–016 interactive spelling review, 104-018 Editor + Grammar + unfocused Outline, and 104-019 temporary activity-pane Escape lifecycle.
 - [ ] In Analysis > Writing Progress, verify plot coverage: scene and word counts per plot, unassigned scenes, explicit denominators, and overlapping assignments (totals can exceed 100%).
+- [ ] Verify scene status and POV distributions show clear denominators, configured status labels, missing assignments and one-decimal percentages.
+- [ ] Verify hierarchical word-budget analytics reconcile Book, Section, Chapter and Scene actual counts with manual/calculated targets, including direct Book scenes and nested prose.
 - [ ] Verify character coverage: scenes/words per character, POV/major/minor/off-camera/mentioned role counts, absent characters, and scenes without character associations. Words count each associated scene in full, so overlapping totals can exceed the manuscript denominator.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF

@@ -9,6 +9,14 @@ assert rendered budget rows. Structural custom metadata values are now tested
 through the Outline selector for Book, Section and Chapter. Strict terminal
 Clippy, formatting and diff checks pass. No full T4 or human acceptance.
 
+Follow-up production PTY found and fixed Book target editing being rejected by
+Set Planned Words despite storage/save support. It also verified full single-
+line field editing (Ctrl+A, cursor movement and replacement) in the numeric
+dialogue. The journey sets Book and Section budgets, manually overrides one
+Chapter, saves/quits/reopens, and verifies calculated sibling targets. Alpha
+112 predates this correction; targeted PTY and strict Clippy pass, but T4 and
+human acceptance remain open.
+
 ## 12 December 2026 — Alpha 110 corrections pushed (`be8bb60`); human retest open
 
 The local follow-up closes several reported workflow gaps: Book-root direct
