@@ -39,12 +39,13 @@ the storage query/reopen tests pass. Analysis now reports custom-field set and
 unset counts and value distributions per applicable owner type, with explicit
 denominators; a production Analysis PTY verifies the author-facing report and
 a focused test verifies a Chapter-only denominator. The hierarchical analytics
-browser, analytics drill-down, and field rename/removal through the structural
-inspector remain outstanding.
+browser and analytics drill-down remain outstanding. Structural fields can now
+be renamed, recoverably removed and restored from the selected-item inspector;
+the production PTY exercises that full lifecycle for a Section field and
+verifies the renamed value after reopening.
 
-**Current implementation revision:** `8bb7876` (`master` / `origin/master`,
-12 Dec 2026), with the structural metadata analytics report currently
-uncommitted.
+**Current implementation revision:** `9062d1a` (`master` / `origin/master`,
+12 Dec 2026), with the structural metadata inspector lifecycle in progress.
 Alpha 113 is packaged from earlier exact revision
 `01d70b6` at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package

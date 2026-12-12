@@ -2188,8 +2188,8 @@ fn production_pty_creates_and_edits_section_and_chapter_custom_metadata() {
         .custom_field_values_for_owner(CustomFieldOwner::Section(section))
         .unwrap()
         .into_iter()
-        .find(|(field, _)| field.name == "Section Theme")
-        .expect("the Section-scoped field definition and value survive reopening");
+        .find(|(field, _)| field.name == "Section Focus")
+        .expect("the renamed and restored Section field definition and value survive reopening");
     assert_eq!(
         section_field.1,
         Some(story_core::FieldValue::Text("Betrayal".into()))

@@ -556,6 +556,8 @@ struct AppState {
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_custom_field_targets: Vec<SceneId>,
     pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
+    pending_owner_custom_field_management:
+        Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
@@ -10563,6 +10565,7 @@ impl AppState {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -27687,10 +27690,13 @@ impl AppState {
             })
             .collect::<Vec<_>>();
         lines.push("Add Custom Field…".into());
+        lines.push("Manage Custom Field Definitions…".into());
+        lines.push("Restore Deleted Custom Field…".into());
         if fields.is_empty() {
             lines.insert(0, "No custom fields apply to this item yet.".into());
         }
         self.pending_owner_custom_field = None;
+        self.pending_owner_custom_field_management = None;
         self.help_panel = Some(HelpPanel {
             title: "Outline Item Custom Metadata".into(),
             lines,
@@ -30038,7 +30044,7 @@ impl AppState {
                     self.message = "Field name cannot be empty · enter a name or press Esc".into();
                     return Ok(());
                 }
-                let (scene_id, field_id) = {
+                let (scene_id, field_id, structural_owner) = {
                     let pending = self
                         .pending_custom_field_definition
                         .as_ref()
@@ -30046,6 +30052,7 @@ impl AppState {
                     (
                         pending.scene_id,
                         pending.field_id.ok_or("custom field identity is missing")?,
+                        pending.owner,
                     )
                 };
                 if let Err(error) = self.app.rename_custom_field(field_id, name) {
@@ -30057,10 +30064,13 @@ impl AppState {
                     return Ok(());
                 }
                 self.pending_custom_field_definition = None;
+                self.pending_owner_custom_field_management = None;
                 self.mode = None;
                 self.prompt.clear();
                 self.refresh()?;
-                self.select_scene_in_current_outliner(scene_id);
+                if structural_owner.is_none() {
+                    self.select_scene_in_current_outliner(scene_id);
+                }
                 self.message = format!("Renamed custom field to ‘{name}’");
             }
         }
@@ -57857,6 +57867,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Esc => {
                     s.help_panel = None;
                     s.pending_scene_custom_field = None;
+                    s.pending_owner_custom_field_management = None;
                     s.message = "Custom metadata unchanged".into();
                 }
                 KeyCode::Up | KeyCode::Down => {
@@ -57900,9 +57911,22 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                     s.message = format!("Custom field was not deleted: {error}")
                                 }
                             }
+                        } else if let Some((_, field)) =
+                            s.pending_owner_custom_field_management.take()
+                        {
+                            match s.app.archive_custom_field(field) {
+                                Ok(()) => {
+                                    s.refresh()?;
+                                    s.message = "Custom field deleted; restore it from the selected item metadata panel".into();
+                                }
+                                Err(error) => {
+                                    s.message = format!("Custom field was not deleted: {error}")
+                                }
+                            }
                         }
                     } else {
                         s.pending_scene_custom_field = None;
+                        s.pending_owner_custom_field_management = None;
                         s.message = "Custom metadata unchanged".into();
                     }
                 }
@@ -58032,8 +58056,158 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             "Edit {} for selected outline item · Enter saves · Esc cancels",
                             field.0.name
                         );
-                    } else {
+                    } else if selected == fields.len() + empty_offset {
                         s.open_owner_custom_field_type_picker(owner);
+                    } else if selected == fields.len() + empty_offset + 1 {
+                        if fields.is_empty() {
+                            s.message = "No custom fields are available to manage".into();
+                        } else {
+                            s.help_panel = Some(HelpPanel {
+                                title: "Select Outline Custom Field".into(),
+                                lines: fields
+                                    .iter()
+                                    .map(|(definition, _)| definition.name.clone())
+                                    .collect(),
+                                scroll: 0,
+                            });
+                            s.message = "Choose a project field to rename or remove · Enter selects · Esc cancels".into();
+                        }
+                    } else {
+                        let archived = s.app.list_archived_custom_field_definitions()?;
+                        if archived.is_empty() {
+                            s.message = "No deleted custom fields to restore".into();
+                        } else {
+                            s.help_panel = Some(HelpPanel {
+                                title: "Restore Deleted Custom Field".into(),
+                                lines: archived.into_iter().map(|field| field.name).collect(),
+                                scroll: 0,
+                            });
+                            s.message =
+                                "Choose a deleted field to restore · Enter restores · Esc cancels"
+                                    .into();
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if panel_title == Some("Select Outline Custom Field") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Custom field definitions unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let Some(owner) = s.selected_custom_metadata_owner() else {
+                        s.help_panel = None;
+                        s.message =
+                            "The selected outline item changed · no metadata changed".into();
+                        return Ok(false);
+                    };
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let fields = s.app.custom_field_values_for_owner(owner)?;
+                    let Some((definition, _)) = fields.get(selected) else {
+                        s.help_panel = None;
+                        s.message = "Custom field is no longer available · unchanged".into();
+                        return Ok(false);
+                    };
+                    let field_id = definition.id;
+                    let field_name = definition.name.clone();
+                    s.pending_owner_custom_field_management = Some((owner, field_id));
+                    s.help_panel = Some(HelpPanel {
+                        title: "Manage Outline Custom Field".into(),
+                        lines: vec!["Rename field…".into(), "Delete field…".into()],
+                        scroll: 0,
+                    });
+                    s.message = format!(
+                        "Manage {field_name} · changes apply to all configured owner types"
+                    );
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if panel_title == Some("Manage Outline Custom Field") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.pending_owner_custom_field_management = None;
+                    s.help_panel = None;
+                    s.message = "Custom field unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        panel.scroll = if k.code == KeyCode::Up {
+                            panel.scroll.saturating_sub(1)
+                        } else {
+                            (panel.scroll + 1).min(panel.lines.len().saturating_sub(1))
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let Some((owner, field_id)) = s.pending_owner_custom_field_management else {
+                        s.help_panel = None;
+                        s.message = "Custom field selection expired · no change made".into();
+                        return Ok(false);
+                    };
+                    let definition = s
+                        .app
+                        .custom_field_values_for_owner(owner)?
+                        .into_iter()
+                        .find(|(definition, _)| definition.id == field_id)
+                        .map(|(definition, _)| definition);
+                    let Some(definition) = definition else {
+                        s.pending_owner_custom_field_management = None;
+                        s.help_panel = None;
+                        s.message = "Custom field no longer applies to the selected item".into();
+                        return Ok(false);
+                    };
+                    match selected {
+                        0 => {
+                            s.pending_custom_field_definition =
+                                Some(PendingCustomFieldDefinition {
+                                    scene_id: SceneId::new(),
+                                    owner: Some(owner),
+                                    applicable_owners: None,
+                                    field_id: Some(field_id),
+                                    field_type: Some(definition.field_type),
+                                    name: None,
+                                    enum_values: definition.enum_values.clone(),
+                                    reference_kind: definition.reference_kind.clone(),
+                                    stage: CustomFieldDefinitionStage::Rename,
+                                });
+                            s.prompt.clear();
+                            s.prompt_cursor = 0;
+                            s.mode = Some('D');
+                            s.help_panel = None;
+                            s.message =
+                                format!("Rename {} · Enter saves · Esc cancels", definition.name);
+                        }
+                        1 => {
+                            s.help_panel = Some(HelpPanel {
+                                title: "Delete Custom Field?".into(),
+                                lines: vec!["Cancel".into(), "Delete field (recoverable)".into()],
+                                scroll: 0,
+                            });
+                            s.message = format!(
+                                "Delete {} from this project? Values can be restored · Enter chooses · Esc cancels",
+                                definition.name
+                            );
+                        }
+                        _ => {}
                     }
                 }
                 _ => {}
@@ -74712,6 +74886,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -86615,6 +86790,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -86764,6 +86940,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -87033,6 +87210,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -87186,6 +87364,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -87493,6 +87672,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -87646,6 +87826,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -89866,6 +90047,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -90236,6 +90418,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -92453,6 +92636,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -92616,6 +92800,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -92831,6 +93016,7 @@ mod tests {
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
+            pending_owner_custom_field_management: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,

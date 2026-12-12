@@ -1487,6 +1487,42 @@ def main():
                     )
 
             create_and_set_structural_field("Part One", "Section Theme", "Betrayal")
+            # Structural owner fields share the project definition lifecycle:
+            # rename, recoverably archive, and restore from the same inspector.
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Outline Item Custom Metadata", b"Section Theme"), timeout=2.0):
+                raise AssertionError("structural custom field could not be reopened for management")
+            os.write(master, b"\x1b[B\x1b[B\r")  # Manage Custom Field Definitions.
+            if not wait_for_screen_fragments((b"Select Outline Custom Field", b"Section Theme"), timeout=2.0):
+                raise AssertionError("structural custom field definition selector did not open")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Manage Outline Custom Field", b"Rename field"), timeout=2.0):
+                raise AssertionError("structural custom field management actions were not available")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Rename Section Theme",), timeout=2.0):
+                raise AssertionError("structural custom field rename editor did not open")
+            os.write(master, b"Section Focus\r")
+            if not wait_for_screen_fragments((b"Renamed custom field to", b"Section Focus"), timeout=3.0):
+                raise AssertionError("structural custom field rename was not applied")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Outline Item Custom Metadata", b"Section Focus"), timeout=2.0):
+                raise AssertionError("renamed structural field was not visible in its inspector")
+            os.write(master, b"\x1b[B\x1b[B\r")  # Manage Custom Field Definitions.
+            if not wait_for_screen_fragments((b"Select Outline Custom Field", b"Section Focus"), timeout=2.0):
+                raise AssertionError("renamed structural field could not be selected for removal")
+            os.write(master, b"\r")
+            os.write(master, b"\x1b[B\r")  # Delete field.
+            if not wait_for_screen_fragments((b"Delete Custom Field?",), timeout=2.0):
+                raise AssertionError("structural custom field deletion confirmation did not open")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Custom field deleted",), timeout=3.0):
+                raise AssertionError("structural custom field was not recoverably removed")
+            os.write(master, b"\r\x1b[B\x1b[B\x1b[B\r")
+            if not wait_for_screen_fragments((b"Restore Deleted Custom Field", b"Section Focus"), timeout=2.0):
+                raise AssertionError("structural inspector could not restore a deleted field")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Restored custom field Section Focus",), timeout=3.0):
+                raise AssertionError("structural custom field restoration did not complete")
             os.write(master, b"\t")  # Return to the tree before selecting its Chapter.
             create_and_set_structural_field("Chapter One", "Chapter Focus", "Revelation")
             request_saved_quit()
