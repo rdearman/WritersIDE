@@ -27,6 +27,15 @@ substitution and confirm the canonical source remains unchanged after reopen.
 The targeted PTY and strict terminal Clippy, formatting and diff checks pass.
 Human acceptance is still open.
 
+## 12 December 2026 — location coverage report
+
+Analysis now reports per-location scene coverage and associated manuscript
+words, explicit denominators, and scenes with no location. Duplicate start/end
+assignment in one scene counts once. The production PTY covers shared, unused
+and unassigned locations; focused unit and PTY pass. Strict Clippy, formatting,
+harness syntax and diff checks pass. This is partial #102, not full analytics
+completion or human acceptance.
+
 ## 12 December 2026 — Analysis CSV export
 
 Added a visible Analysis-menu CSV export for the full current analytics report,

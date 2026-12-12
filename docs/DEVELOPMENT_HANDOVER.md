@@ -40,6 +40,18 @@ token. The production PTY passes, as do strict terminal Clippy, formatting and
 diff checks. This verifies the core #115 workflow automatically; human UAT
 remains necessary.
 
+## 12 December 2026 — Beta analytics location coverage
+
+Added scene and word coverage by location to the navigable Analytics reports.
+The report uses the existing analysis dataset and location registry, counts
+each location at most once per scene even when it is both start and end, and
+states both denominators plus scenes without locations. The production PTY
+checks shared, unused and unassigned cases and confirms that the split-pane
+labels remain visible. Focused unit and PTY (1 each), strict terminal Clippy,
+formatting, harness syntax and diff checks pass. This is an incremental #102
+capability; comprehensive analytics, hierarchical subcategories, saved report
+definitions and human acceptance remain open.
+
 ## 12 December 2026 — Analysis CSV export checkpoint (working tree)
 
 Analysis now has an author-facing **Export Analysis Report as CSV…** menu
