@@ -1,5 +1,25 @@
 # Current Alpha UAT limitations
 
+## Alpha 114 candidate checkpoint — structural metadata and Analysis
+
+Source commits after Alpha 113 include `8bb7876` (Book/Section/Chapter
+metadata queries filter descendant Scenes), `9062d1a` (Analysis reports typed
+custom metadata distributions by applicable owner type), and `7732c18`
+(structural custom fields can be created, edited, renamed, recoverably deleted,
+and restored from the selected-item inspector). The related production PTY
+workflows and focused storage/terminal tests pass. Strict terminal Clippy,
+formatting, Python syntax and diff checks pass. This candidate has not had full
+T4 regression. Human acceptance remains pending.
+
+The reported Book-root insertion/movement and collapse workflows have targeted
+production PTY coverage, as do metadata query filtering and the Section field
+lifecycle. Recheck them on the author’s actual terminal. The full #102
+hierarchical analytical browser, result drill-down, configurable reports and
+CSV export remain outstanding. Metadata analytics reports owner-type
+coverage; they are not a substitute for the complete analytics design. No
+claim is made that Alpha 110 passed human acceptance or that this candidate is
+Beta-ready.
+
 ## Alpha 112 checkpoint (12 December 2026)
 
 Alpha 112 is built from `a42426654e6848bf6f560f9bd54a66afd8ca2380`. Package
