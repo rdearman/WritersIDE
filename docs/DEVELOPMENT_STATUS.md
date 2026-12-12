@@ -10,6 +10,17 @@ dispatcher regression draws after injecting stale focus, sends a real key
 event, and verifies both open document buffers remain unchanged; the focused
 registry guard test also passes. Human UAT remains open.
 
+## 12 December 2026 — Analysis report navigation
+
+Analysis now displays report categories and a separately selectable results
+list. PageUp/PageDown selects result rows; Enter opens a Character Heatmap
+scene only when its current title resolves to exactly one stable scene
+identity. Duplicate-title matches are rejected safely. Nine focused terminal
+analytics tests and the production PTY journey pass, along with strict Clippy,
+formatting and diff checks. Expandable subcategories, complete per-result
+drill-down, configurable/saved report definitions, export and human acceptance
+remain open under #102.
+
 ## 12 December 2026 — Current source after Alpha 114
 
 Alpha 114 remains the latest packaged exploratory candidate at exact source

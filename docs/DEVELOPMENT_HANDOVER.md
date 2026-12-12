@@ -40,6 +40,17 @@ drill-down to contributing manuscript items, configurable/saved reports and
 CSV export are still required. Existing flat calculations and reporting
 coverage must be preserved while those are added.
 
+Analysis result rows are now keyboard selectable in the result pane. Enter on
+a per-scene Character Heatmap row opens that scene in the same focused pane;
+the result is resolved only when exactly one current scene title matches, and
+ambiguous duplicate titles are rejected rather than opening an arbitrary
+document. Aggregate rows give a clear no-direct-target message. The production
+PTY journey now navigates report categories, selects the First scene heatmap
+row, opens it, and checks its manuscript prose. Focused analytics unit tests
+(9), the production Analysis PTY, strict terminal Clippy, formatting and diff
+checks pass. This remains a partial analytics workflow, not completion of
+#102's subcategories, report configuration/export or broader drill-down.
+
 ## 12 December 2026 — Alpha 114 and safe retention follow-up
 
 Alpha 114 is the current exploratory UAT snapshot, built from exact pushed

@@ -1369,7 +1369,7 @@ def main():
                     "Main Plot",
                     "Subplot",
                     "Unassigned",
-                    "overlap",
+                    "Associated-word totals",
                 )
             )
             if not wait_for_screen_fragments(plot_markers, menu_start, timeout=3.0):
@@ -1398,6 +1398,26 @@ def main():
             if not wait_for_screen_fragments(custom_markers, menu_start, timeout=3.0):
                 raise AssertionError(
                     "custom metadata category did not show its report rows; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            for _ in range(3):
+                os.write(master, b"k")
+                read_for(0.05)
+            if not wait_for_screen_fragments((b"Characters", b"Character coverage"), menu_start, timeout=3.0):
+                raise AssertionError("Analysis did not return to character results")
+            os.write(master, b"\x1b[6~" * 6)  # Select the First scene heatmap row.
+            if not wait_for_screen_fragments(
+                ("Heatmap · First".encode("utf-8"),), menu_start, timeout=3.0
+            ):
+                raise AssertionError("character report result selection did not reach the scene heatmap")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Opened First from its Analysis result", b"one two"),
+                menu_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "Enter on a unique scene heatmap result did not open its manuscript document; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             request_saved_quit()

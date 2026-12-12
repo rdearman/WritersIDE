@@ -52304,6 +52304,14 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("Streak")
         {
             "Writing activity"
+        } else if row_start.starts_with("Manuscript progress")
+            || row_start.starts_with("Budget preview")
+            || row_start.starts_with("Budget suggestion")
+            || row_start.ends_with("scenes")
+            || row_start.ends_with("characters")
+            || row_start.ends_with("plotlines")
+        {
+            "Overview"
         } else {
             current
         };
@@ -52376,14 +52384,26 @@ fn draw_analytics_browser(
         let title = sections
             .get(selected_category)
             .map_or("Analysis results".to_owned(), |(name, rows)| {
-                format!("{name} · {} results", rows.len())
+                format!("{name} · {} results · PgUp/PgDn · Enter", rows.len())
             });
-        frame.render_widget(
-            Paragraph::new(rows.join("\n"))
-                .scroll((scroll.min(u16::MAX as usize) as u16, 0))
-                .wrap(Wrap { trim: false })
+        let items = rows
+            .iter()
+            .map(|row| ListItem::new(row.as_str()))
+            .collect::<Vec<_>>();
+        let mut result_state = ListState::default().with_selected(
+            (!items.is_empty()).then_some(scroll.min(items.len().saturating_sub(1))),
+        );
+        frame.render_stateful_widget(
+            List::new(items)
+                .highlight_symbol("▸ ")
+                .highlight_style(
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                )
                 .block(Block::default().title(title).borders(Borders::ALL)),
             panes[1],
+            &mut result_state,
         );
         return;
     }
@@ -52423,15 +52443,53 @@ fn draw_analytics_browser(
     let title = sections
         .get(selected_category)
         .map_or("Analysis results".to_owned(), |(name, rows)| {
-            format!("{name} · {} results", rows.len())
+            format!("{name} · {} results · PgUp/PgDn · Enter", rows.len())
         });
-    frame.render_widget(
-        Paragraph::new(rows.join("\n"))
-            .scroll((scroll.min(u16::MAX as usize) as u16, 0))
-            .wrap(Wrap { trim: false })
+    let items = rows
+        .iter()
+        .map(|row| ListItem::new(row.as_str()))
+        .collect::<Vec<_>>();
+    let mut result_state = ListState::default()
+        .with_selected((!items.is_empty()).then_some(scroll.min(items.len().saturating_sub(1))));
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol("▸ ")
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
             .block(Block::default().title(title).borders(Borders::ALL)),
         panes[1],
+        &mut result_state,
     );
+}
+
+fn analytics_result_scene_id(
+    app: &WriterApp,
+    row: &str,
+) -> Result<Option<SceneId>, Box<dyn std::error::Error>> {
+    let Some(title) = row.trim_start().strip_prefix("Heatmap ·") else {
+        return Ok(None);
+    };
+    let title = title
+        .split_once('│')
+        .map_or(title, |(title, _)| title)
+        .trim();
+    let matches = app
+        .list_scenes(false)?
+        .into_iter()
+        .filter(|record| record.scene.title == title)
+        .map(|record| record.scene.id)
+        .collect::<Vec<_>>();
+    match matches.as_slice() {
+        [scene] => Ok(Some(*scene)),
+        [] => Err(format!("No current scene matches Analysis result '{title}'").into()),
+        _ => Err(format!(
+            "Analysis result '{title}' matches multiple scenes; open it from the Outliner"
+        )
+        .into()),
+    }
 }
 
 fn analytics_plotline_coverage_rows(
@@ -61349,10 +61407,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.scroll = 0;
         }
         KeyCode::PageUp if s.workspace == Workspace::Analytics => {
-            s.scroll = s.scroll.saturating_sub(10);
+            s.scroll = s.scroll.saturating_sub(1);
         }
         KeyCode::PageDown if s.workspace == Workspace::Analytics => {
-            s.scroll = s.scroll.saturating_add(10);
+            let count = analytics_sections(&workspace_items(s))
+                .get(s.selected)
+                .map_or(0, |(_, rows)| rows.len());
+            s.scroll = (s.scroll + 1).min(count.saturating_sub(1));
         }
         KeyCode::Enter if s.workspace == Workspace::Dashboard && s.scenes.is_empty() => {
             match s.selected {
@@ -61394,11 +61455,22 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         KeyCode::Enter if s.workspace == Workspace::Analytics => {
             let section = analytics_sections(&workspace_items(s))
                 .get(s.selected)
-                .map(|(name, _)| name.clone());
-            s.message = section.map_or_else(
-                || "No analysis category is available".into(),
-                |name| format!("Showing {name} results · use ↑/↓ to browse categories"),
-            );
+                .map(|(_, rows)| rows.clone());
+            let Some(row) = section.and_then(|rows| rows.get(s.scroll).cloned()) else {
+                s.message = "No analysis result is selected".into();
+                return Ok(false);
+            };
+            match analytics_result_scene_id(&s.app, &row) {
+                Ok(Some(scene)) => {
+                    let title = s.app.get_scene(scene)?.scene.title;
+                    s.open_scene(scene)?;
+                    s.message = format!("Opened {title} from its Analysis result");
+                }
+                Ok(None) => {
+                    s.message = "This summary has no direct scene target · select a Heatmap row to open its scene".into();
+                }
+                Err(error) => s.message = error.to_string(),
+            }
         }
         KeyCode::Left if s.workspace == Workspace::Cards && k.modifiers.is_empty() => {
             if let Err(error) = s.move_scene_card(-1) {
@@ -92272,6 +92344,28 @@ mod tests {
             .flat_map(|(_, rows)| rows.iter().cloned())
             .collect::<BTreeSet<_>>();
         assert_eq!(grouped, rows.into_iter().collect());
+    }
+
+    #[test]
+    fn analytics_scene_drilldown_requires_one_matching_stable_scene_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Arrival", 0).unwrap();
+        assert_eq!(
+            analytics_result_scene_id(&app, "Heatmap · Arrival │ Mara:P").unwrap(),
+            Some(first)
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, "Plotline · Main Plot · 1/1 scenes").unwrap(),
+            None
+        );
+
+        app.create_scene(chapter, "Arrival", 1).unwrap();
+        let error = analytics_result_scene_id(&app, "Heatmap · Arrival │ Mara:P")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("multiple scenes"), "{error}");
     }
 
     #[test]
