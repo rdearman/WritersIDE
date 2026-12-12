@@ -200,6 +200,13 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Create or import a project; write, autosave, explicitly save, close and reopen.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
+- [ ] Confirm the selectable Book root is shown; create a Scene directly under the Book.
+- [ ] Create Sections, Chapters and Scenes under every permitted parent; reject invalid parent-child combinations without changing data.
+- [ ] Mix Sections, Chapters and Book-level Scenes in sibling order; save/reopen and confirm the order is unchanged.
+- [ ] Move a populated Chapter across Sections and a populated Section across Chapters in both directions; confirm descendants, prose, metadata and associations remain attached.
+- [ ] Move Scenes between Chapter and Section parents; confirm destination reveal and the selected moved item.
+- [ ] Open Scene Cards and confirm Included and Excluded Scenes share one hierarchy with per-item inclusion state.
+- [ ] Focus two different document panes, remove/close the focused pane, then confirm the visible focus and following edits target the displayed document.
 - [ ] Compile a publication and inspect the generated output.
 - [ ] If Shift+Insert differs in your terminal, launch diagnostic mode with ./run.sh --debug, repeat the shortcut, then share the allowlisted diagnostic log path displayed by WIDE. It never records manuscript text or paste contents.
 - [ ] Retest UAT 104-002 chapter/section shortcuts, 104-007 inline character/plot editing, 104-008 POV role label, 104-012 formatting/indentation, 104-014–016 interactive spelling review, 104-018 Editor + Grammar + unfocused Outline, and 104-019 temporary activity-pane Escape lifecycle.

@@ -1274,6 +1274,64 @@ fn outline_move_earlier_later_reorders_mixed_structural_types_through_the_pty() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selectable_book_root_builds_a_mixed_hierarchy_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Book Root PTY Project");
+    drop(WriterApp::create_project(&project, "Book Root PTY Project").unwrap());
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("book-root-hierarchy")
+        .output()
+        .expect("create Book-level and nested manuscript items in the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Book-root author workflow PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let section = nodes
+        .iter()
+        .find(|node| node.kind == "section" && node.title == "Part One")
+        .expect("the Book-level Section survives explicit save and reopen");
+    let chapter = nodes
+        .iter()
+        .find(|node| node.kind == "chapter" && node.title == "Chapter One")
+        .expect("the Section-owned Chapter survives explicit save and reopen");
+    assert_eq!(section.parent_id, None);
+    assert_eq!(section.position, 1);
+    assert_eq!(chapter.parent_id, Some(section.id));
+    let scenes = reopened.list_scenes(false).unwrap();
+    let book_scene = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Book Opening")
+        .expect("a Scene can be created directly under the Book");
+    let chapter_scene = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Chapter Opening")
+        .expect("a Scene can be created under the nested Chapter");
+    assert_eq!(book_scene.chapter_id, None);
+    assert_eq!(book_scene.position, Some(0));
+    assert_eq!(chapter_scene.chapter_id, Some(chapter.id));
+    let markdown = reopened
+        .compile_artifact(story_document::CompileFormat::Markdown, false)
+        .unwrap();
+    let manuscript = String::from_utf8(markdown.bytes).unwrap();
+    assert!(manuscript.find("Book Opening").unwrap() < manuscript.find("Chapter Opening").unwrap());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

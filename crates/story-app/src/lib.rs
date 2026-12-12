@@ -2270,6 +2270,9 @@ impl WriterApp {
     pub fn create_scene(&mut self, chapter: NodeId, title: &str, position: u32) -> Result<SceneId> {
         Ok(self.store.create_scene(chapter, position, title)?)
     }
+    pub fn create_book_scene(&mut self, title: &str, position: u32) -> Result<SceneId> {
+        Ok(self.store.create_book_scene(position, title)?)
+    }
     pub fn duplicate_scene(&mut self, scene: SceneId) -> Result<SceneId> {
         Ok(self.store.duplicate_scene(scene)?)
     }
@@ -2668,6 +2671,17 @@ impl WriterApp {
         include_archived: bool,
     ) -> Result<Vec<(SceneId, Option<NodeId>)>> {
         Ok(self.store.list_scene_placements(include_archived)?)
+    }
+    pub fn list_unplaced_scene_ids(&self, include_archived: bool) -> Result<Vec<SceneId>> {
+        Ok(self.store.list_unplaced_scene_ids(include_archived)?)
+    }
+    pub fn list_scene_placement_summaries(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<story_storage::ScenePlacementSummary>> {
+        Ok(self
+            .store
+            .list_scene_placement_summaries(include_archived)?)
     }
     pub fn list_scene_synopses(&self, include_archived: bool) -> Result<Vec<(SceneId, String)>> {
         Ok(self.store.list_scene_synopses(include_archived)?)
@@ -4710,6 +4724,7 @@ impl WriterApp {
             .map(|node| story_pipeline::PipelineGroup {
                 id: node.id.to_string(),
                 parent_id: node.parent_id.map(|id| id.to_string()),
+                position: node.position,
                 kind: match node.kind.as_str() {
                     "section" => story_document::StructuralKind::Section,
                     "chapter" => story_document::StructuralKind::Chapter,
@@ -4804,6 +4819,7 @@ impl WriterApp {
             scenes.push(story_pipeline::PipelineScene {
                 id: row.scene.id.to_string(),
                 chapter_id: row.chapter_id.map(|id| id.to_string()),
+                position: row.position,
                 title: row.scene.title,
                 language_code,
                 language_spans,
@@ -5233,12 +5249,18 @@ impl WriterApp {
     pub fn move_scene(&mut self, scene: SceneId, destination: NodeId, position: u32) -> Result<()> {
         Ok(self.store.move_scene(scene, destination, position)?)
     }
+    pub fn move_scene_to_book(&mut self, scene: SceneId, position: u32) -> Result<()> {
+        Ok(self.store.move_scene_to_book(scene, position)?)
+    }
     pub fn reorder_scene(&mut self, scene: SceneId, position: u32) -> Result<()> {
         let record = self.store.get_scene(scene)?;
-        let chapter = record
-            .chapter_id
-            .ok_or_else(|| AppError::Domain("scene has no chapter".into()))?;
-        Ok(self.store.move_scene(scene, chapter, position)?)
+        if let Some(chapter) = record.chapter_id {
+            Ok(self.store.move_scene(scene, chapter, position)?)
+        } else if record.position.is_some() {
+            Ok(self.store.move_scene_to_book(scene, position)?)
+        } else {
+            Err(AppError::Domain("scene has no manuscript placement".into()))
+        }
     }
     pub fn archive_scene(&mut self, id: SceneId) -> Result<()> {
         Ok(self.store.archive_scene(id)?)

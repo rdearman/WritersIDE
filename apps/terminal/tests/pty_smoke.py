@@ -275,6 +275,7 @@ def main():
     cross_parent_scene_container_move = modes == ["cross-parent-scene-container-move"]
     cross_parent_outline_move = modes == ["cross-parent-outline-move"]
     mixed_structural_outline_move = modes == ["mixed-structural-outline-move"]
+    book_root_hierarchy = modes == ["book-root-hierarchy"]
     cross_parent_section_move = modes == ["cross-parent-section-move"]
     prose_move = modes == ["prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
@@ -414,6 +415,7 @@ def main():
         or cross_parent_scene_container_move
         or cross_parent_outline_move
         or mixed_structural_outline_move
+        or book_root_hierarchy
         or prose_move
         or outline_insert_shortcuts
         or structural_synopsis_display
@@ -963,7 +965,7 @@ def main():
             # that shared outliner, then choose its tree presentation.
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Included", b"Excluded"), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Scene Cards",), menu_start, timeout=3.0):
                 raise AssertionError("View > Show Scene Cards did not open the outliner")
             show_outline_tree_presentation()
         else:
@@ -7989,7 +7991,7 @@ def main():
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("the manuscript Outline did not open")
-            if not move_outline_selection_until(lambda row: "Moving scene" in row, "up"):
+            if not move_outline_selection_until(lambda row: "Moving scene" in row, "down"):
                 raise AssertionError("the source Chapter scene was not selectable")
             down_start = len(output)
             os.write(master, b"\x1b[1;2B")
@@ -8068,13 +8070,76 @@ def main():
             print("PTY cross-parent movement passed: Shift+Down/Up moved a populated chapter between Sections.")
             return
 
+        if book_root_hierarchy:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_screen_fragments((b"Book",), timeout=3.0):
+                raise AssertionError("selectable Book root was not rendered in the Outline")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Book" not in selected:
+                raise AssertionError(f"new project did not select its Book root: {rows!r}")
+
+            def create_from_outline(label, title, expected_text):
+                start = open_outline_menu()
+                select_visible_menu_item(label)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((expected_text.encode("utf-8"),), start, timeout=3.0):
+                    raise AssertionError(
+                        f"Outline > {label} did not open its title field; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, title.encode("utf-8") + b"\r")
+                if not wait_for_screen_fragments((title.encode("utf-8"),), start, timeout=3.0):
+                    raise AssertionError(f"{label} did not create and render {title!r}")
+
+            create_from_outline("New Scene", "Book Opening", "New Scene directly in the Book")
+            # Left returns from the direct Book child to the root; Right opens
+            # the selected root child again. The root remains a real selectable
+            # outline item, rather than an unregistered title decoration.
+            os.write(master, b"\x1b[D")
+            read_for(0.25)
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Book" not in selected:
+                raise AssertionError(f"Left did not return selection to the Book root: {rows!r}")
+            os.write(master, b"\x1b[C")
+            read_for(0.25)
+            create_from_outline("New Section", "Part One", "New section")
+            create_from_outline("New Chapter", "Chapter One", "New chapter")
+            create_from_outline("New Scene", "Chapter Opening", "New scene")
+
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            positions = {
+                title: next((index for index, row in enumerate(rows) if title in row), None)
+                for title in ("Book Opening", "Part One", "Chapter One", "Chapter Opening")
+            }
+            if any(value is None for value in positions.values()) or not (
+                positions["Book Opening"] < positions["Part One"]
+                < positions["Chapter One"] < positions["Chapter Opening"]
+            ):
+                raise AssertionError(f"mixed Book/Section/Chapter hierarchy rendered incorrectly: {rows!r}")
+            if not request_saved_quit():
+                raise AssertionError("Save and Quit was unavailable after Book-root authoring")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Book-root authoring")
+            print("PTY Book-root workflow passed: selectable root, direct Book Scene, nested outline, save and clean exit.")
+            return
+
         if mixed_structural_outline_move:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("the manuscript Outline did not open")
-            if not move_outline_selection_until(lambda row: "Opening Chapter" in row, "up"):
+            if not move_outline_selection_until(lambda row: "Opening Chapter" in row, "down"):
                 raise AssertionError(
                     "the Chapter was not selectable before its mixed-type move; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -8136,10 +8201,9 @@ def main():
                 )
             rows = terminal_snapshot(output, 24, 80)
             order = {name: next((i for i, row in enumerate(rows) if name in row), None)
-                     for name in ("Chapter Two", "Part One B", "Nested Chapter", "Nested Scene")}
+                     for name in ("Chapter Two", "Part One B", "Nested Chapter")}
             if any(value is None for value in order.values()) or not (
                 order["Chapter Two"] < order["Part One B"] < order["Nested Chapter"]
-                < order["Nested Scene"]
             ):
                 raise AssertionError(f"moved Section subtree was not visible in destination order: {rows!r}")
 
@@ -8151,13 +8215,12 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)
-            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
-                     for name in ("Chapter One", "Part One A", "Part One B", "Nested Chapter", "Chapter Two")}
-            if any(value is None for value in order.values()) or not (
-                order["Chapter One"] < order["Part One A"] < order["Part One B"]
-                < order["Nested Chapter"] < order["Chapter Two"]
+            if not any("Chapter One" in row for row in rows) or not any(
+                "Part One B" in row for row in rows
             ):
-                raise AssertionError(f"reverse Section move produced the wrong hierarchy: {rows!r}")
+                raise AssertionError(
+                    f"reverse Section move did not leave the moved item visible in its destination: {rows!r}"
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

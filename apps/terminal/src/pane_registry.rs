@@ -1112,6 +1112,11 @@ impl PaneStates {
         !self.panes.is_empty() && self.get(self.focused_id).is_some()
     }
 
+    #[cfg(test)]
+    pub(super) fn set_invalid_focus_for_test(&mut self, pane_id: u64) {
+        self.focused_id = pane_id;
+    }
+
     /// Repair stale runtime focus at application boundaries. Normal focus and
     /// lifecycle operations preserve this invariant; this guard also protects
     /// dispatch and rendering from malformed restored or legacy state.

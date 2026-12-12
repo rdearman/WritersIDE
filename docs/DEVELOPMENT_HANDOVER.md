@@ -1,22 +1,55 @@
 # Development handover
 
-## Current checkpoint — 12 December 2026
+## Current checkpoint — 12 December 2026 (Alpha 109 preparation)
 
-The latest local corrective increment adds a defensive focused-pane identity
-repair at event dispatch, render, and application-loop boundaries. If runtime
-state presents a focused ID not registered in `PaneStates`, WIDE restores focus
-to a registered pane and records the recovery rather than panicking through
-`AppState`'s focused-pane projection. The pane-registry regression passes, as
-does the production PTY pane restore/close journey; terminal Clippy with
-warnings denied, formatting, and diff checks pass. This is a narrow #79/#117
-safety guard; it does not complete the hierarchy migration or prove the source
-of the stale identity seen in UAT. It is not yet committed.
+Current local increment completes the approved #105/#111/#113/#114 hierarchy
+steps and adds the focused-pane wrong-document safeguard requested during this
+checkpoint. Schema 61 stores active Book-level Scenes in the same positional
+space as root Sections and Chapters; no placement row still means genuinely
+unplaced. Structural containers can contain prose and children, Sections can
+nest under Chapters, and Scenes remain leaves. Storage, app, Outline and
+compiler ordering retain stable identities and canonical text. The terminal
+renders one selectable Book root and directly creates Book-level Scenes.
+Cross-parent movement retains descendants, direct prose, metadata and Scene
+identity. Scene Cards now show one hierarchy with per-item inclusion state.
 
-The priority hierarchy work remains outstanding: Book root is still implicit,
-Book-level scenes are still treated as unplaced, and Scene/structural sibling
-order is still stored in separate position spaces. Do not package Alpha 109
-until those author workflows and the approved hierarchy acceptance matrix are
-implemented and verified.
+The focused identity guard repairs an invalid registered-pane ID, displays the
+recovery, and discards the key event which encountered the invalid ID. A
+two-document test verifies neither the missing pane's buffer nor the fallback
+buffer receives that event. Switching from an editor to Outline selects its
+structural context (or a direct Book Scene). Unfocused Outline refresh now
+prefers its stable selection key when row positions change, retaining the
+matching scroll anchor. Tests that assumed pre-Book-root row counts or a
+privileged Pane 1 have been updated to the approved model.
+
+Evidence completed in this increment: storage 163/163; app 86/86; the targeted
+compiler interleaving test; terminal regressions for stale-focus suppression,
+outline context/selection, independent outline refresh, hierarchy expansion,
+conversion, unified Scene Cards and Book-root rendering; production PTY
+journeys for Book-root creation/save/reopen, populated Chapter movement across
+Sections, Section movement across Chapters, mixed root sibling ordering, and
+Scene movement between Chapter and Section all passed on the current worktree.
+The production PTY harness was corrected to navigate from the newly selected
+Book root and to assert only the moved subtree visible in the viewport; the
+storage assertions still verify descendants and content after reopen. Format,
+check, strict Clippy for affected crates, Python syntax and diff checks pass.
+Full T4 has not been run.
+
+A full terminal unit suite earlier in this increment reported 682 passed, 21
+failed and 4 ignored. The first targeted review confirmed that several failures
+were stale expectations for Book-root row counts, Chapter→Section compatibility,
+unified Scene Cards and Pane 1's equal lifecycle; those relevant tests have
+since been corrected and individually pass. Other failures remain
+unclassified. The package known-limitations file records the full list and
+clearly states that the 21-result run has not been repeated at the final
+revision. Do not describe this as a full green regression.
+
+Next: run final post-Clippy targeted checks, commit and push, then package Alpha
+UAT 109 with the isolated package script.
+Packaging runs locked release build, synthetic sample integrity checks,
+checksums, startup/sample-open/clean-exit and pane smoke verification; it does
+not imply T4. Existing Alpha 108 and author data remain untouched until a new
+verified package is published. Human UAT 109 acceptance is open.
 
 Latest pushed revision: `046c40a`. `fingerprint_source_tree_with_limits`
 caps loose Scrivener source trees at 100,000 files, 200,000 total entries,

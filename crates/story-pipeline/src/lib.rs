@@ -32,6 +32,7 @@ pub struct PipelineCharacter {
 pub struct PipelineScene {
     pub id: String,
     pub chapter_id: Option<String>,
+    pub position: Option<u32>,
     pub title: String,
     pub language_code: Option<String>,
     pub language_spans: Vec<story_document::CompileLanguageSpan>,
@@ -54,6 +55,7 @@ pub struct PipelineScene {
 pub struct PipelineGroup {
     pub id: String,
     pub parent_id: Option<String>,
+    pub position: u32,
     pub kind: story_document::StructuralKind,
     pub title: String,
 }
@@ -990,11 +992,7 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
     let mut scenes = Vec::new();
     // Unplaced scenes are valid planning documents, but are not yet in the
     // ordered manuscript and therefore must not leak into published output.
-    for scene in input
-        .scenes
-        .iter()
-        .filter(|scene| scene.chapter_id.is_some())
-    {
+    for scene in input.scenes.iter().filter(|scene| scene.position.is_some()) {
         let segments = if input.expand_transclusions {
             scene
                 .expanded_passages
@@ -1035,14 +1033,17 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
                 }
             })
             .collect();
-        scenes.push(story_document::CompileUnit {
-            id: scene.id.clone(),
-            parent_id: scene.chapter_id.clone(),
-            kind: story_document::ContentUnitKind::Scene,
-            title: scene.title.clone(),
-            language_code: scene.language_code.clone(),
-            segments,
-        });
+        scenes.push((
+            scene.position.unwrap_or(u32::MAX),
+            story_document::CompileUnit {
+                id: scene.id.clone(),
+                parent_id: scene.chapter_id.clone(),
+                kind: story_document::ContentUnitKind::Scene,
+                title: scene.title.clone(),
+                language_code: scene.language_code.clone(),
+                segments,
+            },
+        ));
     }
     let mut used_scenes = std::collections::BTreeSet::new();
     let mut used_content = std::collections::BTreeSet::new();
@@ -1054,10 +1055,14 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
         push_content(&mut ir, content);
         used_content.insert(content.id.clone());
     }
+    enum OutlineChild<'a> {
+        Scene(&'a story_document::CompileUnit),
+        Group(&'a PipelineGroup),
+    }
     fn emit_group(
         id: &str,
         input: &PipelineInput,
-        scenes: &[story_document::CompileUnit],
+        scenes: &[(u32, story_document::CompileUnit)],
         ir: &mut story_document::CompileIr,
         used_scenes: &mut std::collections::BTreeSet<String>,
         used_content: &mut std::collections::BTreeSet<String>,
@@ -1070,38 +1075,94 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
             push_content(ir, content);
             used_content.insert(content.id.clone());
         }
-        for scene in scenes
+        let mut children = scenes
             .iter()
-            .filter(|scene| scene.parent_id.as_deref() == Some(id))
-        {
-            ir.push(scene.clone());
-            used_scenes.insert(scene.id.clone());
-        }
-        for group in input
-            .groups
-            .iter()
-            .filter(|group| group.parent_id.as_deref() == Some(id))
-        {
-            emit_group(&group.id, input, scenes, ir, used_scenes, used_content);
+            .filter(|(_, scene)| scene.parent_id.as_deref() == Some(id))
+            .map(|(position, scene)| {
+                (
+                    *position,
+                    0u8,
+                    scene.id.as_str(),
+                    OutlineChild::Scene(scene),
+                )
+            })
+            .chain(
+                input
+                    .groups
+                    .iter()
+                    .filter(|group| group.parent_id.as_deref() == Some(id))
+                    .map(|group| {
+                        (
+                            group.position,
+                            1u8,
+                            group.id.as_str(),
+                            OutlineChild::Group(group),
+                        )
+                    }),
+            )
+            .collect::<Vec<_>>();
+        children.sort_by(|left, right| {
+            (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2))
+        });
+        for (_, _, _, child) in children {
+            match child {
+                OutlineChild::Scene(scene) => {
+                    ir.push(scene.clone());
+                    used_scenes.insert(scene.id.clone());
+                }
+                OutlineChild::Group(group) => {
+                    emit_group(&group.id, input, scenes, ir, used_scenes, used_content)
+                }
+            }
         }
     }
-    for group in input
-        .groups
+    let mut root_children = scenes
         .iter()
-        .filter(|group| group.parent_id.is_none())
-    {
-        emit_group(
-            &group.id,
-            input,
-            &scenes,
-            &mut ir,
-            &mut used_scenes,
-            &mut used_content,
-        );
+        .filter(|(_, scene)| scene.parent_id.is_none())
+        .map(|(position, scene)| {
+            (
+                *position,
+                0u8,
+                scene.id.as_str(),
+                OutlineChild::Scene(scene),
+            )
+        })
+        .chain(
+            input
+                .groups
+                .iter()
+                .filter(|group| group.parent_id.is_none())
+                .map(|group| {
+                    (
+                        group.position,
+                        1u8,
+                        group.id.as_str(),
+                        OutlineChild::Group(group),
+                    )
+                }),
+        )
+        .collect::<Vec<_>>();
+    root_children
+        .sort_by(|left, right| (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2)));
+    for (_, _, _, child) in root_children {
+        match child {
+            OutlineChild::Scene(scene) => {
+                ir.push(scene.clone());
+                used_scenes.insert(scene.id.clone());
+            }
+            OutlineChild::Group(group) => emit_group(
+                &group.id,
+                input,
+                &scenes,
+                &mut ir,
+                &mut used_scenes,
+                &mut used_content,
+            ),
+        }
     }
     for scene in &scenes {
-        if !used_scenes.contains(&scene.id) {
-            ir.push(scene.clone());
+        if !used_scenes.contains(&scene.1.id) {
+            ir.push(scene.1.clone());
         }
     }
     for content in input
@@ -1214,6 +1275,7 @@ mod tests {
             groups: vec![PipelineGroup {
                 id: "chapter-1".into(),
                 parent_id: None,
+                position: 0,
                 kind: story_document::StructuralKind::Chapter,
                 title: "Opening".into(),
             }],
@@ -1221,6 +1283,7 @@ mod tests {
             scenes: vec![PipelineScene {
                 id: "scene-1".into(),
                 chapter_id: Some("chapter-1".into()),
+                position: Some(0),
                 title: "Opening".into(),
                 language_code: None,
                 language_spans: vec![],
@@ -1262,6 +1325,27 @@ mod tests {
             &markdown[source_map[0].output.start..source_map[0].output.end],
             "Bonjour."
         );
+    }
+
+    #[test]
+    fn compile_ir_interleaves_book_scenes_and_structural_children_by_position() {
+        let mut manuscript = input("Nested scene prose.");
+        manuscript.groups[0].position = 1;
+        let mut book_scene = manuscript.scenes[0].clone();
+        book_scene.id = "book-scene".into();
+        book_scene.chapter_id = None;
+        book_scene.position = Some(0);
+        book_scene.title = "Book opening".into();
+        book_scene.text = "Book opening prose.".into();
+        manuscript.scenes.insert(0, book_scene);
+
+        let ir = compile_ir(&manuscript);
+        let ids = ir
+            .units
+            .iter()
+            .map(|unit| unit.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["book-scene", "scene-1"]);
     }
 
     #[test]

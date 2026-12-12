@@ -1,5 +1,41 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Alpha 109 hierarchy and pane-safety checkpoint
+
+Local candidate completes the selectable Book root and direct Book-level
+Scenes, mixed root ordering, and the approved hierarchy matrix. Schema 61
+distinguishes a placed Book-level Scene (`chapter_id`/parent absent but
+position present) from an unplaced Scene (no placement record). The unified
+Outline, Scene Cards, structural movement, storage and compile ordering use
+the shared hierarchy. Cross-parent Chapter, Section and Scene movement
+preserves subtree prose and stable identities.
+
+Stale focus recovery now discards the ambiguous input event after repairing
+focus; a two-document test proves the event does not modify the fallback or
+missing document. Opening Outline from an editor follows the document's
+structural parent. Unfocused Outline refresh anchors selection by stable row
+identity and keeps the matching scroll row. Tests with obsolete row counts,
+split inclusion collections and privileged Pane 1 assumptions were aligned
+with the approved Book-root/equal-pane design.
+
+Verification on the local candidate: story-storage 163/163 and story-app
+86/86 passed; the compiler direct-Book ordering test passed; focused terminal
+unit regressions for stale focus, Outline context/selection, independent-pane
+refresh and expansion, compatible conversion, empty Outline, unified Scene
+Cards and legacy expansion passed. Five exact production PTY journeys passed:
+selectable Book root and direct Scene creation with save/reopen; populated
+Chapter movement across Sections in both directions; Section movement across
+Chapters in both directions; mixed Chapter/Section root ordering; Scene
+movement between Chapter and Section in both directions. Full T4 was not run.
+
+A full terminal unit run earlier in this implementation increment reported
+682 passed, 21 failed and 4 ignored. Focused investigation corrected and
+reran several hierarchy/pane failures caused by old expectations; the other
+failures remain unclassified. The precise list is in
+`tools/UAT_KNOWN_LIMITATIONS.md`; do not claim that the full terminal suite or
+T4 is green. Formatting and cargo check pass. Alpha 109 packaging is pending
+the final Clippy/diff gate, commit and push. Author acceptance remains open.
+
 ## 12 December 2026 — bounded loose Scrivener source trees
 
 Commit `046c40a` extends #117's importer resource bounds to unpacked

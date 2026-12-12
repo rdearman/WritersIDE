@@ -82,6 +82,7 @@ const MIGRATION_57: &str = include_str!("../migrations/0057_structural_node_syno
 const MIGRATION_58: &str = include_str!("../migrations/0058_chapter_section_children.sql");
 const MIGRATION_59: &str = include_str!("../migrations/0059_scene_parent_sections.sql");
 const MIGRATION_60: &str = include_str!("../migrations/0060_scene_preserving_node_conversion.sql");
+const MIGRATION_61: &str = include_str!("../migrations/0061_active_mixed_scene_placement.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -711,6 +712,13 @@ pub struct SceneRecord {
     pub actual_words: u32,
     pub content_hash: String,
 }
+impl SceneRecord {
+    /// True only when the Scene has no placement row. A Book-level Scene has
+    /// no structural parent but does have a persistent position.
+    pub fn is_unplaced(&self) -> bool {
+        self.chapter_id.is_none() && self.position.is_none()
+    }
+}
 /// Lightweight metadata projection used for presentation sorting. It avoids
 /// opening manuscript files or doing one database lookup per scene.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -719,6 +727,13 @@ pub struct SceneOutlinerSortMetadata {
     pub target_words: Option<u64>,
     pub synopsis: String,
     pub pov_character: Option<CharacterId>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScenePlacementSummary {
+    pub scene_id: SceneId,
+    /// `None` is a placed Book-level Scene. Unplaced Scenes have no summary.
+    pub parent_id: Option<NodeId>,
+    pub position: u32,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StructuralNodeSummary {
@@ -1770,6 +1785,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
         let observed_database_version =
@@ -1797,7 +1813,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..60).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..61).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1843,7 +1859,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 60 {
+        if version > 61 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2084,6 +2100,10 @@ impl ProjectStore {
         }
         if current_version == 59 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
+            current_version = 60;
+        }
+        if current_version == 60 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -2726,29 +2746,56 @@ impl ProjectStore {
         title: &str,
         position: u32,
     ) -> Result<NodeId> {
-        if let Some(pid) = parent {
-            let (pk, parent_archived): (String, bool) = self
-                .conn
+        if title.trim().is_empty() {
+            return Err(StorageError::Invalid(
+                "outline item title cannot be empty".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        if let Some(parent) = parent {
+            let parent_kind: Option<String> = tx
                 .query_row(
-                    "SELECT kind,archived FROM structural_node WHERE id=?1",
-                    [pid.to_string()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                    [parent.to_string()],
+                    |row| row.get(0),
                 )
-                .map_err(|_| StorageError::NotFound(pid.to_string()))?;
-            if parent_archived {
-                return Err(StorageError::Invalid(
-                    "cannot create an outline item under a removed parent".into(),
-                ));
-            }
-            if pk == "chapter" && kind != NodeKind::Section {
-                return Err(StorageError::Invalid(
-                    "a chapter may contain sections but not chapters".into(),
-                ));
+                .optional()?;
+            match parent_kind.as_deref() {
+                None => return Err(StorageError::NotFound(parent.to_string())),
+                Some("chapter") if kind != NodeKind::Section => {
+                    return Err(StorageError::Invalid(
+                        "a chapter may contain sections but not chapters".into(),
+                    ));
+                }
+                Some("chapter") => {}
+                Some("section" | "group") => {}
+                Some(other) => {
+                    return Err(StorageError::Invalid(format!(
+                        "unsupported parent document kind {other}"
+                    )));
+                }
             }
         }
+        let parent_id = parent.map(|id| id.to_string());
+        let mut siblings = query_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+        if position as usize > siblings.len() {
+            return Err(StorageError::Invalid(
+                "outline insertion position is beyond the sibling list".into(),
+            ));
+        }
+        let staging = stage_mixed_outline_siblings(&tx, parent_id.as_deref())?;
         let id = NodeId::new();
-        let now = now();
-        self.conn.execute("INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",params![id.to_string(),parent.map(|x|x.to_string()),kind.as_str(),title,i64::from(position),now])?;
+        let timestamp = now();
+        tx.execute(
+            "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
+            params![id.to_string(), parent_id, kind.as_str(), title.trim(), staging.saturating_add(1), timestamp],
+        )?;
+        siblings.insert(
+            position as usize,
+            MixedOutlineItem::Structural(id.to_string()),
+        );
+        write_mixed_outline_order(&tx, parent_id.as_deref(), &siblings)?;
+        tx.commit()?;
         Ok(id)
     }
     /// Insert a contiguous batch of structural siblings atomically. Existing
@@ -2799,44 +2846,18 @@ impl ProjectStore {
                 }
             }
         }
-        let mut statement = tx.prepare(
-            "SELECT id,position FROM structural_node WHERE archived=0 AND ((parent_id=?1) OR (parent_id IS NULL AND ?1 IS NULL)) ORDER BY position,id",
-        )?;
-        let siblings = statement
-            .query_map([parent.map(|id| id.to_string())], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(statement);
+        let parent_id = parent.map(|id| id.to_string());
+        let siblings = query_mixed_outline_siblings(&tx, parent_id.as_deref())?;
         if position as usize > siblings.len() {
             return Err(StorageError::Invalid(
                 "outline insertion position is beyond the sibling list".into(),
             ));
         }
-        let maximum = siblings.iter().map(|(_, p)| *p).max().unwrap_or(0);
-        let offset = maximum
-            .checked_add(siblings.len() as i64)
-            .and_then(|n| n.checked_add(titles.len() as i64))
-            .and_then(|n| n.checked_add(100))
-            .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
-        for (id, old_position) in &siblings {
-            tx.execute(
-                "UPDATE structural_node SET position=?2 WHERE id=?1",
-                params![
-                    id,
-                    old_position
-                        .checked_add(offset)
-                        .ok_or_else(|| StorageError::Invalid(
-                            "outline position space exhausted".into()
-                        ))?
-                ],
-            )?;
-        }
+        let staging = stage_mixed_outline_siblings(&tx, parent_id.as_deref())?;
         let ids = titles.iter().map(|_| NodeId::new()).collect::<Vec<_>>();
         for (index, (id, title)) in ids.iter().zip(titles).enumerate() {
-            let temporary_position = maximum
-                .checked_add(offset)
-                .and_then(|n| n.checked_add(index as i64 + 1))
+            let temporary_position = staging
+                .checked_add(index as i64 + 1)
                 .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
             let now = now();
             tx.execute(
@@ -2844,20 +2865,13 @@ impl ProjectStore {
                 params![id.to_string(), parent.map(|value| value.to_string()), kind.as_str(), title.trim(), temporary_position, now],
             )?;
         }
-        let mut ordered = siblings
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
+        let mut ordered = siblings;
         ordered.splice(
             position as usize..position as usize,
-            ids.iter().map(ToString::to_string),
+            ids.iter()
+                .map(|id| MixedOutlineItem::Structural(id.to_string())),
         );
-        for (index, id) in ordered.iter().enumerate() {
-            tx.execute(
-                "UPDATE structural_node SET position=?2 WHERE id=?1",
-                params![id, index as i64],
-            )?;
-        }
+        write_mixed_outline_order(&tx, parent_id.as_deref(), &ordered)?;
         tx.commit()?;
         Ok(ids)
     }
@@ -3111,71 +3125,52 @@ impl ProjectStore {
             }
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let mut src = query_node_ids(&tx, old_parent.as_deref())?;
-        src.retain(|x| x != &id.to_string());
-        let mut dst = if old_parent == new_parent.map(|x| x.to_string()) {
+        let new_parent = new_parent.map(|parent| parent.to_string());
+        let moving_item = MixedOutlineItem::Structural(id.to_string());
+        let mut src = query_mixed_outline_siblings(&tx, old_parent.as_deref())?;
+        src.retain(|item| item != &moving_item);
+        let same_parent = old_parent == new_parent;
+        let mut dst = if same_parent {
             src.clone()
         } else {
-            query_node_ids(&tx, new_parent.map(|x| x.to_string()).as_deref())?
+            query_mixed_outline_siblings(&tx, new_parent.as_deref())?
         };
-        dst.retain(|x| x != &id.to_string());
         if position as usize > dst.len() {
             return Err(StorageError::Invalid(
                 "position beyond sibling count".into(),
             ));
         }
-        dst.insert(position as usize, id.to_string());
-        let mut affected = src.clone();
-        if old_parent != new_parent.map(|x| x.to_string()) {
-            affected.extend(dst.iter().cloned());
+        dst.insert(position as usize, moving_item);
+        if same_parent {
+            stage_mixed_outline_siblings(&tx, old_parent.as_deref())?;
+            write_mixed_outline_order(&tx, old_parent.as_deref(), &dst)?;
         } else {
-            affected = dst.clone();
-        }
-        let max: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position),0) FROM structural_node",
-            [],
-            |r| r.get(0),
-        )?;
-        let base = max
-            .checked_mul(3)
-            .and_then(|x| x.checked_add(100))
-            .ok_or_else(|| StorageError::Invalid("position space exhausted".into()))?;
-        for sid in &affected {
-            tx.execute(
-                "UPDATE structural_node SET position=position+?2 WHERE id=?1",
-                params![sid, base],
-            )?;
-        }
-        for (i, sid) in affected.iter().enumerate() {
-            tx.execute(
-                "UPDATE structural_node SET position=?2 WHERE id=?1",
-                params![sid, base * 2 + i as i64],
-            )?;
-        }
-        if old_parent != new_parent.map(|x| x.to_string()) {
-            tx.execute(
-                "UPDATE structural_node SET parent_id=?2 WHERE id=?1",
-                params![id.to_string(), new_parent.map(|x| x.to_string())],
-            )?;
-            for (i, sid) in src.iter().enumerate() {
-                tx.execute(
-                    "UPDATE structural_node SET position=?2 WHERE id=?1",
-                    params![sid, i as i64],
-                )?;
-            }
-        }
-        for (i, sid) in dst.iter().enumerate() {
+            stage_mixed_outline_siblings(&tx, old_parent.as_deref())?;
+            let destination_staging = stage_mixed_outline_siblings(&tx, new_parent.as_deref())?;
             tx.execute(
                 "UPDATE structural_node SET parent_id=?2,position=?3 WHERE id=?1",
-                params![sid, new_parent.map(|x| x.to_string()), i as i64],
+                params![
+                    id.to_string(),
+                    new_parent,
+                    destination_staging.saturating_add(1)
+                ],
             )?;
+            write_mixed_outline_order(&tx, old_parent.as_deref(), &src)?;
+            write_mixed_outline_order(&tx, new_parent.as_deref(), &dst)?;
         }
         let _ = kind;
         tx.commit()?;
         Ok(())
     }
     pub fn create_scene(&mut self, chapter: NodeId, position: u32, title: &str) -> Result<SceneId> {
-        self.create_scene_record(Some((chapter, position)), title)
+        self.create_scene_record(Some((Some(chapter), position)), title)
+    }
+
+    /// Create a Scene directly beneath the Book root at the requested mixed
+    /// sibling position. This is a placed manuscript document, distinct from
+    /// an unplaced draft Scene.
+    pub fn create_book_scene(&mut self, position: u32, title: &str) -> Result<SceneId> {
+        self.create_scene_record(Some((None, position)), title)
     }
 
     /// Create a stable scene document before the author decides where it belongs.
@@ -3793,44 +3788,14 @@ impl ProjectStore {
         let result = (|| -> Result<()> {
             let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             let existing = if let Some((chapter, position)) = placement {
-                let scenes = query_scene_ids(&tx, &chapter.to_string())?;
-                if position as usize > scenes.len() {
+                let siblings = query_mixed_outline_siblings(&tx, Some(&chapter.to_string()))?;
+                if position as usize > siblings.len() {
                     return Err(StorageError::Invalid(
-                        "scene insertion position is beyond the chapter contents".into(),
+                        "scene insertion position is beyond the outline siblings".into(),
                     ));
                 }
-                let maximum: i64 = tx.query_row(
-                    "SELECT COALESCE(MAX(position),0) FROM scene_placement",
-                    [],
-                    |row| row.get(0),
-                )?;
-                let offset = maximum
-                    .checked_mul(3)
-                    .and_then(|value| value.checked_add(scenes.len() as i64))
-                    .and_then(|value| value.checked_add(titles.len() as i64))
-                    .and_then(|value| value.checked_add(100))
-                    .ok_or_else(|| {
-                        StorageError::Invalid("scene position space exhausted".into())
-                    })?;
-                for scene in &scenes {
-                    tx.execute(
-                        "UPDATE scene_placement SET position=position+?2 WHERE scene_id=?1",
-                        params![scene, offset],
-                    )?;
-                }
-                for (index, scene) in scenes.iter().enumerate() {
-                    let position = (index as i64)
-                        + if index >= position as usize {
-                            titles.len() as i64
-                        } else {
-                            0
-                        };
-                    tx.execute(
-                        "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                        params![scene, position],
-                    )?;
-                }
-                Some((chapter, position))
+                let staging = stage_mixed_outline_siblings(&tx, Some(&chapter.to_string()))?;
+                Some((chapter, position, staging, siblings))
             } else {
                 None
             };
@@ -3859,10 +3824,10 @@ impl ProjectStore {
                     "INSERT INTO scene(id,title,created_at,updated_at) VALUES(?1,?2,?3,?3)",
                     params![id.to_string(), title.trim(), timestamp],
                 )?;
-                if let Some((chapter, position)) = existing {
+                if let Some((chapter, _, staging, _)) = existing.as_ref() {
                     tx.execute(
                         "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
-                        params![id.to_string(), chapter.to_string(), i64::from(position) + index as i64],
+                        params![id.to_string(), chapter.to_string(), staging.saturating_add(index as i64 + 1)],
                     )?;
                 } else {
                     let position: i64 = tx.query_row(
@@ -3929,6 +3894,14 @@ impl ProjectStore {
                     }
                 }
             }
+            if let Some((chapter, position, _, siblings)) = existing {
+                let mut ordered = siblings;
+                ordered.splice(
+                    position as usize..position as usize,
+                    ids.iter().map(|id| MixedOutlineItem::Scene(id.to_string())),
+                );
+                write_mixed_outline_order(&tx, Some(&chapter.to_string()), &ordered)?;
+            }
             tx.commit()?;
             Ok(())
         })();
@@ -3970,11 +3943,11 @@ impl ProjectStore {
 
     pub fn unplace_scene(&mut self, id: SceneId, position: u32) -> Result<()> {
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let source: Option<String> = tx
+        let source: Option<Option<String>> = tx
             .query_row(
                 "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
                 [id.to_string()],
-                |row| row.get(0),
+                |row| row.get::<_, Option<String>>(0),
             )
             .optional()?;
         let Some(source) = source else {
@@ -3994,11 +3967,13 @@ impl ProjectStore {
             tx.commit()?;
             return Ok(());
         };
-        let mut source_ids = query_scene_ids(&tx, &source)?;
-        if !source_ids.iter().any(|scene| scene == &id.to_string()) {
+        let source_parent = source.as_deref();
+        let moving = MixedOutlineItem::Scene(id.to_string());
+        let mut source_items = query_mixed_outline_siblings(&tx, source_parent)?;
+        if !source_items.contains(&moving) {
             return Err(StorageError::NotFound(id.to_string()));
         }
-        source_ids.retain(|scene| scene != &id.to_string());
+        source_items.retain(|item| item != &moving);
         let mut unplaced_ids = query_unplaced_scene_ids(&tx)?;
         if position as usize > unplaced_ids.len() {
             return Err(StorageError::Invalid(
@@ -4006,31 +3981,12 @@ impl ProjectStore {
             ));
         }
         unplaced_ids.insert(position as usize, id.to_string());
-        let max: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position),0) FROM scene_placement",
-            [],
-            |row| row.get(0),
-        )?;
-        let base = max
-            .checked_mul(3)
-            .and_then(|value| value.checked_add(100))
-            .ok_or_else(|| StorageError::Invalid("position space exhausted".into()))?;
-        for (index, scene) in source_ids.iter().enumerate() {
-            tx.execute(
-                "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                params![scene, base + index as i64],
-            )?;
-        }
+        stage_mixed_outline_siblings(&tx, source_parent)?;
         tx.execute(
             "DELETE FROM scene_placement WHERE scene_id=?1",
             [id.to_string()],
         )?;
-        for (index, scene) in source_ids.iter().enumerate() {
-            tx.execute(
-                "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                params![scene, index as i64],
-            )?;
-        }
+        write_mixed_outline_order(&tx, source_parent, &source_items)?;
         let unplaced_max: i64 = tx.query_row(
             "SELECT COALESCE(MAX(position),0) FROM unplaced_scene_order",
             [],
@@ -4039,17 +3995,17 @@ impl ProjectStore {
         let staging = unplaced_max
             .checked_add(100)
             .ok_or_else(|| StorageError::Invalid("unplaced scene positions exhausted".into()))?;
+        let reorder_staging = staging
+            .checked_add(100)
+            .ok_or_else(|| StorageError::Invalid("unplaced scene positions exhausted".into()))?;
         tx.execute(
             "INSERT INTO unplaced_scene_order(scene_id,position) VALUES(?1,?2)",
             params![id.to_string(), staging],
         )?;
-        let staging = staging
-            .checked_add(100)
-            .ok_or_else(|| StorageError::Invalid("unplaced scene positions exhausted".into()))?;
         for (index, scene) in unplaced_ids.iter().enumerate() {
             tx.execute(
                 "UPDATE unplaced_scene_order SET position=?2 WHERE scene_id=?1",
-                params![scene, staging + index as i64],
+                params![scene, reorder_staging + index as i64],
             )?;
         }
         for (index, scene) in unplaced_ids.iter().enumerate() {
@@ -4064,10 +4020,10 @@ impl ProjectStore {
 
     fn create_scene_record(
         &mut self,
-        placement: Option<(NodeId, u32)>,
+        placement: Option<(Option<NodeId>, u32)>,
         title: &str,
     ) -> Result<SceneId> {
-        if let Some((parent, _)) = placement {
+        if let Some((Some(parent), _)) = placement {
             let kind: Option<String> = self
                 .conn
                 .query_row(
@@ -4087,46 +4043,33 @@ impl ProjectStore {
         let rel = format!("manuscript/{}.md", id);
         let scene_path = self.safe_path(Path::new(&rel))?;
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        if let Some((chapter, position)) = placement {
-            let existing = query_scene_ids(&tx, &chapter.to_string())?;
-            if position as usize > existing.len() {
+        let existing = if let Some((parent, position)) = placement {
+            let parent_id = parent.map(|id| id.to_string());
+            let siblings = query_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+            if position as usize > siblings.len() {
                 return Err(StorageError::Invalid(
-                    "scene position beyond sibling count".into(),
+                    "scene insertion position is beyond the outline siblings".into(),
                 ));
             }
-            let max: i64 = tx.query_row(
-                "SELECT COALESCE(MAX(position),0) FROM scene_placement",
-                [],
-                |r| r.get(0),
-            )?;
-            let base = max
-                .checked_mul(3)
-                .and_then(|x| x.checked_add(existing.len() as i64 + 100))
-                .ok_or_else(|| StorageError::Invalid("position space exhausted".into()))?;
-            for sid in &existing {
-                tx.execute(
-                    "UPDATE scene_placement SET position=position+?2 WHERE scene_id=?1",
-                    params![sid, base],
-                )?;
-            }
-            for (i, sid) in existing.iter().enumerate() {
-                let p = i as i64 + if i as u32 >= position { 1 } else { 0 };
-                tx.execute(
-                    "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                    params![sid, p],
-                )?;
-            }
-        }
+            let staging = stage_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+            Some((parent, position, staging, siblings))
+        } else {
+            None
+        };
         atomic_write(&scene_path, b"")?;
         let hash = hash_bytes(b"");
         tx.execute(
             "INSERT INTO scene(id,title,created_at,updated_at) VALUES(?1,?2,?3,?3)",
             params![id.to_string(), title, now],
         )?;
-        if let Some((chapter, position)) = placement {
+        if let Some((parent, _, staging, _)) = existing.as_ref() {
             tx.execute(
                 "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
-                params![id.to_string(), chapter.to_string(), i64::from(position)],
+                params![
+                    id.to_string(),
+                    parent.map(|parent| parent.to_string()),
+                    staging.saturating_add(1)
+                ],
             )?;
         } else {
             let position: i64 = tx.query_row(
@@ -4140,6 +4083,12 @@ impl ProjectStore {
             )?;
         }
         tx.execute("INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length) VALUES(?1,?2,?3,0)",params![id.to_string(),rel,hash])?;
+        if let Some((parent, position, _, siblings)) = existing {
+            let mut ordered = siblings;
+            ordered.insert(position as usize, MixedOutlineItem::Scene(id.to_string()));
+            let parent_id = parent.map(|parent| parent.to_string());
+            write_mixed_outline_order(&tx, parent_id.as_deref(), &ordered)?;
+        }
         let defaults: Vec<CustomDefaultRow> = {
             let mut q=tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
             q.query_map([], |r| {
@@ -5012,6 +4961,51 @@ impl ProjectStore {
         })
         .collect()
     }
+    pub fn list_unplaced_scene_ids(&self, include_archived: bool) -> Result<Vec<SceneId>> {
+        let mut statement = self.conn.prepare(
+            "SELECT scene.id FROM scene LEFT JOIN scene_placement ON scene_placement.scene_id=scene.id WHERE scene_placement.scene_id IS NULL AND (?1=1 OR scene.archived=0) ORDER BY COALESCE((SELECT position FROM unplaced_scene_order WHERE scene_id=scene.id),0),scene.created_at,scene.id",
+        )?;
+        let rows = statement.query_map([include_archived], |row| row.get::<_, String>(0))?;
+        rows.map(|row| {
+            Uuid::parse_str(&row?)
+                .map(SceneId)
+                .map_err(|error| StorageError::Invalid(error.to_string()))
+        })
+        .collect()
+    }
+    pub fn list_scene_placement_summaries(
+        &self,
+        include_archived: bool,
+    ) -> Result<Vec<ScenePlacementSummary>> {
+        let mut statement = self.conn.prepare(
+            "SELECT placement.scene_id,placement.chapter_id,placement.position FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE (?1=1 OR scene.archived=0) ORDER BY placement.chapter_id,placement.position,placement.scene_id",
+        )?;
+        let rows = statement.query_map([include_archived], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, u32>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (scene, parent, position) = row?;
+            let parent_id = parent
+                .map(|parent| {
+                    Uuid::parse_str(&parent)
+                        .map(NodeId)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))
+                })
+                .transpose()?;
+            Ok(ScenePlacementSummary {
+                scene_id: SceneId(
+                    Uuid::parse_str(&scene).map_err(|e| StorageError::Invalid(e.to_string()))?,
+                ),
+                parent_id,
+                position,
+            })
+        })
+        .collect()
+    }
     /// Return card synopses without opening manuscript files or counting words.
     pub fn list_scene_synopses(&self, include_archived: bool) -> Result<Vec<(SceneId, String)>> {
         let mut statement = self.conn.prepare(
@@ -5624,6 +5618,79 @@ impl ProjectStore {
     pub fn move_scene(&mut self, id: SceneId, dest: NodeId, position: u32) -> Result<()> {
         self.move_scene_inner(id, dest, position, false)
     }
+
+    /// Place an active Scene directly beneath the Book root. The Book shares
+    /// its ordered children with top-level Sections and Chapters; an unplaced
+    /// Scene remains represented by the absence of a placement row.
+    pub fn move_scene_to_book(&mut self, id: SceneId, position: u32) -> Result<()> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        if !active {
+            return Err(StorageError::NotFound(id.to_string()));
+        }
+        let source = tx
+            .query_row(
+                "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
+                [id.to_string()],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?;
+        let source_parent = source.as_ref().and_then(|parent| parent.as_deref());
+        let moving = MixedOutlineItem::Scene(id.to_string());
+        let mut source_items = if source.is_some() {
+            query_mixed_outline_siblings(&tx, source_parent)?
+        } else {
+            Vec::new()
+        };
+        source_items.retain(|item| item != &moving);
+        let already_at_book = source.is_some() && source_parent.is_none();
+        let mut destination_items = if already_at_book {
+            source_items.clone()
+        } else {
+            query_mixed_outline_siblings(&tx, None)?
+        };
+        if position as usize > destination_items.len() {
+            return Err(StorageError::Invalid(format!(
+                "Book outline insertion position {} is beyond {} siblings",
+                position,
+                destination_items.len()
+            )));
+        }
+        destination_items.insert(position as usize, moving);
+        if already_at_book {
+            stage_mixed_outline_siblings(&tx, None)?;
+        } else {
+            if let Some(parent) = source_parent {
+                stage_mixed_outline_siblings(&tx, Some(parent))?;
+            }
+            let staging = stage_mixed_outline_siblings(&tx, None)?;
+            if source.is_some() {
+                tx.execute(
+                    "UPDATE scene_placement SET chapter_id=NULL,position=?2 WHERE scene_id=?1",
+                    params![id.to_string(), staging.saturating_add(1)],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,NULL,?2)",
+                    params![id.to_string(), staging.saturating_add(1)],
+                )?;
+            }
+            tx.execute(
+                "DELETE FROM unplaced_scene_order WHERE scene_id=?1",
+                [id.to_string()],
+            )?;
+            if let Some(parent) = source_parent {
+                write_mixed_outline_order(&tx, Some(parent), &source_items)?;
+            }
+        }
+        write_mixed_outline_order(&tx, None, &destination_items)?;
+        tx.commit()?;
+        Ok(())
+    }
     fn move_scene_inner(
         &mut self,
         id: SceneId,
@@ -5645,116 +5712,78 @@ impl ProjectStore {
             ));
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let source: Option<(String, u32)> = tx
+        let source: Option<Option<String>> = tx
             .query_row(
-                "SELECT chapter_id,position FROM scene_placement WHERE scene_id=?1",
+                "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
                 [id.to_string()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| r.get::<_, Option<String>>(0),
             )
             .optional()?;
-        let Some((src, old)) = source else {
-            let mut dest_ids = query_scene_ids(&tx, &dest.to_string())?;
-            if position as usize > dest_ids.len() {
-                return Err(StorageError::Invalid(
-                    "position beyond sibling count".into(),
-                ));
+        let source_parent = source.as_ref().and_then(|parent| parent.as_deref());
+        let moving_item = MixedOutlineItem::Scene(id.to_string());
+        let mut source_items = if source.is_some() {
+            query_mixed_outline_siblings(&tx, source_parent)?
+        } else {
+            Vec::new()
+        };
+        source_items.retain(|item| item != &moving_item);
+        let same_parent = source.is_some() && source_parent == Some(&dest.to_string());
+        let mut destination_items = if same_parent {
+            source_items.clone()
+        } else {
+            query_mixed_outline_siblings(&tx, Some(&dest.to_string()))?
+        };
+        if position as usize > destination_items.len() {
+            return Err(StorageError::Invalid(
+                "position beyond sibling count".into(),
+            ));
+        }
+        destination_items.insert(position as usize, moving_item);
+        if same_parent {
+            stage_mixed_outline_siblings(&tx, Some(&dest.to_string()))?;
+            if fail_after_staging {
+                return Err(StorageError::Invalid("injected move rollback".into()));
             }
-            dest_ids.insert(position as usize, id.to_string());
-            let max: i64 = tx.query_row(
-                "SELECT COALESCE(MAX(position),0) FROM scene_placement",
-                [],
-                |r| r.get(0),
-            )?;
-            let base = max
-                .checked_mul(3)
-                .and_then(|value| value.checked_add(dest_ids.len() as i64 + 100))
-                .ok_or_else(|| StorageError::Invalid("position space exhausted".into()))?;
-            for (index, scene_id) in dest_ids.iter().enumerate() {
-                if scene_id != &id.to_string() {
-                    tx.execute(
-                        "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                        params![scene_id, base + index as i64],
-                    )?;
-                }
-            }
-            tx.execute(
-                "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
-                params![id.to_string(), dest.to_string(), base + position as i64],
-            )?;
-            for (index, scene_id) in dest_ids.iter().enumerate() {
-                tx.execute(
-                    "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                    params![scene_id, index as i64],
-                )?;
+            write_mixed_outline_order(&tx, Some(&dest.to_string()), &destination_items)?;
+        } else {
+            let source_staging = if source.is_some() {
+                stage_mixed_outline_siblings(&tx, source_parent)?
+            } else {
+                -1
+            };
+            let destination_staging = stage_mixed_outline_siblings(&tx, Some(&dest.to_string()))?;
+            if fail_after_staging {
+                return Err(StorageError::Invalid("injected move rollback".into()));
             }
             tx.execute(
                 "DELETE FROM unplaced_scene_order WHERE scene_id=?1",
                 [id.to_string()],
             )?;
-            tx.commit()?;
-            return Ok(());
-        };
-        let mut src_ids: Vec<String> = query_scene_ids(&tx, &src)?;
-        let mut dest_ids = if src == dest.to_string() {
-            src_ids.clone()
-        } else {
-            query_scene_ids(&tx, &dest.to_string())?
-        };
-        src_ids.retain(|x| x != &id.to_string());
-        dest_ids.retain(|x| x != &id.to_string());
-        if position as usize > dest_ids.len() {
-            return Err(StorageError::Invalid(
-                "position beyond sibling count".into(),
-            ));
-        }
-        dest_ids.insert(position as usize, id.to_string());
-        let mut affected: Vec<String> = src_ids.clone();
-        if src != dest.to_string() {
-            affected.extend(dest_ids.iter().cloned());
-        } else {
-            affected = dest_ids.clone();
-        }
-        let max: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position),0) FROM scene_placement",
-            [],
-            |r| r.get(0),
-        )?;
-        let base = max
-            .checked_mul(3)
-            .and_then(|x| x.checked_add(100))
-            .ok_or_else(|| StorageError::Invalid("position space exhausted".into()))?;
-        // Two staging ranges keep all values non-negative and outside the live range.
-        for sid in &affected {
-            tx.execute(
-                "UPDATE scene_placement SET position=position+?2 WHERE scene_id=?1",
-                params![sid, base],
-            )?;
-        }
-        for (i, sid) in affected.iter().enumerate() {
-            tx.execute(
-                "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                params![sid, base * 2 + i as i64],
-            )?;
-        }
-        if fail_after_staging {
-            return Err(StorageError::Invalid("injected move rollback".into()));
-        }
-        if src != dest.to_string() {
-            for (i, sid) in src_ids.iter().enumerate() {
+            if source.is_some() {
                 tx.execute(
-                    "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                    params![sid, i as i64],
+                    "UPDATE scene_placement SET chapter_id=?2,position=?3 WHERE scene_id=?1",
+                    params![
+                        id.to_string(),
+                        dest.to_string(),
+                        destination_staging.max(source_staging).saturating_add(1)
+                    ],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
+                    params![
+                        id.to_string(),
+                        dest.to_string(),
+                        destination_staging.saturating_add(1)
+                    ],
                 )?;
             }
-        }
-        for (i, sid) in dest_ids.iter().enumerate() {
-            tx.execute(
-                "UPDATE scene_placement SET chapter_id=?2,position=?3 WHERE scene_id=?1",
-                params![sid, dest.to_string(), i as i64],
-            )?;
+            if source.is_some() {
+                write_mixed_outline_order(&tx, source_parent, &source_items)?;
+            }
+            write_mixed_outline_order(&tx, Some(&dest.to_string()), &destination_items)?;
         }
         tx.commit()?;
-        let _ = old;
         Ok(())
     }
     pub fn archive_scene(&mut self, id: SceneId) -> Result<()> {
@@ -6420,12 +6449,12 @@ impl ProjectStore {
     pub fn next_structural_node_position(&self, parent: Option<NodeId>) -> Result<u32> {
         let position: i64 = match parent {
             Some(parent) => self.conn.query_row(
-                "SELECT COALESCE(MAX(position),-1)+1 FROM structural_node WHERE parent_id=?1",
+                "SELECT COALESCE(MAX(position),-1)+1 FROM (SELECT position FROM structural_node WHERE parent_id=?1 AND archived=0 UNION ALL SELECT placement.position FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE placement.chapter_id=?1 AND scene.archived=0)",
                 [parent.to_string()],
                 |row| row.get(0),
             )?,
             None => self.conn.query_row(
-                "SELECT COALESCE(MAX(position),-1)+1 FROM structural_node WHERE parent_id IS NULL",
+                "SELECT COALESCE(MAX(position),-1)+1 FROM (SELECT position FROM structural_node WHERE parent_id IS NULL AND archived=0 UNION ALL SELECT placement.position FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE placement.chapter_id IS NULL AND scene.archived=0)",
                 [],
                 |row| row.get(0),
             )?,
@@ -15098,6 +15127,7 @@ fn validate_time(t: StoryTime) -> Result<()> {
         .map(|_| ())
         .map_err(|e| StorageError::Invalid(e.to_string()))
 }
+#[cfg(test)]
 fn query_scene_ids(conn: &Connection, chapter: &str) -> Result<Vec<String>> {
     let mut q =
         conn.prepare("SELECT scene_id FROM scene_placement WHERE chapter_id=?1 ORDER BY position")?;
@@ -15178,6 +15208,86 @@ fn compact_assembly_positions(
     Ok(())
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum MixedOutlineItem {
+    Structural(String),
+    Scene(String),
+}
+
+/// Structural nodes and placed scenes share one sibling position space. The
+/// records remain in their existing tables, while these routines ensure every
+/// structural insertion or move writes a single mixed order.
+fn query_mixed_outline_siblings(
+    conn: &Connection,
+    parent: Option<&str>,
+) -> Result<Vec<MixedOutlineItem>> {
+    let mut statement = conn.prepare(
+        "SELECT item_kind,id FROM (SELECT 'node' AS item_kind,id,position FROM structural_node WHERE archived=0 AND ((parent_id=?1) OR (parent_id IS NULL AND ?1 IS NULL)) UNION ALL SELECT 'scene',placement.scene_id,placement.position FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE scene.archived=0 AND (placement.chapter_id=?1 OR (placement.chapter_id IS NULL AND ?1 IS NULL))) ORDER BY position,CASE item_kind WHEN 'scene' THEN 0 ELSE 1 END,id",
+    )?;
+    let rows = statement.query_map([parent], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.map(|row| {
+        let (kind, id) = row?;
+        match kind.as_str() {
+            "node" => Ok(MixedOutlineItem::Structural(id)),
+            "scene" => Ok(MixedOutlineItem::Scene(id)),
+            _ => Err(StorageError::Invalid("unknown outline item kind".into())),
+        }
+    })
+    .collect()
+}
+
+fn stage_mixed_outline_siblings(conn: &Connection, parent: Option<&str>) -> Result<i64> {
+    let maximum: i64 = conn.query_row(
+        "SELECT MAX(position) FROM (SELECT position FROM structural_node WHERE archived=0 AND ((parent_id=?1) OR (parent_id IS NULL AND ?1 IS NULL)) UNION ALL SELECT placement.position FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE scene.archived=0 AND (placement.chapter_id=?1 OR (placement.chapter_id IS NULL AND ?1 IS NULL)))",
+        [parent],
+        |row| row.get::<_, Option<i64>>(0),
+    )?.unwrap_or(-1);
+    let count = query_mixed_outline_siblings(conn, parent)?.len() as i64;
+    let offset = maximum
+        .checked_add(count)
+        .and_then(|value| value.checked_add(100))
+        .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
+    conn.execute(
+        "UPDATE structural_node SET position=position+?2 WHERE archived=0 AND ((parent_id=?1) OR (parent_id IS NULL AND ?1 IS NULL))",
+        params![parent, offset],
+    )?;
+    conn.execute(
+        "UPDATE scene_placement SET position=position+?2 WHERE (chapter_id=?1 OR (chapter_id IS NULL AND ?1 IS NULL)) AND scene_id IN(SELECT id FROM scene WHERE archived=0)",
+        params![parent, offset],
+    )?;
+    maximum
+        .checked_add(offset)
+        .and_then(|value| value.checked_add(count))
+        .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))
+}
+
+fn write_mixed_outline_order(
+    conn: &Connection,
+    parent: Option<&str>,
+    items: &[MixedOutlineItem],
+) -> Result<()> {
+    for (position, item) in items.iter().enumerate() {
+        match item {
+            MixedOutlineItem::Structural(id) => {
+                conn.execute(
+                    "UPDATE structural_node SET parent_id=?2,position=?3 WHERE id=?1",
+                    params![id, parent, position as i64],
+                )?;
+            }
+            MixedOutlineItem::Scene(id) => {
+                conn.execute(
+                    "UPDATE scene_placement SET position=?2 WHERE scene_id=?1 AND chapter_id IS ?3",
+                    params![id, position as i64, parent],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 fn query_node_ids(conn: &Connection, parent: Option<&str>) -> Result<Vec<String>> {
     match parent {
         Some(p) => {
@@ -15309,7 +15419,16 @@ fn query_ref_ids(conn: &Connection, field: FieldId, value: &str) -> Result<Vec<S
 mod tests {
     fn remove_archive_schema_for_legacy_fixture(conn: &rusqlite::Connection) {
         conn.execute_batch(
-            "DROP TRIGGER project_search_custom_field_archive;
+            "DROP TRIGGER IF EXISTS scene_placement_restore_order;
+             DROP TRIGGER IF EXISTS structural_outline_active_order_insert;
+             DROP TRIGGER IF EXISTS structural_outline_active_order_update;
+             DROP TRIGGER IF EXISTS placement_document_parent_insert;
+             DROP TRIGGER IF EXISTS placement_document_parent_update;
+             DROP TRIGGER IF EXISTS scene_placement_active_order_insert;
+             DROP TRIGGER IF EXISTS scene_placement_active_order_update;
+             DROP TRIGGER IF EXISTS scene_restore_requires_active_chapter;
+             DROP TRIGGER IF EXISTS structural_node_archive_requires_empty;
+             DROP TRIGGER IF EXISTS project_search_custom_field_archive;
              DROP TRIGGER project_search_custom_field_restore;
              DROP TRIGGER project_search_custom_field_insert;
              DROP TRIGGER project_search_custom_field_update;
@@ -15419,7 +15538,7 @@ mod tests {
         store
             .conn
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60)",
+                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60,61)",
                 [],
             )
             .unwrap();
@@ -15466,7 +15585,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            60
+            61
         );
     }
 
@@ -16050,7 +16169,7 @@ mod tests {
         let store = ProjectStore::create(&project, "Book").unwrap();
         remove_archive_schema_for_legacy_fixture(&store.conn);
         store.conn.execute_batch(
-            "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN synopsis; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TABLE unplaced_scene_order; DROP TABLE diagnostic_suppression; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=40;",
+            "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER IF EXISTS scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER IF EXISTS structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER IF EXISTS scene_cannot_place_in_archived_chapter; DROP TRIGGER IF EXISTS scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN synopsis; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TABLE unplaced_scene_order; DROP TABLE diagnostic_suppression; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE project_scene_status; DELETE FROM schema_migrations WHERE version>=40;",
        ).unwrap();
         drop(store);
 
@@ -16076,7 +16195,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -16135,7 +16254,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 60);
+        assert_eq!(schema_version, 61);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -17120,7 +17239,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_60_allows_scene_container_conversion_after_upgrade() {
+    fn schema_upgrades_allow_scene_container_conversion_after_upgrade() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
         let mut store = ProjectStore::create(&project, "Book").unwrap();
@@ -17134,12 +17253,12 @@ mod tests {
             .unwrap();
         drop(store);
 
-        // Recreate the schema 59 conversion trigger and remove the schema 60
-        // marker so ProjectStore::open must apply the corrective migration.
+        // Recreate the schema 59 conversion trigger and remove the later
+        // migration markers so ProjectStore::open reapplies both corrections.
         let connection = Connection::open(project.join("story.db")).unwrap();
         connection.execute_batch(MIGRATION_58).unwrap();
         connection
-            .execute("DELETE FROM schema_migrations WHERE version=60", [])
+            .execute("DELETE FROM schema_migrations WHERE version>=60", [])
             .unwrap();
         drop(connection);
 
@@ -17150,7 +17269,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -19131,7 +19250,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 60))
+            .map(|version| assert_eq!(version, 61))
             .unwrap();
     }
 
@@ -19543,7 +19662,7 @@ mod tests {
         remove_archive_schema_for_legacy_fixture(&conn);
         conn.execute_batch("DROP TRIGGER structural_node_kind_conversion_guard; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE scene_exclusion; DROP TABLE content_unit_exclusion; DROP TRIGGER reading_document_language_insert; DROP TRIGGER reading_document_language_update; ALTER TABLE reading_document DROP COLUMN language_code; DROP TRIGGER location_parent_insert; DROP TRIGGER location_parent_update; DROP TRIGGER project_search_location_profile_update; ALTER TABLE location DROP COLUMN description; ALTER TABLE location DROP COLUMN parent_id; DROP TRIGGER story_event_dependency_no_cycle; DROP TABLE story_event_dependency; DROP TRIGGER character_absence_conflicts_with_presence; DROP TRIGGER character_presence_conflicts_with_absence; DROP TRIGGER character_presence_update_conflicts_with_absence; DROP TABLE scene_character_absence; DROP TABLE writing_goal_snapshot; DROP TABLE writing_goal_event; DROP TABLE writing_goal; DROP TABLE saved_query_expression")
             .unwrap();
-        conn.execute_batch("DROP TABLE diagnostic_suppression; DROP TABLE writing_session; DROP TABLE saved_query_assertion; DROP TABLE writing_challenge; DROP TRIGGER planning_board_connector_scope_insert; DROP TRIGGER planning_board_entity_insert; DROP TRIGGER planning_board_entity_update; DROP TABLE planning_board_connector; DROP TABLE planning_board_item; DROP TABLE planning_board; DROP TRIGGER scratchpad_scene_delete; DROP TRIGGER scratchpad_character_delete; DROP TRIGGER scratchpad_location_delete; DROP TRIGGER scratchpad_object_delete; DROP TRIGGER scratchpad_plotline_delete; DROP TRIGGER scratchpad_research_delete; DROP TABLE assembly_item; DROP TABLE manuscript_assembly; DROP TABLE personal_comment; DROP TABLE scratchpad_note; DROP TABLE detected_mention_candidate; DROP TABLE detected_mention; DROP TABLE story_object; DROP TRIGGER structural_node_kind_not_content_unit; DROP TRIGGER scene_update_id_not_content_unit; DROP TRIGGER content_unit_kind_insert; DROP TRIGGER content_unit_kind_update; DROP TRIGGER content_unit_search_insert; DROP TRIGGER content_unit_search_update; DROP TRIGGER content_unit_search_delete; DROP TRIGGER content_unit_search_text_insert; DROP TRIGGER content_unit_search_text_update; DROP TRIGGER scene_id_not_content_unit; DROP TABLE content_unit_write_conflict; DROP TABLE content_unit_write_journal; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit; ALTER TABLE project DROP COLUMN template_id; ALTER TABLE project DROP COLUMN book_type; DROP TRIGGER story_link_inclusion_documents_insert; DROP TRIGGER story_link_inclusion_documents_update; DROP TRIGGER project_search_custom_field_insert; DROP TRIGGER project_search_custom_field_update; DROP TRIGGER project_search_custom_field_delete; DROP TRIGGER project_search_content_insert; DROP TRIGGER project_search_content_update; DROP TRIGGER project_search_content_delete; DROP TRIGGER project_search_scene_insert; DROP TRIGGER project_search_scene_update; DROP TRIGGER project_search_scene_delete; DROP TRIGGER project_search_scene_text_insert; DROP TRIGGER project_search_scene_text_update; DROP TRIGGER project_search_scene_text_delete; DROP TRIGGER project_search_character_insert; DROP TRIGGER project_search_character_update; DROP TRIGGER project_search_character_delete; DROP TRIGGER project_search_character_profile_update; DROP TRIGGER project_search_character_alias_insert; DROP TRIGGER project_search_character_alias_delete; DROP TRIGGER project_search_location_insert; DROP TRIGGER project_search_location_update; DROP TRIGGER project_search_location_delete; DROP TRIGGER project_search_plotline_insert; DROP TRIGGER project_search_plotline_update; DROP TRIGGER project_search_plotline_delete; DROP TRIGGER project_search_event_insert; DROP TRIGGER project_search_event_update; DROP TRIGGER project_search_event_delete; DROP TRIGGER project_search_research_insert; DROP TRIGGER project_search_research_update; DROP TRIGGER project_search_research_delete; DROP TRIGGER project_search_issue_insert; DROP TRIGGER project_search_issue_update; DROP TRIGGER project_search_issue_delete; DROP TRIGGER project_search_reading_insert; DROP TRIGGER project_search_reading_update; DROP TRIGGER project_search_reading_delete; DROP TRIGGER project_search_knowledge_insert; DROP TRIGGER project_search_knowledge_update; DROP TRIGGER project_search_knowledge_delete; DROP TRIGGER approved_knowledge_source_insert; DROP TRIGGER approved_knowledge_source_update; DROP TABLE character_alias; ALTER TABLE character DROP COLUMN status; ALTER TABLE character DROP COLUMN external_conflict; ALTER TABLE character DROP COLUMN internal_conflict; ALTER TABLE character DROP COLUMN secrets; ALTER TABLE character DROP COLUMN motivations; ALTER TABLE character DROP COLUMN goals; ALTER TABLE character DROP COLUMN background; ALTER TABLE character DROP COLUMN description; ALTER TABLE character DROP COLUMN preferred_name; DROP TABLE approved_knowledge_claim; DROP TABLE project_search_fts; DROP TABLE project_search_content; ALTER TABLE project DROP COLUMN language_code; ALTER TABLE project DROP COLUMN word_count_policy; DROP TABLE passage_language_tag; ALTER TABLE scene DROP COLUMN word_count_policy; ALTER TABLE scene DROP COLUMN language_code; DROP TABLE location_incompatibility_rule; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>4;").unwrap();
+        conn.execute_batch("DROP TABLE diagnostic_suppression; DROP TABLE writing_session; DROP TABLE saved_query_assertion; DROP TABLE writing_challenge; DROP TRIGGER planning_board_connector_scope_insert; DROP TRIGGER planning_board_entity_insert; DROP TRIGGER planning_board_entity_update; DROP TABLE planning_board_connector; DROP TABLE planning_board_item; DROP TABLE planning_board; DROP TRIGGER scratchpad_scene_delete; DROP TRIGGER scratchpad_character_delete; DROP TRIGGER scratchpad_location_delete; DROP TRIGGER scratchpad_object_delete; DROP TRIGGER scratchpad_plotline_delete; DROP TRIGGER scratchpad_research_delete; DROP TABLE assembly_item; DROP TABLE manuscript_assembly; DROP TABLE personal_comment; DROP TABLE scratchpad_note; DROP TABLE detected_mention_candidate; DROP TABLE detected_mention; DROP TABLE story_object; DROP TRIGGER structural_node_kind_not_content_unit; DROP TRIGGER scene_update_id_not_content_unit; DROP TRIGGER content_unit_kind_insert; DROP TRIGGER content_unit_kind_update; DROP TRIGGER content_unit_search_insert; DROP TRIGGER content_unit_search_update; DROP TRIGGER content_unit_search_delete; DROP TRIGGER content_unit_search_text_insert; DROP TRIGGER content_unit_search_text_update; DROP TRIGGER scene_id_not_content_unit; DROP TABLE content_unit_write_conflict; DROP TABLE content_unit_write_journal; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER IF EXISTS scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER IF EXISTS structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER IF EXISTS scene_cannot_place_in_archived_chapter; DROP TRIGGER IF EXISTS scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit; ALTER TABLE project DROP COLUMN template_id; ALTER TABLE project DROP COLUMN book_type; DROP TRIGGER story_link_inclusion_documents_insert; DROP TRIGGER story_link_inclusion_documents_update; DROP TRIGGER project_search_custom_field_insert; DROP TRIGGER project_search_custom_field_update; DROP TRIGGER project_search_custom_field_delete; DROP TRIGGER project_search_content_insert; DROP TRIGGER project_search_content_update; DROP TRIGGER project_search_content_delete; DROP TRIGGER project_search_scene_insert; DROP TRIGGER project_search_scene_update; DROP TRIGGER project_search_scene_delete; DROP TRIGGER project_search_scene_text_insert; DROP TRIGGER project_search_scene_text_update; DROP TRIGGER project_search_scene_text_delete; DROP TRIGGER project_search_character_insert; DROP TRIGGER project_search_character_update; DROP TRIGGER project_search_character_delete; DROP TRIGGER project_search_character_profile_update; DROP TRIGGER project_search_character_alias_insert; DROP TRIGGER project_search_character_alias_delete; DROP TRIGGER project_search_location_insert; DROP TRIGGER project_search_location_update; DROP TRIGGER project_search_location_delete; DROP TRIGGER project_search_plotline_insert; DROP TRIGGER project_search_plotline_update; DROP TRIGGER project_search_plotline_delete; DROP TRIGGER project_search_event_insert; DROP TRIGGER project_search_event_update; DROP TRIGGER project_search_event_delete; DROP TRIGGER project_search_research_insert; DROP TRIGGER project_search_research_update; DROP TRIGGER project_search_research_delete; DROP TRIGGER project_search_issue_insert; DROP TRIGGER project_search_issue_update; DROP TRIGGER project_search_issue_delete; DROP TRIGGER project_search_reading_insert; DROP TRIGGER project_search_reading_update; DROP TRIGGER project_search_reading_delete; DROP TRIGGER project_search_knowledge_insert; DROP TRIGGER project_search_knowledge_update; DROP TRIGGER project_search_knowledge_delete; DROP TRIGGER approved_knowledge_source_insert; DROP TRIGGER approved_knowledge_source_update; DROP TABLE character_alias; ALTER TABLE character DROP COLUMN status; ALTER TABLE character DROP COLUMN external_conflict; ALTER TABLE character DROP COLUMN internal_conflict; ALTER TABLE character DROP COLUMN secrets; ALTER TABLE character DROP COLUMN motivations; ALTER TABLE character DROP COLUMN goals; ALTER TABLE character DROP COLUMN background; ALTER TABLE character DROP COLUMN description; ALTER TABLE character DROP COLUMN preferred_name; DROP TABLE approved_knowledge_claim; DROP TABLE project_search_fts; DROP TABLE project_search_content; ALTER TABLE project DROP COLUMN language_code; ALTER TABLE project DROP COLUMN word_count_policy; DROP TABLE passage_language_tag; ALTER TABLE scene DROP COLUMN word_count_policy; ALTER TABLE scene DROP COLUMN language_code; DROP TABLE location_incompatibility_rule; DROP TABLE story_event_character; DROP TABLE story_event_location; DROP TABLE story_event_interval_boundary; DROP TABLE scene_interval_boundary; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>4;").unwrap();
         drop(conn);
         let st = ProjectStore::open(&project).unwrap();
         assert_eq!(st.search_scenes("obsidian").unwrap(), vec![scene]);
@@ -19553,7 +19672,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -19592,7 +19711,7 @@ mod tests {
              DROP TRIGGER content_unit_search_delete; DROP TRIGGER content_unit_search_text_insert;
              DROP TRIGGER content_unit_search_text_update; DROP TRIGGER scene_id_not_content_unit;
              DROP TABLE content_unit_write_conflict; DROP TABLE content_unit_write_journal;
-             DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit;
+             DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER IF EXISTS scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER IF EXISTS structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER IF EXISTS scene_cannot_place_in_archived_chapter; DROP TRIGGER IF EXISTS scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; DROP TABLE content_unit_search_content; DROP TABLE content_unit;
              ALTER TABLE project DROP COLUMN template_id; ALTER TABLE project DROP COLUMN book_type;
              DROP TRIGGER story_link_source_exists_update;
              DROP TRIGGER story_link_no_transclusion_cycle;
@@ -21196,27 +21315,41 @@ mod tests {
             .create_node(Some(section), NodeKind::Chapter, "Chapter", 0)
             .unwrap();
         let scene = s.create_scene(chapter, 0, "S").unwrap();
-        let result = s.conn.execute(
-            "UPDATE scene_placement SET chapter_id=?2 WHERE scene_id=?1",
-            params![scene.to_string(), section.to_string()],
-        );
-        assert!(result.is_ok());
+        s.move_scene(scene, section, 1).unwrap();
         assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(section));
         s.move_scene(scene, chapter, 0).unwrap();
         assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(chapter));
     }
     #[test]
-    fn root_positions_unique_and_move_scene() {
+    fn root_mixed_insertion_preserves_unique_positions_and_move_scene() {
         let d = tempdir().unwrap();
         let p = d.path().join("N");
         let mut s = ProjectStore::create(&p, "N").unwrap();
-        let _ = s.create_node(None, NodeKind::Section, "A", 0).unwrap();
-        assert!(
-            s.create_node(None, NodeKind::Chapter, "Duplicate", 0)
-                .is_err()
+        let section = s
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let inserted = s
+            .create_node(None, NodeKind::Chapter, "Opening Chapter", 0)
+            .unwrap();
+        let roots = s.list_structural_nodes().unwrap();
+        assert_eq!(
+            roots
+                .iter()
+                .find(|node| node.id == inserted)
+                .unwrap()
+                .position,
+            0
         );
-        let a = s.create_node(None, NodeKind::Chapter, "A", 1).unwrap();
-        let b = s.create_node(None, NodeKind::Chapter, "B", 2).unwrap();
+        assert_eq!(
+            roots
+                .iter()
+                .find(|node| node.id == section)
+                .unwrap()
+                .position,
+            1
+        );
+        let a = s.create_node(None, NodeKind::Chapter, "A", 2).unwrap();
+        let b = s.create_node(None, NodeKind::Chapter, "B", 3).unwrap();
         let x = s.create_scene(a, 0, "x").unwrap();
         let y = s.create_scene(a, 1, "y").unwrap();
         assert!(s.move_scene_inner(y, b, 0, true).is_err());
@@ -21226,6 +21359,120 @@ mod tests {
         s.move_scene(x, a, 0).unwrap();
         assert_eq!(s.get_scene(x).unwrap().position, Some(0));
         assert_eq!(s.get_scene(y).unwrap().chapter_id, Some(b));
+    }
+
+    #[test]
+    fn book_scenes_are_placed_ordered_compilable_and_distinct_from_unplaced() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let opening = store.create_book_scene(0, "Opening").unwrap();
+        let unplaced = store.create_unplaced_scene("Draft idea").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 1)
+            .unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter One", 2)
+            .unwrap();
+
+        let opening_record = store.get_scene(opening).unwrap();
+        assert_eq!(opening_record.chapter_id, None);
+        assert_eq!(opening_record.position, Some(0));
+        assert!(!opening_record.is_unplaced());
+        assert!(store.get_scene(unplaced).unwrap().is_unplaced());
+        assert_eq!(
+            store
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .into_iter()
+                .find(|placement| placement.scene_id == opening)
+                .unwrap()
+                .parent_id,
+            None
+        );
+
+        store.move_scene_to_book(opening, 2).unwrap();
+        let roots = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .filter(|node| node.parent_id.is_none())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            roots
+                .iter()
+                .find(|node| node.id == section)
+                .unwrap()
+                .position,
+            0
+        );
+        assert_eq!(
+            roots
+                .iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .position,
+            1
+        );
+        assert_eq!(store.get_scene(opening).unwrap().position, Some(2));
+
+        store.move_scene(opening, section, 0).unwrap();
+        assert_eq!(store.get_scene(opening).unwrap().chapter_id, Some(section));
+        store.move_scene_to_book(opening, 1).unwrap();
+        assert_eq!(store.get_scene(opening).unwrap().chapter_id, None);
+        assert_eq!(store.get_scene(opening).unwrap().position, Some(1));
+        assert!(store.get_scene(unplaced).unwrap().is_unplaced());
+
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(reopened.get_scene(opening).unwrap().position, Some(1));
+        assert!(reopened.get_scene(unplaced).unwrap().is_unplaced());
+        reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn scene_and_structural_siblings_share_one_order_after_insert_and_move() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let first_scene = store.create_scene(chapter, 0, "First scene").unwrap();
+        let child_section = store
+            .create_node(Some(chapter), NodeKind::Section, "Interlude", 1)
+            .unwrap();
+        let second_scene = store.create_scene(chapter, 1, "Second scene").unwrap();
+
+        let positions = |store: &ProjectStore| {
+            let nodes = store.list_structural_nodes().unwrap();
+            let node_position = nodes
+                .iter()
+                .find(|node| node.id == child_section)
+                .unwrap()
+                .position;
+            let scenes = store.list_scene_placement_summaries(false).unwrap();
+            let first_position = scenes
+                .iter()
+                .find(|scene| scene.scene_id == first_scene)
+                .unwrap()
+                .position;
+            let second_position = scenes
+                .iter()
+                .find(|scene| scene.scene_id == second_scene)
+                .unwrap()
+                .position;
+            (first_position, node_position, second_position)
+        };
+        assert_eq!(positions(&store), (0, 2, 1));
+
+        store.move_node(child_section, Some(chapter), 0).unwrap();
+        assert_eq!(positions(&store), (1, 0, 2));
+
+        store
+            .move_scene(second_scene, chapter, 0)
+            .expect("scene reorder uses the same mixed sibling sequence");
+        assert_eq!(positions(&store), (2, 1, 0));
+        store.validate().unwrap();
     }
     #[test]
     fn structural_moves_reorder_and_reject_cycles_without_partial_changes() {
@@ -21368,7 +21615,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
     }
 
     #[test]
@@ -22593,7 +22840,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
     }
 
     #[test]
@@ -23194,7 +23441,7 @@ mod tests {
             .unwrap();
         connection
             .execute_batch(
-                "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE content_unit_exclusion; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER scene_cannot_place_in_archived_chapter; DROP TRIGGER scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>=44;",
+                "DROP INDEX IF EXISTS content_unit_one_section_body_per_node; CREATE UNIQUE INDEX content_unit_one_body_per_node ON content_unit(parent_node_id,kind) WHERE kind IN('section_body','chapter_body'); DROP TABLE content_unit_exclusion; DROP TABLE structural_removal_content_unit; DROP TABLE structural_removal_scene; DROP TABLE structural_removal_node; DROP TABLE structural_removal; DROP TRIGGER IF EXISTS scene_restore_requires_active_chapter; DROP TRIGGER content_unit_restore_requires_active_parent; DROP TRIGGER IF EXISTS structural_node_archive_requires_empty; DROP TRIGGER structural_node_cannot_parent_archived; DROP TRIGGER structural_node_cannot_use_archived_parent_insert; DROP TRIGGER structural_node_restore_requires_active_parent; DROP TRIGGER content_unit_cannot_use_archived_parent; DROP TRIGGER content_unit_cannot_move_to_archived_parent; DROP TRIGGER IF EXISTS scene_cannot_place_in_archived_chapter; DROP TRIGGER IF EXISTS scene_cannot_move_to_archived_chapter; DROP INDEX structural_node_archived_order; ALTER TABLE structural_node DROP COLUMN archived; ALTER TABLE scene DROP COLUMN status_before_archive; DROP INDEX reading_document_archive_title; ALTER TABLE reading_document DROP COLUMN archived; DROP TABLE unplaced_scene_order; DROP TABLE project_scene_status; ALTER TABLE structural_node DROP COLUMN synopsis; DELETE FROM schema_migrations WHERE version>=44;",
             )
             .unwrap();
         drop(connection);
@@ -23210,7 +23457,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
     }
 
     #[test]

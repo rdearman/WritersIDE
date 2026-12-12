@@ -1,5 +1,64 @@
 # Current Alpha UAT limitations
 
+## Alpha 109 checkpoint (12 December 2026)
+
+The current implementation adds a selectable Book root, direct Book-level
+Scenes in shared manuscript order, root-level mixed structural ordering, and
+cross-parent structural movement while preserving nested prose and scene
+identity. The unified Scene Cards list presents inclusion as item state. A
+stale pane focus encountered at input dispatch is repaired and the ambiguous
+key event is discarded, so it cannot be applied to the fallback document.
+Focused storage, compiler, terminal and production PTY evidence is recorded
+in the package manifest and development handover. Human UAT remains pending.
+
+Full T4 was not run. A full terminal unit run during this implementation
+checkpoint (before the final stale-focus guard and targeted test corrections)
+reported 682 passed, 21 failed and 4 ignored. This has not been rerun against
+the packaged commit. The failures were:
+
+```text
+keymap_proposal::proposal_and_reference_are_valid
+command_palette_shortcut_works_in_a_blank_editor_and_colon_remains_text
+direct_prose_breadcrumb_and_idle_escape_preserve_the_active_document_identity
+direct_prose_live_counts_roll_up_without_saving_or_creating_scenes
+editor_slash_is_text_and_menu_invocation_preserves_edit_state
+empty_outline_renders_creation_shortcuts_and_menu_guidance
+formatting_marks_are_display_only_toggle_and_persist
+inactive_outline_pane_keeps_its_full_list_and_selected_item_panel
+independent_outline_pane_restores_selection_by_identity_after_rows_shift
+legacy_outline_expansion_migrates_to_each_pane_including_sections
+no_layout_focus_cycle_uses_registered_panes_without_a_primary_endpoint
+nonfiction_outline_shows_sections_and_writes_selected_chapters_without_scene_ids
+outline_chapters_collapse_expand_and_restore_without_changing_scene_order
+outline_conversion_rejects_incompatible_children_without_changing_outline
+outline_panes_keep_expansion_details_and_session_state_independent
+question_mark_remains_manuscript_text
+quit_letter_remains_manuscript_text_and_ctrl_q_quits_from_editor
+rendered_markdown_view_hides_supported_syntax_without_changing_source
+scene_cards_render_two_ordered_collections_at_all_widths
+semantic_format_commands_edit_selected_prose_and_remain_undoable_in_rendered_view
+spelling_ignore_once_removes_only_the_selected_review_occurrence
+```
+
+The Book-root addition changes old row counts, permits Sections beneath
+Chapters, replaces split Included/Excluded Scene Cards, and makes Escape/idle
+focus behavior follow the approved current interaction rules. Several listed
+expectations may therefore be obsolete, but have not all been independently
+classified or rerun. The following relevant tests have since been corrected
+and individually passed: empty-outline guidance; outline collapse/restore with
+a nested hierarchy; Section-to-Chapter conversion preserving nested Sections;
+unified Scene Cards; equal Pane 1 lifecycle; independent selection/scroll after
+inserted rows; per-pane expansion restoration; stale-focus edit-event
+suppression; and the Book-root authoring journey. Do not interpret those
+targeted passes as clearing the remaining 21-result run.
+
+The first cross-parent Section PTY attempt exposed a test assumption that an
+unselected deep descendant must remain visible in the limited outline viewport.
+The test now checks the moved subtree's visible parent and child, while storage
+assertions verify descendant identity, placement, prose and content after
+reopen. This change is harness scope correction, not weakened persistence
+verification.
+
 ## Alpha 108 candidate coverage
 
 This package includes source changes after Alpha 107: a compact Word-style
