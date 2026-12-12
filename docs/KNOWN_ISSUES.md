@@ -1,5 +1,12 @@
 # Outstanding v1.0 requirements and known defects
 
+## 12 December 2026 — import resource limits
+
+Pushed commit `8f9145f` adds file-count and total-byte limits to loose Scrivener
+project fingerprinting, supplementing the archive limits in `3c6515f`.
+Focused `story-import` tests pass. This does not close #117: downstream
+resource behavior, import fidelity and author UAT remain outstanding.
+
 ## 12 December 2026 — latest review and active Keybinding Manager correction
 
 Issue #117's import-security finding is partially addressed in pushed commit

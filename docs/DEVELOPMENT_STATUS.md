@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — bounded loose Scrivener source trees
+
+Commit `8f9145f` extends #117's importer resource bounds to unpacked
+Scrivener projects: at most 100,000 files and 2 GiB total, checked during
+tree inventory and again against bytes actually read. A focused regression
+checks file-count, byte-limit and successful in-limit cases. Verification:
+`cargo test --offline --locked -p story-import` (46/46), strict all-target
+Clippy, `cargo fmt --all -- --check`, and `git diff --check`. No T4, UAT or
+human acceptance. Commit is pushed to `origin/master`.
+
 ## 12 December 2026 — pushed authoring corrections and keybinding manager fix
 
 Pushed `3c6515f` #117 import-safety increment bounds source files and ZIP archive entry,
