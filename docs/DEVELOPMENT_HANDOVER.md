@@ -44,8 +44,11 @@ be renamed, recoverably removed and restored from the selected-item inspector;
 the production PTY exercises that full lifecycle for a Section field and
 verifies the renamed value after reopening.
 
-**Current implementation revision:** `9062d1a` (`master` / `origin/master`,
-12 Dec 2026), with the structural metadata inspector lifecycle in progress.
+**Current implementation revision:** `7732c18` (`master` / `origin/master`,
+12 Dec 2026). Structural query filtering, typed metadata coverage reporting,
+and structural field create/edit/rename/archive/restore are pushed. Attempts to
+post the corresponding #112/#102 evidence failed because GitHub API access was
+unavailable; retry when connectivity returns.
 Alpha 113 is packaged from earlier exact revision
 `01d70b6` at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package
