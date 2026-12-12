@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Alpha 115 packaged
+
+Exploratory Alpha 115 is packaged from exact source
+`f0d01ff65dbd1404067886b8dc2d84fc53026bc5` at
+`test-builds/alpha-uat-115-f0d01ff`; `current-test` points to it. Isolated
+release build, fresh fixture DBs, startup/sample/clean-exit smoke, diagnostic
+launcher, pane prefix checks, manifest and checksums passed. Launch with
+`test-builds/alpha-uat-115-f0d01ff/run.sh`. This is not a full T4 run or human
+acceptance. Retention deferred Alpha 111/112 because preserved author-data
+checksums mismatch and left incomplete Alpha 89 unmanaged; nothing was deleted.
+
 ## 12 December 2026 — paragraph indentation PTY acceptance
 
 Corrected the Format-menu PTY's obsolete expectation of a literal tab. It now

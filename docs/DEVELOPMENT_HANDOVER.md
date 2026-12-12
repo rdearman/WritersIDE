@@ -1,5 +1,31 @@
 # Development handover
 
+## 12 December 2026 — Alpha 115 exploratory UAT checkpoint
+
+Packaged the exact pushed source revision
+`f0d01ff65dbd1404067886b8dc2d84fc53026bc5` as
+`test-builds/alpha-uat-115-f0d01ff`; `test-builds/current-test` points to it.
+Run `test-builds/alpha-uat-115-f0d01ff/run.sh` to launch. The package was built
+from an isolated source archive with fresh committed synthetic fixtures. The
+build, sample database checks, startup chooser, sample opening, clean exit,
+diagnostic launcher, Ctrl+Backslash pane create/restore journeys, manifest and
+checksum verification passed. This is an exploratory snapshot; full T4 and
+human acceptance have not been completed.
+
+The bundle includes the location analytics report, Analysis CSV export, Book
+metadata variable compile path, and the updated paragraph indentation PTY
+expectation. Alpha 110's human rejection remains open pending author retest of
+Book-root insertion/collapse, structural metadata, budget allocation, compact
+mnemonic labels and visible paragraph indentation. The complete generated
+checklist is in the bundle's `UAT-CHECKLIST.md`.
+
+Post-publication retention succeeded without deleting any package. Alpha 111
+and 112 cleanup remains deferred because their preserved author-data copies
+fail checksum verification; Alpha 89 is incomplete and remains unmanaged.
+Missing historical registry paths are reported without action. Do not bypass
+these safeguards or remove those directories until their contents are
+independently verified.
+
 ## 12 December 2026 — paragraph indentation PTY acceptance repair
 
 The focused Format-menu PTY previously proved that Indent Paragraph dispatched
