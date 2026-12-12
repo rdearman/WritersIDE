@@ -6817,11 +6817,32 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Publish Project");
     let mut app = WriterApp::create_project(&project, "Publish Project").unwrap();
+    let project_id = app.get_project().unwrap().id;
     let chapter = app.create_chapter(None, "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let cover_artist = story_core::FieldId::new();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: cover_artist,
+            name: "cover-artist".into(),
+            field_type: story_core::FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[story_core::CustomFieldOwnerKind::Book],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Book(project_id),
+        cover_artist,
+        &story_core::FieldValue::Text("Alfred Artist".into()),
+    )
+    .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&hash), "The configuration includes this scene.")
-        .unwrap();
+    let source = "Cover artist: <$cover-artist>\nThe configuration includes this scene.";
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
     drop(app);
     if Command::new("python3").arg("--version").output().is_err() {
         eprintln!("skipping Linux PTY compile configuration workflow: python3 is unavailable");
@@ -6843,10 +6864,19 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
         String::from_utf8_lossy(&result.stderr)
     );
     let output = project.join("exports/compile/markdown/manuscript.md");
+    let compiled = std::fs::read_to_string(output).unwrap();
+    assert!(compiled.contains("Alfred Artist"), "{compiled:?}");
     assert!(
-        std::fs::read_to_string(output)
+        !compiled.contains("<$cover-artist>"),
+        "custom Book metadata token must be resolved at compile time: {compiled:?}"
+    );
+    assert_eq!(
+        WriterApp::open_project(project)
             .unwrap()
-            .contains("The configuration includes this scene.")
+            .load_scene_text(scene)
+            .unwrap()
+            .0,
+        source
     );
 }
 

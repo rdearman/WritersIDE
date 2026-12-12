@@ -19,6 +19,14 @@ scene. Initial assertions exceeded the visible width of the split report pane;
 compact headers fixed the visibility issue. Targeted unit/PTY, strict Clippy,
 formatting, Python syntax and diff checks pass. No T4 or human acceptance.
 
+## 12 December 2026 — Book compiler variable workflow
+
+Extended the production Publish > Compile Configuration journey to define a
+Book custom field, compile its `<$cover-artist>` reference, verify output
+substitution and confirm the canonical source remains unchanged after reopen.
+The targeted PTY and strict terminal Clippy, formatting and diff checks pass.
+Human acceptance is still open.
+
 ## 12 December 2026 — Analysis CSV export
 
 Added a visible Analysis-menu CSV export for the full current analytics report,

@@ -29,6 +29,17 @@ were shortened to keep both denominators visible, then the PTY passed. The
 focused unit and production PTY pass, as do strict terminal Clippy, formatting,
 Python syntax and diff checks. No T4; remaining analytics work is still open.
 
+## 12 December 2026 — Book metadata compile substitution acceptance
+
+The existing production Publish > Compile Configuration journey now seeds a
+Book-scoped `cover-artist` custom field, places `<$cover-artist>` in manuscript
+prose, runs the Markdown compile through the author menus, and verifies the
+output contains `Alfred Artist` and no unresolved token. It also reopens the
+project and confirms the canonical manuscript still contains the original
+token. The production PTY passes, as do strict terminal Clippy, formatting and
+diff checks. This verifies the core #115 workflow automatically; human UAT
+remains necessary.
+
 ## 12 December 2026 — Analysis CSV export checkpoint (working tree)
 
 Analysis now has an author-facing **Export Analysis Report as CSV…** menu
