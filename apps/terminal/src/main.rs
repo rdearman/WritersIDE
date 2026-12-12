@@ -24525,6 +24525,10 @@ impl AppState {
             return;
         }
         if self.workspace != w {
+            if w == Workspace::Analytics {
+                self.selected = 0;
+                self.scroll = 0;
+            }
             let previous = self.workspace;
             if w == Workspace::Outline
                 && let Err(error) = self.retire_temporary_panes_except(None)
@@ -45900,34 +45904,38 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "Outline menu · more structure and planning options".into(),
             ];
         }
-        let items = workspace_rows
-            .into_iter()
-            .map(ListItem::new)
-            .collect::<Vec<_>>();
-        let list_selection = if s.workspace == Workspace::Revisions {
-            s.revision_index
-        } else if s.workspace == Workspace::Research && s.proposal_review_active {
-            s.proposal_review_index
-        } else {
-            s.selected
-        };
-        let mut state = ListState::default()
-            .with_selected(Some(list_selection.min(items.len().saturating_sub(1))));
-        let list_title = if s.scrivener_import.is_some() {
-            "Scrivener Import · Review"
-        } else {
-            s.workspace.title()
-        };
         let panel_borders = if s.workspace == Workspace::Outline && s.pane_layout.is_some() {
             Borders::TOP
         } else {
             Borders::ALL
         };
-        let list = List::new(items)
-            .highlight_symbol("▸ ")
-            .highlight_style(Style::default().add_modifier(Modifier::BOLD))
-            .block(Block::default().title(list_title).borders(panel_borders));
-        f.render_stateful_widget(list, body[0], &mut state);
+        if s.workspace == Workspace::Analytics {
+            draw_analytics_browser(f, body[0], &workspace_rows, s.selected, s.scroll);
+        } else {
+            let items = workspace_rows
+                .into_iter()
+                .map(ListItem::new)
+                .collect::<Vec<_>>();
+            let list_selection = if s.workspace == Workspace::Revisions {
+                s.revision_index
+            } else if s.workspace == Workspace::Research && s.proposal_review_active {
+                s.proposal_review_index
+            } else {
+                s.selected
+            };
+            let mut state = ListState::default()
+                .with_selected(Some(list_selection.min(items.len().saturating_sub(1))));
+            let list_title = if s.scrivener_import.is_some() {
+                "Scrivener Import · Review"
+            } else {
+                s.workspace.title()
+            };
+            let list = List::new(items)
+                .highlight_symbol("▸ ")
+                .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+                .block(Block::default().title(list_title).borders(panel_borders));
+            f.render_stateful_widget(list, body[0], &mut state);
+        }
         if s.workspace == Workspace::Revisions
             && let Some(snapshot_id) = s.revision_diff
         {
@@ -52244,6 +52252,186 @@ fn analytics_report_rows(
         );
     }
     rows
+}
+
+/// Group the deterministic report rows into the author-facing analysis
+/// browser. The report calculations remain the source of truth; this is only
+/// a navigable projection over their output.
+fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
+    let mut grouped = BTreeMap::<&'static str, Vec<String>>::new();
+    let mut current = "Overview";
+    for row in rows {
+        let row_start = row.trim_start();
+        let category = if row_start.starts_with("Scene status") || row_start.starts_with("Status ·")
+        {
+            "Scene status"
+        } else if row_start.starts_with("POV distribution")
+            || row_start.starts_with("POV ·")
+            || row_start.starts_with("No recorded POV")
+        {
+            "Point of view"
+        } else if row_start.starts_with("Character")
+            || row_start.starts_with("Heatmap ·")
+            || row_start.starts_with("Interaction ·")
+            || row_start.starts_with("No-character scenes")
+        {
+            "Characters"
+        } else if row_start.starts_with("Plotline")
+            || row_start.starts_with("Unassigned ·")
+            || row_start.starts_with("Associated-word totals")
+            || row_start.starts_with("Subplot gaps")
+            || row_start.starts_with("Gap ·")
+        {
+            "Plots and subplots"
+        } else if row_start.starts_with("Chronology") {
+            "Chronology"
+        } else if row_start.starts_with("Custom metadata") {
+            "Custom metadata"
+        } else if row_start.starts_with("Chapter")
+            || row_start.starts_with("Section")
+            || row_start.starts_with("Part ")
+            || row_start.starts_with("Book ·")
+            || row_start.starts_with("Budget")
+            || row_start.starts_with("Hierarchical word budget")
+        {
+            "Structure & budgets"
+        } else if row_start.starts_with("Writing")
+            || row_start.starts_with("No custom writing")
+            || row_start.starts_with("Daily ")
+            || row_start.starts_with("Challenge")
+            || row_start.starts_with("Hall of Shame")
+            || row_start.starts_with("Session")
+            || row_start.starts_with("Streak")
+        {
+            "Writing activity"
+        } else {
+            current
+        };
+        current = category;
+        grouped.entry(category).or_default().push(row.clone());
+    }
+
+    [
+        "Overview",
+        "Scene status",
+        "Point of view",
+        "Characters",
+        "Plots and subplots",
+        "Structure & budgets",
+        "Custom metadata",
+        "Chronology",
+        "Writing activity",
+    ]
+    .into_iter()
+    .filter_map(|category| {
+        grouped
+            .remove(category)
+            .map(|items| (category.to_owned(), items))
+    })
+    .collect()
+}
+
+fn draw_analytics_browser(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    report_rows: &[String],
+    selected_category: usize,
+    scroll: usize,
+) {
+    let sections = analytics_sections(report_rows);
+    let selected_category = selected_category.min(sections.len().saturating_sub(1));
+    if area.width < 64 {
+        let panes = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(5), Constraint::Min(1)])
+            .split(area);
+        let categories = sections
+            .iter()
+            .map(|(name, _)| ListItem::new(name.as_str()))
+            .collect::<Vec<_>>();
+        let mut state = ListState::default().with_selected(
+            (!categories.is_empty())
+                .then_some(selected_category.min(categories.len().saturating_sub(1))),
+        );
+        frame.render_stateful_widget(
+            List::new(categories)
+                .highlight_symbol("▸ ")
+                .highlight_style(
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .block(
+                    Block::default()
+                        .title("Analysis categories · ↑/↓")
+                        .borders(Borders::ALL),
+                ),
+            panes[0],
+            &mut state,
+        );
+        let rows = sections
+            .get(selected_category)
+            .map(|(_, rows)| rows.as_slice())
+            .unwrap_or_default();
+        let title = sections
+            .get(selected_category)
+            .map_or("Analysis results".to_owned(), |(name, rows)| {
+                format!("{name} · {} results", rows.len())
+            });
+        frame.render_widget(
+            Paragraph::new(rows.join("\n"))
+                .scroll((scroll.min(u16::MAX as usize) as u16, 0))
+                .wrap(Wrap { trim: false })
+                .block(Block::default().title(title).borders(Borders::ALL)),
+            panes[1],
+        );
+        return;
+    }
+
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(27), Constraint::Min(1)])
+        .split(area);
+    let categories = sections
+        .iter()
+        .map(|(name, _)| ListItem::new(name.as_str()))
+        .collect::<Vec<_>>();
+    let mut state = ListState::default().with_selected(
+        (!categories.is_empty())
+            .then_some(selected_category.min(categories.len().saturating_sub(1))),
+    );
+    frame.render_stateful_widget(
+        List::new(categories)
+            .highlight_symbol("▸ ")
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .block(
+                Block::default()
+                    .title("Analysis · reports")
+                    .borders(Borders::ALL),
+            ),
+        panes[0],
+        &mut state,
+    );
+    let rows = sections
+        .get(selected_category)
+        .map(|(_, rows)| rows.as_slice())
+        .unwrap_or_default();
+    let title = sections
+        .get(selected_category)
+        .map_or("Analysis results".to_owned(), |(name, rows)| {
+            format!("{name} · {} results", rows.len())
+        });
+    frame.render_widget(
+        Paragraph::new(rows.join("\n"))
+            .scroll((scroll.min(u16::MAX as usize) as u16, 0))
+            .wrap(Wrap { trim: false })
+            .block(Block::default().title(title).borders(Borders::ALL)),
+        panes[1],
+    );
 }
 
 fn analytics_plotline_coverage_rows(
@@ -61146,6 +61334,21 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.proposal_review_index =
                 next_list_selection(s.proposal_review_index, workspace_items(s).len());
         }
+        KeyCode::Up | KeyCode::Char('k') if s.workspace == Workspace::Analytics => {
+            s.selected = s.selected.saturating_sub(1);
+            s.scroll = 0;
+        }
+        KeyCode::Down | KeyCode::Char('j') if s.workspace == Workspace::Analytics => {
+            let count = analytics_sections(&workspace_items(s)).len();
+            s.selected = next_list_selection(s.selected, count);
+            s.scroll = 0;
+        }
+        KeyCode::PageUp if s.workspace == Workspace::Analytics => {
+            s.scroll = s.scroll.saturating_sub(10);
+        }
+        KeyCode::PageDown if s.workspace == Workspace::Analytics => {
+            s.scroll = s.scroll.saturating_add(10);
+        }
         KeyCode::Enter if s.workspace == Workspace::Dashboard && s.scenes.is_empty() => {
             match s.selected {
                 0 => s.start_writing()?,
@@ -61183,6 +61386,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.resume_tutorial()?;
         }
         KeyCode::Enter if s.workspace == Workspace::Research && s.proposal_review_active => {}
+        KeyCode::Enter if s.workspace == Workspace::Analytics => {
+            let section = analytics_sections(&workspace_items(s))
+                .get(s.selected)
+                .map(|(name, _)| name.clone());
+            s.message = section.map_or_else(
+                || "No analysis category is available".into(),
+                |name| format!("Showing {name} results · use ↑/↓ to browse categories"),
+            );
+        }
         KeyCode::Left if s.workspace == Workspace::Cards && k.modifiers.is_empty() => {
             if let Err(error) = s.move_scene_card(-1) {
                 s.message = error.to_string();
@@ -92005,6 +92217,49 @@ mod tests {
                 "No manuscript scenes to classify"
             ]
         );
+    }
+
+    #[test]
+    fn analytics_browser_groups_report_rows_without_losing_category_content() {
+        let rows = vec![
+            "3 scenes".into(),
+            "Manuscript progress · 10 words · target not set".into(),
+            "Scene status · denominator 3 manuscript scenes".into(),
+            "Status · Draft · 1/3 scenes (33.3%)".into(),
+            "POV distribution · denominator 3 manuscript scenes".into(),
+            "POV · Mara · 1/3 scenes (33.3%)".into(),
+            "Character coverage · 3 scenes · 10 scene words · associations overlap".into(),
+            "Plotline coverage · denominator 3 manuscript scenes, 10 scene words · associations overlap".into(),
+            "Book · 10/100 words".into(),
+            "Custom metadata · denominator is applicable owners".into(),
+            "Chronology disabled for this book".into(),
+            "Daily writing · 10 words".into(),
+        ];
+
+        let sections = analytics_sections(&rows);
+        let names = sections
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "Overview",
+                "Scene status",
+                "Point of view",
+                "Characters",
+                "Plots and subplots",
+                "Structure & budgets",
+                "Custom metadata",
+                "Chronology",
+                "Writing activity",
+            ]
+        );
+        let grouped = sections
+            .iter()
+            .flat_map(|(_, rows)| rows.iter().cloned())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(grouped, rows.into_iter().collect());
     }
 
     #[test]

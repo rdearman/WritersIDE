@@ -1,5 +1,28 @@
 # Development handover
 
+## 12 December 2026 — Analysis category browser checkpoint
+
+After the Alpha 114 packaging follow-up, Analysis now presents a navigable
+category list and selected report results instead of one flat report. The
+category selection is held in the current pane's selected-item state, and
+switching into Analysis resets that view's selection and scroll without
+changing manuscript selection. Categories cover Overview, scene status, POV,
+characters, plots/subplots, structure/budgets, custom metadata, chronology and
+writing activity. Up/Down selects categories; PageUp/PageDown scrolls report
+results. Existing calculation rows remain the data source, including explicit
+denominators and overlapping-association semantics.
+
+Evidence: the `analytics_browser_groups_report_rows_without_losing_category_content`
+unit test passes; the production PTY journey navigates through status, POV,
+character, plot, budget and custom-metadata categories and checks the rendered
+results; `cargo clippy -p writers-ide-terminal --all-targets -- -D warnings`,
+formatting, Python syntax and diff checks pass. No T4 was run and human
+acceptance remains open. The GitHub API was unavailable when trying to read or
+update #102. This is a partial #102 implementation: expandable subcategories,
+drill-down to contributing manuscript items, configurable/saved reports and
+CSV export are still required. Existing flat calculations and reporting
+coverage must be preserved while those are added.
+
 ## 12 December 2026 — Alpha 114 and safe retention follow-up
 
 Alpha 114 is the current exploratory UAT snapshot, built from exact pushed

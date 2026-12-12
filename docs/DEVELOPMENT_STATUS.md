@@ -1,5 +1,22 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Current source after Alpha 114
+
+Alpha 114 remains the latest packaged exploratory candidate at exact source
+`57c6efb6222a0d62224161670f5047770f5a3194`; it is immutable and
+`test-builds/current-test` points to it. Post-publication package retention is
+deferred for Alpha 111 because author-data preservation could not be verified;
+no prior package was deleted. The packaging state helper now keeps such a
+bundle and reports deferred cleanup. Its targeted safety tests pass.
+
+Source after Alpha 114 adds a hierarchical category/results browser to
+Analysis. Production PTY coverage navigates the visible status, POV, character,
+plot, budget and custom-metadata reports; the focused browser test and strict
+terminal Clippy pass. This does not complete #102: expandable subcategories,
+result drill-down, configurable/saved reports and CSV export remain outstanding.
+No full T4 or human acceptance is claimed for the current source. The GitHub
+API was unavailable while attempting to read/update #102.
+
 Alpha 110 Book-root findings were reconciled against the latest #105/#106/#112/
 #114 author comments. A production PTY workflow now verifies direct Book Scene
 insertion, moving a Chapter into Book, Book and Section collapse/expand, and

@@ -1297,51 +1297,107 @@ def main():
             os.write(master, b"\r")
             if not wait_for_workspace_title("Analytics", timeout=5.0):
                 raise AssertionError("Analysis > Writing Progress did not open Analytics")
-            required = tuple(
+            categories = tuple(
                 marker.encode("utf-8")
                 for marker in (
-                    "Plotline coverage",
-                    "denominator 3 manuscript scenes",
-                    "Scene status · denominator 3 manuscript scenes",
-                    "Status · First Draft · 1/3 scenes (33.3%)",
-                    "Status · Final Draft · 1/3 scenes (33.3%)",
-                    "Status · Not Started · 1/3 scenes (33.3%)",
-                    "POV distribution · denominator 3 manuscript scenes",
-                    "POV · Mara Vale · 1/3 scenes (33.3%)",
-                    "No recorded POV · 2/3 scenes (66.7%)",
-                    "Plotline · Main Plot · 2/3 scenes (66.7%)",
-                    "Plotline · Subplot · 1/3 scenes (33.3%)",
-                    "Unassigned · 1/3 scenes",
-                    "Associated-word totals may exceed 100%",
-                    "Hierarchical word budget · actual words include descendant prose",
-                    "Book · 7/100 words",
-                    "Part One · 7/50 words",
-                    "First · 2/10 words",
-                    "Custom metadata · denominator is applicable owners",
-                    "Narrative Function · Chapter · set 1/1 · unset 0/1",
-                    "Narrative Function · Chapter · Opening · 1/1",
+                    "Overview",
+                    "Scene status",
+                    "Point of view",
+                    "Characters",
+                    "Plots and subplots",
+                    "Structure & budgets",
+                    "Custom metadata",
                 )
             )
-            if not wait_for_screen_fragments(required, menu_start, timeout=4.0):
+            if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
                 raise AssertionError(
-                    "author-facing Analysis did not render plot coverage and denominator details; screen: "
+                    "Analysis did not open its category/results browser; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            if not wait_for_screen_fragments(categories, menu_start, timeout=4.0):
+                raise AssertionError(
+                    "Analysis category browser omitted an expected report category; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"j")
+            status_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Scene status · 4 results",
+                    "Not Started",
+                    "33.3%",
+                )
+            )
+            if not wait_for_screen_fragments(status_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "selecting Scene status did not show its report rows; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"j")
+            if not wait_for_screen_fragments(
+                tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Point of view · 3 results",
+                        "Mara Vale",
+                        "66.7%",
+                    )
+                ),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("POV category did not show its report rows")
+            os.write(master, b"j")
             character_markers = (
+                b"Characters",
                 b"Character coverage",
                 b"Mara Vale",
-                b"2/3 scenes",
-                b"6/7 words",
-                b"POV 1, major 1",
                 b"Absent Character",
-                b"0/3 scenes",
-                b"0/7 words",
                 b"No-character scenes",
-                b"Character word totals overlap across multiple characters",
             )
             if not wait_for_screen_fragments(character_markers, menu_start, timeout=4.0):
                 raise AssertionError(
                     "Analysis did not render character coverage in the initial viewport; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"j")
+            plot_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Plots and subplots",
+                    "Plotline coverage",
+                    "Main Plot",
+                    "Subplot",
+                    "Unassigned",
+                    "overlap",
+                )
+            )
+            if not wait_for_screen_fragments(plot_markers, menu_start, timeout=3.0):
+                raise AssertionError("plot coverage category did not show overlapping associations")
+            os.write(master, b"j")
+            budget_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Structure & budgets",
+                    "Hierarchical word budget",
+                    "Book · 7/100 words",
+                    "Part One · 7/50 words",
+                )
+            )
+            if not wait_for_screen_fragments(budget_markers, menu_start, timeout=3.0):
+                raise AssertionError("structure category did not show hierarchical budgets")
+            os.write(master, b"j")
+            custom_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Custom metadata",
+                    "Narrative Function",
+                    "Opening",
+                )
+            )
+            if not wait_for_screen_fragments(custom_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "custom metadata category did not show its report rows; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             request_saved_quit()
@@ -1353,7 +1409,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after plot coverage analysis")
-            print("PTY narrative Analysis passed: menu opens plotline and character coverage with explicit denominators and overlap semantics.")
+            print("PTY narrative Analysis passed: the author navigates hierarchical report categories and sees status, POV, character, overlapping plot, word-budget and custom-metadata results.")
             return
 
         if word_budget_workflow:
