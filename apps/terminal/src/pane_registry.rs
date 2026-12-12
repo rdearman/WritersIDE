@@ -1081,6 +1081,7 @@ pub(super) struct PaneStates {
     pub(super) panes: Vec<PaneState>,
     focused_id: u64,
     next_id: u64,
+    discard_next_key_after_focus_repair: bool,
     /// Stable target for actions that switch from the manuscript to another pane.
     pub(super) preferred_other_pane_id: Option<u64>,
 }
@@ -1091,6 +1092,7 @@ impl Default for PaneStates {
             panes: vec![PaneState::new(1)],
             focused_id: 1,
             next_id: 2,
+            discard_next_key_after_focus_repair: false,
             preferred_other_pane_id: None,
         }
     }
@@ -1109,6 +1111,7 @@ impl PaneStates {
             return Err(UnknownPaneIdentity(pane_id));
         }
         self.focused_id = pane_id;
+        self.discard_next_key_after_focus_repair = false;
         Ok(())
     }
 
@@ -1130,12 +1133,21 @@ impl PaneStates {
         }
         let replacement = self.panes.first()?.pane_id;
         self.focused_id = replacement;
+        self.discard_next_key_after_focus_repair = true;
         self.preferred_other_pane_id = self
             .panes
             .iter()
             .map(|pane| pane.pane_id)
             .find(|id| *id != replacement);
         Some(replacement)
+    }
+
+    /// A renderer or lifecycle guard may have repaired focus before the input
+    /// dispatcher sees the stale identity. Discard one subsequent key unless
+    /// the author explicitly focuses a pane, so that a key intended for the
+    /// vanished pane cannot edit the recovery fallback.
+    pub(super) fn take_repaired_focus_key_guard(&mut self) -> bool {
+        std::mem::take(&mut self.discard_next_key_after_focus_repair)
     }
 
     /// Replace a restored pane set without ever exposing a focused identity
@@ -1174,6 +1186,7 @@ impl PaneStates {
 
         self.panes = panes;
         self.focused_id = focused_id;
+        self.discard_next_key_after_focus_repair = false;
         self.preferred_other_pane_id = preferred_other_pane_id;
         self.next_id = self.next_id.max(next_id);
         debug_assert!(self.has_valid_focus());
@@ -1642,7 +1655,15 @@ mod tests {
         assert!(panes.has_valid_focus());
         assert_eq!(panes.focused_id(), 1);
         assert_eq!(panes.preferred_other_pane_id, Some(7));
+        assert!(panes.take_repaired_focus_key_guard());
+        assert!(!panes.take_repaired_focus_key_guard());
         assert_eq!(panes.repair_focus(), None);
+
+        panes.set_invalid_focus_for_test(99);
+        assert_eq!(panes.repair_focus(), Some(1));
+        panes.focus(7).unwrap();
+        assert!(panes.has_valid_focus());
+        assert!(!panes.take_repaired_focus_key_guard());
     }
 
     #[test]

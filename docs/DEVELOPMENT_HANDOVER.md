@@ -1,5 +1,22 @@
 # Development handover
 
+## 12 December 2026 — Stale-focus recovery input guard
+
+Pane recovery previously selected a registered fallback pane, but the normal
+render loop could perform that repair before the next key reached `handle()`.
+The handler's stale-identity check alone therefore did not prove that the next
+physical key would be discarded. `PaneStates` now records a one-key guard when
+it repairs stale runtime focus; the input dispatcher consumes that key before
+command or editor routing. An explicit focus operation clears the guard. This
+prevents a character intended for a missing pane from being applied to the
+fallback document, while preserving ordinary pane-close focus behavior.
+
+The regression now draws after injecting stale focus, then sends the edit key
+through the real dispatcher and verifies neither document changes. The pane
+registry test also verifies one-shot guard consumption and explicit-focus
+clearing. Both targeted tests pass. No T4 was run and human acceptance remains
+open.
+
 ## 12 December 2026 — Analysis category browser checkpoint
 
 After the Alpha 114 packaging follow-up, Analysis now presents a navigable

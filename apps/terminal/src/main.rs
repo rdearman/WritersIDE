@@ -57084,6 +57084,11 @@ fn handle_window_prefix_key(
 }
 
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
+    if s.pane_states.take_repaired_focus_key_guard() {
+        s.message =
+            "Workspace focus was recovered · key discarded to protect the other document".into();
+        return Ok(false);
+    }
     // Never reinterpret a key that arrived while the focused pane identity was
     // stale. Repair the visible focus, then discard this event: it may have
     // been intended for the now-missing document and must not edit a fallback.
@@ -82828,6 +82833,13 @@ mod tests {
         assert_eq!(state.focused_scene_id(), Some(second));
         state.cursor = (0, 0);
         state.pane_states.set_invalid_focus_for_test(u64::MAX);
+
+        // The normal renderer repairs stale focus before the next terminal
+        // event arrives. That recovery must leave a one-key guard so the
+        // following physical character cannot be redirected into pane 1.
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
 
         handle(
             &mut state,

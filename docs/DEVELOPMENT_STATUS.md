@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — Pane recovery safety
+
+After a stale focused-pane identity is repaired during rendering, the next
+keyboard event is now discarded before command or editor dispatch. Explicit
+focus selection clears the guard. This prevents fallback focus recovery from
+redirecting an ambiguous editing key into another document. The production
+dispatcher regression draws after injecting stale focus, sends a real key
+event, and verifies both open document buffers remain unchanged; the focused
+registry guard test also passes. Human UAT remains open.
+
 ## 12 December 2026 — Current source after Alpha 114
 
 Alpha 114 remains the latest packaged exploratory candidate at exact source
