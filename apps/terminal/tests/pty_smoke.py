@@ -938,8 +938,13 @@ def main():
             os.write(master, b"\x1b")  # Already in the card presentation.
         else:
             raise AssertionError("View menu did not identify the active Outline presentation")
-        if not wait_for_screen_fragments((b"Included", b"Excluded"), menu_start, timeout=3.0):
-            raise AssertionError("Scene Cards presentation did not render its Included and Excluded collections")
+        if not wait_for_screen_fragments(
+            ("Outline · Scene Cards".encode("utf-8"),), menu_start, timeout=3.0
+        ):
+            raise AssertionError(
+                "the unified Scene Cards presentation did not render; screen: "
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
+            )
         # Do not queue the next author action against the render that opened
         # the view; wait through its normal input/render interval first.
         read_for(0.22)

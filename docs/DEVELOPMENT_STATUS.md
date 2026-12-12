@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — outline shortcut regression uses current unified Scene Cards
+
+Corrected a production PTY helper that still expected the obsolete Included /
+Excluded Scene Cards presentation. It now checks for the approved unified
+`Outline · Scene Cards` view, allowing the empty-fiction shortcut journey to
+reach and verify the advertised chapter, section and scene operations in both
+Cards and Outline. The targeted PTY passed 1/1 (9.21s); Python syntax, workspace
+formatting and diff checks pass. No product code changed and no human
+acceptance is implied. Continue the Beta 1 backlog; UAT 110 remains failed
+pending retest of its reported author workflows.
+
 ## 12 December 2026 — Alpha 115 packaged
 
 Exploratory Alpha 115 is packaged from exact source

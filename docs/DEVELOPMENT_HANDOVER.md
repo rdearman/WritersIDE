@@ -1,5 +1,17 @@
 # Development handover
 
+## 12 December 2026 — empty-project outline shortcut regression aligned with approved presentation
+
+The empty-fiction production PTY journey for chapter/section/scene shortcuts
+was failing before it reached the shortcut assertions because a shared helper
+still required the superseded separate Included/Excluded Scene Cards layout.
+Updated the helper to require the current unified `Outline · Scene Cards`
+presentation instead. This preserves the actual keyboard checks in both Scene
+Cards and Outline and keeps the rejected split inclusion layout from silently
+becoming the test contract again.
+
+Focused T2: `cargo test -p writers-ide-terminal --test pty_smoke outline_insertion_shortcuts_work_in_cards_and_outline_from_an_empty_fiction_project -- --exact --nocapture` passed (1/1, 9.21s). Python syntax, workspace formatting and `git diff --check` pass. This is a test-contract correction, not a product-code change or human acceptance. Continue with remaining Beta 1 author workflows.
+
 ## 12 December 2026 — Alpha 115 exploratory UAT checkpoint
 
 Packaged the exact pushed source revision
