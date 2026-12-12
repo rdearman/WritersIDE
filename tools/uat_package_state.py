@@ -440,7 +440,17 @@ def cmd_retain(args: argparse.Namespace) -> int:
         if in_use(package):
             deferred.append(f"{package.name} (currently in use)")
             continue
-        preserve_mutable_data(preserved_root, package)
+        try:
+            preserve_mutable_data(preserved_root, package)
+        except (OSError, ValueError) as error:
+            # A concurrently changing or previously preserved author directory
+            # must never make package creation look like a failed candidate,
+            # nor authorize deletion. Keep the bundle registered and retry at
+            # a later checkpoint after the data is stable or reconciled.
+            deferred.append(
+                f"{package.name} (author data preservation could not be verified; package retained: {error})"
+            )
+            continue
         if package.parent != root or package.is_symlink() or package.resolve(strict=True).parent != root:
             raise ValueError(f"Package path changed during retention; refusing deletion: {package}")
         regular_tree(package)

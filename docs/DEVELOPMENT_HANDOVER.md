@@ -1,5 +1,28 @@
 # Development handover
 
+## 12 December 2026 — Alpha 114 and safe retention follow-up
+
+Alpha 114 is the current exploratory UAT snapshot, built from exact pushed
+revision `57c6efb6222a0d62224161670f5047770f5a3194`. Its immutable bundle is
+`test-builds/alpha-uat-114-57c6efb`, and `test-builds/current-test` resolves to
+that bundle. Manifest/checksum verification and the package's targeted build,
+startup, sample-project and pane smoke evidence passed. This was not a full T4
+run; human acceptance is pending.
+
+Post-publication retention initially reported a checksum mismatch while
+preserving mutable data from Alpha 111. No package was deleted. This indicates
+that existing author data may have changed during preservation or differs from
+an earlier preservation copy; its cause is not established. The retention
+helper now treats an unverifiable preservation copy as deferred cleanup,
+retains that source package and reports the reason instead of failing the
+already verified package or risking data loss. Alpha 111–114 therefore remain
+present until safe preservation can be verified. Alpha 89 remains unmanaged.
+The package-state regression suite passes (13 pass, one skip because its
+historical Alpha 107 fixture was retired under retention; fresh generated
+fixtures are exercised by package smoke verification). Do not manually delete
+the deferred Alpha 111 package or alter its preservation data without
+establishing their contents.
+
 ## Alpha 110 follow-up — Book-root author workflow
 
 The latest author clarifications on #105, #106, #112 and #114 were reviewed.

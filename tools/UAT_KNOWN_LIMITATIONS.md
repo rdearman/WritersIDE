@@ -20,6 +20,14 @@ coverage; they are not a substitute for the complete analytics design. No
 claim is made that Alpha 110 passed human acceptance or that this candidate is
 Beta-ready.
 
+Alpha 114's package integrity verification passed and `current-test` points to
+it. Post-publication retention was deferred for Alpha 111 because its mutable
+data could not be checksum-matched to an existing preserved copy. No prior
+package was deleted. Alpha 111–114 remain; Alpha 89 is unmanaged. The retention
+helper now safely defers such cleanup rather than failing package delivery or
+deleting a source whose author data cannot be verified. Full T4 and human
+acceptance remain outstanding.
+
 ## Alpha 112 checkpoint (12 December 2026)
 
 Alpha 112 is built from `a42426654e6848bf6f560f9bd54a66afd8ca2380`. Package
