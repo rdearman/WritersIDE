@@ -1,6 +1,37 @@
 # Development handover
 
-## Current checkpoint — 12 December 2026 (Alpha 109 preparation)
+## Current checkpoint — 12 December 2026 (Alpha 109 packaged)
+
+Alpha UAT 109 has been built and verified from exact pushed source revision
+`11209c81257c20df2479f671a2c3ad67e77f162b`. Package:
+`test-builds/alpha-uat-109-11209c8`; launch with
+`./test-builds/current-test/run.sh` (`current-test` resolves to Alpha 109).
+Its manifest, verification record, author checklist and known limitations are
+inside the package. Locked release build, sample DB integrity, package hashes,
+startup/sample-open/clean-exit, pane create/restore and diagnostic-sidebar
+smoke checks passed before and after relocation. Full T4 was not run; the
+earlier terminal unit result of 682 passed, 21 failed, 4 ignored remains
+unclassified as a whole and was not rerun at this packaged revision. Alpha
+109 is exploratory; human acceptance is pending.
+
+Retention is now verified: managed successful packages are exactly Alpha 107,
+108 and 109; `test-builds/current-test` points at 109. The old incomplete
+Alpha 89 bundle was inspected and removed only after its sole unique
+LibreOffice profile file was checksum-copied to
+`test-builds/preserved-uat-data/alpha-uat-89-d627096/`. Its preservation hash
+is recorded in `PRESERVED-SHA256.json`. Author-created data from Alpha 105 and
+106 remains under `preserved-uat-data`. No package or author data was pruned
+to make room for the successful build.
+
+The immediate implementation criteria for Alpha 109 are complete. Resume the
+approved v1.0 backlog from the next dependency-ordered item: bulk hierarchical
+creation (#109), then typed custom metadata at every structural level (#112,
+#68), hierarchical word budgets (#105), canonical Book metadata/compiler
+substitution (#115), publication heading/TOC controls (#105, #93), and the
+remaining hierarchical analytics (#102). Keep all human acceptance gates
+open. Do not describe Alpha 109 as Beta-ready or as a full regression pass.
+
+## Implementation checkpoint — 12 December 2026 (Alpha 109 source)
 
 Implementation commit `72e037ccd533eac70d1643b0a7176e8ebe06fbf8` is pushed to
 `origin/master`. It completes the approved #105/#111/#113/#114 hierarchy steps
@@ -45,14 +76,13 @@ unclassified. The package known-limitations file records the full list and
 clearly states that the 21-result run has not been repeated at the final
 revision. Do not describe this as a full green regression.
 
-Next: package Alpha UAT 109 from `72e037ccd533eac70d1643b0a7176e8ebe06fbf8`
-with the isolated package script; then record its exact package verification.
-Packaging runs locked release build, synthetic sample integrity checks,
-checksums, startup/sample-open/clean-exit and pane smoke verification; it does
-not imply T4. Existing Alpha 108 and author data remain untouched until a new
-verified package is published. Human UAT 109 acceptance is open.
+Alpha UAT 109 was subsequently packaged from exact source
+`11209c81257c20df2479f671a2c3ad67e77f162b`; its verification evidence and
+package limitations are in the immutable bundle. Human UAT 109 acceptance is
+open.
 
-Latest pushed revision: `72e037c` (hierarchy and stale-focus increment above).
+Latest pushed revision: `11209c8` (documentation checkpoint for packaged
+Alpha 109); feature implementation revision: `72e037c`.
 Earlier, `046c40a` added `fingerprint_source_tree_with_limits`, which caps
 loose Scrivener source trees at 100,000 files, 200,000 total entries,
 nesting depth 256, and 2 GiB, enforcing declared file sizes and bytes actually

@@ -1,11 +1,29 @@
 # Writer's IDE Development Status
 
-## 12 December 2026 — Alpha 109 hierarchy and pane-safety checkpoint
+## 12 December 2026 — Alpha 109 packaged and verified
+
+Alpha UAT 109 is published at `test-builds/alpha-uat-109-11209c8` from
+`11209c81257c20df2479f671a2c3ad67e77f162b`. Launch with
+`./test-builds/current-test/run.sh`. Its release build, sample integrity,
+checksums, launch/sample-open/clean-exit, pane restoration and diagnostic
+sidebar smoke checks passed. Full T4 was not run; see package
+`KNOWN-LIMITATIONS.md` for the earlier 682/21/4 terminal unit result and
+focused tests subsequently corrected. Human acceptance remains pending.
+
+Retention verification confirms the three managed successful packages are
+Alpha 107, 108 and 109, and `current-test` points at 109. Alpha 89's sole
+unique LibreOffice profile file was checksum-preserved under
+`test-builds/preserved-uat-data/alpha-uat-89-d627096/` before the incomplete
+package was removed. Alpha 105/106 author data remains preserved. Continue
+with #109 bulk hierarchical creation, then approved metadata, word budgets,
+compiler variables, heading/TOC controls and analytics.
+
+## 12 December 2026 — Alpha 109 hierarchy and pane-safety implementation
 
 Implementation commit `72e037ccd533eac70d1643b0a7176e8ebe06fbf8` is pushed to
 `origin/master`.
 
-Local candidate completes the selectable Book root and direct Book-level
+The packaged source completes the selectable Book root and direct Book-level
 Scenes, mixed root ordering, and the approved hierarchy matrix. Schema 61
 distinguishes a placed Book-level Scene (`chapter_id`/parent absent but
 position present) from an unplaced Scene (no placement record). The unified
@@ -37,8 +55,8 @@ reran several hierarchy/pane failures caused by old expectations; the other
 failures remain unclassified. The precise list is in
 `tools/UAT_KNOWN_LIMITATIONS.md`; do not claim that the full terminal suite or
 T4 is green. Formatting, cargo check, warnings-denied affected-crate Clippy,
-Python syntax and diff checks pass. Alpha 109 packaging is pending. Author
-acceptance remains open.
+Python syntax and diff checks pass. Package and human-acceptance status are
+recorded above; author acceptance remains open.
 
 ## 12 December 2026 — bounded loose Scrivener source trees
 
