@@ -41802,6 +41802,65 @@ fn run(
                         break;
                     }
                 }
+                Event::Paste(text) if s.file_browser.is_some() => {
+                    // File-browser and New Project fields own their text in
+                    // FileBrowserState rather than the command prompt. Route
+                    // terminal bracketed-paste events to the visibly focused
+                    // field so desktop paste works there as it does in other
+                    // author-facing text inputs.
+                    let pasted = text.replace("\r\n", " ").replace(['\r', '\n'], " ");
+                    let mut field_name = None;
+                    if let Some(browser) = s.file_browser.as_mut() {
+                        if let Some(dialog) = browser.new_folder_dialog.as_mut() {
+                            if dialog.focus == 0 {
+                                single_line_replace_selection(
+                                    &mut dialog.name,
+                                    &mut dialog.cursor,
+                                    &mut dialog.selection_anchor,
+                                    &pasted,
+                                );
+                                field_name = Some("folder name");
+                            }
+                        } else if browser.path_editing {
+                            single_line_replace_selection(
+                                &mut browser.path_input,
+                                &mut browser.path_cursor,
+                                &mut browser.path_selection_anchor,
+                                &pasted,
+                            );
+                            field_name = Some("path");
+                        } else if browser.focus == 2 {
+                            single_line_replace_selection(
+                                &mut browser.name,
+                                &mut browser.name_cursor,
+                                &mut browser.name_selection_anchor,
+                                &pasted,
+                            );
+                            if browser.purpose == FileBrowserPurpose::NewProject
+                                && !browser.folder_name_overridden
+                            {
+                                browser.folder_name = safe_filename(&browser.name);
+                            }
+                            browser.overwrite_confirmed = false;
+                            field_name =
+                                Some(if browser.purpose == FileBrowserPurpose::NewProject {
+                                    "project title"
+                                } else {
+                                    "file name"
+                                });
+                        } else if browser.purpose == FileBrowserPurpose::NewProject
+                            && browser.focus == 3
+                        {
+                            browser.folder_name.push_str(&pasted);
+                            browser.folder_name_overridden = true;
+                            field_name = Some("project folder name");
+                        }
+                    }
+                    s.message = field_name.map_or_else(
+                        || "Paste ignored; focus an editable text field first".into(),
+                        |field| format!("Pasted text into {field}"),
+                    );
+                }
                 Event::Paste(text) if s.mode == Some('Y') => {
                     // Bracketed desktop paste is a terminal event, not a run
                     // of key presses. Keep paragraph breaks in multiline

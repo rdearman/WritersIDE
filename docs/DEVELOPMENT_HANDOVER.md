@@ -18,9 +18,21 @@ production PTYs, and the explicit full search → select New Chapter → assign
 Alt+K → invoke → create → save → reopen workflow; strict Clippy, formatting and
 diff checks pass. The keyboard test is Linux PTY evidence only; Windows
 Terminal/SSH delivery and human acceptance remain open. No UAT package or T4
-run was produced. Next, update #108 with this evidence, then continue the
-remaining UAT blockers; do not treat this correction as resolving the author's
-original standard-shortcut transport failure.
+run was produced. Do not treat this correction as resolving the author's
+original standard-shortcut transport failure. Evidence was posted to #108 in
+comment `7639872888`.
+
+Uncommitted #107 correction routes bracketed `Event::Paste` into whichever
+file-browser text field is focused, including New Project title, folder name
+and path; it maintains the same selection/cursor editing state as typed input
+and updates the implicit project-folder name when the title changes. A
+production PTY sends the actual bracketed-paste sequence into the New Project
+title after Ctrl+A, completes creation and Save As, then reopens the project to
+verify exact title, book type and scene prose. The existing typed-title create
+and write workflow also passes. Targeted Clippy, formatting and diff checks
+pass; commit/push and update #107/#105, then continue the next open authoring
+blocker. Windows Terminal host clipboard behavior and human acceptance remain
+unverified.
 
 The latest issue review covered current open issues and the new UAT/approved
 clarifications on #105, #108, #111, #113, #114 and #117, alongside #31 and

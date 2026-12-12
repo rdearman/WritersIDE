@@ -6301,6 +6301,49 @@ fn full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn full_screen_terminal_pastes_project_title_from_bracketed_terminal_clipboard() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::BookType;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let starting_project = home.join("Starting Project");
+    drop(WriterApp::create_project(&starting_project, "Starting Project").unwrap());
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&starting_project)
+        .arg(&home)
+        .arg("create-fiction-paste")
+        .output()
+        .expect("paste a project title through the production Linux terminal");
+    assert!(
+        result.status.success(),
+        "bracketed project-title paste PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let project = home.join("Pasted Clipboard Novel");
+    let app = WriterApp::open_project(&project).unwrap();
+    assert_eq!(app.get_project().unwrap().title, "Pasted Clipboard Novel");
+    assert_eq!(app.get_project().unwrap().book_type, BookType::Fiction);
+    let scenes = app.list_scenes(false).unwrap();
+    assert_eq!(scenes.len(), 1);
+    assert_eq!(scenes[0].scene.title, "Opening");
+    assert_eq!(
+        app.load_scene_text(scenes[0].scene.id).unwrap().0,
+        "First passage."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn full_screen_terminal_creates_and_writes_a_nonfiction_chapter_without_scenes() {
     let _guard = lock_pty_test();
     use std::process::Command;
