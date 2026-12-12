@@ -1,5 +1,49 @@
 # Development handover
 
+## Follow-on implementation — typed structural metadata, word budgets, compiler variables
+
+Work in progress from Alpha 110 adds schema 62 custom metadata ownership for
+Book, Section, Chapter and Scene, and schema 63 hierarchical word-budget modes.
+Typed custom values now share the existing custom-field definitions and
+applicability system. The Outliner selected-item panel can edit custom
+metadata for the selected structural owner; custom fields can apply to
+multiple structural entity kinds. Numeric Outliner presentation sorting now
+reorders Scene rows within their existing mixed-hierarchy slots without
+changing canonical manuscript order. The focused View menu derives its
+Scene-Cards/Outline toggle label from the registered focused pane.
+
+Book custom metadata is loaded into the existing compile metadata context.
+`<$field-name>` variables resolve from that canonical Book metadata during
+compilation; an app-level test confirms the source is not mutated and the
+value survives reopen. Hierarchical budget calculation preserves manual
+allocations, equally distributes the remaining integer budget deterministically,
+recalculates descendants, and reports over-allocation in its result summary.
+The selected Book/Section/Chapter/Scene target controls identify manual,
+calculated and unallocated values.
+
+Verification at this checkpoint: `cargo test -p story-storage` passes 166/166;
+`cargo test -p story-app` passes 87/87. Focused story-document compiler
+variable test passes. Its full 42-test crate run had one unrelated transient
+failure: a test could not execute its freshly created Pandoc mock (`ETXTBSY`);
+the same test passed on isolated rerun, and the full document crate has not
+been repeated. Terminal's focused pane-context test passes; production PTY
+custom Outliner-column persistence and custom numeric sorting pass. Strict
+Clippy for core, storage, document, app and terminal, formatting, Python
+syntax and `git diff --check` pass. Full T4 was not run.
+
+Migration-test fixtures now remove schema-62/63 additions before replaying
+historical migrations. This corrected the initial 7 storage failures caused
+by duplicate budget columns and missing archive fixtures; the complete storage
+suite is green after the correction. These are test-fixture changes, not a
+change to project migration behavior. No new UAT package was created here.
+
+Next implementation priorities remain the approved v1.0 scope: complete
+hierarchical word-budget author workflows and persistence through all
+structural operations; add independent per-item publication heading and TOC
+controls using existing compile/profile infrastructure; then complete the
+hierarchical analytics browser and report requirements under #102. Remaining
+T4 release verification and human UAT acceptance are still open.
+
 ## Current checkpoint — 12 December 2026 (Alpha 110 packaged)
 
 Alpha UAT 110 has been built and verified from exact pushed source revision

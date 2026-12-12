@@ -83,6 +83,8 @@ const MIGRATION_58: &str = include_str!("../migrations/0058_chapter_section_chil
 const MIGRATION_59: &str = include_str!("../migrations/0059_scene_parent_sections.sql");
 const MIGRATION_60: &str = include_str!("../migrations/0060_scene_preserving_node_conversion.sql");
 const MIGRATION_61: &str = include_str!("../migrations/0061_active_mixed_scene_placement.sql");
+const MIGRATION_62: &str = include_str!("../migrations/0062_structural_custom_metadata.sql");
+const MIGRATION_63: &str = include_str!("../migrations/0063_hierarchical_word_budget_modes.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -218,7 +220,7 @@ fn validate_custom_metadata_filter(conn: &Connection, filter: &SceneQueryFilter)
     };
     let field_type: Option<String> = conn
         .query_row(
-            "SELECT field_type FROM custom_field_definition WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
+            "SELECT field_type FROM custom_field_definition WHERE id=?1 AND EXISTS(SELECT 1 FROM custom_field_applicability WHERE field_id=?1 AND owner_kind='scene') AND NOT EXISTS(SELECT 1 FROM archived_custom_field WHERE field_id=?1)",
             [field_id.to_string()],
             |row| row.get(0),
         )
@@ -1785,9 +1787,9 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
-        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\nCOMMIT;", now(), now(), now()))?;
         let now = now();
-        conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str()])?;
+        conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
             conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
         let observed_database_identity = project_database_identity(root)?;
@@ -1813,7 +1815,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..61).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..63).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1859,7 +1861,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 61 {
+        if version > 63 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2104,6 +2106,14 @@ impl ProjectStore {
         }
         if current_version == 60 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\nCOMMIT;", now()))?;
+            current_version = 61;
+        }
+        if current_version == 61 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\nCOMMIT;", now()))?;
+            current_version = 62;
+        }
+        if current_version == 62 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -2676,7 +2686,7 @@ impl ProjectStore {
                 "{bad} foreign key violations"
             )));
         }
-        let missing:i64=self.conn.query_row("SELECT count(*) FROM scene s JOIN custom_field_definition d ON d.required=1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id) LEFT JOIN custom_field_value v ON v.scene_id=s.id AND v.field_id=d.id WHERE v.scene_id IS NULL",[],|r|r.get(0))?;
+        let missing:i64=self.conn.query_row("SELECT count(*) FROM scene s JOIN custom_field_definition d ON d.required=1 AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id) JOIN custom_field_applicability scope ON scope.field_id=d.id AND scope.owner_kind='scene' LEFT JOIN custom_field_value v ON v.scene_id=s.id AND v.field_id=d.id WHERE v.scene_id IS NULL",[],|r|r.get(0))?;
         if missing > 0 {
             return Err(StorageError::Invalid(format!(
                 "{missing} required custom field values are missing"
@@ -2790,6 +2800,7 @@ impl ProjectStore {
             "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
             params![id.to_string(), parent_id, kind.as_str(), title.trim(), staging.saturating_add(1), timestamp],
         )?;
+        insert_structural_custom_field_defaults(&tx, id, kind.as_str())?;
         siblings.insert(
             position as usize,
             MixedOutlineItem::Structural(id.to_string()),
@@ -2864,6 +2875,7 @@ impl ProjectStore {
                 "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
                 params![id.to_string(), parent.map(|value| value.to_string()), kind.as_str(), title.trim(), temporary_position, now],
             )?;
+            insert_structural_custom_field_defaults(&tx, *id, kind.as_str())?;
         }
         let mut ordered = siblings;
         ordered.splice(
@@ -2996,7 +3008,7 @@ impl ProjectStore {
             write_mixed_outline_order(&tx, parent_id.as_deref(), &siblings)?;
 
             let defaults: Vec<CustomDefaultRow> = {
-                let mut query = tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
+                let mut query = tx.prepare("SELECT d.id,d.field_type,d.default_text,d.default_integer,d.default_decimal,d.default_boolean,d.reference_kind FROM custom_field_definition d JOIN custom_field_applicability scope ON scope.field_id=d.id AND scope.owner_kind='scene' WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
                 query
                     .query_map([], |row| {
                         Ok((
@@ -3222,14 +3234,89 @@ impl ProjectStore {
         id: NodeId,
         target_words: Option<u64>,
     ) -> Result<()> {
-        let changed = self.conn.execute(
-            "UPDATE structural_node SET target_words=?2,updated_at=?3 WHERE id=?1 AND archived=0",
-            params![id.to_string(), target_words, now()],
+        let kind: String = self
+            .conn
+            .query_row(
+                "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(id.to_string()))?;
+        let owner = match kind.as_str() {
+            "section" => WordBudgetOwner::Section(id),
+            "chapter" => WordBudgetOwner::Chapter(id),
+            _ => {
+                return Err(StorageError::Invalid(format!(
+                    "unsupported budget container {kind:?}"
+                )));
+            }
+        };
+        self.set_word_budget_target(owner, target_words).map(|_| ())
+    }
+
+    pub fn word_budget_allocation(&self, owner: WordBudgetOwner) -> Result<WordBudgetAllocation> {
+        let (target, mode) = word_budget_owner_row(&self.conn, owner)?;
+        Ok(WordBudgetAllocation {
+            owner,
+            target_words: target,
+            mode: parse_word_budget_mode(&mode)?,
+        })
+    }
+
+    /// Set a manual Book/Section/Chapter/Scene target and deterministically
+    /// redistribute the remaining budget to calculated descendants. Manual
+    /// allocations are never changed by this operation.
+    pub fn set_word_budget_target(
+        &mut self,
+        owner: WordBudgetOwner,
+        target_words: Option<u64>,
+    ) -> Result<Vec<WordBudgetSummary>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        set_word_budget_owner_row(
+            &tx,
+            owner,
+            target_words,
+            if target_words.is_some() {
+                "manual"
+            } else {
+                "unallocated"
+            },
         )?;
-        if changed == 0 {
-            return Err(StorageError::NotFound(id.to_string()));
-        }
-        Ok(())
+        let budget_root = word_budget_parent_owner(&tx, owner)?.unwrap_or(owner);
+        let summaries = recalculate_word_budget_tree(&tx, budget_root)?;
+        tx.commit()?;
+        Ok(summaries)
+    }
+
+    pub fn recalculate_word_budgets(&mut self) -> Result<Vec<WordBudgetSummary>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (project_id, target) = tx.query_row(
+            "SELECT id,target_words FROM project WHERE singleton=1",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<u64>>(1)?)),
+        )?;
+        let owner = WordBudgetOwner::Book(ProjectId::from(
+            Uuid::parse_str(&project_id)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?,
+        ));
+        set_word_budget_owner_row(
+            &tx,
+            owner,
+            target,
+            if target.is_some() {
+                "manual"
+            } else {
+                "unallocated"
+            },
+        )?;
+        let summaries = recalculate_word_budget_tree(&tx, owner)?;
+        tx.commit()?;
+        Ok(summaries)
     }
     /// Change a structural node's semantic kind without replacing its stable
     /// identity, title, parent, sibling position, or attached metadata.
@@ -4019,7 +4106,7 @@ impl ProjectStore {
                 None
             };
             let defaults: Vec<CustomDefaultRow> = {
-                let mut query = tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
+                let mut query = tx.prepare("SELECT d.id,d.field_type,d.default_text,d.default_integer,d.default_decimal,d.default_boolean,d.reference_kind FROM custom_field_definition d JOIN custom_field_applicability scope ON scope.field_id=d.id AND scope.owner_kind='scene' WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
                 query
                     .query_map([], |row| {
                         Ok((
@@ -4309,7 +4396,7 @@ impl ProjectStore {
             write_mixed_outline_order(&tx, parent_id.as_deref(), &ordered)?;
         }
         let defaults: Vec<CustomDefaultRow> = {
-            let mut q=tx.prepare("SELECT id,field_type,default_text,default_integer,default_decimal,default_boolean,reference_kind FROM custom_field_definition d WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
+            let mut q=tx.prepare("SELECT d.id,d.field_type,d.default_text,d.default_integer,d.default_decimal,d.default_boolean,d.reference_kind FROM custom_field_definition d JOIN custom_field_applicability scope ON scope.field_id=d.id AND scope.owner_kind='scene' WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
             q.query_map([], |r| {
                 Ok((
                     r.get(0)?,
@@ -5662,19 +5749,68 @@ impl ProjectStore {
                 "select at least one scene before changing planned words".into(),
             ));
         }
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut unique = BTreeSet::new();
+        let mut parents = BTreeSet::new();
         for scene in scenes {
             if !unique.insert(*scene) {
                 continue;
             }
+            let parent: Option<String> = tx
+                .query_row(
+                    "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
+                    [scene.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            parents.insert(parent);
             let changed = tx.execute(
-                "UPDATE scene SET target_words=?2,updated_at=?3 WHERE id=?1",
-                params![scene.to_string(), target_words, now()],
+                "UPDATE scene SET target_words=?2,word_budget_mode=?3,updated_at=?4 WHERE id=?1",
+                params![
+                    scene.to_string(),
+                    target_words,
+                    if target_words.is_some() {
+                        "manual"
+                    } else {
+                        "unallocated"
+                    },
+                    now()
+                ],
             )?;
             if changed != 1 {
                 return Err(StorageError::NotFound(scene.to_string()));
             }
+        }
+        for parent in parents {
+            let owner = if let Some(id) = parent {
+                let kind: String = tx.query_row(
+                    "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                    [&id],
+                    |row| row.get(0),
+                )?;
+                let id = NodeId::from(
+                    Uuid::parse_str(&id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                );
+                if kind == "section" {
+                    WordBudgetOwner::Section(id)
+                } else {
+                    WordBudgetOwner::Chapter(id)
+                }
+            } else {
+                let id: String =
+                    tx.query_row("SELECT id FROM project WHERE singleton=1", [], |row| {
+                        row.get(0)
+                    })?;
+                WordBudgetOwner::Book(ProjectId::from(
+                    Uuid::parse_str(&id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                ))
+            };
+            recalculate_word_budget_tree(&tx, owner)?;
         }
         tx.commit()?;
         Ok(())
@@ -12797,6 +12933,28 @@ impl ProjectStore {
         Ok(())
     }
     pub fn define_custom_field(&mut self, def: &CustomFieldDefinition) -> Result<()> {
+        self.define_custom_field_for_owners(def, &[CustomFieldOwnerKind::Scene])
+    }
+
+    /// Define one typed custom field for one or more structural owner types.
+    /// The field definition, enum options and validation are shared; owner
+    /// applicability is recorded separately from values.
+    pub fn define_custom_field_for_owners(
+        &mut self,
+        def: &CustomFieldDefinition,
+        owners: &[CustomFieldOwnerKind],
+    ) -> Result<()> {
+        if owners.is_empty() {
+            return Err(StorageError::Invalid(
+                "custom metadata must apply to at least one manuscript type".into(),
+            ));
+        }
+        let mut applicable_owners = Vec::new();
+        for owner in owners.iter().copied() {
+            if !applicable_owners.contains(&owner) {
+                applicable_owners.push(owner);
+            }
+        }
         let name_reserved: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM custom_field_definition d JOIN archived_custom_field a ON a.field_id=d.id WHERE d.name=?1)",
             [&def.name],
@@ -12810,7 +12968,7 @@ impl ProjectStore {
         }
         if def.required && def.default_value.is_none() {
             return Err(StorageError::Invalid(
-                "required fields need a default for new scenes".into(),
+                "required fields need a default for every applicable manuscript item".into(),
             ));
         }
         if def.field_type == FieldType::Enum
@@ -12859,7 +13017,15 @@ impl ProjectStore {
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO custom_field_definition(id,name,field_type,required,default_text,default_integer,default_decimal,default_boolean,enum_values,reference_kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![def.id.to_string(),def.name,field_type(def.field_type),def.required,dt,di,dd,db,enum_values,def.reference_kind])?;
-        if let Some(default) = def.default_value.as_ref() {
+        for owner in &applicable_owners {
+            tx.execute(
+                "INSERT INTO custom_field_applicability(field_id,owner_kind) VALUES(?1,?2)",
+                params![def.id.to_string(), custom_field_owner_kind(*owner)],
+            )?;
+        }
+        if applicable_owners.contains(&CustomFieldOwnerKind::Scene)
+            && let Some(default) = def.default_value.as_ref()
+        {
             let (text, entity_ref) = match default {
                 FieldValue::EntityRef(value) => (None, Some(value.as_str())),
                 _ => (dt, None),
@@ -12886,6 +13052,40 @@ impl ProjectStore {
                         0,
                         def.reference_kind.as_deref().unwrap(),
                         target,
+                    )?;
+                }
+            }
+        }
+        if let Some(default) = def.default_value.as_ref() {
+            let (text, integer, decimal, boolean, entity_ref, entity_refs) =
+                custom_field_value_columns(default)?;
+            for owner in applicable_owners
+                .iter()
+                .filter(|owner| **owner != CustomFieldOwnerKind::Scene)
+            {
+                let owner_kind = custom_field_owner_kind(*owner);
+                let owner_ids: Vec<String> = match owner {
+                    CustomFieldOwnerKind::Book => {
+                        let mut statement =
+                            tx.prepare("SELECT id FROM project WHERE singleton=1")?;
+                        statement
+                            .query_map([], |row| row.get(0))?
+                            .collect::<std::result::Result<_, _>>()?
+                    }
+                    CustomFieldOwnerKind::Section | CustomFieldOwnerKind::Chapter => {
+                        let mut statement = tx.prepare(
+                            "SELECT id FROM structural_node WHERE kind=?1 AND archived=0 ORDER BY position,id",
+                        )?;
+                        statement
+                            .query_map([owner_kind], |row| row.get(0))?
+                            .collect::<std::result::Result<_, _>>()?
+                    }
+                    CustomFieldOwnerKind::Scene => unreachable!(),
+                };
+                for owner_id in owner_ids {
+                    tx.execute(
+                        "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                        params![owner_kind, owner_id, def.id.to_string(), text, integer, decimal, boolean, entity_ref, entity_refs],
                     )?;
                 }
             }
@@ -13292,7 +13492,7 @@ impl ProjectStore {
         scene: SceneId,
     ) -> Result<Vec<(CustomFieldDefinition, Option<FieldValue>)>> {
         self.get_scene(scene)?;
-        self.list_custom_field_definitions()?
+        self.custom_field_definitions_for_owner(CustomFieldOwnerKind::Scene)?
             .into_iter()
             .map(|definition| {
                 let row: Option<CustomFieldStorageColumns> = self
@@ -13356,6 +13556,127 @@ impl ProjectStore {
                 Ok((definition, value))
             })
             .collect()
+    }
+
+    pub fn custom_field_definitions_for_owner(
+        &self,
+        owner: CustomFieldOwnerKind,
+    ) -> Result<Vec<CustomFieldDefinition>> {
+        let applicable: BTreeSet<String> = {
+            let mut statement = self
+                .conn
+                .prepare("SELECT field_id FROM custom_field_applicability WHERE owner_kind=?1")?;
+            statement
+                .query_map([custom_field_owner_kind(owner)], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        Ok(self
+            .list_custom_field_definitions()?
+            .into_iter()
+            .filter(|definition| applicable.contains(&definition.id.to_string()))
+            .collect())
+    }
+
+    /// Read typed values for a Book, Section, Chapter or Scene using the same
+    /// field definitions and validation rules. Scene values continue to use
+    /// their established scene tables while structural owners use the tagged
+    /// owner-value table introduced in schema 62.
+    pub fn custom_field_values_for_owner(
+        &self,
+        owner: CustomFieldOwner,
+    ) -> Result<Vec<(CustomFieldDefinition, Option<FieldValue>)>> {
+        self.validate_custom_field_owner(owner)?;
+        if let CustomFieldOwner::Scene(scene) = owner {
+            return self.scene_custom_field_values(scene);
+        }
+        let kind = owner.kind();
+        let id = owner.id();
+        self.custom_field_definitions_for_owner(kind)?
+            .into_iter()
+            .map(|definition| {
+                let row: Option<CustomFieldValueColumns> = self.conn.query_row(
+                    "SELECT text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value WHERE owner_kind=?1 AND owner_id=?2 AND field_id=?3",
+                    params![custom_field_owner_kind(kind), id, definition.id.to_string()],
+                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)),
+                ).optional()?;
+                let value = row.map(|columns| custom_field_value_from_columns(definition.field_type, columns)).transpose()?;
+                Ok((definition, value))
+            })
+            .collect()
+    }
+
+    pub fn set_custom_field_for_owner(
+        &mut self,
+        owner: CustomFieldOwner,
+        field: FieldId,
+        value: &FieldValue,
+    ) -> Result<()> {
+        self.validate_custom_field_owner(owner)?;
+        if let CustomFieldOwner::Scene(scene) = owner {
+            let applicable = self
+                .custom_field_definitions_for_owner(CustomFieldOwnerKind::Scene)?
+                .iter()
+                .any(|definition| definition.id == field);
+            if !applicable {
+                return Err(StorageError::Invalid(
+                    "custom field does not apply to this Scene".into(),
+                ));
+            }
+            return self.set_custom_field(scene, field, value);
+        }
+        let definition = self
+            .custom_field_definitions_for_owner(owner.kind())?
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .ok_or_else(|| {
+                StorageError::Invalid("custom field does not apply to this manuscript item".into())
+            })?;
+        definition
+            .validate(value)
+            .map_err(|error| StorageError::Invalid(error.to_string()))?;
+        match value {
+            FieldValue::EntityRef(target) => {
+                validate_entity_ref(&self.conn, definition.reference_kind.as_deref(), target)?;
+            }
+            FieldValue::EntityRefs(targets) => {
+                for target in targets {
+                    validate_entity_ref(&self.conn, definition.reference_kind.as_deref(), target)?;
+                }
+            }
+            _ => {}
+        }
+        let (text, integer, decimal, boolean, entity_ref, entity_refs) =
+            custom_field_value_columns(value)?;
+        self.conn.execute(
+            "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(owner_kind,owner_id,field_id) DO UPDATE SET text_value=excluded.text_value,integer_value=excluded.integer_value,decimal_value=excluded.decimal_value,boolean_value=excluded.boolean_value,entity_ref=excluded.entity_ref,entity_refs=excluded.entity_refs",
+            params![custom_field_owner_kind(owner.kind()),owner.id(),field.to_string(),text,integer,decimal,boolean,entity_ref,entity_refs],
+        )?;
+        Ok(())
+    }
+
+    fn validate_custom_field_owner(&self, owner: CustomFieldOwner) -> Result<()> {
+        let id = owner.id();
+        let exists = match owner {
+            CustomFieldOwner::Book(project) => self.get_project()?.id == project,
+            CustomFieldOwner::Section(_) => self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND kind='section' AND archived=0)",
+                [&id], |row| row.get::<_, bool>(0),
+            )?,
+            CustomFieldOwner::Chapter(_) => self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND kind='chapter' AND archived=0)",
+                [&id], |row| row.get::<_, bool>(0),
+            )?,
+            CustomFieldOwner::Scene(scene) => {
+                self.conn.query_row("SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",[scene.to_string()],|row|row.get::<_,bool>(0))?
+            }
+        };
+        if !exists {
+            return Err(StorageError::NotFound(format!(
+                "active {:?} manuscript item {id}",
+                owner.kind()
+            )));
+        }
+        Ok(())
     }
 
     /// Return one scalar custom field for every active scene. This supports
@@ -15346,6 +15667,267 @@ fn validate_time(t: StoryTime) -> Result<()> {
         .map(|_| ())
         .map_err(|e| StorageError::Invalid(e.to_string()))
 }
+#[derive(Clone)]
+struct BudgetChild {
+    owner: WordBudgetOwner,
+    target_words: Option<u64>,
+    mode: WordBudgetMode,
+    position: u32,
+    tie_break: String,
+}
+
+fn parse_word_budget_mode(value: &str) -> Result<WordBudgetMode> {
+    match value {
+        "manual" => Ok(WordBudgetMode::Manual),
+        "calculated" => Ok(WordBudgetMode::Calculated),
+        "unallocated" => Ok(WordBudgetMode::Unallocated),
+        _ => Err(StorageError::Invalid(format!(
+            "unknown word budget mode {value:?}"
+        ))),
+    }
+}
+
+fn word_budget_owner_row(
+    conn: &Connection,
+    owner: WordBudgetOwner,
+) -> Result<(Option<u64>, String)> {
+    let row = match owner {
+        WordBudgetOwner::Book(id) => conn.query_row(
+            "SELECT target_words,word_budget_mode FROM project WHERE singleton=1 AND id=?1",
+            [id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+        WordBudgetOwner::Section(id) | WordBudgetOwner::Chapter(id) => conn.query_row(
+            "SELECT target_words,word_budget_mode FROM structural_node WHERE id=?1 AND kind IN(?2,?3) AND archived=0",
+            params![id.to_string(), if matches!(owner, WordBudgetOwner::Section(_)) { "section" } else { "chapter" }, if matches!(owner, WordBudgetOwner::Section(_)) { "group" } else { "chapter" }],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+        WordBudgetOwner::Scene(id) => conn.query_row(
+            "SELECT target_words,word_budget_mode FROM scene WHERE id=?1 AND archived=0",
+            [id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+    };
+    row.optional()?
+        .ok_or_else(|| StorageError::NotFound(format!("word budget owner {owner:?}")))
+}
+
+fn set_word_budget_owner_row(
+    tx: &Connection,
+    owner: WordBudgetOwner,
+    target: Option<u64>,
+    mode: &str,
+) -> Result<()> {
+    let changed = match owner {
+        WordBudgetOwner::Book(id) => tx.execute(
+            "UPDATE project SET target_words=?2,word_budget_mode=?3,updated_at=?4 WHERE singleton=1 AND id=?1",
+            params![id.to_string(), target, mode, now()],
+        )?,
+        WordBudgetOwner::Section(id) | WordBudgetOwner::Chapter(id) => tx.execute(
+            "UPDATE structural_node SET target_words=?2,word_budget_mode=?3,updated_at=?4 WHERE id=?1 AND kind IN(?5,?6) AND archived=0",
+            params![id.to_string(), target, mode, now(), if matches!(owner, WordBudgetOwner::Section(_)) { "section" } else { "chapter" }, if matches!(owner, WordBudgetOwner::Section(_)) { "group" } else { "chapter" }],
+        )?,
+        WordBudgetOwner::Scene(id) => tx.execute(
+            "UPDATE scene SET target_words=?2,word_budget_mode=?3,updated_at=?4 WHERE id=?1 AND archived=0",
+            params![id.to_string(), target, mode, now()],
+        )?,
+    };
+    if changed == 0 {
+        return Err(StorageError::NotFound(format!(
+            "word budget owner {owner:?}"
+        )));
+    }
+    Ok(())
+}
+
+fn word_budget_parent_owner(
+    tx: &Connection,
+    owner: WordBudgetOwner,
+) -> Result<Option<WordBudgetOwner>> {
+    let parent_id: Option<String> = match owner {
+        WordBudgetOwner::Book(_) => return Ok(None),
+        WordBudgetOwner::Section(id) | WordBudgetOwner::Chapter(id) => tx
+            .query_row(
+                "SELECT parent_id FROM structural_node WHERE id=?1 AND archived=0",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten(),
+        WordBudgetOwner::Scene(id) => tx
+            .query_row(
+                "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten(),
+    };
+    let Some(parent_id) = parent_id else {
+        let project_id: String =
+            tx.query_row("SELECT id FROM project WHERE singleton=1", [], |row| {
+                row.get(0)
+            })?;
+        return Ok(Some(WordBudgetOwner::Book(ProjectId::from(
+            Uuid::parse_str(&project_id)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?,
+        ))));
+    };
+    let kind: String = tx.query_row(
+        "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+        [&parent_id],
+        |row| row.get(0),
+    )?;
+    let id = NodeId::from(
+        Uuid::parse_str(&parent_id).map_err(|error| StorageError::Invalid(error.to_string()))?,
+    );
+    Ok(Some(if kind == "section" || kind == "group" {
+        WordBudgetOwner::Section(id)
+    } else {
+        WordBudgetOwner::Chapter(id)
+    }))
+}
+
+fn list_word_budget_children(tx: &Connection, owner: WordBudgetOwner) -> Result<Vec<BudgetChild>> {
+    let parent = match owner {
+        WordBudgetOwner::Book(id) => id.to_string(),
+        WordBudgetOwner::Section(id) | WordBudgetOwner::Chapter(id) => id.to_string(),
+        WordBudgetOwner::Scene(_) => return Ok(Vec::new()),
+    };
+    let root = matches!(owner, WordBudgetOwner::Book(_));
+    let parent_filter = if root {
+        "parent_id IS NULL"
+    } else {
+        "parent_id=?1"
+    };
+    let scene_filter = if root {
+        "placement.chapter_id IS NULL"
+    } else {
+        "placement.chapter_id=?1"
+    };
+    let node_sql = format!(
+        "SELECT id,kind,position,target_words,word_budget_mode FROM structural_node WHERE {parent_filter} AND archived=0"
+    );
+    let scene_sql = format!(
+        "SELECT scene.id,'scene',placement.position,scene.target_words,scene.word_budget_mode FROM scene JOIN scene_placement placement ON placement.scene_id=scene.id WHERE {scene_filter} AND scene.archived=0"
+    );
+    let mut children = Vec::new();
+    for sql in [node_sql, scene_sql] {
+        let mut statement = tx.prepare(&sql)?;
+        let mut rows = if root {
+            statement.query([])?
+        } else {
+            statement.query([parent.as_str()])?
+        };
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let kind: String = row.get(1)?;
+            let owner = match kind.as_str() {
+                "section" | "group" => WordBudgetOwner::Section(NodeId::from(
+                    Uuid::parse_str(&id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                )),
+                "chapter" => WordBudgetOwner::Chapter(NodeId::from(
+                    Uuid::parse_str(&id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                )),
+                "scene" => WordBudgetOwner::Scene(SceneId::from(
+                    Uuid::parse_str(&id)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                )),
+                _ => {
+                    return Err(StorageError::Invalid(format!(
+                        "invalid budget child kind {kind:?}"
+                    )));
+                }
+            };
+            children.push(BudgetChild {
+                owner,
+                position: row.get(2)?,
+                target_words: row.get(3)?,
+                mode: parse_word_budget_mode(&row.get::<_, String>(4)?)?,
+                tie_break: id,
+            });
+        }
+    }
+    children.sort_by_key(|child| (child.position, child.tie_break.clone()));
+    Ok(children)
+}
+
+fn recalculate_word_budget_tree(
+    tx: &Connection,
+    parent: WordBudgetOwner,
+) -> Result<Vec<WordBudgetSummary>> {
+    let (parent_target, _) = word_budget_owner_row(tx, parent)?;
+    let mut children = list_word_budget_children(tx, parent)?;
+    let manual_total = children
+        .iter()
+        .filter(|child| child.mode == WordBudgetMode::Manual)
+        .filter_map(|child| child.target_words)
+        .fold(0u64, u64::saturating_add);
+    let calculated_count = children
+        .iter()
+        .filter(|child| child.mode != WordBudgetMode::Manual)
+        .count();
+    let overallocated = parent_target
+        .map(|target| manual_total.saturating_sub(target))
+        .unwrap_or(0);
+    let remaining = parent_target
+        .filter(|target| manual_total <= *target)
+        .map(|target| target - manual_total);
+    let base = remaining
+        .zip((calculated_count > 0).then_some(calculated_count as u64))
+        .map(|(remaining, count)| remaining / count);
+    let remainder = remaining
+        .zip((calculated_count > 0).then_some(calculated_count as u64))
+        .map(|(remaining, count)| remaining % count)
+        .unwrap_or(0);
+    let mut calculated_index = 0u64;
+    let mut calculated_total = 0u64;
+    let mut unallocated = 0usize;
+    for child in &mut children {
+        if child.mode != WordBudgetMode::Manual {
+            let target = base.map(|base| base + u64::from(calculated_index < remainder));
+            calculated_index += 1;
+            let mode = if parent_target.is_some() {
+                "calculated"
+            } else {
+                "unallocated"
+            };
+            set_word_budget_owner_row(tx, child.owner, target, mode)?;
+            child.target_words = target;
+            child.mode = if parent_target.is_some() {
+                WordBudgetMode::Calculated
+            } else {
+                WordBudgetMode::Unallocated
+            };
+        }
+        match child.mode {
+            WordBudgetMode::Manual => {}
+            WordBudgetMode::Calculated => calculated_total += child.target_words.unwrap_or(0),
+            WordBudgetMode::Unallocated => unallocated += 1,
+        }
+    }
+    let summary = WordBudgetSummary {
+        parent,
+        target_words: parent_target,
+        manually_allocated_words: manual_total,
+        calculated_words: calculated_total,
+        unallocated_children: unallocated,
+        overallocated_words: overallocated,
+    };
+    let mut summaries = vec![summary];
+    for child in children {
+        if matches!(
+            child.owner,
+            WordBudgetOwner::Section(_) | WordBudgetOwner::Chapter(_)
+        ) {
+            summaries.extend(recalculate_word_budget_tree(tx, child.owner)?);
+        }
+    }
+    Ok(summaries)
+}
+
 #[cfg(test)]
 fn query_scene_ids(conn: &Connection, chapter: &str) -> Result<Vec<String>> {
     let mut q =
@@ -15503,6 +16085,35 @@ fn write_mixed_outline_order(
             }
         }
     }
+    let owner = if let Some(parent_id) = parent {
+        let kind: String = conn.query_row(
+            "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+            [parent_id],
+            |row| row.get(0),
+        )?;
+        let id = NodeId::from(
+            Uuid::parse_str(parent_id).map_err(|error| StorageError::Invalid(error.to_string()))?,
+        );
+        if kind == "section" || kind == "group" {
+            WordBudgetOwner::Section(id)
+        } else if kind == "chapter" {
+            WordBudgetOwner::Chapter(id)
+        } else {
+            return Err(StorageError::Invalid(format!(
+                "outline parent {parent_id} has unsupported budget type {kind:?}"
+            )));
+        }
+    } else {
+        let project_id: String =
+            conn.query_row("SELECT id FROM project WHERE singleton=1", [], |row| {
+                row.get(0)
+            })?;
+        WordBudgetOwner::Book(ProjectId::from(
+            Uuid::parse_str(&project_id)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?,
+        ))
+    };
+    recalculate_word_budget_tree(conn, owner)?;
     Ok(())
 }
 
@@ -15537,6 +16148,140 @@ fn field_type(t: FieldType) -> &'static str {
         FieldType::EntityRefs => "entity_refs",
     }
 }
+
+fn custom_field_owner_kind(owner: CustomFieldOwnerKind) -> &'static str {
+    match owner {
+        CustomFieldOwnerKind::Book => "book",
+        CustomFieldOwnerKind::Section => "section",
+        CustomFieldOwnerKind::Chapter => "chapter",
+        CustomFieldOwnerKind::Scene => "scene",
+    }
+}
+
+fn insert_structural_custom_field_defaults(
+    transaction: &rusqlite::Transaction<'_>,
+    node: NodeId,
+    node_kind: &str,
+) -> Result<()> {
+    let owner_kind = match node_kind {
+        "section" => "section",
+        "chapter" => "chapter",
+        _ => return Ok(()),
+    };
+    let defaults = {
+        let mut statement = transaction.prepare(
+            "SELECT d.id,d.field_type,d.default_text,d.default_integer,d.default_decimal,d.default_boolean,d.reference_kind
+             FROM custom_field_definition d
+             JOIN custom_field_applicability a ON a.field_id=d.id
+             WHERE a.owner_kind=?1
+               AND NOT EXISTS(SELECT 1 FROM archived_custom_field archived WHERE archived.field_id=d.id)
+               AND (d.default_text IS NOT NULL OR d.default_integer IS NOT NULL OR d.default_decimal IS NOT NULL OR d.default_boolean IS NOT NULL)
+             ORDER BY d.id",
+        )?;
+        statement
+            .query_map([owner_kind], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<bool>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for (field_id, raw_type, text, integer, decimal, boolean, reference_kind) in defaults {
+        let field_id = FieldId(
+            Uuid::parse_str(&field_id).map_err(|error| StorageError::Invalid(error.to_string()))?,
+        );
+        let field_type = parse_field_type(&raw_type)?;
+        let value = match field_type {
+            FieldType::Text | FieldType::LongText => text.map(FieldValue::Text),
+            FieldType::Integer => integer.map(FieldValue::Integer),
+            FieldType::Decimal => decimal.map(FieldValue::Decimal),
+            FieldType::Boolean => boolean.map(FieldValue::Boolean),
+            FieldType::DateTime => text.map(FieldValue::DateTime),
+            FieldType::Enum => text.map(FieldValue::Enum),
+            FieldType::EntityRef => text.map(FieldValue::EntityRef),
+            FieldType::EntityRefs => None,
+        }
+        .ok_or_else(|| {
+            StorageError::Invalid("invalid structural custom metadata default".into())
+        })?;
+        if let FieldValue::EntityRef(target) = &value {
+            validate_entity_ref(transaction, reference_kind.as_deref(), target)?;
+        }
+        let (text, integer, decimal, boolean, entity_ref, entity_refs) =
+            custom_field_value_columns(&value)?;
+        transaction.execute(
+            "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![owner_kind,node.to_string(),field_id.to_string(),text,integer,decimal,boolean,entity_ref,entity_refs],
+        )?;
+    }
+    Ok(())
+}
+
+type CustomFieldValueColumns = (
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+    Option<bool>,
+    Option<String>,
+    Option<String>,
+);
+
+fn custom_field_value_columns(value: &FieldValue) -> Result<CustomFieldValueColumns> {
+    Ok(match value {
+        FieldValue::Text(value) | FieldValue::DateTime(value) | FieldValue::Enum(value) => {
+            (Some(value.clone()), None, None, None, None, None)
+        }
+        FieldValue::Integer(value) => (None, Some(*value), None, None, None, None),
+        FieldValue::Decimal(value) => (None, None, Some(value.clone()), None, None, None),
+        FieldValue::Boolean(value) => (None, None, None, Some(*value), None, None),
+        FieldValue::EntityRef(value) => (None, None, None, None, Some(value.clone()), None),
+        FieldValue::EntityRefs(values) => (
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(serde_json::to_string(values).map_err(|error| {
+                StorageError::Invalid(format!("could not encode metadata references: {error}"))
+            })?),
+        ),
+    })
+}
+
+fn custom_field_value_from_columns(
+    field_type: FieldType,
+    columns: CustomFieldValueColumns,
+) -> Result<FieldValue> {
+    let (text, integer, decimal, boolean, entity_ref, entity_refs) = columns;
+    match field_type {
+        FieldType::Text | FieldType::LongText => text.map(FieldValue::Text),
+        FieldType::Integer => integer.map(FieldValue::Integer),
+        FieldType::Decimal => decimal.map(FieldValue::Decimal),
+        FieldType::Boolean => boolean.map(FieldValue::Boolean),
+        FieldType::DateTime => text.map(FieldValue::DateTime),
+        FieldType::Enum => text.map(FieldValue::Enum),
+        FieldType::EntityRef => entity_ref.map(FieldValue::EntityRef),
+        FieldType::EntityRefs => entity_refs
+            .map(|value| {
+                serde_json::from_str::<Vec<String>>(&value)
+                    .map(FieldValue::EntityRefs)
+                    .map_err(|error| {
+                        StorageError::Invalid(format!(
+                            "stored custom metadata references are invalid: {error}"
+                        ))
+                    })
+            })
+            .transpose()?,
+    }
+    .ok_or_else(|| StorageError::Invalid("custom metadata value is empty or invalid".into()))
+}
+
 fn parse_field_type(t: &str) -> Result<FieldType> {
     match t {
         "text" => Ok(FieldType::Text),
@@ -15648,14 +16393,27 @@ mod tests {
              DROP TRIGGER IF EXISTS scene_restore_requires_active_chapter;
              DROP TRIGGER IF EXISTS structural_node_archive_requires_empty;
              DROP TRIGGER IF EXISTS project_search_custom_field_archive;
-             DROP TRIGGER project_search_custom_field_restore;
-             DROP TRIGGER project_search_custom_field_insert;
-             DROP TRIGGER project_search_custom_field_update;
-             DROP TRIGGER project_search_custom_field_delete;
-             DROP TABLE archived_custom_field_scene;
-             DROP TABLE archived_custom_field;",
+             DROP TRIGGER IF EXISTS project_search_custom_field_restore;
+             DROP TRIGGER IF EXISTS project_search_scene_update;
+             DROP TRIGGER IF EXISTS project_search_scene_text_update;
+             DROP TRIGGER IF EXISTS project_search_custom_field_insert;
+             DROP TRIGGER IF EXISTS project_search_custom_field_update;
+             DROP TRIGGER IF EXISTS project_search_custom_field_delete;
+             DROP TABLE IF EXISTS archived_custom_field_scene;
+             DROP TABLE IF EXISTS archived_custom_field;
+             DROP TRIGGER IF EXISTS custom_field_owner_validate_insert;
+             DROP TRIGGER IF EXISTS custom_field_owner_validate_update;
+             DROP TABLE IF EXISTS custom_field_owner_value;
+             DROP TABLE IF EXISTS custom_field_applicability;
+             ALTER TABLE project DROP COLUMN word_budget_mode;
+             ALTER TABLE structural_node DROP COLUMN word_budget_mode;
+             ALTER TABLE scene DROP COLUMN word_budget_mode;",
         )
         .unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER project_search_scene_update AFTER UPDATE ON scene BEGIN SELECT 1; END;
+             CREATE TRIGGER project_search_scene_text_update AFTER UPDATE ON scene_search_content BEGIN SELECT 1; END;",
+        ).unwrap();
         conn.execute_batch(super::MIGRATION_6).unwrap();
     }
     use super::*;
@@ -15757,7 +16515,7 @@ mod tests {
         store
             .conn
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60,61)",
+                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60,61,62,63)",
                 [],
             )
             .unwrap();
@@ -15804,7 +16562,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            61
+            63
         );
     }
 
@@ -16414,7 +17172,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 63);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -16473,7 +17231,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 61);
+        assert_eq!(schema_version, 63);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -17545,6 +18303,13 @@ mod tests {
         let connection = Connection::open(project.join("story.db")).unwrap();
         connection.execute_batch(MIGRATION_58).unwrap();
         connection
+            .execute_batch(
+                "ALTER TABLE project DROP COLUMN word_budget_mode;
+             ALTER TABLE structural_node DROP COLUMN word_budget_mode;
+             ALTER TABLE scene DROP COLUMN word_budget_mode;",
+            )
+            .unwrap();
+        connection
             .execute("DELETE FROM schema_migrations WHERE version>=60", [])
             .unwrap();
         drop(connection);
@@ -17556,7 +18321,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 63);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -18165,6 +18930,85 @@ mod tests {
         drop(st);
         let reopened = ProjectStore::open(d.path().join("N")).unwrap();
         assert_eq!(reopened.get_query_assertions(query.id).unwrap(), assertions);
+    }
+
+    #[test]
+    fn one_typed_custom_field_can_apply_to_book_section_and_chapter_and_survives_reopen() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Scoped Metadata");
+        let mut store = ProjectStore::create(&project, "Scoped Metadata").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let book = store.get_project().unwrap().id;
+        let field = FieldId::new();
+        let definition = CustomFieldDefinition {
+            id: field,
+            name: "planned-words".into(),
+            field_type: FieldType::Integer,
+            required: false,
+            default_value: Some(FieldValue::Integer(7_000)),
+            enum_values: vec![],
+            reference_kind: None,
+        };
+        let scopes = [
+            CustomFieldOwnerKind::Book,
+            CustomFieldOwnerKind::Section,
+            CustomFieldOwnerKind::Chapter,
+        ];
+        store
+            .define_custom_field_for_owners(&definition, &scopes)
+            .unwrap();
+        let later_chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter Two", 1)
+            .unwrap();
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Chapter(later_chapter))
+                .unwrap(),
+            vec![(definition.clone(), Some(FieldValue::Integer(7_000)))]
+        );
+        let owners = [
+            (CustomFieldOwner::Book(book), 60_000),
+            (CustomFieldOwner::Section(section), 45_000),
+            (CustomFieldOwner::Chapter(chapter), 3_500),
+        ];
+        for (owner, value) in owners {
+            assert_eq!(
+                store.custom_field_values_for_owner(owner).unwrap(),
+                vec![(definition.clone(), Some(FieldValue::Integer(7_000)))]
+            );
+            store
+                .set_custom_field_for_owner(owner, field, &FieldValue::Integer(value))
+                .unwrap();
+        }
+        assert!(
+            store
+                .set_custom_field_for_owner(
+                    CustomFieldOwner::Scene(SceneId::new()),
+                    field,
+                    &FieldValue::Integer(1),
+                )
+                .is_err()
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        for (owner, expected) in owners {
+            assert_eq!(
+                reopened.custom_field_values_for_owner(owner).unwrap(),
+                vec![(definition.clone(), Some(FieldValue::Integer(expected)))]
+            );
+        }
+        assert_eq!(
+            reopened
+                .custom_field_definitions_for_owner(CustomFieldOwnerKind::Scene)
+                .unwrap(),
+            Vec::<CustomFieldDefinition>::new()
+        );
     }
 
     #[test]
@@ -19537,7 +20381,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 61))
+            .map(|version| assert_eq!(version, 63))
             .unwrap();
     }
 
@@ -19959,7 +20803,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 63);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -21902,7 +22746,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 63);
     }
 
     #[test]
@@ -23127,7 +23971,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 63);
     }
 
     #[test]
@@ -23744,7 +24588,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 63);
     }
 
     #[test]
@@ -23770,5 +24614,125 @@ mod tests {
             .unwrap();
         assert_eq!(node.synopsis, synopsis);
         assert_eq!(node.target_words, None);
+    }
+
+    #[test]
+    fn hierarchical_word_budget_preserves_manual_targets_and_distributes_remainders() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Budgeted Novel");
+        let mut store = ProjectStore::create(&project, "Budgeted Novel").unwrap();
+        let book_id = store.get_project().unwrap().id;
+        store
+            .set_word_budget_target(WordBudgetOwner::Book(book_id), Some(52_000))
+            .unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(section))
+                .unwrap(),
+            WordBudgetAllocation {
+                owner: WordBudgetOwner::Section(section),
+                target_words: Some(52_000),
+                mode: WordBudgetMode::Calculated,
+            }
+        );
+        let chapters = store
+            .create_nodes_batch(
+                Some(section),
+                NodeKind::Chapter,
+                &(1..=13)
+                    .map(|index| format!("Chapter {index}"))
+                    .collect::<Vec<_>>(),
+                0,
+            )
+            .unwrap();
+        store
+            .set_word_budget_target(WordBudgetOwner::Section(section), Some(52_000))
+            .unwrap();
+        for chapter in &chapters {
+            assert_eq!(
+                store
+                    .word_budget_allocation(WordBudgetOwner::Chapter(*chapter))
+                    .unwrap(),
+                WordBudgetAllocation {
+                    owner: WordBudgetOwner::Chapter(*chapter),
+                    target_words: Some(4_000),
+                    mode: WordBudgetMode::Calculated,
+                }
+            );
+        }
+        store
+            .set_word_budget_target(WordBudgetOwner::Chapter(chapters[0]), Some(8_000))
+            .unwrap();
+        let mut targets = chapters[1..]
+            .iter()
+            .map(|chapter| {
+                store
+                    .word_budget_allocation(WordBudgetOwner::Chapter(*chapter))
+                    .unwrap()
+                    .target_words
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(targets.iter().sum::<u64>(), 44_000);
+        assert_eq!(targets.iter().filter(|target| **target == 3_667).count(), 8);
+        assert_eq!(targets.iter().filter(|target| **target == 3_666).count(), 4);
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Chapter(chapters[0]))
+                .unwrap()
+                .mode,
+            WordBudgetMode::Manual
+        );
+        let added = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter 14", 13)
+            .unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Chapter(chapters[0]))
+                .unwrap()
+                .target_words,
+            Some(8_000),
+            "inserting a child must not change a manual target"
+        );
+        let redistributed = chapters[1..]
+            .iter()
+            .copied()
+            .chain([added])
+            .map(|chapter| {
+                store
+                    .word_budget_allocation(WordBudgetOwner::Chapter(chapter))
+                    .unwrap()
+                    .target_words
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(redistributed.iter().sum::<u64>(), 44_000);
+        assert_eq!(
+            redistributed
+                .iter()
+                .filter(|target| **target == 3_385)
+                .count(),
+            8
+        );
+        assert_eq!(
+            redistributed
+                .iter()
+                .filter(|target| **target == 3_384)
+                .count(),
+            5
+        );
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened
+                .word_budget_allocation(WordBudgetOwner::Chapter(chapters[0]))
+                .unwrap()
+                .target_words,
+            Some(8_000)
+        );
+        targets.clear();
     }
 }

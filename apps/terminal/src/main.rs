@@ -450,6 +450,7 @@ impl BulkItemKind {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CustomFieldDefinitionStage {
+    Applicability,
     Name,
     EnumValues,
     EditChoices,
@@ -460,6 +461,8 @@ enum CustomFieldDefinitionStage {
 
 struct PendingCustomFieldDefinition {
     scene_id: SceneId,
+    owner: Option<story_core::CustomFieldOwner>,
+    applicable_owners: Option<Vec<story_core::CustomFieldOwnerKind>>,
     field_id: Option<story_core::FieldId>,
     field_type: Option<story_core::FieldType>,
     name: Option<String>,
@@ -552,6 +555,7 @@ struct AppState {
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_custom_field_targets: Vec<SceneId>,
+    pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
@@ -7331,7 +7335,8 @@ fn move_prompt_cursor_vertical(text: &str, cursor: usize, down: bool) -> usize {
 fn outline_detail_field_count(state: &AppState, pane: &PaneState) -> usize {
     match outline_rows_for_pane(state, pane).get(pane.selected) {
         Some(OutlineRow::Scene(_)) => 13,
-        Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 3,
+        Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 4,
+        Some(OutlineRow::Book(_)) => 2,
         _ => 0,
     }
 }
@@ -7340,6 +7345,7 @@ fn outline_detail_initial_field(state: &AppState, pane: &PaneState) -> usize {
     match outline_rows_for_pane(state, pane).get(pane.selected) {
         Some(OutlineRow::Scene(_)) => 5,
         Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 2,
+        Some(OutlineRow::Book(_)) => 0,
         _ => 0,
     }
 }
@@ -10522,6 +10528,7 @@ impl AppState {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -25543,6 +25550,9 @@ impl AppState {
         let menu_index = menu.top.min(MENU_CATEGORIES.len() - 1);
         let top = MENU_CATEGORIES[menu_index];
         let commands = command_registry();
+        let focused_workspace = self
+            .focused_registered_pane()
+            .map_or(self.workspace, |pane| pane.workspace);
         if menu_index == OUTLINE_MENU_INDEX {
             return MENU_COMMON_COMMANDS[menu_index]
                 .iter()
@@ -25661,7 +25671,7 @@ impl AppState {
         }
         for command in &mut direct {
             if command.id == "view.cards" {
-                command.label = if self.workspace == Workspace::Cards {
+                command.label = if focused_workspace == Workspace::Cards {
                     "Show Outline Tree"
                 } else {
                     "Show Scene Cards"
@@ -27471,8 +27481,11 @@ impl AppState {
     }
 
     fn open_scene_planning_field_picker(&mut self) {
-        let Some(scene_id) = selected_scene_for_workspace(self) else {
-            self.message = "Select a scene in the Outline before editing its metadata".into();
+        if selected_scene_for_workspace(self).is_none() {
+            self.open_outline_item_custom_metadata_picker();
+            return;
+        }
+        let Some(scene_id) = selected_scene_for_focused_pane(self) else {
             return;
         };
         let custom_fields = match self.app.scene_custom_field_values(scene_id) {
@@ -27535,6 +27548,92 @@ impl AppState {
             scroll: 0,
         });
         self.message = "Custom fields only · Enter edits · Esc closes".into();
+    }
+
+    fn selected_custom_metadata_owner(&self) -> Option<story_core::CustomFieldOwner> {
+        let pane = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Outline);
+        let row = if let Some(pane) = pane {
+            outline_rows_for_pane(self, pane)
+                .get(pane.selected)
+                .cloned()
+        } else {
+            outline_rows(self).get(self.selected).cloned()
+        }?;
+        match row {
+            OutlineRow::Book(id) => Some(story_core::CustomFieldOwner::Book(id)),
+            OutlineRow::Section { id, .. } => Some(story_core::CustomFieldOwner::Section(id)),
+            OutlineRow::Chapter { id, .. } => Some(story_core::CustomFieldOwner::Chapter(id)),
+            OutlineRow::Scene(id) => Some(story_core::CustomFieldOwner::Scene(id)),
+            OutlineRow::ContentUnit(_) => None,
+        }
+    }
+
+    fn open_outline_item_custom_metadata_picker(&mut self) {
+        let Some(owner) = self.selected_custom_metadata_owner() else {
+            self.message =
+                "Select a Book, Section, Chapter or Scene to edit custom metadata".into();
+            return;
+        };
+        let fields = match self.app.custom_field_values_for_owner(owner) {
+            Ok(fields) => fields,
+            Err(error) => {
+                self.message = format!("Custom metadata could not be loaded: {error}");
+                return;
+            }
+        };
+        let mut lines = fields
+            .iter()
+            .map(|(definition, value)| {
+                format!(
+                    "{}: {}",
+                    definition.name,
+                    custom_field_display_value(self, definition, value.clone())
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.push("Add Custom Field…".into());
+        if fields.is_empty() {
+            lines.insert(0, "No custom fields apply to this item yet.".into());
+        }
+        self.pending_owner_custom_field = None;
+        self.help_panel = Some(HelpPanel {
+            title: "Outline Item Custom Metadata".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = "Custom metadata · Enter edits or adds · Esc closes".into();
+    }
+
+    fn open_owner_custom_field_type_picker(&mut self, owner: story_core::CustomFieldOwner) {
+        self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
+            scene_id: SceneId::new(),
+            owner: Some(owner),
+            applicable_owners: Some(vec![owner.kind()]),
+            field_id: None,
+            field_type: None,
+            name: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+            stage: CustomFieldDefinitionStage::Name,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Choose Custom Metadata Type".into(),
+            lines: vec![
+                "Text".into(),
+                "Long text".into(),
+                "Whole number".into(),
+                "Decimal number".into(),
+                "Yes or no".into(),
+                "Date and time".into(),
+                "Choice".into(),
+                "Single linked record".into(),
+                "Multiple linked records".into(),
+            ],
+            scroll: 0,
+        });
+        self.message = "Choose a field type · Enter continues · Esc cancels".into();
     }
 
     fn open_scene_plotline_association_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -28467,7 +28566,7 @@ impl AppState {
             };
             return;
         }
-        let Some(scene_id) = selected_scene_for_workspace(self) else {
+        let Some(scene_id) = selected_scene_for_focused_pane(self) else {
             self.message = "Select a scene in the Outline before editing its metadata".into();
             return;
         };
@@ -28576,13 +28675,27 @@ impl AppState {
                 0 => self.start_selected_outline_rename()?,
                 1 => self.start_selected_outline_target_words_edit()?,
                 2 => self.start_selected_outline_synopsis_edit()?,
+                3 => self.open_outline_item_custom_metadata_picker(),
                 _ => self.message = "Select Title, Planned words or Synopsis".into(),
             },
             Some(OutlineRow::ContentUnit(_)) => {
                 self.message = "Prose documents do not have a planning synopsis".into();
             }
             Some(OutlineRow::Book(_)) => {
-                self.message = "Book settings are available through Project Details".into();
+                if field == 0 {
+                    let project = self.app.get_project()?;
+                    self.mode = Some('Q');
+                    self.prompt = project
+                        .target_words
+                        .map_or_else(String::new, |words| words.to_string());
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.prompt_selection_anchor = None;
+                    self.message = "Book word target · enter a whole number or leave blank to clear · Enter saves · Esc cancels".into();
+                } else if field == 1 {
+                    self.open_outline_item_custom_metadata_picker();
+                } else {
+                    self.message = "Select Planned words or Custom metadata".into();
+                }
             }
             None => self.message = "Select an outline item first".into(),
         }
@@ -28618,12 +28731,20 @@ impl AppState {
             );
             return Ok(());
         }
-        if selected_scene_for_workspace(self).is_some() {
+        if selected_scene_for_focused_pane(self).is_some() {
             self.start_scene_planning_edit('Q', "target_words");
             return Ok(());
         }
-        let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) =
-            outline_rows(self).get(self.selected).cloned()
+        let selected_row = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Outline)
+            .and_then(|pane| {
+                outline_rows_for_pane(self, pane)
+                    .get(pane.selected)
+                    .cloned()
+            })
+            .or_else(|| outline_rows(self).get(self.selected).cloned());
+        let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) = selected_row
         else {
             self.message = "Select a chapter or section to edit its planned words".into();
             return Ok(());
@@ -29305,6 +29426,8 @@ impl AppState {
     ) {
         self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
             scene_id,
+            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+            applicable_owners: None,
             field_id: Some(definition.id),
             field_type: Some(definition.field_type),
             name: Some(definition.name.clone()),
@@ -29432,6 +29555,8 @@ impl AppState {
     ) {
         self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
             scene_id,
+            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+            applicable_owners: None,
             field_id: Some(definition.id),
             field_type: Some(definition.field_type),
             name: Some(definition.name.clone()),
@@ -29454,6 +29579,8 @@ impl AppState {
     ) {
         self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
             scene_id,
+            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+            applicable_owners: None,
             field_id: Some(definition.id),
             field_type: Some(story_core::FieldType::Enum),
             name: Some(definition.name.clone()),
@@ -29475,6 +29602,8 @@ impl AppState {
     fn open_scene_custom_field_type_picker(&mut self, scene_id: SceneId) {
         self.pending_custom_field_definition = Some(PendingCustomFieldDefinition {
             scene_id,
+            owner: Some(story_core::CustomFieldOwner::Scene(scene_id)),
+            applicable_owners: None,
             field_id: None,
             field_type: None,
             name: None,
@@ -29522,6 +29651,33 @@ impl AppState {
             return;
         };
         pending.field_type = Some(field_type);
+        if let Some(owners) = pending.applicable_owners.as_ref() {
+            let lines = [
+                story_core::CustomFieldOwnerKind::Book,
+                story_core::CustomFieldOwnerKind::Section,
+                story_core::CustomFieldOwnerKind::Chapter,
+                story_core::CustomFieldOwnerKind::Scene,
+            ]
+            .into_iter()
+            .map(|kind| {
+                format!(
+                    "[{}] {}",
+                    if owners.contains(&kind) { "x" } else { " " },
+                    custom_field_owner_label(kind)
+                )
+            })
+            .collect();
+            if let Some(pending) = self.pending_custom_field_definition.as_mut() {
+                pending.stage = CustomFieldDefinitionStage::Applicability;
+            }
+            self.help_panel = Some(HelpPanel {
+                title: "Custom Metadata Applicability".into(),
+                lines,
+                scroll: 0,
+            });
+            self.message = "Space toggles types · Enter continues · Esc cancels".into();
+            return;
+        }
         self.mode = Some('D');
         self.prompt.clear();
         self.message = "Name the new optional custom field · Enter continues · Esc cancels".into();
@@ -29574,8 +29730,12 @@ impl AppState {
             self.message = "Custom metadata creation expired · no field added".into();
             return Ok(());
         };
-        let (scene_id, definition) = (
+        let (scene_id, owner, applicable_owners, definition) = (
             pending.scene_id,
+            pending
+                .owner
+                .unwrap_or(story_core::CustomFieldOwner::Scene(pending.scene_id)),
+            pending.applicable_owners.clone(),
             story_core::CustomFieldDefinition {
                 id: story_core::FieldId::new(),
                 name: pending.name.clone().unwrap_or_default(),
@@ -29586,7 +29746,15 @@ impl AppState {
                 reference_kind: pending.reference_kind.clone(),
             },
         );
-        if let Err(error) = self.app.define_custom_field(&definition) {
+        let define_result = if let Some(owners) = applicable_owners.as_ref() {
+            self.app.define_custom_field_for_owners(&definition, owners)
+        } else if matches!(owner, story_core::CustomFieldOwner::Scene(_)) {
+            self.app.define_custom_field(&definition)
+        } else {
+            self.app
+                .define_custom_field_for_owners(&definition, &[owner.kind()])
+        };
+        if let Err(error) = define_result {
             if let Some(pending) = self.pending_custom_field_definition.as_mut() {
                 pending.stage = CustomFieldDefinitionStage::Name;
             }
@@ -29602,7 +29770,9 @@ impl AppState {
         self.prompt.clear();
         self.help_panel = None;
         self.refresh()?;
-        self.select_scene_in_current_outliner(scene_id);
+        if matches!(owner, story_core::CustomFieldOwner::Scene(_)) {
+            self.select_scene_in_current_outliner(scene_id);
+        }
         self.message = format!(
             "Added optional {} field ‘{}’",
             custom_field_type_label(definition.field_type),
@@ -29621,6 +29791,10 @@ impl AppState {
             return Ok(());
         };
         match pending.stage {
+            CustomFieldDefinitionStage::Applicability => {
+                self.mode = None;
+                self.message = "Choose the field's applicable manuscript types first".into();
+            }
             CustomFieldDefinitionStage::Name => {
                 let name = input.trim();
                 if name.is_empty() {
@@ -30978,7 +31152,7 @@ impl AppState {
                 self.prompt_selection_anchor = None;
                 return Ok(());
             }
-            if let Some(scene_id) = selected_scene_for_workspace(self) {
+            if let Some(scene_id) = selected_scene_for_focused_pane(self) {
                 let mut scene = self.app.get_scene(scene_id)?.scene;
                 scene.synopsis = synopsis;
                 self.app.update_scene_metadata(&scene)?;
@@ -31088,8 +31262,17 @@ impl AppState {
             return Ok(());
         }
         if mode == Some('Q')
-            && selected_scene_for_workspace(self).is_none()
             && self.workspace == Workspace::Outline
+            && self
+                .focused_registered_pane()
+                .filter(|pane| pane.workspace == Workspace::Outline)
+                .and_then(|pane| {
+                    outline_rows_for_pane(self, pane)
+                        .get(pane.selected)
+                        .cloned()
+                })
+                .or_else(|| outline_rows(self).get(self.selected).cloned())
+                .is_some_and(|row| !matches!(row, OutlineRow::Scene(_)))
         {
             let target = match cmd.trim() {
                 "" => None,
@@ -31105,8 +31288,27 @@ impl AppState {
                     }
                 },
             };
+            let selected_row = self
+                .focused_registered_pane()
+                .filter(|pane| pane.workspace == Workspace::Outline)
+                .and_then(|pane| {
+                    outline_rows_for_pane(self, pane)
+                        .get(pane.selected)
+                        .cloned()
+                })
+                .or_else(|| outline_rows(self).get(self.selected).cloned());
+            if let Some(OutlineRow::Book(id)) = selected_row.clone() {
+                self.app
+                    .set_word_budget_target(story_core::WordBudgetOwner::Book(id), target)?;
+                self.refresh()?;
+                self.message = target.map_or_else(
+                    || "Cleared Book word target".into(),
+                    |words| format!("Book word target set to {words}"),
+                );
+                return Ok(());
+            }
             let Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) =
-                outline_rows(self).get(self.selected).cloned()
+                selected_row
             else {
                 self.message =
                     "Planned words were not saved because the outline item is unavailable".into();
@@ -31287,6 +31489,41 @@ impl AppState {
         if mode == Some('E') {
             if self.pending_scene_association_creation.is_some() {
                 return self.finish_scene_association_creation(&cmd);
+            }
+            if let Some((owner, field_id)) = self.pending_owner_custom_field {
+                let definition = self
+                    .app
+                    .custom_field_values_for_owner(owner)?
+                    .into_iter()
+                    .find(|(definition, _)| definition.id == field_id)
+                    .map(|(definition, _)| definition);
+                let Some(definition) = definition else {
+                    self.pending_owner_custom_field = None;
+                    self.message =
+                        "Custom metadata field is no longer available · unchanged".into();
+                    return Ok(());
+                };
+                let value = match custom_field_value_from_input(self, &definition, &cmd) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.pending_owner_custom_field = Some((owner, field_id));
+                        self.mode = Some('E');
+                        self.prompt = cmd;
+                        self.message = format!("{} · correct the value and press Enter", error);
+                        return Ok(());
+                    }
+                };
+                if let Err(error) = self.app.set_custom_field_for_owner(owner, field_id, &value) {
+                    self.pending_owner_custom_field = Some((owner, field_id));
+                    self.mode = Some('E');
+                    self.prompt = cmd;
+                    self.message = format!("Value was not saved: {error} · correct it and retry");
+                    return Ok(());
+                }
+                self.pending_owner_custom_field = None;
+                self.refresh()?;
+                self.message = format!("{} saved", definition.name);
+                return Ok(());
             }
             let Some((scene_id, field_id)) = self.pending_scene_custom_field else {
                 self.message = "Custom metadata editor expired · no value changed".into();
@@ -42608,27 +42845,36 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
     };
     let OutlineRow::Scene(id) = row else {
         let heading = match row {
-            OutlineRow::Section { id, title, .. } | OutlineRow::Chapter { id, title, .. } => {
-                state
-                    .app
-                    .list_structural_nodes()
-                    .ok()
-                    .and_then(|nodes| nodes.into_iter().find(|node| node.id == *id))
-                    .map(|node| {
-                        let synopsis = if node.synopsis.trim().is_empty() {
-                            "—".to_owned()
+            OutlineRow::Section { id, title, .. } | OutlineRow::Chapter { id, title, .. } => state
+                .app
+                .list_structural_nodes()
+                .ok()
+                .and_then(|nodes| nodes.into_iter().find(|node| node.id == *id))
+                .map(|node| {
+                    let synopsis = if node.synopsis.trim().is_empty() {
+                        "—".to_owned()
+                    } else {
+                        node.synopsis.clone()
+                    };
+                    format!(
+                        "{}: {}\nPlanned words: {}\nSynopsis: {}\nCustom metadata…",
+                        if node.kind == "section" {
+                            "Section"
                         } else {
-                            node.synopsis.clone()
-                        };
-                        format!(
-                            "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nEnter opens this item · Tab edits its fields",
-                            if node.kind == "section" { "Section" } else { "Chapter" },
-                            title,
-                            node.target_words.map_or_else(|| "—".into(), |words| words.to_string()),
-                            synopsis
-                        )
-                    })
-            }
+                            "Chapter"
+                        },
+                        title,
+                        word_budget_label(
+                            &state.app,
+                            if node.kind == "section" {
+                                story_core::WordBudgetOwner::Section(node.id)
+                            } else {
+                                story_core::WordBudgetOwner::Chapter(node.id)
+                            },
+                        ),
+                        synopsis
+                    )
+                }),
             OutlineRow::Book(id) => {
                 let title = state
                     .app
@@ -42644,7 +42890,11 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     "No outline items yet.\nInsert · create a scene\nShift+Insert · create a chapter\nCtrl+Shift+Insert · create a section\nOutline menu · more structure and planning options".to_owned()
                 };
                 let _ = id;
-                Some(format!("Book: {title}\n{guidance}"))
+                let planned_words =
+                    word_budget_label(&state.app, story_core::WordBudgetOwner::Book(*id));
+                Some(format!(
+                    "Book: {title}\nPlanned words: {planned_words}\nCustom metadata…\n{guidance}"
+                ))
             }
             _ => None,
         };
@@ -42669,10 +42919,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
         .unwrap_or_default();
     let included = state.app.scene_is_included(*id).unwrap_or(false);
     let statuses = state.app.list_manuscript_statuses().unwrap_or_default();
-    let target_words = scene
-        .target_words
-        .map(|target| target.to_string())
-        .unwrap_or_else(|| "—".into());
+    let target_words = word_budget_label(&state.app, story_core::WordBudgetOwner::Scene(*id));
     let pov = scene
         .pov_character
         .map(|character| custom_entity_display_name(state, "character", &character.to_string()))
@@ -42766,6 +43013,20 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
     )
 }
 
+fn word_budget_label(app: &WriterApp, owner: story_core::WordBudgetOwner) -> String {
+    app.word_budget_allocation(owner)
+        .map(
+            |allocation| match (allocation.target_words, allocation.mode) {
+                (Some(words), story_core::WordBudgetMode::Manual) => format!("{words} · manual"),
+                (Some(words), story_core::WordBudgetMode::Calculated) => {
+                    format!("{words} · calculated")
+                }
+                _ => "— · unallocated".into(),
+            },
+        )
+        .unwrap_or_else(|_| "— · unallocated".into())
+}
+
 fn custom_field_display_value(
     state: &AppState,
     definition: &story_core::CustomFieldDefinition,
@@ -42814,6 +43075,15 @@ fn custom_field_type_label(field_type: story_core::FieldType) -> &'static str {
         story_core::FieldType::Enum => "choice",
         story_core::FieldType::EntityRef => "single linked-record",
         story_core::FieldType::EntityRefs => "multiple linked-record",
+    }
+}
+
+fn custom_field_owner_label(owner: story_core::CustomFieldOwnerKind) -> &'static str {
+    match owner {
+        story_core::CustomFieldOwnerKind::Book => "Book",
+        story_core::CustomFieldOwnerKind::Section => "Section",
+        story_core::CustomFieldOwnerKind::Chapter => "Chapter",
+        story_core::CustomFieldOwnerKind::Scene => "Scene",
     }
 }
 
@@ -51874,6 +52144,12 @@ fn selected_scene_for_workspace(s: &AppState) -> Option<SceneId> {
     selected_scene_for_pane(s, s)
 }
 
+fn selected_scene_for_focused_pane(s: &AppState) -> Option<SceneId> {
+    s.focused_registered_pane()
+        .map(|pane| selected_scene_for_pane(s, pane))
+        .unwrap_or_else(|| selected_scene_for_workspace(s))
+}
+
 fn selected_scene_for_pane(s: &AppState, pane: &PaneState) -> Option<SceneId> {
     match pane.workspace {
         Workspace::Outline => match outline_rows_for_pane(s, pane).get(pane.selected) {
@@ -52267,15 +52543,20 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         nodes.retain(|node| visible_nodes.contains(&node.id));
     }
     let mut rows = Vec::new();
+    struct OutlineTreeContext<'a> {
+        state: &'a AppState,
+        sort: ScenePresentationSort,
+        nodes: &'a [story_storage::StructuralNodeSummary],
+        scenes: &'a [(SceneId, Option<NodeId>, Option<u32>)],
+        content_units: &'a [story_storage::ContentUnitRecord],
+        collapsed_nodes: &'a BTreeSet<story_core::NodeId>,
+    }
     fn append_node(
         node: &story_storage::StructuralNodeSummary,
-        nodes: &[story_storage::StructuralNodeSummary],
-        scenes: &[(SceneId, Option<NodeId>, Option<u32>)],
-        content_units: &[story_storage::ContentUnitRecord],
-        collapsed_nodes: &BTreeSet<story_core::NodeId>,
+        context: &OutlineTreeContext<'_>,
         rows: &mut Vec<OutlineRow>,
     ) {
-        let collapsed = collapsed_nodes.contains(&node.id);
+        let collapsed = context.collapsed_nodes.contains(&node.id);
         match node.kind.as_str() {
             "section" => rows.push(OutlineRow::Section {
                 id: node.id,
@@ -52285,7 +52566,8 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             "chapter" => rows.push(OutlineRow::Chapter {
                 id: node.id,
                 title: node.title.clone(),
-                scene_count: scenes
+                scene_count: context
+                    .scenes
                     .iter()
                     .filter(|(_, chapter, _)| *chapter == Some(node.id))
                     .count(),
@@ -52297,7 +52579,8 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             return;
         }
         rows.extend(
-            content_units
+            context
+                .content_units
                 .iter()
                 .filter(|unit| {
                     (node.kind == "section"
@@ -52312,7 +52595,8 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             Scene(SceneId),
             Structural(&'a story_storage::StructuralNodeSummary),
         }
-        let mut children = scenes
+        let mut children = context
+            .scenes
             .iter()
             .filter(|(_, parent, _)| *parent == Some(node.id))
             .map(|(id, _, position)| {
@@ -52324,7 +52608,8 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
                 )
             })
             .chain(
-                nodes
+                context
+                    .nodes
                     .iter()
                     .filter(|child| child.parent_id == Some(node.id))
                     .map(|child| {
@@ -52340,15 +52625,44 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         children.sort_by(|left, right| {
             (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2))
         });
+        // Presentation sorting changes the order of scene siblings without
+        // changing canonical positions or moving them across structural
+        // children. Keep mixed hierarchy slots stable and sort scene IDs only.
+        if context.sort != ScenePresentationSort::ManuscriptOrder {
+            let scene_slots = children
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (_, _, _, child))| {
+                    matches!(child, Child::Scene(_)).then_some(index)
+                })
+                .collect::<Vec<_>>();
+            let mut scene_ids = scene_slots
+                .iter()
+                .filter_map(|index| match &children[*index].3 {
+                    Child::Scene(id) => Some(*id),
+                    Child::Structural(_) => None,
+                })
+                .collect::<Vec<_>>();
+            sort_scene_ids_for_presentation(context.state, context.sort, &mut scene_ids);
+            for (slot, id) in scene_slots.into_iter().zip(scene_ids) {
+                children[slot].3 = Child::Scene(id);
+            }
+        }
         for (_, _, _, child) in children {
             match child {
                 Child::Scene(id) => rows.push(OutlineRow::Scene(id)),
-                Child::Structural(child) => {
-                    append_node(child, nodes, scenes, content_units, collapsed_nodes, rows)
-                }
+                Child::Structural(child) => append_node(child, context, rows),
             }
         }
     }
+    let tree_context = OutlineTreeContext {
+        state: s,
+        sort: pane.scene_presentation_sort,
+        nodes: &nodes,
+        scenes: &scenes,
+        content_units: &content_units,
+        collapsed_nodes: &pane.collapsed_outline_nodes,
+    };
     if pane.outline_root.is_none() {
         if let Ok(project) = s.app.get_project() {
             rows.push(OutlineRow::Book(project.id));
@@ -52388,14 +52702,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         for (_, _, _, child) in root_children {
             match child {
                 RootChild::Scene(id) => rows.push(OutlineRow::Scene(id)),
-                RootChild::Structural(node) => append_node(
-                    node,
-                    &nodes,
-                    &scenes,
-                    &content_units,
-                    &pane.collapsed_outline_nodes,
-                    &mut rows,
-                ),
+                RootChild::Structural(node) => append_node(node, &tree_context, &mut rows),
             }
         }
     } else {
@@ -52405,14 +52712,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             .collect::<Vec<_>>();
         roots.sort_by_key(|node| node.position);
         for node in roots {
-            append_node(
-                node,
-                &nodes,
-                &scenes,
-                &content_units,
-                &pane.collapsed_outline_nodes,
-                &mut rows,
-            );
+            append_node(node, &tree_context, &mut rows);
         }
     }
     if pane.outline_root.is_none() {
@@ -56683,6 +56983,125 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if panel_title == Some("Outline Item Custom Metadata") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Custom metadata unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let Some(owner) = s.selected_custom_metadata_owner() else {
+                        s.help_panel = None;
+                        s.message = "The selected outline item changed · metadata unchanged".into();
+                        return Ok(false);
+                    };
+                    let fields = s.app.custom_field_values_for_owner(owner)?;
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let empty_offset = usize::from(fields.is_empty());
+                    s.help_panel = None;
+                    if fields.is_empty() && selected == 0 {
+                        s.open_owner_custom_field_type_picker(owner);
+                    } else if selected < fields.len() + empty_offset {
+                        let field = &fields[selected - empty_offset];
+                        s.pending_owner_custom_field = Some((owner, field.0.id));
+                        s.prompt = custom_field_prompt_value(s, &field.0, field.1.clone());
+                        s.prompt_cursor = grapheme_count(&s.prompt);
+                        s.mode = Some('E');
+                        s.message = format!(
+                            "Edit {} for selected outline item · Enter saves · Esc cancels",
+                            field.0.name
+                        );
+                    } else {
+                        s.open_owner_custom_field_type_picker(owner);
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if panel_title == Some("Custom Metadata Applicability") {
+            const KINDS: [story_core::CustomFieldOwnerKind; 4] = [
+                story_core::CustomFieldOwnerKind::Book,
+                story_core::CustomFieldOwnerKind::Section,
+                story_core::CustomFieldOwnerKind::Chapter,
+                story_core::CustomFieldOwnerKind::Scene,
+            ];
+            match k.code {
+                KeyCode::Esc => {
+                    s.pending_custom_field_definition = None;
+                    s.help_panel = None;
+                    s.message = "Custom metadata field creation cancelled · unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        panel.scroll = if k.code == KeyCode::Up {
+                            panel.scroll.saturating_sub(1)
+                        } else {
+                            (panel.scroll + 1).min(KINDS.len() - 1)
+                        };
+                    }
+                }
+                KeyCode::Char(' ') => {
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if let Some(kind) = KINDS.get(selected).copied()
+                        && let Some(pending) = s.pending_custom_field_definition.as_mut()
+                        && let Some(owners) = pending.applicable_owners.as_mut()
+                    {
+                        if owners.contains(&kind) {
+                            owners.retain(|owner| *owner != kind);
+                        } else {
+                            owners.push(kind);
+                        }
+                        if let Some(panel) = s.help_panel.as_mut() {
+                            panel.lines = KINDS
+                                .iter()
+                                .map(|kind| {
+                                    format!(
+                                        "[{}] {}",
+                                        if owners.contains(kind) { "x" } else { " " },
+                                        custom_field_owner_label(*kind)
+                                    )
+                                })
+                                .collect();
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected_count = s
+                        .pending_custom_field_definition
+                        .as_ref()
+                        .and_then(|pending| pending.applicable_owners.as_ref())
+                        .map_or(0, Vec::len);
+                    if selected_count == 0 {
+                        s.message = "Select at least one manuscript type for this field".into();
+                    } else {
+                        if let Some(pending) = s.pending_custom_field_definition.as_mut() {
+                            pending.stage = CustomFieldDefinitionStage::Name;
+                        }
+                        s.help_panel = None;
+                        s.mode = Some('D');
+                        s.prompt.clear();
+                        s.message =
+                            "Name the optional custom metadata field · Enter saves · Esc cancels"
+                                .into();
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if matches!(
             panel_title,
             Some("Choose Custom Metadata Type" | "Choose Custom Metadata Reference Type")
@@ -57705,6 +58124,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(false);
                 }
                 s.message = "Entity creation cancelled · scene metadata unchanged".into();
+                return Ok(false);
+            }
+            if s.pending_owner_custom_field.take().is_some() {
+                s.message = "Custom metadata edit cancelled · value unchanged".into();
                 return Ok(false);
             }
             s.pending_scene_custom_field = None;
@@ -72931,6 +73354,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -78556,6 +78980,150 @@ mod tests {
     }
 
     #[test]
+    fn book_custom_metadata_workflow_defines_shared_scope_and_saves_value() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Book Metadata");
+        let mut app = WriterApp::create_project(project_path.clone(), "Book Metadata").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let book = app.get_project().unwrap().id;
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        state.refresh().unwrap();
+
+        assert_eq!(
+            state.selected_custom_metadata_owner(),
+            Some(story_core::CustomFieldOwner::Book(book))
+        );
+        state.dispatch_registered_command_id("scene.field").unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Outline Item Custom Metadata"
+        );
+        state.open_owner_custom_field_type_picker(story_core::CustomFieldOwner::Book(book));
+        state.select_scene_custom_field_type(2);
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Custom Metadata Applicability"
+        );
+
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        state.prompt = "planned-words".into();
+        state.command().unwrap();
+
+        let definition = state
+            .app
+            .custom_field_definitions_for_owner(story_core::CustomFieldOwnerKind::Book)
+            .unwrap()
+            .into_iter()
+            .find(|definition| definition.name == "planned-words")
+            .unwrap();
+        for owner in [
+            story_core::CustomFieldOwnerKind::Book,
+            story_core::CustomFieldOwnerKind::Section,
+            story_core::CustomFieldOwnerKind::Chapter,
+        ] {
+            assert!(
+                state
+                    .app
+                    .custom_field_definitions_for_owner(owner)
+                    .unwrap()
+                    .iter()
+                    .any(|candidate| candidate.id == definition.id)
+            );
+        }
+        assert!(
+            state
+                .app
+                .custom_field_definitions_for_owner(story_core::CustomFieldOwnerKind::Scene)
+                .unwrap()
+                .iter()
+                .all(|candidate| candidate.id != definition.id)
+        );
+
+        state.open_outline_item_custom_metadata_picker();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().lines[0],
+            "planned-words: (not set)"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.pending_owner_custom_field,
+            Some((story_core::CustomFieldOwner::Book(book), definition.id))
+        );
+        state.prompt = "52000".into();
+        state.command().unwrap();
+        assert_eq!(
+            state
+                .app
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Book(book))
+                .unwrap()[0]
+                .1,
+            Some(story_core::FieldValue::Integer(52_000))
+        );
+        state
+            .app
+            .set_custom_field_for_owner(
+                story_core::CustomFieldOwner::Section(section),
+                definition.id,
+                &story_core::FieldValue::Integer(45_000),
+            )
+            .unwrap();
+        state
+            .app
+            .set_custom_field_for_owner(
+                story_core::CustomFieldOwner::Chapter(chapter),
+                definition.id,
+                &story_core::FieldValue::Integer(3_500),
+            )
+            .unwrap();
+        drop(state);
+
+        let reopened = WriterApp::open_project(project_path).unwrap();
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Book(book))
+                .unwrap()[0]
+                .1,
+            Some(story_core::FieldValue::Integer(52_000))
+        );
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Section(section))
+                .unwrap()[0]
+                .1,
+            Some(story_core::FieldValue::Integer(45_000))
+        );
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Chapter(chapter))
+                .unwrap()[0]
+                .1,
+            Some(story_core::FieldValue::Integer(3_500))
+        );
+    }
+
+    #[test]
     fn focused_scene_reference_can_become_an_editable_scene_pane() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
@@ -79983,7 +80551,13 @@ mod tests {
         state
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
-        let second = state.pane_layout.as_ref().unwrap().panes()[1];
+        let second = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.workspace == Workspace::Editor)
+            .unwrap()
+            .pane_id;
 
         assert!(state.focus_manual_pane(second));
         state.open_scene(scene).unwrap();
@@ -84456,6 +85030,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -84604,6 +85179,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -84872,6 +85448,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -85024,6 +85601,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -85330,6 +85908,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -85482,6 +86061,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -86566,6 +87146,31 @@ mod tests {
                 "Tab must not change menu views"
             );
         }
+    }
+
+    #[test]
+    fn view_toggle_label_uses_the_focused_pane_context() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
+        assert_eq!(
+            state.focused_registered_pane().unwrap().workspace,
+            Workspace::Cards
+        );
+        state.menu = Some(MenuState {
+            top: VIEW_MENU_INDEX,
+            selected: 0,
+        });
+
+        let toggle = state
+            .menu_commands()
+            .into_iter()
+            .find(|command| command.id == "view.cards")
+            .unwrap();
+        assert_eq!(toggle.label, "Show Outline Tree");
     }
 
     #[test]
@@ -87657,6 +88262,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -88026,6 +88632,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -90058,6 +90665,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -90220,6 +90828,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -90434,6 +91043,7 @@ mod tests {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_custom_field_targets: Vec::new(),
+            pending_owner_custom_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,

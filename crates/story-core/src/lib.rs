@@ -2533,7 +2533,7 @@ pub enum FieldValue {
     EntityRef(String),
     EntityRefs(Vec<String>),
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CustomFieldDefinition {
     pub id: FieldId,
     pub name: String,
@@ -2542,6 +2542,80 @@ pub struct CustomFieldDefinition {
     pub default_value: Option<FieldValue>,
     pub enum_values: Vec<String>,
     pub reference_kind: Option<String>,
+}
+
+/// Structural owner types to which a project-defined metadata field applies.
+/// A field may be shared by several owner types; its definition and validation
+/// remain common across all of them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomFieldOwnerKind {
+    Book,
+    Section,
+    Chapter,
+    Scene,
+}
+
+/// Stable identity of a manuscript object that can own custom metadata.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub enum CustomFieldOwner {
+    Book(ProjectId),
+    Section(NodeId),
+    Chapter(NodeId),
+    Scene(SceneId),
+}
+
+/// A manuscript object whose planned word target participates in the
+/// hierarchical budget. The Book root is the project itself.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum WordBudgetOwner {
+    Book(ProjectId),
+    Section(NodeId),
+    Chapter(NodeId),
+    Scene(SceneId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WordBudgetMode {
+    Unallocated,
+    Manual,
+    Calculated,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WordBudgetAllocation {
+    pub owner: WordBudgetOwner,
+    pub target_words: Option<u64>,
+    pub mode: WordBudgetMode,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WordBudgetSummary {
+    pub parent: WordBudgetOwner,
+    pub target_words: Option<u64>,
+    pub manually_allocated_words: u64,
+    pub calculated_words: u64,
+    pub unallocated_children: usize,
+    pub overallocated_words: u64,
+}
+
+impl CustomFieldOwner {
+    pub fn kind(self) -> CustomFieldOwnerKind {
+        match self {
+            Self::Book(_) => CustomFieldOwnerKind::Book,
+            Self::Section(_) => CustomFieldOwnerKind::Section,
+            Self::Chapter(_) => CustomFieldOwnerKind::Chapter,
+            Self::Scene(_) => CustomFieldOwnerKind::Scene,
+        }
+    }
+
+    pub fn id(self) -> String {
+        match self {
+            Self::Book(id) => id.to_string(),
+            Self::Section(id) | Self::Chapter(id) => id.to_string(),
+            Self::Scene(id) => id.to_string(),
+        }
+    }
 }
 impl CustomFieldDefinition {
     pub fn validate(&self, value: &FieldValue) -> Result<(), DomainError> {

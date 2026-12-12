@@ -9418,7 +9418,18 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("Scene Cards did not show the configured custom metadata column")
-                show_outline_tree_presentation()
+                # Scene Cards and the Outline tree share a workspace title;
+                # explicitly select the tree before exercising tree menus.
+                os.write(master, b"\x1b")
+                read_for(0.24)
+                tree_start = open_global_menu_category("View")
+                select_visible_menu_item("Show Outline Tree")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    ("Pane 1 · Outline".encode("utf-8"),), tree_start, timeout=3.0
+                ):
+                    raise AssertionError("View > Show Outline Tree did not open the tree")
+                read_for(0.24)
                 menu_start = open_named_menu("Outline")
                 select_visible_menu_item("Save Outliner View…")
                 os.write(master, b"\r")

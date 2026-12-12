@@ -1,5 +1,28 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — typed structural metadata, budgets and Book compile variables
+
+Implementation is in progress after Alpha 110. Schema 62 adds typed custom
+metadata values for Book, Section and Chapter using the existing custom-field
+definitions/applicability model; Scene values remain on their existing path.
+Schema 63 distinguishes manual, calculated and unallocated word targets, with
+deterministic equal allocation, recursive recalculation and preserved manual
+overrides. Book custom metadata now supplies compiler variables of the form
+`<$field-name>` without changing canonical manuscript source. The selected
+Outline detail can edit metadata on Book and structural nodes. Scene sort
+presentation now applies within nested hierarchy without rewriting manuscript
+order.
+
+Verification: storage 166/166 and app 87/87. Focused compiler-variable,
+budget, custom metadata and schema-upgrade tests pass. Production PTY custom
+Outliner column persistence and nested numeric sorting pass; focused View
+toggle and pane-context test passes. Strict Clippy, formatting, Python syntax
+and diff checks pass. One full story-document run had a transient `ETXTBSY`
+launch failure for a generated Pandoc test fixture; the isolated rerun passed,
+and the full document suite was not repeated. No T4 or new UAT package was
+created. Exact evidence and the next priorities are in
+[`DEVELOPMENT_HANDOVER.md`](DEVELOPMENT_HANDOVER.md).
+
 ## 12 December 2026 — Alpha 110 packaged; hierarchical bulk outlining pushed
 
 Alpha 110 (`d2abde6b5afb2725612764f70610cc22d354369f`) is verified at

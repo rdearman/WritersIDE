@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     fs,
@@ -2513,6 +2513,19 @@ impl WriterApp {
             .store
             .update_structural_node_target_words(id, target_words)?)
     }
+    pub fn word_budget_allocation(&self, owner: WordBudgetOwner) -> Result<WordBudgetAllocation> {
+        Ok(self.store.word_budget_allocation(owner)?)
+    }
+    pub fn set_word_budget_target(
+        &mut self,
+        owner: WordBudgetOwner,
+        target_words: Option<u64>,
+    ) -> Result<Vec<WordBudgetSummary>> {
+        Ok(self.store.set_word_budget_target(owner, target_words)?)
+    }
+    pub fn recalculate_word_budgets(&mut self) -> Result<Vec<WordBudgetSummary>> {
+        Ok(self.store.recalculate_word_budgets()?)
+    }
     pub fn convert_structural_node(&mut self, id: NodeId, kind: NodeKind) -> Result<()> {
         Ok(self.store.convert_structural_node(id, kind)?)
     }
@@ -3035,6 +3048,41 @@ impl WriterApp {
     pub fn processing_input_with_transclusions(&self) -> Result<story_pipeline::PipelineInput> {
         self.processing_input_mode(true)
     }
+    fn book_compile_metadata(
+        &self,
+        title: Option<String>,
+        author: Option<String>,
+        cover_image: Option<String>,
+    ) -> Result<story_document::CompileMetadata> {
+        let project = self.get_project()?;
+        let custom_fields = self
+            .store
+            .custom_field_values_for_owner(CustomFieldOwner::Book(project.id))?
+            .into_iter()
+            .filter_map(|(definition, value)| {
+                value.map(|value| {
+                    let rendered = match value {
+                        FieldValue::Text(value)
+                        | FieldValue::Decimal(value)
+                        | FieldValue::DateTime(value)
+                        | FieldValue::Enum(value)
+                        | FieldValue::EntityRef(value) => value,
+                        FieldValue::Integer(value) => value.to_string(),
+                        FieldValue::Boolean(value) => value.to_string(),
+                        FieldValue::EntityRefs(values) => values.join(", "),
+                    };
+                    (definition.name.to_ascii_lowercase(), rendered)
+                })
+            })
+            .collect::<BTreeMap<_, _>>();
+        Ok(story_document::CompileMetadata {
+            title,
+            author,
+            cover_image,
+            custom_fields,
+        })
+    }
+
     /// Render the current manuscript snapshot through the shared Compile IR.
     /// Non-Markdown formats require a local Pandoc installation; PDF also
     /// requires LuaLaTeX. No network access or source-file mutation occurs.
@@ -3063,11 +3111,12 @@ impl WriterApp {
         expand_transclusions: bool,
         design: story_document::BookDesignProfile,
     ) -> Result<story_document::CompileArtifact> {
+        let metadata = self.book_compile_metadata(None, None, None)?;
         self.compile_artifact_with_profile_and_metadata(
             format,
             expand_transclusions,
             design,
-            &story_document::CompileMetadata::default(),
+            &metadata,
         )
     }
 
@@ -3078,6 +3127,14 @@ impl WriterApp {
         design: story_document::BookDesignProfile,
         metadata: &story_document::CompileMetadata,
     ) -> Result<story_document::CompileArtifact> {
+        let mut canonical_metadata = self.book_compile_metadata(
+            metadata.title.clone(),
+            metadata.author.clone(),
+            metadata.cover_image.clone(),
+        )?;
+        canonical_metadata
+            .custom_fields
+            .extend(metadata.custom_fields.clone());
         let input = self.processing_input_mode(expand_transclusions)?;
         let ir = story_pipeline::compile_ir(&input);
         let renderer = story_document::PandocRenderer::default();
@@ -3087,7 +3144,7 @@ impl WriterApp {
                 format,
                 Some(self.store.project_root()),
                 &design,
-                metadata,
+                &canonical_metadata,
             )
             .map_err(AppError::Domain)?;
         validate_generated_unicode(&mut artifact, ir.language_code.as_deref())?;
@@ -3170,12 +3227,8 @@ impl WriterApp {
         format: story_document::CompileFormat,
         design: story_document::BookDesignProfile,
     ) -> Result<story_document::CompileArtifact> {
-        self.compile_artifact_for_assembly_with_metadata(
-            assembly,
-            format,
-            design,
-            &story_document::CompileMetadata::default(),
-        )
+        let metadata = self.book_compile_metadata(None, None, None)?;
+        self.compile_artifact_for_assembly_with_metadata(assembly, format, design, &metadata)
     }
 
     pub fn compile_artifact_for_assembly_with_metadata(
@@ -3185,6 +3238,14 @@ impl WriterApp {
         design: story_document::BookDesignProfile,
         metadata: &story_document::CompileMetadata,
     ) -> Result<story_document::CompileArtifact> {
+        let mut canonical_metadata = self.book_compile_metadata(
+            metadata.title.clone(),
+            metadata.author.clone(),
+            metadata.cover_image.clone(),
+        )?;
+        canonical_metadata
+            .custom_fields
+            .extend(metadata.custom_fields.clone());
         let ir = self.compile_assembly_ir(assembly)?;
         let renderer = story_document::PandocRenderer::default();
         let mut artifact = renderer
@@ -3193,7 +3254,7 @@ impl WriterApp {
                 format,
                 Some(self.store.project_root()),
                 &design,
-                metadata,
+                &canonical_metadata,
             )
             .map_err(AppError::Domain)?;
         validate_generated_unicode(&mut artifact, ir.language_code.as_deref())?;
@@ -3207,11 +3268,11 @@ impl WriterApp {
         recipe: &story_document::EditionRecipe,
     ) -> Result<story_document::CompileArtifact> {
         recipe.validate().map_err(AppError::Domain)?;
-        let metadata = story_document::CompileMetadata {
-            title: recipe.metadata_title.clone(),
-            author: recipe.metadata_author.clone(),
-            cover_image: recipe.cover_image.clone(),
-        };
+        let metadata = self.book_compile_metadata(
+            recipe.metadata_title.clone(),
+            recipe.metadata_author.clone(),
+            recipe.cover_image.clone(),
+        )?;
         let design = recipe.design.profile();
         let mut ir = if let Some(assembly) = recipe.assembly_id.as_deref() {
             let assembly =
@@ -6906,6 +6967,13 @@ impl WriterApp {
     pub fn define_custom_field(&mut self, def: &CustomFieldDefinition) -> Result<()> {
         Ok(self.store.define_custom_field(def)?)
     }
+    pub fn define_custom_field_for_owners(
+        &mut self,
+        def: &CustomFieldDefinition,
+        owners: &[CustomFieldOwnerKind],
+    ) -> Result<()> {
+        Ok(self.store.define_custom_field_for_owners(def, owners)?)
+    }
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
         Ok(self.store.rename_custom_field(field, name)?)
     }
@@ -6943,6 +7011,26 @@ impl WriterApp {
         scene: SceneId,
     ) -> Result<Vec<(CustomFieldDefinition, Option<FieldValue>)>> {
         Ok(self.store.scene_custom_field_values(scene)?)
+    }
+    pub fn custom_field_definitions_for_owner(
+        &self,
+        owner: CustomFieldOwnerKind,
+    ) -> Result<Vec<CustomFieldDefinition>> {
+        Ok(self.store.custom_field_definitions_for_owner(owner)?)
+    }
+    pub fn custom_field_values_for_owner(
+        &self,
+        owner: CustomFieldOwner,
+    ) -> Result<Vec<(CustomFieldDefinition, Option<FieldValue>)>> {
+        Ok(self.store.custom_field_values_for_owner(owner)?)
+    }
+    pub fn set_custom_field_for_owner(
+        &mut self,
+        owner: CustomFieldOwner,
+        field: FieldId,
+        value: &FieldValue,
+    ) -> Result<()> {
+        Ok(self.store.set_custom_field_for_owner(owner, field, value)?)
     }
     pub fn list_scene_custom_field_sort_values(
         &self,
@@ -9622,6 +9710,56 @@ unexpected_prose = "must not be silently discarded"
             assert!(!output.contains("Private author notes"));
             assert!(!output.contains("Do not reveal the surprise ending"));
         }
+    }
+
+    #[test]
+    fn book_custom_metadata_resolves_compiler_variables_without_mutating_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Book Metadata");
+        let mut app = WriterApp::create_project(&project, "A Novel").unwrap();
+        let book = app.get_project().unwrap().id;
+        let field = FieldId::new();
+        app.define_custom_field_for_owners(
+            &CustomFieldDefinition {
+                id: field,
+                name: "cover-artist".into(),
+                field_type: FieldType::Text,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            },
+            &[CustomFieldOwnerKind::Book],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Book(book),
+            field,
+            &FieldValue::Text("Alfred Artist".into()),
+        )
+        .unwrap();
+        let chapter = app.create_chapter(None, "Copyright", 0).unwrap();
+        let scene = app.create_scene(chapter, "Title page", 0).unwrap();
+        let source = "Cover art: <$cover-artist>";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let artifact = app
+            .compile_artifact(story_document::CompileFormat::Markdown, false)
+            .unwrap();
+        let output = String::from_utf8(artifact.bytes).unwrap();
+        assert!(output.contains("Cover art: Alfred Artist"), "{output}");
+        assert!(!output.contains("<$cover-artist>"), "{output}");
+        assert_eq!(app.load_scene_text(scene).unwrap().0, source);
+        drop(app);
+        let reopened = WriterApp::open_project(project).unwrap();
+        let artifact = reopened
+            .compile_artifact(story_document::CompileFormat::Markdown, false)
+            .unwrap();
+        assert!(
+            String::from_utf8(artifact.bytes)
+                .unwrap()
+                .contains("Cover art: Alfred Artist")
+        );
     }
 
     #[test]

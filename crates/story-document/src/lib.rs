@@ -4,6 +4,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -1415,6 +1416,7 @@ fn resolve_variables_in_source(
     source_entity_id: &str,
     title: &str,
     author: Option<&str>,
+    custom_fields: &BTreeMap<String, String>,
     sequence_number: &mut u64,
 ) -> (String, Vec<CompileDiagnostic>) {
     let mut output = String::with_capacity(source.len());
@@ -1466,27 +1468,31 @@ fn resolve_variables_in_source(
                 Some(sequence_number.to_string())
             }
             "projecttitle" | "title" | "fullname" | "author" => None,
-            _ => None,
+            _ => custom_fields
+                .get(&name.to_ascii_lowercase())
+                .filter(|value| !value.trim().is_empty())
+                .cloned(),
         };
         if let Some(value) = replacement {
             output.push_str(&escape_markdown_literal(&placeholder_case(&value, name)));
         } else {
             let token = &source[open..close_end];
+            let custom_missing = !custom_fields.contains_key(&name.to_ascii_lowercase());
             let metadata_missing = matches!(
                 name.to_ascii_lowercase().as_str(),
                 "projecttitle" | "title" | "fullname" | "author"
             );
             diagnostics.push(CompileDiagnostic {
-                code: if metadata_missing { "VAR002" } else { "VAR001" }.into(),
+                code: if metadata_missing || !custom_missing { "VAR002" } else { "VAR001" }.into(),
                 category: "compile-variable".into(),
                 severity: DiagnosticSeverity::Warning,
                 effective_level: None,
-                message: if metadata_missing {
+                message: if metadata_missing || !custom_missing {
                     format!("compile variable {token} could not be resolved because its metadata value is empty")
                 } else {
                     format!("Scrivener compile variable {token} is not supported")
                 },
-                remediation_hint: Some(if metadata_missing {
+                remediation_hint: Some(if metadata_missing || !custom_missing {
                     "Set the corresponding project or publication metadata, or replace the variable with literal text".into()
                 } else {
                     "Replace this variable with literal text or select a supported compile layout".into()
@@ -1520,6 +1526,7 @@ fn resolve_compile_variables(
             &group.id,
             publication_title,
             author,
+            &metadata.custom_fields,
             &mut sequence_number,
         );
         group.title = resolved_title;
@@ -1531,6 +1538,7 @@ fn resolve_compile_variables(
             &unit.id,
             publication_title,
             author,
+            &metadata.custom_fields,
             &mut sequence_number,
         );
         unit.title = resolved_title;
@@ -1542,6 +1550,7 @@ fn resolve_compile_variables(
                 &segment.source_entity_id,
                 publication_title,
                 author,
+                &metadata.custom_fields,
                 &mut sequence_number,
             );
             if source != segment.document.source {
@@ -1862,6 +1871,8 @@ pub struct CompileMetadata {
     pub title: Option<String>,
     pub author: Option<String>,
     pub cover_image: Option<String>,
+    /// Case-insensitive Book custom metadata used by `<$field-name>` tokens.
+    pub custom_fields: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -3928,7 +3939,7 @@ output = "exports/old.md"
 
     #[test]
     fn scrivener_compile_variables_resolve_without_changing_canonical_sources() {
-        let source = "Title: <$PROJECTTITLE\\>\n\nBy <$fullname\\>\n\n<$n> and <$n>";
+        let source = "Title: <$PROJECTTITLE\\>\n\nBy <$fullname\\>\n\nCover artist: <$cover-artist>\n\n<$n> and <$n>";
         let mut ir = CompileIr::new("Working title");
         ir.author = Some("Ada Lovelace".into());
         ir.push(CompileUnit {
@@ -3950,12 +3961,17 @@ output = "exports/old.md"
                     title: Some("Published title".into()),
                     author: None,
                     cover_image: None,
+                    custom_fields: BTreeMap::from([(
+                        "cover-artist".into(),
+                        "Alfred Artist".into(),
+                    )]),
                 },
             )
             .unwrap();
         let output = String::from_utf8(artifact.bytes).unwrap();
         assert!(output.contains("PUBLISHED TITLE"), "{output}");
         assert!(output.contains("Ada Lovelace"), "{output}");
+        assert!(output.contains("Alfred Artist"), "{output}");
         assert!(output.contains("1 and 2"), "{output}");
         assert!(!output.contains("<$"), "{output}");
         assert_eq!(ir.units[0].segments[0].document.source, original);
@@ -4122,6 +4138,7 @@ output = "exports/old.md"
                     title: Some("Reader’s Edition".into()),
                     author: Some("Edition Author".into()),
                     cover_image: Some("attachments/cover.png".into()),
+                    custom_fields: BTreeMap::new(),
                 },
             )
             .unwrap();
@@ -4330,6 +4347,7 @@ output = "exports/old.md"
             title: Some("Edition title".into()),
             author: Some("Edition author".into()),
             cover_image: Some("attachments/cover.png".into()),
+            custom_fields: BTreeMap::new(),
         };
         let renderer = PandocRenderer::with_program(&program);
         let artifact = renderer
@@ -4352,6 +4370,7 @@ output = "exports/old.md"
             title: None,
             author: None,
             cover_image: None,
+            custom_fields: BTreeMap::new(),
         };
         renderer
             .render_with_profile_and_metadata(
@@ -4379,6 +4398,7 @@ output = "exports/old.md"
                 title: None,
                 author: None,
                 cover_image: Some("attachments/external.png".into()),
+                custom_fields: BTreeMap::new(),
             };
             assert!(
                 renderer
