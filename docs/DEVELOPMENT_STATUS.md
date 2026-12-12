@@ -1,12 +1,13 @@
 # Writer's IDE Development Status
 
-Current pushed source is `abb4616` on `master`. The latest verified feature
-increment adds hierarchical word-budget progress to the Analytics menu
-workflow, and its report PTY asserts actual rendered budget rows. A preceding
-test correction exercises Book, Section and Chapter custom metadata editing
-through the Outline selector. Focused tests, strict terminal Clippy, formatting
-and diff checks pass; no T4 or human acceptance. Alpha 111 remains the latest
-exploratory package and predates these changes.
+Current pushed source is `a424266` on `master`. Alpha 112 has been packaged
+from that exact source at `test-builds/alpha-uat-112-a424266`; packaged launch,
+sample-open/clean-exit, sample database integrity, checksums, pane and
+diagnostic smoke checks passed. The latest feature adds hierarchical
+word-budget progress to Analytics; its calculation test and production PTY
+assert rendered budget rows. Structural custom metadata values are now tested
+through the Outline selector for Book, Section and Chapter. Strict terminal
+Clippy, formatting and diff checks pass. No full T4 or human acceptance.
 
 ## 12 December 2026 — Alpha 110 corrections pushed (`be8bb60`); human retest open
 

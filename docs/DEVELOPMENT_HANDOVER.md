@@ -1,11 +1,14 @@
 # Development handover
 
-**Current pushed source:** `abb4616` (`master` / `origin/master`, 12 Dec 2026).
-The preceding implementation commit is `c54f894`. Targeted terminal unit and
-production Analytics PTY workflows pass; strict terminal Clippy, formatting
-and diff checks pass. This is not a T4 checkpoint. Latest package remains the
-exploratory Alpha 111 from older source `a6e60bf`; no package was created for
-these analytics increments. Human acceptance is open.
+**Current implementation revision:** `a424266` (`master` / `origin/master`,
+12 Dec 2026). Alpha 112 is packaged from this exact revision at
+`test-builds/alpha-uat-112-a424266`; `current-test` points to it. Package
+integrity, synthetic database checks, startup/sample-open/clean-exit, pane and
+diagnostic smoke checks passed. The focused #102 tests, production Analytics
+PTY, strict Clippy, formatting and diff checks pass. Full T4 was not run and
+human acceptance is open. The package checklist does not yet include explicit
+word-budget, menu-mnemonic, or heading/TOC output checks; add these to the next
+candidate checklist without modifying this immutable bundle.
 
 ## 12 December 2026 — Alpha 110 corrective implementation checkpoint
 
@@ -131,6 +134,19 @@ coverage. Both tests, strict terminal Clippy, formatting and diff checks pass.
 This is report coverage only; the hierarchical analytics browser, scene
 drill-down, configurable reports and CSV export remain outstanding. Full T4
 and human acceptance have not been performed.
+
+## 12 December 2026 — Alpha UAT 112
+
+The independently generated Alpha 112 bundle was built by
+`tools/build_latest_uat.sh` from pushed source `a42426654e6848bf6f560f9bd54a66afd8ca2380`.
+The cold isolated release build took 5m38s; packaged launch/sample-open/clean
+exit, checksums before/after relocation, sample database integrity, pane-prefix
+and diagnostic-sidebar PTY smoke all passed. It is an exploratory snapshot,
+not a T4-verified release or human-accepted build. The package procedure safely
+retained the three most recent successful bundles and deferred deletion of the
+incomplete Alpha 89 and unavailable historical paths. Its checklist has no
+specific word-budget/menu-mnemonic/heading-output steps, noted for the next
+package checklist revision.
 
 The attempt to fetch new comments on #105, #106, #112 and #114 again failed
 because `api.github.com` was unreachable; the public issue pages were also
