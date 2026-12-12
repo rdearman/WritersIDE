@@ -2,13 +2,13 @@
 
 ## 12 December 2026 — bounded loose Scrivener source trees
 
-Commit `8f9145f` extends #117's importer resource bounds to unpacked
+Commit `046c40a` extends #117's importer resource bounds to unpacked
 Scrivener projects: at most 100,000 files, 200,000 total entries, depth 256
 and 2 GiB total, checked during inventory and against bytes actually read.
 Local follow-on tests cover file-count, entry-count, depth, byte-limit and
 in-limit cases. The whole `story-import` suite passes 47/47; strict all-target
-Clippy, formatting and diff checks pass. The follow-on is uncommitted. No T4,
-UAT or human acceptance.
+Clippy, formatting and diff checks pass. This is pushed. No T4, UAT or human
+acceptance.
 
 ## 12 December 2026 — pushed authoring corrections and keybinding manager fix
 

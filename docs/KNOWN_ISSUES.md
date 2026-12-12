@@ -2,10 +2,10 @@
 
 ## 12 December 2026 — import resource limits
 
-Pushed commit `8f9145f` adds file-count and total-byte limits to loose Scrivener
-project fingerprinting, supplementing the archive limits in `3c6515f`. A local
-follow-on also limits total entries and nesting depth. Focused importer tests
-pass; follow-on is not yet committed. This does not close #117: downstream
+Pushed commit `046c40a` adds file-count, total-byte, total-entry and nesting
+depth limits to loose Scrivener project fingerprinting, supplementing the
+archive limits in `3c6515f`. Focused importer tests pass. This does not close
+#117: downstream
 resource behavior, import fidelity and author UAT remain outstanding.
 
 ## 12 December 2026 — latest review and active Keybinding Manager correction
