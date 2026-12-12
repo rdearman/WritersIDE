@@ -43879,12 +43879,21 @@ fn scene_card_rows_result(
     });
     for row in rows_in_outline {
         match row {
-            OutlineRow::Book(_) => {
+            OutlineRow::Book(id) => {
                 if included_filter.is_none() || included_filter == Some(true) || has_book_scenes {
                     rows.push((
                         None,
                         None,
-                        format!("── Book: {} ──", s.app.get_project()?.title),
+                        format!(
+                            "── Book: {} ──{}",
+                            s.app.get_project()?.title,
+                            outline_book_column_suffix(
+                                s,
+                                id,
+                                &pane.outliner_columns,
+                                &pane.outliner_column_widths,
+                            )
+                        ),
                     ));
                 }
             }
@@ -43902,7 +43911,9 @@ fn scene_card_rows_result(
                         format!(
                             "── Section: {title} ──{}",
                             outline_structural_column_suffix(
+                                s,
                                 node,
+                                story_core::CustomFieldOwner::Section(id),
                                 &pane.outliner_columns,
                                 &pane.outliner_column_widths,
                             )
@@ -43925,7 +43936,9 @@ fn scene_card_rows_result(
                         format!(
                             "{indentation}── {title} ──{}",
                             outline_structural_column_suffix(
+                                s,
                                 node,
+                                story_core::CustomFieldOwner::Chapter(id),
                                 &pane.outliner_columns,
                                 &pane.outliner_column_widths,
                             )
@@ -53510,7 +53523,9 @@ fn outline_workspace_items_for_pane(s: &AppState, pane: &PaneState) -> Vec<Strin
 }
 
 fn outline_structural_column_suffix(
+    state: &AppState,
     node: &story_storage::StructuralNodeSummary,
+    owner: story_core::CustomFieldOwner,
     columns: &[OutlinerColumn],
     widths: &[(OutlinerColumn, u16)],
 ) -> String {
@@ -53541,6 +53556,7 @@ fn outline_structural_column_suffix(
             ),
         ));
     }
+    values.extend(outline_custom_metadata_column_values(state, owner, columns));
     values.sort_by_key(|(column, _)| {
         columns
             .iter()
@@ -53548,6 +53564,100 @@ fn outline_structural_column_suffix(
             .unwrap_or(usize::MAX)
     });
     format_outliner_column_values(values, widths)
+}
+
+fn outline_book_column_suffix(
+    state: &AppState,
+    book_id: story_core::ProjectId,
+    columns: &[OutlinerColumn],
+    widths: &[(OutlinerColumn, u16)],
+) -> String {
+    let mut values = Vec::new();
+    if columns.contains(&OutlinerColumn::PlannedWords) {
+        values.push((
+            OutlinerColumn::PlannedWords,
+            format!(
+                "Planned {} words",
+                state
+                    .app
+                    .get_project()
+                    .ok()
+                    .and_then(|project| project.target_words)
+                    .map_or_else(|| "—".into(), |words| words.to_string())
+            ),
+        ));
+    }
+    values.extend(outline_custom_metadata_column_values(
+        state,
+        story_core::CustomFieldOwner::Book(book_id),
+        columns,
+    ));
+    values.sort_by_key(|(column, _)| {
+        columns
+            .iter()
+            .position(|candidate| candidate == column)
+            .unwrap_or(usize::MAX)
+    });
+    format_outliner_column_values(values, widths)
+}
+
+fn outline_custom_metadata_column_values(
+    state: &AppState,
+    owner: story_core::CustomFieldOwner,
+    columns: &[OutlinerColumn],
+) -> Vec<(OutlinerColumn, String)> {
+    if !columns.contains(&OutlinerColumn::CustomMetadata)
+        && !columns
+            .iter()
+            .any(|column| matches!(column, OutlinerColumn::CustomMetadataField(_)))
+    {
+        return Vec::new();
+    }
+    let fields = state
+        .app
+        .custom_field_values_for_owner(owner)
+        .unwrap_or_default();
+    let mut values = Vec::new();
+    if columns.contains(&OutlinerColumn::CustomMetadata) {
+        let populated = fields
+            .iter()
+            .filter_map(|(definition, value)| {
+                value.as_ref().map(|value| {
+                    format!(
+                        "{}: {}",
+                        definition.name,
+                        custom_field_display_value(state, definition, Some(value.clone()))
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        values.push((
+            OutlinerColumn::CustomMetadata,
+            format!(
+                "Custom {}",
+                if populated.is_empty() {
+                    "—"
+                } else {
+                    populated.as_str()
+                }
+            ),
+        ));
+    }
+    values.extend(fields.into_iter().filter_map(|(definition, value)| {
+        let column = OutlinerColumn::CustomMetadataField(definition.id);
+        columns.contains(&column).then(|| {
+            (
+                column,
+                format!(
+                    "{} {}",
+                    definition.name,
+                    custom_field_display_value(state, &definition, value),
+                ),
+            )
+        })
+    }));
+    values
 }
 
 fn format_outliner_column_values(
@@ -53863,15 +53973,21 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     .get_project()
                     .map(|project| project.title)
                     .unwrap_or_else(|_| "Book".into());
-                let _ = id;
-                format!(
+                let mut line = format!(
                     "{} {title} · Book",
                     if pane.outline_book_collapsed {
                         "▸"
                     } else {
                         "▾"
                     }
-                )
+                );
+                line.push_str(&outline_book_column_suffix(
+                    s,
+                    id,
+                    &pane.outliner_columns,
+                    &pane.outliner_column_widths,
+                ));
+                line
             }
             OutlineRow::Section {
                 id,
@@ -53893,7 +54009,9 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 );
                 if let Some(metadata) = metadata {
                     line.push_str(&outline_structural_column_suffix(
+                        s,
                         metadata,
+                        story_core::CustomFieldOwner::Section(id),
                         &pane.outliner_columns,
                         &pane.outliner_column_widths,
                     ));
@@ -53922,7 +54040,9 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 );
                 if let Some(metadata) = metadata {
                     line.push_str(&outline_structural_column_suffix(
+                        s,
                         metadata,
+                        story_core::CustomFieldOwner::Chapter(id),
                         &pane.outliner_columns,
                         &pane.outliner_column_widths,
                     ));
@@ -79931,6 +80051,32 @@ mod tests {
                 .unwrap()[0]
                 .1,
             Some(story_core::FieldValue::Integer(3_500))
+        );
+
+        let mut reopened_state = AppState::new(reopened, default_bindings());
+        reopened_state.switch(Workspace::Outline);
+        reopened_state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .outliner_columns = vec![OutlinerColumn::CustomMetadataField(definition.id)];
+        let outline = outline_workspace_items(&reopened_state);
+        assert!(
+            outline
+                .iter()
+                .any(|row| row.contains("Book Metadata") && row.contains("planned-words 52000")),
+            "Book custom metadata should be available as an Outliner column: {outline:?}"
+        );
+        assert!(
+            outline
+                .iter()
+                .any(|row| row.contains("Part One") && row.contains("planned-words 45000")),
+            "Section custom metadata should be available as an Outliner column: {outline:?}"
+        );
+        assert!(
+            outline
+                .iter()
+                .any(|row| row.contains("Chapter One") && row.contains("planned-words 3500")),
+            "Chapter custom metadata should be available as an Outliner column: {outline:?}"
         );
     }
 

@@ -64,6 +64,23 @@ Alpha 110 findings, especially operations inside migrated projects and
 publication output fidelity. Do not implement the future #118 Repeat Last
 Command/macro suggestion without its separate approval.
 
+## Follow-on #112/#68 correction after Alpha 111
+
+The first Outliner-column acceptance regression after Alpha 111 showed that
+custom fields could be edited on the Book, Section and Chapter, but the Book
+row rendered only its title and structural rows rendered only planned
+words/synopsis. The Outline projection now resolves owner-scoped typed custom
+values for Book, Section and Chapter rows, including aggregate Custom Metadata
+and individual custom-field columns. It reuses the existing custom-field
+applicability/value service. The focused workflow creates a
+Book/Section/Chapter-applicable field, edits values, reopens the project, and
+asserts each value in the rendered Outliner projection. The initial test failed
+on the Book row and exposed the missing render branch; after correction, the
+targeted test and warnings-denied terminal Clippy, formatting and diff checks
+pass. No PTY/T4 or new package was run for this follow-up; human acceptance
+remains open. Custom metadata filtering and analytics across structural owners
+remain incomplete and are not claimed as implemented by this correction.
+
 ## Follow-on work after Alpha 110 — outline and publication UAT corrections
 
 The current uncommitted increment addresses three Alpha 110 findings and the

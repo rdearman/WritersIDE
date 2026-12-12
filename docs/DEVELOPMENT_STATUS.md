@@ -29,6 +29,17 @@ No T4 regression was run. Human acceptance is pending. The package checklist
 and known limitations identify the outstanding UAT retests and analytics gaps.
 See the immutable package manifest and verification record.
 
+## 12 December 2026 — structural metadata Outliner columns
+
+Follow-up to Alpha 111: custom metadata values now appear in aggregate or
+field-specific Outliner columns on the Book, Section and Chapter rows as well
+as the existing Scene rows. The focused metadata create/edit/save/reopen test
+initially exposed the missing Book rendering branch, then passed after the
+projection was corrected. Warnings-denied terminal Clippy, formatting and diff
+checks pass. Structural custom-metadata filtering and analytics remain
+outstanding; no PTY/T4 or package was run for this small follow-up. Human UAT
+remains open.
+
 ## 12 December 2026 — Alpha 110 corrections in progress
 
 The current increment responds to Alpha 110: Book-root collapse is pane-local,
