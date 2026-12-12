@@ -2,6 +2,15 @@
 
 ## 12 December 2026 — latest review and active Keybinding Manager correction
 
+Issue #117's import-security finding is partially addressed in the current
+local source: unbounded source-file and ZIP member reads now have explicit
+limits; archive entry counts, cumulative expanded sizes and compression ratios
+are preflighted. `story-import` passes its complete 45-test crate suite, strict
+Clippy, formatting and diff checks. The commit is not yet pushed; hostile
+archive PTY/author workflows and end-to-end import cancellation remain
+unverified. This is not a claim that all archive-import helpers or downstream
+parsers are fully resource-bounded.
+
 Open issues and recent comments on #105, #108, #111, #113, #114, #117, #31
 and #77 were reconciled. The approved 8 December hierarchy, word-budget,
 custom-metadata/compiler-variable and heading/TOC decisions remain in force.

@@ -5,6 +5,137 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+const MAX_SOURCE_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 100_000;
+const MAX_ARCHIVE_MEMBER_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_ARCHIVE_EXPANDED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE_COMPRESSION_RATIO: u64 = 2_000;
+
+#[derive(Clone, Copy)]
+struct ArchiveLimits {
+    max_entries: usize,
+    max_member_bytes: u64,
+    max_expanded_bytes: u64,
+    max_compression_ratio: u64,
+}
+
+const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = ArchiveLimits {
+    max_entries: MAX_ARCHIVE_ENTRIES,
+    max_member_bytes: MAX_ARCHIVE_MEMBER_BYTES,
+    max_expanded_bytes: MAX_ARCHIVE_EXPANDED_BYTES,
+    max_compression_ratio: MAX_ARCHIVE_COMPRESSION_RATIO,
+};
+
+fn read_source_bytes(path: &Path) -> Result<Vec<u8>, ImportError> {
+    let file = fs::File::open(path).map_err(|error| ImportError::Io(error.to_string()))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| ImportError::Io(error.to_string()))?;
+    if metadata.len() > MAX_SOURCE_ARCHIVE_BYTES {
+        return Err(ImportError::Archive(format!(
+            "source file exceeds the {} MiB size limit",
+            MAX_SOURCE_ARCHIVE_BYTES / (1024 * 1024)
+        )));
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    let mut bounded = std::io::Read::take(file, MAX_SOURCE_ARCHIVE_BYTES + 1);
+    std::io::Read::read_to_end(&mut bounded, &mut bytes)
+        .map_err(|error| ImportError::Io(error.to_string()))?;
+    if bytes.len() as u64 > MAX_SOURCE_ARCHIVE_BYTES {
+        return Err(ImportError::Archive(format!(
+            "source file exceeded the {} MiB size limit while reading",
+            MAX_SOURCE_ARCHIVE_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(bytes)
+}
+
+fn read_source_text(path: &Path) -> Result<String, ImportError> {
+    String::from_utf8(read_source_bytes(path)?)
+        .map_err(|error| ImportError::InvalidEncoding(error.to_string()))
+}
+
+fn validate_archive_limits_with(bytes: &[u8], limits: ArchiveLimits) -> Result<(), ImportError> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .map_err(|error| ImportError::Archive(error.to_string()))?;
+    if archive.len() > limits.max_entries {
+        return Err(ImportError::Archive(format!(
+            "archive has {} entries; the limit is {}",
+            archive.len(),
+            limits.max_entries
+        )));
+    }
+    let mut expanded = 0_u64;
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index(index)
+            .map_err(|error| ImportError::Archive(error.to_string()))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let size = entry.size();
+        if size > limits.max_member_bytes {
+            return Err(ImportError::Archive(format!(
+                "archive member {:?} exceeds the {} MiB expanded-size limit",
+                entry.name(),
+                limits.max_member_bytes / (1024 * 1024)
+            )));
+        }
+        expanded = expanded.checked_add(size).ok_or_else(|| {
+            ImportError::Archive("archive expanded size exceeds supported limits".into())
+        })?;
+        if expanded > limits.max_expanded_bytes {
+            return Err(ImportError::Archive(format!(
+                "archive expanded contents exceed the {} MiB total limit",
+                limits.max_expanded_bytes / (1024 * 1024)
+            )));
+        }
+        let compressed = entry.compressed_size();
+        if size > 0
+            && (compressed == 0 || size > compressed.saturating_mul(limits.max_compression_ratio))
+        {
+            return Err(ImportError::Archive(format!(
+                "archive member {:?} exceeds the supported compression ratio",
+                entry.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn read_zip_member_limited(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    member: &str,
+) -> Result<String, ImportError> {
+    read_zip_member_limited_with(archive, member, MAX_ARCHIVE_MEMBER_BYTES)
+}
+
+fn read_zip_member_limited_with(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    member: &str,
+    max_bytes: u64,
+) -> Result<String, ImportError> {
+    let mut file = archive
+        .by_name(member)
+        .map_err(|error| ImportError::Archive(error.to_string()))?;
+    if file.size() > max_bytes {
+        return Err(ImportError::Archive(format!(
+            "archive member {member:?} exceeds the {} MiB expanded-size limit",
+            max_bytes / (1024 * 1024)
+        )));
+    }
+    let mut text = String::new();
+    let mut bounded = std::io::Read::take(&mut file, max_bytes + 1);
+    std::io::Read::read_to_string(&mut bounded, &mut text)
+        .map_err(|error| ImportError::Archive(error.to_string()))?;
+    if text.len() as u64 > max_bytes {
+        return Err(ImportError::Archive(format!(
+            "archive member {member:?} exceeded the expanded-size limit while reading"
+        )));
+    }
+    Ok(text)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum SourceType {
     Scrivener,
@@ -133,7 +264,7 @@ pub fn inspect_text_document(
     org_mode: OrgImportMode,
 ) -> Result<TextDocumentPreview, ImportError> {
     let path = path.as_ref();
-    let bytes = fs::read(path).map_err(|error| ImportError::Io(error.to_string()))?;
+    let bytes = read_source_bytes(path)?;
     let fingerprint = format!("{:x}", Sha256::digest(&bytes));
     let source = String::from_utf8(bytes)
         .map_err(|error| ImportError::InvalidEncoding(error.to_string()))?;
@@ -1027,7 +1158,7 @@ struct DocxCommentAnchor {
 
 /// Inventories Word insertions, deletions, and comments without applying them.
 pub fn inspect_docx_review(path: impl AsRef<Path>) -> Result<Vec<DocxReviewItem>, ImportError> {
-    let bytes = std::fs::read(path).map_err(|error| ImportError::Io(error.to_string()))?;
+    let bytes = read_source_bytes(path.as_ref())?;
     let document = read_zip_text(&bytes, "word/document.xml")?;
     let comment_anchors = docx_comment_anchors(&document)?;
     let mut items = Vec::new();
@@ -1220,7 +1351,7 @@ pub fn docx_review_text(
     path: impl AsRef<Path>,
     accept_changes: bool,
 ) -> Result<String, ImportError> {
-    let bytes = std::fs::read(path).map_err(|error| ImportError::Io(error.to_string()))?;
+    let bytes = read_source_bytes(path.as_ref())?;
     let xml = read_zip_text(&bytes, "word/document.xml")?;
     let mut reader = quick_xml::Reader::from_str(&xml);
     reader.config_mut().trim_text(false);
@@ -1602,8 +1733,6 @@ pub fn inspect_manuscript(path: impl AsRef<Path>) -> Result<ManuscriptStaging, I
             unsupported: preview.unsupported,
         });
     }
-    let bytes = std::fs::read(path).map_err(|error| ImportError::Io(error.to_string()))?;
-    let fingerprint = format!("{:x}", Sha256::digest(&bytes));
     let source_type = match extension.as_str() {
         "docx" => SourceType::Docx,
         "rtf" => SourceType::Rtf,
@@ -1611,6 +1740,14 @@ pub fn inspect_manuscript(path: impl AsRef<Path>) -> Result<ManuscriptStaging, I
         "epub" => SourceType::Epub,
         _ => return Err(ImportError::UnsupportedFormat(extension)),
     };
+    let bytes = read_source_bytes(path)?;
+    if matches!(
+        source_type,
+        SourceType::Docx | SourceType::Odt | SourceType::Epub
+    ) {
+        validate_archive_limits_with(&bytes, DEFAULT_ARCHIVE_LIMITS)?;
+    }
+    let fingerprint = format!("{:x}", Sha256::digest(&bytes));
     let title = path
         .file_stem()
         .and_then(|value| value.to_str())
@@ -1792,8 +1929,7 @@ pub fn inspect_scrivener_project(
     let input = path.as_ref();
     let (project_root, manifest_path) = locate_scrivener_manifest(input)?;
     let fingerprint = fingerprint_source_tree(&project_root)?;
-    let xml =
-        fs::read_to_string(&manifest_path).map_err(|error| ImportError::Io(error.to_string()))?;
+    let xml = read_source_text(&manifest_path)?;
     let root = parse_scrivener_xml(&xml)?;
     let version = root.attributes.get("Version").cloned();
     let creator = root.attributes.get("Creator").cloned();
@@ -1822,8 +1958,7 @@ pub fn inspect_scrivener_project(
         if let Some(compile_path) =
             find_case_insensitive_child(&settings_dir, "compile.xml", false)?
         {
-            let compile_xml = fs::read_to_string(&compile_path)
-                .map_err(|error| ImportError::Io(error.to_string()))?;
+            let compile_xml = read_source_text(&compile_path)?;
             let compile_root = parse_scrivener_xml(&compile_xml)?;
             inventory.project_metadata = scrivener_project_metadata(&compile_root);
             inventory.compile_settings =
@@ -1969,7 +2104,7 @@ fn fingerprint_source_tree(root: &Path) -> Result<String, ImportError> {
             .map_err(|error| ImportError::Io(error.to_string()))?
             .to_string_lossy()
             .replace('\\', "/");
-        let contents = fs::read(&path).map_err(|error| ImportError::Io(error.to_string()))?;
+        let contents = read_source_bytes(&path)?;
         hasher.update((relative.len() as u64).to_be_bytes());
         hasher.update(relative.as_bytes());
         hasher.update((contents.len() as u64).to_be_bytes());
@@ -2275,8 +2410,7 @@ fn parse_scrivener_format_layouts(
         {
             continue;
         }
-        let source =
-            fs::read_to_string(entry.path()).map_err(|error| ImportError::Io(error.to_string()))?;
+        let source = read_source_text(&entry.path())?;
         let root = parse_scrivener_xml(&source)?;
         let Some(format_node) = find_scrivener_node(&root, "CompileFormat") else {
             continue;
@@ -2478,8 +2612,7 @@ fn parse_scrivener_format_options(
         {
             continue;
         }
-        let source =
-            fs::read_to_string(entry.path()).map_err(|error| ImportError::Io(error.to_string()))?;
+        let source = read_source_text(&entry.path())?;
         let root = parse_scrivener_xml(&source)?;
         let Some(format_node) = find_scrivener_node(&root, "CompileFormat") else {
             continue;
@@ -2635,7 +2768,7 @@ fn collect_scrivener_item(
                 find_case_insensitive_child(&data_dir, &source_document_id, true)?
         {
             if let Some(file) = find_case_insensitive_child(&item_dir, "content.rtf", false)? {
-                let bytes = fs::read(&file).map_err(|error| ImportError::Io(error.to_string()))?;
+                let bytes = read_source_bytes(&file)?;
                 let rtf = String::from_utf8_lossy(&bytes);
                 let (
                     markdown,
@@ -2679,12 +2812,10 @@ fn collect_scrivener_item(
                 );
             }
             if let Some(file) = find_case_insensitive_child(&item_dir, "synopsis.txt", false)? {
-                synopsis = Some(
-                    fs::read_to_string(file).map_err(|error| ImportError::Io(error.to_string()))?,
-                );
+                synopsis = Some(read_source_text(&file)?);
             }
             if let Some(file) = find_case_insensitive_child(&item_dir, "notes.rtf", false)? {
-                let bytes = fs::read(file).map_err(|error| ImportError::Io(error.to_string()))?;
+                let bytes = read_source_bytes(&file)?;
                 notes_markdown = Some(extract_rtf_markdown(&String::from_utf8_lossy(&bytes)));
             }
         }
@@ -2767,29 +2898,20 @@ fn find_case_insensitive_child(
 }
 
 fn read_zip_text(bytes: &[u8], member: &str) -> Result<String, ImportError> {
+    validate_archive_limits_with(bytes, DEFAULT_ARCHIVE_LIMITS)?;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
         .map_err(|error| ImportError::Archive(error.to_string()))?;
-    let mut file = archive
-        .by_name(member)
-        .map_err(|error| ImportError::Archive(error.to_string()))?;
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut file, &mut text)
-        .map_err(|error| ImportError::Archive(error.to_string()))?;
-    Ok(text)
+    read_zip_member_limited(&mut archive, member)
 }
 
 fn read_optional_zip_text(bytes: &[u8], member: &str) -> Result<Option<String>, ImportError> {
+    validate_archive_limits_with(bytes, DEFAULT_ARCHIVE_LIMITS)?;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
         .map_err(|error| ImportError::Archive(error.to_string()))?;
-    let mut file = match archive.by_name(member) {
-        Ok(file) => file,
-        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-        Err(error) => return Err(ImportError::Archive(error.to_string())),
-    };
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut file, &mut text)
-        .map_err(|error| ImportError::Archive(error.to_string()))?;
-    Ok(Some(text))
+    if !archive.file_names().any(|name| name == member) {
+        return Ok(None);
+    }
+    read_zip_member_limited(&mut archive, member).map(Some)
 }
 
 fn read_docx_relationships(bytes: &[u8]) -> Result<BTreeMap<String, (String, bool)>, ImportError> {
@@ -4444,6 +4566,54 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::io::Write;
+
+    fn zip_fixture(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let cursor = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(cursor);
+        let options =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, contents) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(contents).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn archive_limits_reject_entry_count_and_expanded_size_before_parsing() {
+        let bytes = zip_fixture(&[("a.xml", b"12345678"), ("b.xml", b"12345678")]);
+        let error = validate_archive_limits_with(
+            &bytes,
+            ArchiveLimits {
+                max_entries: 1,
+                max_member_bytes: 16,
+                max_expanded_bytes: 64,
+                max_compression_ratio: 2_000,
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("has 2 entries"));
+
+        let error = validate_archive_limits_with(
+            &bytes,
+            ArchiveLimits {
+                max_entries: 4,
+                max_member_bytes: 7,
+                max_expanded_bytes: 64,
+                max_compression_ratio: 2_000,
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("expanded-size limit"));
+    }
+
+    #[test]
+    fn archive_member_reads_are_bounded_even_when_called_without_preflight() {
+        let bytes = zip_fixture(&[("word/document.xml", b"<document>content</document>")]);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.as_slice())).unwrap();
+        let error = read_zip_member_limited_with(&mut archive, "word/document.xml", 8).unwrap_err();
+        assert!(error.to_string().contains("expanded-size limit"));
+    }
     fn synthetic_fixture() -> ImportInventory {
         let bytes = b"synthetic source inventory fixture";
         ImportInventory {
