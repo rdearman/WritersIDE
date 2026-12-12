@@ -1,5 +1,16 @@
 # Writer's IDE Development Status
 
+## 12 December 2026 — explicit character coverage percentages
+
+Analysis now reports each character's scene share and attributed-word share as
+percentages alongside raw counts and the explicit manuscript denominators.
+Zero-coverage characters and unassigned scenes are shown as 0%/their share;
+zero-denominator projects report `n/a`. Multi-character assignments may
+overlap, so aggregate percentages are not implied to sum to 100%. Character
+coverage unit test and production Analysis PTY pass (1 each, PTY 7.47s); strict
+terminal Clippy, format, Python syntax and diff checks pass. Human acceptance is
+pending, and the broader #102 browser/report requirements remain incomplete.
+
 ## 12 December 2026 — publication heading and TOC workflow
 
 The actual Publish and Outline menus now expose the existing publication

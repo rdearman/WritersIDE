@@ -1,5 +1,20 @@
 # Development handover
 
+## 12 December 2026 — character analytics now gives percentages and denominators
+
+Character coverage previously showed counts but did not state each character's
+share of scenes or scene words. The report now displays both percentages using
+the manuscript-wide scene and word denominators, retains role counts, marks
+zero-coverage characters as 0.0%, and reports the share of scenes without
+character associations. Percentages explicitly overlap when a scene has
+multiple character associations; zero denominators display `n/a`.
+
+Focused verification: character coverage unit test (1/1) and production
+Analysis PTY (1/1, 7.47s) pass, with the PTY asserting the visible character
+coverage report. Strict terminal Clippy, formatting, Python syntax and diff
+checks pass. No T4 or human acceptance is claimed. Continue #102 hierarchical
+navigation, additional analysis coverage and drill-down work.
+
 ## 12 December 2026 — publication heading/contents workflow made discoverable and verified
 
 A production PTY journey found that `compile.publication-presentation` and

@@ -1359,6 +1359,7 @@ def main():
                 b"Characters",
                 b"Character coverage",
                 b"Mara Vale",
+                "Mara Vale · 2/3 scenes (66.7%)".encode("utf-8"),
                 b"Absent Character",
                 b"No-character scenes",
             )

@@ -52568,6 +52568,17 @@ fn analytics_result_scene_id(
     }
 }
 
+fn analytics_percentage(value: u128, denominator: u128) -> String {
+    value
+        .saturating_mul(1000)
+        .saturating_add(denominator / 2)
+        .checked_div(denominator)
+        .map_or_else(
+            || "n/a".to_owned(),
+            |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
+        )
+}
+
 fn analytics_plotline_coverage_rows(
     data: &[story_analysis::SceneAnalysisInput],
     plotlines: &[(String, String)],
@@ -52592,16 +52603,6 @@ fn analytics_plotline_coverage_rows(
             assigned_scenes += 1;
         }
     }
-    let percent = |value: u128, denominator: u128| {
-        value
-            .saturating_mul(1000)
-            .saturating_add(denominator / 2)
-            .checked_div(denominator)
-            .map_or_else(
-                || "n/a".to_owned(),
-                |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
-            )
-    };
     let mut rows = vec![format!(
         "Plotline coverage · denominator {scene_count} manuscript scenes, {scene_words} scene words · associations overlap"
     )];
@@ -52614,8 +52615,8 @@ fn analytics_plotline_coverage_rows(
             let (scenes, words) = coverage.get(id.as_str()).copied().unwrap_or_default();
             rows.push(format!(
                 "Plotline · {name} · {scenes}/{scene_count} scenes ({}) · {words} associated words ({} of scene words)",
-                percent(scenes as u128, scene_count),
-                percent(words, scene_words)
+                analytics_percentage(scenes as u128, scene_count),
+                analytics_percentage(words, scene_words)
             ));
         }
     }
@@ -52680,13 +52681,19 @@ fn analytics_character_coverage_rows(
                 format!(" · {role_counts}")
             };
             rows.push(format!(
-                "{name} · {scenes}/{scene_count} scenes · {words}/{scene_words} words{role_suffix}"
+                "{name} · {scenes}/{scene_count} scenes ({}) · {words}/{scene_words} words ({} of scene words){role_suffix}",
+                analytics_percentage(scenes as u128, scene_count),
+                analytics_percentage(words, scene_words)
             ));
         }
     }
     rows.push(format!(
-        "No-character scenes · {}/{scene_count}",
-        scene_count.saturating_sub(assigned_scenes as u128)
+        "No-character scenes · {}/{scene_count} ({})",
+        scene_count.saturating_sub(assigned_scenes as u128),
+        analytics_percentage(
+            scene_count.saturating_sub(assigned_scenes as u128),
+            scene_count
+        )
     ));
     rows.push("Character word totals overlap across multiple characters".into());
     rows
@@ -52714,16 +52721,6 @@ fn analytics_location_coverage_rows(
         }
         assigned_scenes += usize::from(!seen.is_empty());
     }
-    let percent = |value: u128, denominator: u128| {
-        value
-            .saturating_mul(1000)
-            .saturating_add(denominator / 2)
-            .checked_div(denominator)
-            .map_or_else(
-                || "n/a".to_owned(),
-                |tenths| format!("{}.{:01}%", tenths / 10, tenths % 10),
-            )
-    };
     let mut rows = vec![format!(
         "Location coverage · denominator {scene_count} scenes"
     )];
@@ -52737,8 +52734,8 @@ fn analytics_location_coverage_rows(
             let (scenes, words) = coverage.get(id.as_str()).copied().unwrap_or_default();
             rows.push(format!(
                 "Location · {name} · {scenes}/{scene_count} scenes ({}) · {words} associated words ({} of scene words)",
-                percent(scenes as u128, scene_count),
-                percent(words, scene_words)
+                analytics_percentage(scenes as u128, scene_count),
+                analytics_percentage(words, scene_words)
             ));
         }
     }
@@ -92875,15 +92872,18 @@ mod tests {
             "Character coverage · 3 scenes · 7 scene words · associations overlap"
         );
         assert!(
-            rows.iter()
-                .any(|row| row == "Mara · 2/3 scenes · 6/7 words · POV 1, major 1"),
+            rows.iter().any(|row| row
+                == "Mara · 2/3 scenes (66.7%) · 6/7 words (85.7% of scene words) · POV 1, major 1"),
             "{rows:?}"
         );
         assert!(
-            rows.iter()
-                .any(|row| row == "Absent Character · 0/3 scenes · 0/7 words")
+            rows.iter().any(|row| row
+                == "Absent Character · 0/3 scenes (0.0%) · 0/7 words (0.0% of scene words)")
         );
-        assert!(rows.iter().any(|row| row == "No-character scenes · 1/3"));
+        assert!(
+            rows.iter()
+                .any(|row| row == "No-character scenes · 1/3 (33.3%)")
+        );
         assert!(rows.last().unwrap().contains("overlap"));
         assert!(
             analytics_character_coverage_rows(&[], &[("empty".into(), "Empty".into())])
