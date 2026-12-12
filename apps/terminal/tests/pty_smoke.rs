@@ -2038,6 +2038,26 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
         story_core::WordAttributionPolicy::Overlap,
     )
     .unwrap();
+    let narrative_function = story_core::FieldId::new();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: narrative_function,
+            name: "Narrative Function".into(),
+            field_type: story_core::FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[story_core::CustomFieldOwnerKind::Chapter],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Chapter(chapter),
+        narrative_function,
+        &story_core::FieldValue::Text("Opening".into()),
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");

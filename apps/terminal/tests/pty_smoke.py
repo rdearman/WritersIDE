@@ -1288,8 +1288,8 @@ def main():
             return
 
         if analytics_plot_coverage:
-            set_size(master, 50, 180)
-            screen_rows, screen_columns = 50, 180
+            set_size(master, 70, 180)
+            screen_rows, screen_columns = 70, 180
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
                 os.write(master, b"\x1b")
             menu_start = open_global_menu_category("Analysis")
@@ -1317,6 +1317,9 @@ def main():
                     "Book · 7/100 words",
                     "Part One · 7/50 words",
                     "First · 2/10 words",
+                    "Custom metadata · denominator is applicable owners",
+                    "Narrative Function · Chapter · set 1/1 · unset 0/1",
+                    "Narrative Function · Chapter · Opening · 1/1",
                 )
             )
             if not wait_for_screen_fragments(required, menu_start, timeout=4.0):

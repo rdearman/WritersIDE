@@ -52414,6 +52414,87 @@ fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
     rows
 }
 
+fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
+    use story_core::{CustomFieldOwner, CustomFieldOwnerKind};
+
+    let mut owners = Vec::new();
+    match state.app.get_project() {
+        Ok(project) => owners.push((
+            CustomFieldOwnerKind::Book,
+            CustomFieldOwner::Book(project.id),
+        )),
+        Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
+    }
+    match state.app.list_structural_nodes() {
+        Ok(nodes) => owners.extend(nodes.into_iter().filter_map(|node| {
+            let kind = match node.kind.as_str() {
+                "section" => CustomFieldOwnerKind::Section,
+                "chapter" => CustomFieldOwnerKind::Chapter,
+                _ => return None,
+            };
+            let owner = match kind {
+                CustomFieldOwnerKind::Section => CustomFieldOwner::Section(node.id),
+                CustomFieldOwnerKind::Chapter => CustomFieldOwner::Chapter(node.id),
+                _ => return None,
+            };
+            Some((kind, owner))
+        })),
+        Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
+    }
+    match state.app.list_scenes(false) {
+        Ok(scenes) => owners.extend(scenes.into_iter().map(|record| {
+            (
+                CustomFieldOwnerKind::Scene,
+                CustomFieldOwner::Scene(record.scene.id),
+            )
+        })),
+        Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
+    }
+
+    let mut groups =
+        BTreeMap::<(String, &'static str), (String, usize, usize, BTreeMap<String, usize>)>::new();
+    for (kind, owner) in owners {
+        let values = match state.app.custom_field_values_for_owner(owner) {
+            Ok(values) => values,
+            Err(error) => {
+                return vec![format!("Custom metadata analysis unavailable: {error}")];
+            }
+        };
+        for (definition, value) in values {
+            let key = (definition.id.to_string(), custom_field_owner_label(kind));
+            let group = groups
+                .entry(key)
+                .or_insert_with(|| (definition.name.clone(), 0, 0, BTreeMap::new()));
+            group.1 += 1;
+            if value.is_some() {
+                group.2 += 1;
+            }
+            let display = custom_field_display_value(state, &definition, value);
+            *group.3.entry(display).or_default() += 1;
+        }
+    }
+    if groups.is_empty() {
+        return vec![
+            "Custom metadata · denominator is applicable owners".into(),
+            "No custom metadata fields are defined".into(),
+        ];
+    }
+    let mut rows = vec!["Custom metadata · denominator is applicable owners".into()];
+    for ((_, owner), (name, total, set, values)) in groups {
+        rows.push(format!(
+            "{name} · {owner} · set {set}/{total} · unset {}/{}",
+            total - set,
+            total
+        ));
+        rows.extend(
+            values
+                .into_iter()
+                .map(|(value, count)| format!("  {name} · {owner} · {value} · {count}/{total}")),
+        );
+    }
+    rows
+}
+
 fn analytics_pov_distribution_rows(data: &[story_analysis::SceneAnalysisInput]) -> Vec<String> {
     let denominator = data.len();
     let mut pov_by_character = BTreeMap::<String, (String, usize)>::new();
@@ -54856,6 +54937,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &data,
                 &budget_units,
             ));
+            rows.extend(analytics_structural_custom_metadata_rows(s));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
                 &s.app.list_writing_challenges().unwrap_or_default(),
@@ -91739,6 +91821,56 @@ mod tests {
                 "Scene status · denominator 0 manuscript scenes",
                 "No manuscript scenes to classify"
             ]
+        );
+    }
+
+    #[test]
+    fn analytics_custom_metadata_reports_applicable_owner_denominators() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        app.create_scene(chapter, "Scene One", 0).unwrap();
+        let field = story_core::FieldId::new();
+        app.define_custom_field_for_owners(
+            &story_core::CustomFieldDefinition {
+                id: field,
+                name: "Narrative Function".into(),
+                field_type: story_core::FieldType::Text,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            },
+            &[
+                story_core::CustomFieldOwnerKind::Section,
+                story_core::CustomFieldOwnerKind::Chapter,
+            ],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Section(section),
+            field,
+            &story_core::FieldValue::Text("Inciting incident".into()),
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        let rows = analytics_structural_custom_metadata_rows(&state);
+        assert!(
+            rows.iter()
+                .any(|row| row == "Narrative Function · Section · set 1/1 · unset 0/1"),
+            "Section denominator should include the applicable Section: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Narrative Function · Chapter · set 0/1 · unset 1/1"),
+            "unset Chapter values should remain visible in the applicable denominator: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|row| {
+                row == "  Narrative Function · Section · Inciting incident · 1/1"
+            })
         );
     }
 

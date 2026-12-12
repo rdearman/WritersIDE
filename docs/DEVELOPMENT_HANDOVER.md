@@ -35,11 +35,16 @@ columns. Saved Scene Queries now accept Book, Section and Chapter fields and
 match scenes through the applicable structural owner ancestry; the production
 PTY creates a Section-scoped query, applies it through the Outline menu, and
 checks both matching descendants and an unrelated branch. This workflow and
-the storage query/reopen tests pass. Analytics aggregation by structural
-metadata, and field rename/removal through the inspector, remain outstanding.
+the storage query/reopen tests pass. Analysis now reports custom-field set and
+unset counts and value distributions per applicable owner type, with explicit
+denominators; a production Analysis PTY verifies the author-facing report and
+a focused test verifies a Chapter-only denominator. The hierarchical analytics
+browser, analytics drill-down, and field rename/removal through the structural
+inspector remain outstanding.
 
-**Current implementation revision:** `f05204a` (`master` / `origin/master`,
-12 Dec 2026), with structural metadata query filtering currently uncommitted.
+**Current implementation revision:** `8bb7876` (`master` / `origin/master`,
+12 Dec 2026), with the structural metadata analytics report currently
+uncommitted.
 Alpha 113 is packaged from earlier exact revision
 `01d70b6` at
 `test-builds/alpha-uat-113-01d70b6`; `current-test` points to it. Package
