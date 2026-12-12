@@ -20,15 +20,15 @@ PTYs pass, as do strict Clippy, formatting and diff checks. It does not change
 the default profile; Windows Terminal/SSH
 delivery and author acceptance are unverified.
 
-Issue #107 is now reproduced at the application event-routing boundary: the
+Issue #107 was reproduced at the application event-routing boundary: the
 New Project title is stored in `FileBrowserState`, while bracketed terminal
 paste was previously handled only for the command prompt and manuscript
-editor. A local correction dispatches paste to the focused file-browser field.
+editor. Commit `c705cad` dispatches paste to the focused file-browser field.
 The production PTY sends bracketed paste over the real terminal stream and
 verifies the created, reopened project title and manuscript; the existing
 typed-title author journey also passes. Targeted Clippy, format and diff checks
-pass. This work remains uncommitted at this checkpoint, and Windows host
-clipboard delivery is unverified.
+pass. Windows host clipboard delivery is unverified; author acceptance remains
+open.
 
 ## 11 December 2026 — Save As folder creation retest pending
 

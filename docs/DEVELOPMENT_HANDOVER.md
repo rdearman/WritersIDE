@@ -2,8 +2,9 @@
 
 ## Current checkpoint — 12 December 2026
 
-Latest pushed commits: `b4d4288` (discoverable Keybinding Manager shortcut
-assignment), `62d9660` (explicit, cancellable Save As folder creation) and
+Latest pushed commits: `c705cad` (file-browser clipboard paste), `b4d4288`
+(discoverable Keybinding Manager shortcut assignment), `62d9660` (explicit,
+cancellable Save As folder creation) and
 `5f16d40` (mixed Section/Chapter sibling movement). Their
 production PTY journeys and adjacent hierarchy journeys pass; strict terminal
 Clippy, formatting and diff checks passed at the time of each commit. No T4
@@ -22,7 +23,7 @@ run was produced. Do not treat this correction as resolving the author's
 original standard-shortcut transport failure. Evidence was posted to #108 in
 comment `7639872888`.
 
-Uncommitted #107 correction routes bracketed `Event::Paste` into whichever
+Commit `c705cad` corrects #107 by routing bracketed `Event::Paste` into whichever
 file-browser text field is focused, including New Project title, folder name
 and path; it maintains the same selection/cursor editing state as typed input
 and updates the implicit project-folder name when the title changes. A
@@ -30,9 +31,9 @@ production PTY sends the actual bracketed-paste sequence into the New Project
 title after Ctrl+A, completes creation and Save As, then reopens the project to
 verify exact title, book type and scene prose. The existing typed-title create
 and write workflow also passes. Targeted Clippy, formatting and diff checks
-pass; commit/push and update #107/#105, then continue the next open authoring
-blocker. Windows Terminal host clipboard behavior and human acceptance remain
-unverified.
+pass. Evidence is recorded on #107 and #105 (comments `7640062735` and
+`7640063042`). Windows Terminal host clipboard behavior and human acceptance
+remain unverified. Continue with the next open authoring blocker.
 
 The latest issue review covered current open issues and the new UAT/approved
 clarifications on #105, #108, #111, #113, #114 and #117, alongside #31 and

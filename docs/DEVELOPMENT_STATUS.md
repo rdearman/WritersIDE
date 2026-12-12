@@ -26,14 +26,13 @@ in #113; the scenes were located under a collapsed chapter. The wrong-parent
 selection report remains unresolved. UAT104-001/108-008 New Folder and the
 chapter shortcut failure remain open for author retesting.
 
-Current uncommitted #107 correction routes bracketed terminal paste to the
+Pushed `c705cad` routes bracketed terminal paste to the
 focused New Project/file-browser field (including title, folder-name and path
 inputs). Production PTY sends a real bracketed-paste sequence after selecting
 the prefilled title, then creates, saves and reopens the book to verify exact
 project title and manuscript content. Existing typed-title creation/write PTY
 also passes. Targeted strict Clippy, formatting and diff checks pass. Windows
-Terminal clipboard transport and human retest remain open; commit and update
-issues before proceeding.
+Terminal clipboard transport and human retest remain open.
 
 ## 11 December 2026 — safe Save As folder dialogue, pushed in `62d9660`
 
