@@ -7469,7 +7469,7 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     let chapter = app.create_chapter(Some(section), "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
-    let source = "Book: <$project-title>\nAuthor: <$authorname>\nCover artist: <$cover-artist>\nGenre: <$genre>\nThe configuration includes this scene.";
+    let source = "Book: <$project-title>\nSubtitle: <$sub-title>\nYear: <$publication-year>\nAuthor: <$authorname>\nCover artist: <$cover-artist>\nGenre: <$genre>\nThe configuration includes this scene.";
     app.save_scene_text(scene, Some(&hash), source).unwrap();
     drop(app);
     if Command::new("python3").arg("--version").output().is_err() {
@@ -7495,6 +7495,11 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     let compiled = std::fs::read_to_string(output).unwrap();
     assert!(compiled.contains("Alfred Artist"), "{compiled:?}");
     assert!(compiled.contains("Book: The Finished Book"), "{compiled:?}");
+    assert!(
+        compiled.contains("Subtitle: The Long Journey"),
+        "{compiled:?}"
+    );
+    assert!(compiled.contains("Year: 2026"), "{compiled:?}");
     assert!(compiled.contains("Author: A\\. Author"), "{compiled:?}");
     assert!(compiled.contains("Genre: Thriller"), "{compiled:?}");
     assert!(
@@ -7504,7 +7509,9 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     assert!(
         !compiled.contains("<$project-title>")
             && !compiled.contains("<$authorname>")
-            && !compiled.contains("<$genre>"),
+            && !compiled.contains("<$genre>")
+            && !compiled.contains("<$sub-title>")
+            && !compiled.contains("<$publication-year>"),
         "built-in publication metadata tokens must resolve at compile time: {compiled:?}"
     );
     assert!(

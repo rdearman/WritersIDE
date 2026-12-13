@@ -7039,6 +7039,77 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.define_custom_field_for_owners(def, owners)?)
     }
+
+    /// Ensure the Book owner has the standard front-matter fields requested
+    /// for publication. These are ordinary typed custom fields in the existing
+    /// metadata store, so project-level values, Outliner columns and compiler
+    /// substitutions all share the same identity and persistence path.
+    ///
+    /// This is deliberately opt-in: callers should invoke it when an author
+    /// opens Book Metadata, not as a side effect of opening an arbitrary
+    /// project. Existing same-name fields are reused only when already
+    /// applicable to Book; a conflicting field is reported without creating
+    /// a partial set of standard fields.
+    pub fn ensure_standard_book_publication_fields(&mut self) -> Result<Vec<String>> {
+        let fields = [
+            ("sub-title", FieldType::Text),
+            ("publication-date", FieldType::Text),
+            ("publication-year", FieldType::Integer),
+            ("publisher-imprint", FieldType::Text),
+            ("publisher-details", FieldType::LongText),
+            ("isbn", FieldType::Text),
+            ("edition", FieldType::Text),
+            ("copyright-holder", FieldType::Text),
+            ("rights-statement", FieldType::LongText),
+            ("disclaimer", FieldType::LongText),
+        ];
+        let all = self.list_custom_field_definitions()?;
+        let archived = self.list_archived_custom_field_definitions()?;
+        let book = self.custom_field_definitions_for_owner(CustomFieldOwnerKind::Book)?;
+        let book_ids = book
+            .iter()
+            .map(|definition| definition.id)
+            .collect::<std::collections::BTreeSet<_>>();
+
+        let conflicts = fields
+            .iter()
+            .filter_map(|(name, _)| {
+                all.iter()
+                    .chain(archived.iter())
+                    .find(|definition| {
+                        definition.name == *name && !book_ids.contains(&definition.id)
+                    })
+                    .map(|definition| definition.name.clone())
+            })
+            .collect::<Vec<_>>();
+        if !conflicts.is_empty() {
+            return Err(AppError::Domain(format!(
+                "standard Book metadata field names conflict with existing or archived custom fields; rename or restore them before continuing: {}",
+                conflicts.join(", ")
+            )));
+        }
+
+        let mut created = Vec::new();
+        for (name, field_type) in fields {
+            if book.iter().any(|definition| definition.name == name) {
+                continue;
+            }
+            self.define_custom_field_for_owners(
+                &CustomFieldDefinition {
+                    id: FieldId::new(),
+                    name: name.to_owned(),
+                    field_type,
+                    required: false,
+                    default_value: None,
+                    enum_values: Vec::new(),
+                    reference_kind: None,
+                },
+                &[CustomFieldOwnerKind::Book],
+            )?;
+            created.push(name.to_owned());
+        }
+        Ok(created)
+    }
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
         Ok(self.store.rename_custom_field(field, name)?)
     }
@@ -9824,6 +9895,150 @@ unexpected_prose = "must not be silently discarded"
             String::from_utf8(artifact.bytes)
                 .unwrap()
                 .contains("Cover art: Alfred Artist")
+        );
+    }
+
+    #[test]
+    fn standard_book_publication_fields_are_idempotent_and_resolve_from_shared_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Book Publication Fields");
+        let mut app = WriterApp::create_project(&project_path, "A Novel").unwrap();
+        let book = app.get_project().unwrap().id;
+        assert!(
+            app.custom_field_definitions_for_owner(CustomFieldOwnerKind::Book)
+                .unwrap()
+                .is_empty()
+        );
+
+        let created = app.ensure_standard_book_publication_fields().unwrap();
+        assert_eq!(
+            created,
+            [
+                "sub-title",
+                "publication-date",
+                "publication-year",
+                "publisher-imprint",
+                "publisher-details",
+                "isbn",
+                "edition",
+                "copyright-holder",
+                "rights-statement",
+                "disclaimer",
+            ]
+        );
+        assert!(
+            app.ensure_standard_book_publication_fields()
+                .unwrap()
+                .is_empty()
+        );
+        let fields = app
+            .custom_field_values_for_owner(CustomFieldOwner::Book(book))
+            .unwrap();
+        assert_eq!(fields.len(), 10);
+        let field_id = |name: &str| {
+            fields
+                .iter()
+                .find(|(definition, _)| definition.name == name)
+                .map(|(definition, _)| definition.id)
+                .unwrap()
+        };
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Book(book),
+            field_id("sub-title"),
+            &FieldValue::Text("The Long Journey".into()),
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Book(book),
+            field_id("publication-year"),
+            &FieldValue::Integer(2026),
+        )
+        .unwrap();
+        let chapter = app.create_chapter(None, "Front Matter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Title page", 0).unwrap();
+        let source = "<$sub-title> · <$publication-year>";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let compiled = app
+            .compile_artifact(story_document::CompileFormat::Markdown, false)
+            .unwrap();
+        assert!(
+            String::from_utf8(compiled.bytes)
+                .unwrap()
+                .contains("The Long Journey · 2026")
+        );
+        assert_eq!(app.load_scene_text(scene).unwrap().0, source);
+
+        drop(app);
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let persisted = reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Book(book))
+            .unwrap();
+        assert!(persisted.iter().any(|(definition, value)| {
+            definition.name == "sub-title"
+                && value == &Some(FieldValue::Text("The Long Journey".into()))
+        }));
+        assert!(persisted.iter().any(|(definition, value)| {
+            definition.name == "publication-year" && value == &Some(FieldValue::Integer(2026))
+        }));
+    }
+
+    #[test]
+    fn standard_book_publication_fields_reject_name_conflicts_without_partial_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Conflict"), "A Novel").unwrap();
+        app.define_custom_field(&CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "isbn".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        let error = app.ensure_standard_book_publication_fields().unwrap_err();
+        assert!(error.to_string().contains("isbn"));
+        assert!(
+            app.custom_field_definitions_for_owner(CustomFieldOwnerKind::Book)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn archived_book_publication_field_is_not_silently_recreated() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Archived Field"), "A Novel").unwrap();
+        let field = FieldId::new();
+        app.define_custom_field(&CustomFieldDefinition {
+            id: field,
+            name: "isbn".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        app.archive_custom_field(field).unwrap();
+
+        let error = app.ensure_standard_book_publication_fields().unwrap_err();
+        assert!(error.to_string().contains("isbn"));
+        assert!(
+            app.custom_field_definitions_for_owner(CustomFieldOwnerKind::Book)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            app.list_archived_custom_field_definitions()
+                .unwrap()
+                .iter()
+                .map(|definition| definition.name.as_str())
+                .collect::<Vec<_>>(),
+            ["isbn"]
         );
     }
 

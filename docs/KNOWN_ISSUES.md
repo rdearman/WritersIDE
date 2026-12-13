@@ -9,16 +9,20 @@ Retest the Book Title/Author/Genre and compiler aliases in the author's
 Windows Terminal/SSH session; other checklist workflows also remain subject
 to human acceptance.
 
-## 13 December 2026 — #115 remaining metadata fields use Book custom fields
+## 13 December 2026 — #115 Book front-matter metadata needs human retest
 
-Title, Author and Genre are editable as existing Project fields and compile
-through `<$project-title>`, `<$authorname>` and `<$genre>` (legacy title/author
-spellings remain supported). The production Publish PTY verifies those plus
-`<$cover-artist>` author-defined metadata in one save/reopen journey. Subtitle, publication
-date/year, publisher details, ISBN, edition, copyright holder, rights and
-disclaimer do not yet have dedicated Book controls; they can be defined as
-typed Book custom metadata and used by same-name compiler variables. No claim
-that these are dedicated standard fields or human accepted.
+Opening Tools > Book Metadata now ensures typed Book-scoped fields for
+`sub-title`, `publication-date`, `publication-year`, `publisher-imprint`,
+`publisher-details`, `isbn`, `edition`, `copyright-holder`, `rights-statement`
+and `disclaimer` in the existing metadata store. Existing Title, Author and
+Genre project fields remain canonical. Their same-name variables are resolved
+from the same owner metadata at compile time. Provisioning is explicit, not a
+side effect of ordinary project opening. Conflicting or archived field names
+are reported and do not create a partial standard-field set. Unit tests cover
+idempotence, collision safety, persistence and substitution; the production
+Publish PTY edits subtitle/year and tests them alongside Title/Author/Genre
+and arbitrary `cover-artist`. Human Windows Terminal/SSH acceptance remains
+open; no T4 is claimed.
 
 ## 13 December 2026 — Book title, author and genre are editable
 

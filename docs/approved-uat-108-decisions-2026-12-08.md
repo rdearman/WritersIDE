@@ -53,6 +53,8 @@ Extend the existing metadata infrastructure to Book, Section, Chapter, and Scene
 
 For custom **Book** metadata, the field name itself is the compiler variable key: a field named `cover-artist` with value `Alfred Artist` resolves `<$cover-artist>` to `Alfred Artist`. No separate variable mapping is required. Retain supported built-in variables. Resolve values from canonical Book metadata at compile time, preserve manuscript source, support custom fields across applicable output formats, and diagnose unresolved variables actionably. Series metadata does not authorize multi-book projects; that functionality remains deferred.
 
+The standard Book publication fields requested in [#115](https://github.com/rdearman/WritersIDE/issues/115) are Title, Subtitle, Author, publication date/year, publisher imprint/details, ISBN, edition, copyright holder, rights statement, disclaimer, and Genre. Reuse the existing Project fields for Title, Author, and Genre. The remaining standard fields use the existing typed Book metadata definitions and values; they must not be stored in a parallel publication table. Their names are their corresponding variable keys (for example `<$sub-title>`, `<$publication-date>`, and `<$isbn>`). Project-specific author-defined fields remain available alongside them. Field defaults must be offered explicitly from Book Metadata rather than inserted as a side effect of opening an ordinary project.
+
 **Acceptance:** Create `cover-artist=Alfred Artist`, use `<$cover-artist>` in title/copyright content, compile to the expected value, and confirm source and metadata persist after save/close/reopen. Also exercise fields on Section/Chapter/Scene in their applicable metadata views.
 
 ## PUB — Publication heading visibility and TOC inclusion

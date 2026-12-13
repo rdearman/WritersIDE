@@ -11995,3 +11995,17 @@ production Analysis PTY passed, including navigation to a Preface prose buffer.
 Strict terminal Clippy, formatting, PTY harness syntax and diff checks remain
 the targeted verification for this increment; T4 and human acceptance remain
 open.
+## 13 December 2026 — #115 standard Book front-matter field workflow
+
+Tools > Book Metadata now provisions the approved Subtitle, publication
+date/year, publisher, ISBN, edition, copyright, rights and disclaimer fields
+as optional typed Book metadata using the existing owner-field infrastructure.
+Title, Author and Genre retain their existing canonical project fields. Field
+names are compiler variable names. Provisioning is explicit and idempotent;
+an active/archived collision stops provisioning before it creates any new
+fields. Three focused story-app tests pass, including compile + unchanged
+source + reopen and name-collision safety. The production Publish-menu PTY
+edits Subtitle and publication year, and compiles both alongside Title,
+Author, Genre and custom `cover-artist` (1/1, 39.54 s). Strict affected-crate
+Clippy, formatting, harness syntax and diff checks pass. This is automated
+verification only; human UAT and full T4 remain open.

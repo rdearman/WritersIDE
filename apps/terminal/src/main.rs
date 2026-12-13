@@ -30768,6 +30768,7 @@ impl AppState {
     fn open_book_metadata(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.switch_view_in_focused_window(Workspace::Outline)?;
         let book = self.app.get_project()?.id;
+        let publication_fields = self.app.ensure_standard_book_publication_fields();
         let focused = self.pane_states.focused_id();
         let selected = self
             .pane_states
@@ -30786,7 +30787,16 @@ impl AppState {
         pane.outline_detail_focused = true;
         pane.outline_detail_field = 0;
         self.selected = selected;
-        self.message = "Book metadata · edit publication details, planned words and custom fields · Esc returns to the Outline".into();
+        self.message = match publication_fields {
+            Ok(created) if !created.is_empty() => format!(
+                "Book metadata · added standard publication fields: {} · edit them in Custom metadata · Esc returns to the Outline",
+                created.join(", ")
+            ),
+            Ok(_) => "Book metadata · edit publication details and standard/custom fields · Esc returns to the Outline".into(),
+            Err(error) => format!(
+                "Book metadata opened · standard fields could not be prepared: {error} · existing custom fields remain available"
+            ),
+        };
         self.save_session()?;
         Ok(())
     }

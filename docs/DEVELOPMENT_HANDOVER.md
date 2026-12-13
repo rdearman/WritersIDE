@@ -5106,3 +5106,22 @@ ambiguous. Focused semantic/report tests and a production Analysis PTY verify
 H1/H2/H3 counts, an H1-to-H3 skip, a no-heading document and opening the exact
 Preface content unit. T4, human acceptance and the remaining #102 scope remain
 open.
+## 13 December 2026 — #115 standard Book front-matter fields
+
+Book Metadata now explicitly provisions optional `sub-title`, `publication-date`,
+`publication-year`, `publisher-imprint`, `publisher-details`, `isbn`, `edition`,
+`copyright-holder`, `rights-statement` and `disclaimer` definitions in the
+existing typed Book metadata store. Title/Author/Genre remain canonical
+Project fields. These typed fields use the existing owner value path, Outliner
+metadata mechanisms and same-name compile substitutions. Provisioning occurs
+only when the author opens Tools > Book Metadata. Name conflicts, including
+archived definitions, are reported before any new fields are created; opening
+the Book inspector still works so existing custom metadata remains usable.
+Verification: 3 focused story-app tests pass (idempotence, compile/source and
+reopen, active-name conflict, archived-name conflict); the production Publish
+PTY edits subtitle and integer publication year, then compiles them with
+Title/Author/Genre and author-defined `cover-artist` (1/1, 39.54 s). Warnings-
+denied Clippy for story-app and terminal all targets, fmt, PTY Python syntax
+and diff checks pass. Human Windows Terminal/SSH acceptance and T4 remain
+open. Alpha 120 is unchanged; the next periodic package must be from an exact
+committed/pushed revision.
