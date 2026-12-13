@@ -1,3 +1,14 @@
+## 13 December 2026 — #102 SVG scene-status chart export
+
+Export Report now includes a standalone, accessible SVG scene-status bar chart
+with configured status labels, counts, percentages and an explicit denominator.
+Status text is XML-escaped; report publication retains the existing synced,
+non-overwriting path. Focused calculation/escaping/empty-project unit test and
+the author-menu production PTY export workflow pass. The PTY initially caught
+a selector wraparound bound still fixed at five after adding the sixth format;
+that dispatch bound is corrected. Broader analytical SVGs, saved report
+builders, T4 and human acceptance remain outstanding.
+
 ## 13 December 2026 — Alpha UAT 117 packaged
 
 Exploratory Alpha 117 is frozen from `bb19013be4d19c531bfa6d6104558af616800f42`.

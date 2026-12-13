@@ -1678,6 +1678,7 @@ def main():
                 ("Markdown", "md", (b"## Writing activity", b"Coverage PASS"), 2),
                 ("Plain text", "txt", (b"Writing activity", b"Coverage PASS"), 3),
                 ("HTML", "html", (b'<html lang="en-GB">', b"<h2>Writing activity</h2>", b"Coverage PASS"), 4),
+                ("SVG", "svg", (b'<svg xmlns="http://www.w3.org/2000/svg"', b"Scene status distribution", b"Denominator: 3 manuscript scenes", b"1/3, 33.3%"), 5),
             ):
                 open_global_menu_category("Analysis")
                 select_visible_menu_item("Export Report…")

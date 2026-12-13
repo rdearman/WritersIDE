@@ -444,9 +444,10 @@ the production menu or reports exist.
 
 The current production Analysis menu implements Writing Progress and
 **Export Report…**. Export Report opens a format selector for CSV, TSV,
-Markdown, plain text and HTML. These implemented routes are partial evidence
-only; report-family selectors, configurable saved reports, SVG chart output,
-other approved report formats and author acceptance remain incomplete.
+Markdown, plain text, HTML and an accessible SVG scene-status chart. These
+implemented routes are partial evidence only; report-family selectors,
+configurable saved reports, broader SVG chart coverage, other approved report
+formats and author acceptance remain incomplete.
 
 Use selection dialogues for report families, metadata-driven applicability
 rather than rigid book-type restrictions, explicit denominators and unknowns,

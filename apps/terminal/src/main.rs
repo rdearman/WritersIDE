@@ -38510,7 +38510,8 @@ impl AppState {
             1 => ("TSV", write_analytics_tsv(self)?),
             2 => ("Markdown", write_analytics_markdown(self)?),
             3 => ("Plain text", write_analytics_plain_text(self)?),
-            _ => ("HTML", write_analytics_html(self)?),
+            4 => ("HTML", write_analytics_html(self)?),
+            _ => ("SVG", write_analytics_svg(self)?),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47139,7 +47140,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(54);
-    let height = 9.min(area.height.saturating_sub(2));
+    let height = 10.min(area.height.saturating_sub(2));
     if width < 28 || height < 9 {
         return;
     }
@@ -47162,6 +47163,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         "Markdown · structured headings and lists",
         "Plain text · readable category sections",
         "HTML · semantic report document",
+        "SVG · scene status chart",
     ];
     let mut lines = options
         .iter()
@@ -52756,6 +52758,117 @@ fn tsv_escape_field(value: &str) -> String {
     } else {
         value.to_owned()
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AnalyticsChartBar {
+    label: String,
+    value: usize,
+    denominator: usize,
+}
+
+fn analytics_status_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, String> {
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("Scene status · denominator ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "scene status report has no denominator".to_owned())?;
+    let mut bars = Vec::new();
+    for row in rows {
+        let Some(status) = row.strip_prefix("Status · ") else {
+            continue;
+        };
+        let Some((label, counts)) = status.rsplit_once(" · ") else {
+            continue;
+        };
+        let Some(counts) = counts.split(" scenes (").next() else {
+            continue;
+        };
+        let Some((value, row_denominator)) = counts.split_once('/') else {
+            continue;
+        };
+        let (Ok(value), Ok(row_denominator)) =
+            (value.parse::<usize>(), row_denominator.parse::<usize>())
+        else {
+            continue;
+        };
+        if row_denominator != denominator || label.is_empty() {
+            continue;
+        }
+        bars.push(AnalyticsChartBar {
+            label: label.to_owned(),
+            value,
+            denominator,
+        });
+    }
+    Ok(bars)
+}
+
+fn escape_analytics_xml(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        escaped.push_str(match character {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\'' => "&apos;",
+            _ => {
+                escaped.push(character);
+                continue;
+            }
+        });
+    }
+    escaped
+}
+
+fn analytics_status_chart_svg(rows: &[String]) -> Result<String, String> {
+    let bars = analytics_status_chart_data(rows)?;
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("Scene status · denominator ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "scene status report has no denominator".to_owned())?;
+    let height = 112usize.saturating_add(bars.len().saturating_mul(42));
+    let max_value = bars.iter().map(|bar| bar.value).max().unwrap_or_default();
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 {height}\" role=\"img\" aria-labelledby=\"title description\">\n<title id=\"title\">Scene status distribution</title>\n<desc id=\"description\">Scene counts grouped by status. Each percentage uses all {denominator} manuscript scenes as its denominator.</desc>\n<style>text{{font-family:system-ui,sans-serif;fill:#20242a}}.muted{{fill:#555}}.bar{{fill:#3978b8}}.track{{fill:#e5eaf0}}</style>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n<text x=\"28\" y=\"38\" font-size=\"24\" font-weight=\"700\">Scene status distribution</text>\n<text x=\"28\" y=\"66\" class=\"muted\" font-size=\"14\">Denominator: {denominator} manuscript scenes</text>\n"
+    );
+    if bars.is_empty() {
+        svg.push_str("<text x=\"28\" y=\"100\" font-size=\"16\">No scenes are available for classification.</text>\n");
+    }
+    for (index, bar) in bars.iter().enumerate() {
+        let y = 104 + index * 42;
+        let width = bar
+            .value
+            .saturating_mul(460)
+            .checked_div(max_value)
+            .unwrap_or_default();
+        let percent = if bar.denominator == 0 {
+            "n/a".to_owned()
+        } else {
+            format!("{:.1}%", bar.value as f64 * 100.0 / bar.denominator as f64)
+        };
+        let label = escape_analytics_xml(&bar.label);
+        svg.push_str(&format!(
+            "<g><title>{label}: {}/{}, {percent}</title><text x=\"28\" y=\"{}\" font-size=\"14\">{label}</text><rect class=\"track\" x=\"300\" y=\"{}\" width=\"460\" height=\"20\" rx=\"3\"/><rect class=\"bar\" x=\"300\" y=\"{}\" width=\"{width}\" height=\"20\" rx=\"3\"/><text x=\"775\" y=\"{}\" font-size=\"14\">{}/{}, {percent}</text></g>\n",
+            bar.value, bar.denominator, y + 15, y, y, y + 15, bar.value, bar.denominator
+        ));
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+fn write_analytics_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let rows = analytics_scene_status_rows(&state.app);
+    let report = analytics_status_chart_svg(&rows)?;
+    write_analytics_text(state, "svg", &report)
 }
 
 fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -58441,9 +58554,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
-                        (picker.selected + 4) % 5
+                        (picker.selected + 5) % 6
                     } else {
-                        (picker.selected + 1) % 5
+                        (picker.selected + 1) % 6
                     };
                 }
             }
@@ -93689,6 +93802,30 @@ mod tests {
                 "No manuscript scenes to classify"
             ]
         );
+    }
+
+    #[test]
+    fn analytics_status_svg_uses_explicit_denominators_and_escapes_labels() {
+        let rows = vec![
+            "Scene status · denominator 4 manuscript scenes".to_owned(),
+            "Status · Draft & <review> · 3/4 scenes (75.0%)".to_owned(),
+            "Status · Final · 1/4 scenes (25.0%)".to_owned(),
+            "  Scene · Example".to_owned(),
+        ];
+        let chart = analytics_status_chart_svg(&rows).unwrap();
+        assert!(chart.contains("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+        assert!(chart.contains("Denominator: 4 manuscript scenes"));
+        assert!(chart.contains("Draft &amp; &lt;review&gt;"));
+        assert!(chart.contains("3/4, 75.0%"));
+        assert!(!chart.contains("Draft & <review>"));
+
+        let empty = analytics_status_chart_svg(&[
+            "Scene status · denominator 0 manuscript scenes".to_owned(),
+            "No manuscript scenes to classify".to_owned(),
+        ])
+        .unwrap();
+        assert!(empty.contains("No scenes are available for classification."));
+        assert!(analytics_status_chart_svg(&[]).is_err());
     }
 
     #[test]
