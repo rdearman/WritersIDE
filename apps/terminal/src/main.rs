@@ -1723,6 +1723,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "document.convert-heading",
         "document.delete-selected",
         "document.duplicate-selected",
+        "document.remove-content-unit",
         "scene.toggle-inclusion",
         "scene.status",
         "scene.planned-words",
@@ -18177,9 +18178,7 @@ impl AppState {
                             .parse::<uuid::Uuid>()
                             .ok()
                             .map(story_core::ContentUnitId)?;
-                        outline_rows(self)
-                            .iter()
-                            .position(|row| *row == OutlineRow::ContentUnit(id))
+                        outline_row_for_content_unit(self, id)
                     }
                     _ => None,
                 }
@@ -20381,10 +20380,7 @@ impl AppState {
                     .parse::<uuid::Uuid>()
                     .ok()
                     .map(story_core::ContentUnitId)
-                    .and_then(|id| {
-                        rows.iter()
-                            .position(|row| *row == OutlineRow::ContentUnit(id))
-                    }),
+                    .and_then(|id| outline_row_for_content_unit(self, id)),
                 _ => None,
             };
             if let Some(row) = row {
@@ -23014,6 +23010,34 @@ impl AppState {
         Ok(())
     }
 
+    fn selected_content_unit_for_removal(&self) -> Option<story_core::ContentUnitId> {
+        match outline_rows(self).get(self.selected)? {
+            OutlineRow::ContentUnit(id) if !self.removed_content_units_list => Some(*id),
+            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }
+                if !self.removed_content_units_list =>
+            {
+                let kind = self
+                    .app
+                    .list_structural_nodes()
+                    .ok()?
+                    .into_iter()
+                    .find(|node| node.id == *id)
+                    .and_then(|node| match node.kind.as_str() {
+                        "chapter" => Some(story_core::ContentUnitKind::ChapterBody),
+                        "section" => Some(story_core::ContentUnitKind::SectionBody),
+                        _ => None,
+                    })?;
+                self.app
+                    .list_content_units(false)
+                    .ok()?
+                    .into_iter()
+                    .find(|unit| unit.parent_id == Some(*id) && unit.kind == kind)
+                    .map(|unit| unit.id)
+            }
+            _ => None,
+        }
+    }
+
     fn begin_content_unit_removal(
         &mut self,
         restoring: bool,
@@ -23030,9 +23054,22 @@ impl AppState {
             };
             return Ok(());
         }
-        let Some(OutlineRow::ContentUnit(id)) = outline_rows(self).get(self.selected).cloned()
-        else {
+        let Some(row) = outline_rows(self).get(self.selected).cloned() else {
             self.message = "Select a chapter or section prose document first".into();
+            return Ok(());
+        };
+        let id = if restoring {
+            match row {
+                OutlineRow::ContentUnit(id) => id,
+                _ => {
+                    self.message = "Select a removed prose document first".into();
+                    return Ok(());
+                }
+            }
+        } else if let Some(id) = self.selected_content_unit_for_removal() {
+            id
+        } else {
+            self.message = "Select a chapter or section with its own prose document first".into();
             return Ok(());
         };
         if !restoring && self.content_unit_buffer_is_dirty(id) {
@@ -23051,6 +23088,7 @@ impl AppState {
         &mut self,
         dialog: ContentUnitRemovalDialog,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let unit_parent = self.app.get_content_unit(dialog.id)?.parent_id;
         if dialog.restoring {
             self.app.restore_archived_content_unit(dialog.id)?;
             self.removed_content_units_list = false;
@@ -23096,13 +23134,26 @@ impl AppState {
             }
         }
         self.pending_content_unit_removal = None;
-        self.selected = self.selected.saturating_sub(usize::from(!dialog.restoring));
-        if dialog.restoring {
-            self.selected = outline_rows(self)
-                .iter()
-                .position(|row| *row == OutlineRow::ContentUnit(dialog.id))
-                .unwrap_or(0);
-        }
+        let rows = outline_rows(self);
+        self.selected = unit_parent
+            .and_then(|parent| {
+                rows.iter().position(|row| match row {
+                    OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                        *id == parent
+                    }
+                    _ => false,
+                })
+            })
+            .or_else(|| {
+                dialog
+                    .restoring
+                    .then(|| {
+                        rows.iter()
+                            .position(|row| *row == OutlineRow::ContentUnit(dialog.id))
+                    })
+                    .flatten()
+            })
+            .unwrap_or_else(|| self.selected.saturating_sub(usize::from(!dialog.restoring)));
         self.message = if dialog.restoring {
             format!(
                 "Restored prose document ‘{}’ to its original location",
@@ -23504,21 +23555,30 @@ impl AppState {
         if self.open_continuous_outline(node_id)? {
             return Ok(());
         }
-        if nodes
-            .iter()
-            .any(|node| node.id == node_id && node.kind == "chapter")
-            && let Some(body) = self
-                .app
-                .list_content_units(false)?
-                .into_iter()
-                .find(|unit| {
-                    unit.kind == story_core::ContentUnitKind::ChapterBody
-                        && unit.parent_id == Some(node_id)
-                })
+        if let Some(body) = self
+            .app
+            .list_content_units(false)?
+            .into_iter()
+            .find(|unit| {
+                unit.parent_id == Some(node_id)
+                    && matches!(
+                        (
+                            nodes
+                                .iter()
+                                .find(|node| node.id == node_id)
+                                .map(|node| node.kind.as_str()),
+                            unit.kind
+                        ),
+                        (Some("chapter"), story_core::ContentUnitKind::ChapterBody)
+                            | (Some("section"), story_core::ContentUnitKind::SectionBody)
+                    )
+            })
         {
             self.selected = outline_rows(self)
                 .iter()
-                .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == node_id))
+                .position(|row| {
+                    matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == node_id)
+                })
                 .unwrap_or(self.selected);
             return self.open_content_unit(body.id);
         }
@@ -24871,7 +24931,13 @@ impl AppState {
                 .then_some(self.focused_content_unit_id())
                 .flatten()
                 .and_then(|unit| self.app.get_content_unit(unit).ok())
-                .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
+                .filter(|unit| {
+                    matches!(
+                        unit.kind,
+                        story_core::ContentUnitKind::ChapterBody
+                            | story_core::ContentUnitKind::SectionBody
+                    )
+                })
                 .and_then(|unit| unit.parent_id);
             let current_scene = selected_scene_for_workspace(self).or_else(|| {
                 (!selected_container && chapter_body_parent.is_none())
@@ -26005,6 +26071,15 @@ impl AppState {
                             spec.label = "Edit Metadata…";
                             spec.takes_arguments = false;
                         }
+                        "document.remove-content-unit"
+                            if matches!(
+                                outline_rows(self).get(self.selected),
+                                Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+                            ) =>
+                        {
+                            spec.label = "Move Own Prose to Removed…";
+                            spec.takes_arguments = false;
+                        }
                         "scene.move" => {
                             spec.label = "Move To…";
                             spec.takes_arguments = false;
@@ -26513,11 +26588,8 @@ impl AppState {
                 Some("Open Outline first")
             } else if self.removed_content_units_list {
                 Some("Return to the active Outline first")
-            } else if !matches!(
-                outline_rows(self).get(self.selected),
-                Some(OutlineRow::ContentUnit(_))
-            ) {
-                Some("Select chapter or section prose first")
+            } else if self.selected_content_unit_for_removal().is_none() {
+                Some("Select a chapter or section with its own prose first")
             } else {
                 None
             };
@@ -57485,6 +57557,22 @@ fn focused_outline_row(s: &AppState) -> Option<OutlineRow> {
     outline_rows_for_pane(s, pane).get(pane.selected).cloned()
 }
 
+/// Resolve a prose buffer back to its single author-facing outline item.
+/// Container-owned prose shares the Section/Chapter row; standalone prose
+/// documents retain their own row.
+fn outline_row_for_content_unit(s: &AppState, id: story_core::ContentUnitId) -> Option<usize> {
+    let rows = outline_rows(s);
+    rows.iter()
+        .position(|row| *row == OutlineRow::ContentUnit(id))
+        .or_else(|| {
+            let parent = s.app.get_content_unit(id).ok()?.parent_id?;
+            rows.iter().position(|row| match row {
+                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => *id == parent,
+                _ => false,
+            })
+        })
+}
+
 fn outline_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     outline_cache::rows(s, pane, || outline_rows_uncached(s, pane))
 }
@@ -57594,7 +57682,6 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         sort: ScenePresentationSort,
         nodes: &'a [story_storage::StructuralNodeSummary],
         scenes: &'a [(SceneId, Option<NodeId>, Option<u32>)],
-        content_units: &'a [story_storage::ContentUnitRecord],
         collapsed_nodes: &'a BTreeSet<story_core::NodeId>,
     }
     fn append_node(
@@ -57624,19 +57711,11 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         if collapsed {
             return;
         }
-        rows.extend(
-            context
-                .content_units
-                .iter()
-                .filter(|unit| {
-                    (node.kind == "section"
-                        && unit.kind == story_core::ContentUnitKind::SectionBody
-                        || node.kind == "chapter"
-                            && unit.kind == story_core::ContentUnitKind::ChapterBody)
-                        && unit.parent_id == Some(node.id)
-                })
-                .map(|unit| OutlineRow::ContentUnit(unit.id)),
-        );
+        // A structural container owns its body prose. Showing that body as a
+        // second outline row made one author-facing item appear twice (for
+        // example, "The Circus" and "The Circus prose"). Keep the stable
+        // ContentUnit identity in storage and buffers, but expose it through
+        // the owning Section/Chapter row and its Open action.
         enum Child<'a> {
             Scene(SceneId),
             Structural(&'a story_storage::StructuralNodeSummary),
@@ -57706,7 +57785,6 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
         sort: pane.scene_presentation_sort,
         nodes: &nodes,
         scenes: &scenes,
-        content_units: &content_units,
         collapsed_nodes: &pane.collapsed_outline_nodes,
     };
     if pane.outline_root.is_none() {
@@ -58646,16 +58724,24 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                 collapsed,
             } => {
                 let metadata = structural_nodes.iter().find(|node| node.id == id);
-                let excluded = content_units.iter().any(|unit| {
+                let own_prose = content_units.iter().find(|unit| {
                     unit.kind == story_core::ContentUnitKind::SectionBody
                         && unit.parent_id == Some(id)
-                        && !unit.included
                 });
                 let mut line = format!(
-                    "{} {}{} · {} words",
+                    "{} {}{}{} · {} words",
                     if collapsed { "▸" } else { "▾" },
                     title,
-                    if excluded { " [excluded]" } else { "" },
+                    if own_prose.is_some_and(|unit| !unit.included) {
+                        " [own prose excluded]"
+                    } else {
+                        ""
+                    },
+                    if own_prose.is_some() {
+                        " · own prose"
+                    } else {
+                        ""
+                    },
                     node_words.get(&id).copied().unwrap_or(0),
                 );
                 if let Some(metadata) = metadata {
@@ -58677,17 +58763,25 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
             } => {
                 let words = node_words.get(&id).copied().unwrap_or(0);
                 let metadata = structural_nodes.iter().find(|node| node.id == id);
-                let excluded = content_units.iter().any(|unit| {
+                let own_prose = content_units.iter().find(|unit| {
                     unit.kind == story_core::ContentUnitKind::ChapterBody
                         && unit.parent_id == Some(id)
-                        && !unit.included
                 });
                 let mut line = format!(
-                    "  {} {}{} · {} scene(s) · {words} words",
+                    "  {} {}{}{} · {} scene(s) · {words} words",
                     if collapsed { "▸" } else { "▾" },
                     title,
-                    if excluded { " [excluded]" } else { "" },
-                    scene_count
+                    if own_prose.is_some_and(|unit| !unit.included) {
+                        " [own prose excluded]"
+                    } else {
+                        ""
+                    },
+                    if own_prose.is_some() {
+                        " · own prose"
+                    } else {
+                        ""
+                    },
+                    scene_count,
                 );
                 if let Some(metadata) = metadata {
                     line.push_str(&outline_structural_column_suffix(
@@ -67475,7 +67569,8 @@ mod tests {
         assert!(
             workspace_items(&state)
                 .iter()
-                .any(|row| row.contains("[excluded]"))
+                .any(|row| row.contains("[own prose excluded]")),
+            "the owning Chapter reports its excluded prose without a duplicate prose row"
         );
     }
 
@@ -89801,10 +89896,10 @@ mod tests {
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
             .unwrap();
-        let body_row = rows
-            .iter()
-            .position(|row| *row == OutlineRow::ContentUnit(body))
-            .unwrap();
+        assert!(
+            !rows.contains(&OutlineRow::ContentUnit(body)),
+            "container-owned prose is represented by its Chapter, not a duplicate row"
+        );
         let section_row = rows
             .iter()
             .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
@@ -89825,7 +89920,7 @@ mod tests {
             .iter()
             .position(|row| *row == OutlineRow::Scene(trailing_scene))
             .unwrap();
-        assert!(chapter_row < body_row && body_row < section_row);
+        assert!(chapter_row < section_row);
         assert!(section_row < section_scene_row);
         assert!(section_scene_row < nested_chapter_row);
         assert!(nested_chapter_row < trailing_scene_row);
@@ -96462,13 +96557,13 @@ mod tests {
         state.refresh().unwrap();
         state.selected = outline_rows(&state)
             .iter()
-            .position(|row| *row == OutlineRow::ContentUnit(unit))
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
             .unwrap();
         state.open_menu_category(OUTLINE_MENU_INDEX);
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
-            .position(|command| command.id == "document.delete-selected")
+            .position(|command| command.id == "document.remove-content-unit")
             .unwrap();
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -96481,7 +96576,7 @@ mod tests {
         state.menu.as_mut().unwrap().selected = state
             .menu_commands()
             .iter()
-            .position(|command| command.id == "document.delete-selected")
+            .position(|command| command.id == "document.remove-content-unit")
             .unwrap();
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -96531,6 +96626,10 @@ mod tests {
         let restored = state.app.get_content_unit(unit).unwrap();
         assert!(!restored.archived);
         assert_eq!(restored.parent_id, Some(section));
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Section { id, .. }) if *id == section
+        ));
         assert_eq!(
             state.app.load_content_unit_text(unit).unwrap().0,
             "The chapter's prose remains intact."
@@ -104545,8 +104644,8 @@ mod tests {
         state.workspace = Workspace::Outline;
         state.refresh().unwrap();
         assert!(
-            outline_rows(&state).contains(&OutlineRow::ContentUnit(prose)),
-            "direct Chapter prose is a navigable document in the unified hierarchy"
+            !outline_rows(&state).contains(&OutlineRow::ContentUnit(prose)),
+            "Chapter prose is reached through its single owning outline row"
         );
         state.selected = outline_rows(&state)
             .iter()

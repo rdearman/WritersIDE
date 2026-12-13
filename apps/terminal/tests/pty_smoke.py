@@ -355,6 +355,7 @@ def main():
         ["recent-confirmation-save-as"],
     )
     outline_view = modes == ["outline-view"]
+    container_own_prose = modes == ["container-own-prose"]
     switch_view_from_cards = modes == ["switch-view-from-cards"]
     last_scene_card_pane = modes == ["last-scene-card-pane"]
     search_outline_restore = modes == ["search-outline-restore"]
@@ -8645,6 +8646,104 @@ def main():
             print("PTY unified-outline workflow passed: View menu switches between tree and scene-card presentations.")
             return
 
+        if container_own_prose:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+
+            def select_outline_title(title, down_count):
+                book_marker = b"Title: Container Prose Outline"
+                for _ in range(8):
+                    if wait_for_screen_fragments((book_marker,), timeout=0.1):
+                        break
+                    os.write(master, b"\x1b[A")
+                    read_for(0.22)
+                else:
+                    raise AssertionError("could not return Outline selection to the Book root")
+                for _ in range(down_count):
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                deadline = time.monotonic() + 1.0
+                found = False
+                while time.monotonic() < deadline:
+                    visible = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                    if any(
+                        f"{kind}: {title}" in visible
+                        for kind in ("Title", "Section", "Chapter")
+                    ):
+                        found = True
+                        break
+                    read_for(0.1)
+                if not found:
+                    raise AssertionError(
+                        f"could not select Outline item {title!r}: "
+                        f"{terminal_snapshot(output, screen_rows, screen_columns)!r}"
+                    )
+
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            outline_text = "\n".join(rows)
+            if "Part One" not in outline_text or "Chapter One" not in outline_text:
+                raise AssertionError(f"container rows were not visible: {outline_text!r}")
+            if "own prose" not in outline_text:
+                raise AssertionError(f"container-owned prose was not discoverable on its owner row: {outline_text!r}")
+            if "Part One prose" in outline_text or "Chapter One prose" in outline_text:
+                raise AssertionError(f"container-owned prose appeared as duplicate Outline rows: {outline_text!r}")
+
+            # Opening a Section must expose its direct prose without selecting a
+            # synthetic second document row.
+            select_outline_title("Part One", 1)
+            os.write(master, b"\r")
+            if not wait_for_pane_fragments(1, ("SECTION-OWN-PROSE",), timeout=4.0):
+                raise AssertionError(
+                    "opening the Section did not reveal its own prose; "
+                    f"pane={current_pane_text(1)!r}; screen={terminal_snapshot(output, screen_rows, screen_columns)!r}"
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_pane_title(1, "Outline", timeout=3.0):
+                raise AssertionError("Escape did not return to the originating Outline")
+
+            # The Section is selected on return. Move to its Chapter and open
+            # the Chapter-owned prose while preserving the child Scene row.
+            select_outline_title("Chapter One", 2)
+            os.write(master, b"\r")
+            if not wait_for_pane_fragments(1, ("CHAPTER-OWN-PROSE",), timeout=4.0):
+                raise AssertionError("opening the Chapter did not reveal its own prose")
+            os.write(master, b"\x1b")
+            if not wait_for_pane_title(1, "Outline", timeout=3.0):
+                raise AssertionError("Escape did not return from Chapter prose to Outline")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            outline_text = "\n".join(rows)
+            if "SCENE-CHILD-PROSE" in outline_text:
+                raise AssertionError("the Outline rendered manuscript text as a Scene row")
+
+            # Removing a container's own prose remains explicitly available
+            # without exposing that prose as a second logical item.
+            select_outline_title("Part One", 1)
+            open_outline_menu()
+            select_visible_menu_item("Move Own Prose to Removed")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Move this prose document to Removed Prose Documents?",), timeout=3.0):
+                raise AssertionError("the selected Section's own-prose removal was not discoverable")
+            os.write(master, b"\x1b")
+            read_for(0.3)
+            os.write(master, b"\x1b")  # dismiss any remaining Outline menu
+            read_for(0.3)
+            if not request_saved_quit():
+                raise AssertionError(
+                    "quit confirmation did not appear after cancelling own-prose removal: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("container-owned prose workflow did not exit cleanly")
+            print("PTY container prose workflow passed: single Outline rows, open/editable owner buffers, recoverable own-prose action and independent child scene.")
+            return
+
         if switch_view_from_cards:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
@@ -14301,10 +14400,24 @@ def main():
                     "Navigate > Outline did not show the non-fiction section tree; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
                 )
-            # The outline restores selection on the owned prose row; move to
-            # its section heading before testing structural removal.
-            os.write(master, b"\x1b[A")
-            read_for(0.2)
+            # Section-owned prose is reached through the single Section row;
+            # switching back from its editor must not select a duplicate row.
+            if not any("Old Heading" in row and "own prose" in row for row in terminal_snapshot(output, 24, 80)):
+                raise AssertionError("the Section did not expose its own prose on its single outline row")
+            book_selected = b"Title: Field Guide"
+            for _ in range(8):
+                if wait_for_screen_fragments((book_selected,), timeout=0.1):
+                    break
+                os.write(master, b"\x1b[A")
+                read_for(0.22)
+            else:
+                raise AssertionError("could not normalize selection to the Book before removing a Section")
+            os.write(master, b"\x1b[B")
+            read_for(0.22)
+            os.write(master, b"\x1b[B")
+            read_for(0.22)
+            if not wait_for_screen_fragments((b"Section: Old Heading",), timeout=1.0):
+                raise AssertionError("could not select the intended Section for removal")
             dialog_start = len(output)
             os.write(master, b"\x1b[3~")
             if not wait_for_screen_fragments(

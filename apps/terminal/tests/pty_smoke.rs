@@ -6820,6 +6820,87 @@ fn view_menu_switches_between_unified_outline_presentations_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_container_owned_prose_has_one_discoverable_outline_item() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Container Prose Outline");
+    let mut app = WriterApp::create_project(&project, "Container Prose Outline").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let section_body = app
+        .create_content_unit(
+            story_core::ContentUnitKind::SectionBody,
+            "Part One prose",
+            Some(section),
+            0,
+            None,
+        )
+        .unwrap();
+    let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    let chapter_body = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Chapter One prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    for (id, marker) in [
+        (section_body, "SECTION-OWN-PROSE"),
+        (chapter_body, "CHAPTER-OWN-PROSE"),
+    ] {
+        let (_, hash) = app.load_content_unit_text(id).unwrap();
+        app.save_content_unit_text(id, Some(&hash), marker).unwrap();
+    }
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "SCENE-CHILD-PROSE")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("container-own-prose")
+        .output()
+        .expect("run container-owned prose through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "container-owned prose PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_content_unit_text(section_body).unwrap().0,
+        "SECTION-OWN-PROSE"
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(chapter_body).unwrap().0,
+        "CHAPTER-OWN-PROSE"
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "SCENE-CHILD-PROSE"
+    );
+    let compiled = reopened
+        .compile_artifact(story_document::CompileFormat::Markdown, false)
+        .unwrap();
+    let compiled = String::from_utf8_lossy(&compiled.bytes);
+    assert!(compiled.contains("SECTION-OWN-PROSE"));
+    assert!(compiled.contains("CHAPTER-OWN-PROSE"));
+    assert!(compiled.contains("SCENE-CHILD-PROSE"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -14,6 +14,18 @@ a nested-folder path through simulated F3 entry was inconclusive and is not
 counted as passing; complete a visible nested-folder check if revisiting this
 workflow. Human Windows Terminal/SSH acceptance remains open.
 
+## 13 December 2026 — Alpha 121 container-owned prose presentation
+
+Corrected in the current working increment: active SectionBody and
+ChapterBody content no longer appears as a separate Outline row beneath its
+owning structural item. The single owner row marks `own prose` and opens the
+existing body/continuous view. Own-prose archive remains recoverable through
+the Outline menu and Removed Prose Documents; structural identities, body
+buffers and independent child scenes are preserved. Targeted PTY verifies
+rendering, access, return, archive cancellation, persistence and compilation.
+Automated evidence is Linux PTY only; human UAT acceptance remains open. The
+current source has not been packaged as a new UAT build.
+
 ## 13 December 2026 — Alpha 121 external-pane routing and save/quit UAT
 
 Latest #105 UAT reports opening a selected external file from Pane 2 can

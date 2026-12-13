@@ -1,3 +1,22 @@
+## 13 December 2026 — Alpha 121 container-owned prose presentation
+
+Active Section/Chapter body prose remains stored and edited in its existing
+stable content-unit buffer, but now appears through its owning structural row
+instead of a duplicate `Chapter prose`/`Section prose` row. Owner rows disclose
+`own prose` and its inclusion state; Enter opens the container view. The Outline
+menu retains recoverable **Move Own Prose to Removed…**, and restore selects
+the owner again. Returning from SectionBody editing maps selection to its
+Section. Production PTY verifies visible hierarchy, Section and Chapter prose
+access, Escape return, recoverable action, and saved/reopened/compiled prose
+and child Scene. Targeted prose unit tests (24/24), focused inclusion/render/
+Escape units (3/3), focused section-removal units (3/3), new production PTY
+(1/1), non-fiction section-removal PTYs (2/2), and the affected Outline unit
+group (58/58) pass. An initial run caught an obsolete `[excluded]` rendering
+expectation and an Outline selection assumption in two non-fiction PTYs; the
+tests now assert consolidated owner-row behavior and pass. Formatting,
+warnings-denied terminal Clippy, PTY Python syntax and diff checks pass. Human
+acceptance, T4 and UAT remain outstanding.
+
 ## 13 December 2026 — close external reference from File menu
 
 Added contextual File > Close External Reference using the existing safe

@@ -1,3 +1,24 @@
+## 13 December 2026 — one outline row for container-owned prose
+
+Addressed Alpha 121 #105's report that structural containers appeared twice
+(for example, `The Circus` and `The Circus prose`). Active SectionBody and
+ChapterBody records remain stable content units and retain their text,
+identity, inclusion, buffers, compilation and recovery behavior, but are no
+longer rendered as separate child rows beneath their owning Section or
+Chapter. The owner row now labels `own prose`, carries its own-prose exclusion
+state, and Enter opens the existing continuous/direct prose view. This keeps
+container text and child scenes while presenting one logical hierarchy item.
+
+The Outline menu exposes **Move Own Prose to Removed…** on a container that
+has an active body. Restore remains available from Removed Prose Documents;
+archive/restore returns selection to the owning row. Returning to Outline
+from a SectionBody buffer also restores its Section identity. A production
+PTY verifies single rows, opening Section and Chapter prose, return navigation,
+the recoverable action and unchanged Section/Chapter/Scene content after
+reopen and compile. Targeted unit and PTY checks pass, including the existing
+non-fiction section removal/rehome journeys. Human acceptance remains open;
+no full T4 or UAT package is claimed.
+
 ## 13 December 2026 — discoverable external reference closing
 
 Alpha 121 UAT could not find a way to close an external read-only file in a
