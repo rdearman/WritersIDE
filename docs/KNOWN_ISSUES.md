@@ -1,5 +1,13 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 budget rows expose scene identity
+
+Hierarchical planned/actual budget entries for scenes now identify themselves
+as scene result rows, enabling the shared result-navigation action. Focused
+budget and production Analysis PTY evidence passes. Comprehensive drill-down,
+configurable reports, export/filter coverage, T4 and human acceptance remain
+open.
+
 ## 13 December 2026 — #102 POV rows identify contributing scenes
 
 POV distribution now lists scenes for each character and scenes without a

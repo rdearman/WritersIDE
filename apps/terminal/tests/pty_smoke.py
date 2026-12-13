@@ -1486,6 +1486,7 @@ def main():
                     "Hierarchical word budget",
                     "Book · 7/100 words",
                     "Part One · 7/50 words",
+                    "Scene · First · 2/10 words",
                 )
             )
             if not wait_for_screen_fragments(budget_markers, menu_start, timeout=3.0):

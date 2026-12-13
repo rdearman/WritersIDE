@@ -53641,7 +53641,7 @@ fn analytics_hierarchical_word_budget_rows(
                     .map(story_core::SceneId)
                     .map(story_core::WordBudgetOwner::Scene);
                 rows.push(format_budget_row(
-                    &format!("{}{}", "  ".repeat(depth + 1), scene.title),
+                    &format!("{}Scene · {}", "  ".repeat(depth + 1), scene.title),
                     u64::from(scene.actual_words),
                     owner.and_then(|owner| app.word_budget_allocation(owner).ok()),
                 ));
@@ -93433,7 +93433,7 @@ mod tests {
         );
         assert!(
             rows.iter()
-                .any(|row| row.contains("Opening · 3/20 words") && row.contains("manual")),
+                .any(|row| row.contains("Scene · Opening · 3/20 words") && row.contains("manual")),
             "{rows:#?}"
         );
         assert!(

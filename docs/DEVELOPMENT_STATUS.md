@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — word-budget scene drill-down
+
+Scene-level budget rows now carry an explicit Scene label and can use the
+shared Analysis result-to-scene navigation. Focused calculation and production
+PTY tests pass, as do terminal strict Clippy, formatting, PTY syntax and diff
+checks. No T4 or human acceptance is claimed; #102 remains incomplete.
+
 ## 13 December 2026 — POV report drill-down
 
 POV distribution now lists the scenes associated with each POV character and

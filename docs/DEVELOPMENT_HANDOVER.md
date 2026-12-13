@@ -1,5 +1,15 @@
 # Development handover
 
+## 13 December 2026 — hierarchical budget results identify scene rows
+
+The hierarchical word-budget report now labels scene-level allocations as
+`Scene · title`, making those rows navigable through the existing Enter result
+action. The target retains actual/planned counts and manual/calculated state;
+the label change adds identity without changing allocation behavior. The
+budget calculation unit test and production Analysis PTY verify the scene
+allocation appears in the report; strict terminal Clippy, formatting, PTY
+syntax and diff checks pass. No T4 or human acceptance is claimed.
+
 ## 13 December 2026 — POV distribution identifies contributing scenes
 
 Each character's POV-distribution row now lists its contributing scenes, and
