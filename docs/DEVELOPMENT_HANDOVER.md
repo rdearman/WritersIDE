@@ -1,3 +1,14 @@
+## 13 December 2026 — #79 stale-count journey rerun
+
+The production authoring journey covering Edit > Paste, Outline/Cards scene and
+ancestor word counts, undo/redo, autosave, explicit Save, session reopen and
+exact persisted prose now passes on current source (1/1, 33.38 s). Its first
+rerun failed because the PTY waited for an outline row before enlarging the
+restored 24-row terminal; the captured screen already showed correct counts.
+The harness now resizes before its readiness assertion; count, save and exact
+content checks are unchanged. Current-source automation passes; human retest
+remains open under #79.
+
 ## 13 December 2026 — #102 SVG scene-status chart export
 
 Export Report now includes a standalone, accessible SVG scene-status bar chart

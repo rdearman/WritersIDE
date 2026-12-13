@@ -7807,13 +7807,13 @@ def main():
 
         if live_counts:
             restored_counts = modes == ["live-counts-restored"]
+            set_size(master, 60, 180)
+            screen_rows, screen_columns = 60, 180
+            read_for(0.3)
             wait_for_authoring_pane(
                 3 if restored_counts else 1,
                 ("Draft scene",) if restored_counts else ("Source Passage",),
             )
-            set_size(master, 60, 180)
-            screen_rows, screen_columns = 60, 180
-            read_for(0.3)
 
             def assert_live_counts(words):
                 deadline = time.monotonic() + 4.0

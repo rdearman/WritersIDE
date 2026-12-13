@@ -1,3 +1,14 @@
+## 13 December 2026 — #79 stale-count journey rerun
+
+The production authoring journey covering Edit > Paste, Outline/Cards scene and
+ancestor word counts, undo/redo, autosave, explicit Save, session reopen and
+exact persisted prose now passes on current source (1/1, 33.38 s). Its first
+rerun failed because the PTY waited for an outline row before enlarging the
+restored 24-row terminal; the captured screen already showed correct counts.
+The harness now resizes before its readiness assertion; count, save and exact
+content checks are unchanged. Current-source automation passes; human retest
+remains open under #79.
+
 ## 13 December 2026 — #102 SVG scene-status chart export
 
 Export Report now includes a standalone, accessible SVG scene-status bar chart
@@ -788,7 +799,7 @@ These findings concern frozen Alpha 89, not an acceptance of `96ce4f6`.
 
 | Priority / classification | Authoritative evidence | Outstanding work and acceptance |
 |---|---|---|
-| P0, Defective or regressed | [#79 stale counts](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410374992), [follow-up](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410406736) | Successful paste, autosave, explicit Save and contextual return leave scene/chapter/detail counts at zero until another scene is created. Independently reproduce before assuming the root cause. Correct document-revision invalidation and ancestor aggregates across Outline/Cards/peer panes; test edit, paste, undo/redo, save/reopen and exact bytes without requiring structural changes or whole-project counting per key. |
+| P0 UAT defect; current-source production regression passes, human retest pending | [#79 stale counts](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410374992), [follow-up](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410406736) | Current-source PTY verifies menu paste, live scene/chapter/section counts in Outline and Cards, undo/redo, autosave, explicit Save, reopen and exact persisted text (1/1, 33.38 s). An initial rerun failure was harness readiness ordering: it requested a visible row before resizing; no application failure was observed in its captured screen. The readiness resize is corrected without weakening assertions. Retest in author terminal; do not treat automation as human acceptance. |
 | P0, Defective or regressed | [#77 misleading saved status](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7410104137) | Footer says saved while project diagnostics remain dirty after autosave. Distinguish explicit-save baseline, recoverable working state and clean individual buffers; keep current project identity/save state visible independently of focused pane. |
 | P0 transport investigation; menu workaround human-pass | [#79 absent Ctrl+V event](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410317775), [author correction/menu Paste pass](https://github.com/rdearman/WritersIDE/issues/79#issuecomment-7410339967) | Preserve working shared clipboard. Diagnose actual target-terminal delivery; provide documented/configurable alternative and menu parity. Cut-to-menu-paste, exact formatting/newlines, repeated paste, separate source/destination undo and save/reopen still require acceptance. #80 extraction remains outstanding; manual copy/menu-paste is a workaround, not completion. |
 | P1, Defective or regressed | [#77 clean temporary-project switch](https://github.com/rdearman/WritersIDE/issues/77#issuecomment-7409910855) | Untouched empty temporary project prompts despite dirty=false/revision=0. Skip only genuinely unnecessary confirmation; identify the current project/state/location separately from destination. Retain confirmation for modified/recovered work and preserve current project if opening destination fails. Root cause not established; no loss confirmed. |
