@@ -4605,6 +4605,12 @@ def main():
                 raise AssertionError(
                     "the loaded external reference could not be selected into another pane"
                 )
+            if not wait_for_screen_absence(b"Buffer \xc2\xb7 actions", timeout=3.0):
+                raise AssertionError(
+                    "the Buffer menu did not close after selecting the reference buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            read_for(0.24)  # Wait through the pane and menu redraw before opening View.
             window_menu = open_global_menu_category("View")
             select_visible_menu_item("Switch View…")
             os.write(master, b"\rOutline\r")

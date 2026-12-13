@@ -12191,3 +12191,6 @@ The continuous-outline PTY and delayed/missing cursor-report PTY now pass on cur
 ## 13 December 2026 — tutorial, Unicode review, and structural undo retests
 
 The tutorial, external Unicode-review and structural removal undo/redo production PTYs now pass focused reruns. Tutorial expectations now match unified Scene Cards; Unicode review selects the affected Scene before choosing Selected branch, and confirms read-only inspection without adoption; structural removal undo/redo passes unchanged. Full T4 remains outstanding after the `5db75b4` baseline and is not represented as passed.
+## 13 December 2026 — independent reference-pane author workflow
+
+The end-to-end production PTY for independent panes and external references now passes (1/1, 100.63 s). It verifies independent Outline/Editor state, changes a pane to an external read-only text buffer, and switches that same pane back to Outline without adding a third pane. The earlier failure was a test synchronization issue at the Buffer-menu close/redraw boundary. Human acceptance on Windows Terminal/SSH remains open; T4 has not been rerun.
