@@ -1,5 +1,17 @@
 # Development handover
 
+## 13 December 2026 — Analysis plotline results drill down to scenes
+
+The Plotline coverage report now lists the contributing manuscript scenes
+under each plotline and names unassigned scenes under the unassigned count.
+Enter on an individual scene row resolves its unique current scene title and
+opens that manuscript item; ambiguous duplicate titles return an explicit
+error instead of opening an arbitrary scene. The production Analysis PTY
+checks the rendered contributing-scene rows. Focused plot-coverage and
+scene-target identity unit tests, the production Analysis PTY, strict terminal
+Clippy, formatting, PTY Python syntax and diff checks pass. No T4 or human
+acceptance is claimed; #102 remains incomplete.
+
 ## 13 December 2026 — objective scene-length analytics
 
 Issue #102 now adds objective scene-length results to Structure & budgets:

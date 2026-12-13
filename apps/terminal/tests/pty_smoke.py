@@ -1462,6 +1462,9 @@ def main():
                     "Main Plot",
                     "Subplot",
                     "Unassigned",
+                    "Scene · First",
+                    "Scene · Second",
+                    "Unassigned scene · Unassigned",
                     "Associated-word totals",
                 )
             )

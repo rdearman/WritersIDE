@@ -1,5 +1,14 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 plotline contributor drill-down implemented
+
+Plotline coverage now identifies contributing and unassigned scenes, and
+individual scene results can open a uniquely titled manuscript scene.
+Duplicate titles are rejected as ambiguous rather than guessed. Focused unit
+and production PTY evidence passes. Remaining #102 drill-down across other
+reports, configurable reports, full export/filter coverage and human
+acceptance remain open; no T4 was performed.
+
 ## 13 December 2026 — #102 scene-length report implemented, requirement remains partial
 
 Structure & budgets now reports actual scene count, mean, median, shortest and

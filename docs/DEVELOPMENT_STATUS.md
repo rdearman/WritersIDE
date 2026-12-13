@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — plotline scene drill-down
+
+Each Analysis plotline now lists its contributing scenes; unassigned scenes
+are also listed. Enter on a scene result opens the unique matching manuscript
+item and refuses ambiguous duplicate titles. Focused unit tests and the
+production Analysis PTY verify result construction and visible rows; strict
+terminal Clippy, formatting, PTY harness syntax and diff checks pass. This is
+partial #102 work, not T4 or human acceptance.
+
 ## 13 December 2026 — scene-length analytics
 
 Structure & budgets now includes an objective Scene lengths report with mean,

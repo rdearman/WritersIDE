@@ -52798,13 +52798,19 @@ fn analytics_result_scene_id(
     app: &WriterApp,
     row: &str,
 ) -> Result<Option<SceneId>, Box<dyn std::error::Error>> {
-    let Some(title) = row.trim_start().strip_prefix("Heatmap ·") else {
+    let row = row.trim_start();
+    let title = if let Some(title) = row.strip_prefix("Heatmap ·") {
+        title
+            .split_once('│')
+            .map_or(title, |(title, _)| title)
+            .trim()
+    } else if let Some(title) = row.strip_prefix("Scene ·") {
+        title.trim()
+    } else if let Some(unassigned) = row.strip_prefix("Unassigned scene ·") {
+        unassigned.trim()
+    } else {
         return Ok(None);
     };
-    let title = title
-        .split_once('│')
-        .map_or(title, |(title, _)| title)
-        .trim();
     let matches = app
         .list_scenes(false)?
         .into_iter()
@@ -52871,12 +52877,22 @@ fn analytics_plotline_coverage_rows(
                 analytics_percentage(scenes as u128, scene_count),
                 analytics_percentage(words, scene_words)
             ));
+            rows.extend(
+                data.iter()
+                    .filter(|scene| scene.plotlines.iter().any(|plotline| plotline.id == id))
+                    .map(|scene| format!("  Scene · {}", scene.title)),
+            );
         }
     }
     rows.push(format!(
         "Unassigned · {}/{scene_count} scenes",
         scene_count.saturating_sub(assigned_scenes as u128)
     ));
+    rows.extend(
+        data.iter()
+            .filter(|scene| scene.plotlines.is_empty())
+            .map(|scene| format!("  Unassigned scene · {}", scene.title)),
+    );
     rows.push("Associated-word totals may exceed 100% because a scene can contribute to multiple plotlines".into());
     rows
 }
@@ -93114,12 +93130,20 @@ mod tests {
             Some(first)
         );
         assert_eq!(
+            analytics_result_scene_id(&app, "  Scene · Arrival").unwrap(),
+            Some(first)
+        );
+        assert_eq!(
             analytics_result_scene_id(&app, "Plotline · Main Plot · 1/1 scenes").unwrap(),
             None
         );
 
         app.create_scene(chapter, "Arrival", 1).unwrap();
         let error = analytics_result_scene_id(&app, "Heatmap · Arrival │ Mara:P")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("multiple scenes"), "{error}");
+        let error = analytics_result_scene_id(&app, "Scene · Arrival")
             .unwrap_err()
             .to_string();
         assert!(error.contains("multiple scenes"), "{error}");
@@ -93465,6 +93489,9 @@ mod tests {
         let rows = analytics_plotline_coverage_rows(&data, &plotlines);
         assert!(rows[0].contains("denominator 3 manuscript scenes, 300 scene words"));
         assert!(rows.iter().any(|row| row == "Plotline · Main Plot · 2/3 scenes (66.7%) · 300 associated words (100.0% of scene words)"));
+        assert!(rows.iter().any(|row| row == "  Scene · One"));
+        assert_eq!(rows.iter().filter(|row| *row == "  Scene · Two").count(), 2);
+        assert!(rows.iter().any(|row| row == "  Unassigned scene · Three"));
         assert!(rows.iter().any(|row| row == "Plotline · Subplot · 1/3 scenes (33.3%) · 200 associated words (66.7% of scene words)"));
         assert!(rows.iter().any(|row| row == "Plotline · Unstarted Plot · 0/3 scenes (0.0%) · 0 associated words (0.0% of scene words)"));
         assert!(rows.iter().any(|row| row == "Unassigned · 1/3 scenes"));
