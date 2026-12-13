@@ -1,5 +1,17 @@
 # Development handover
 
+## 13 December 2026 — #102 subplot-gap boundaries are navigable
+
+Plotline progression-gap results now expose both boundary scenes as
+individual `Scene` rows. Enter uses the existing unique-title-safe result
+resolver, so ambiguous titles are not guessed. A focused test creates a
+subplot separated by three scenes and verifies both rows resolve to their
+actual stable scene IDs. The production Analysis PTY journey still passes
+(1/1, 11.98 s). Workspace formatting, warnings-denied terminal Clippy, PTY
+harness syntax and `git diff --check` pass. This is targeted automated
+evidence, not T4 or human acceptance. Continue the remaining #102 analysis
+requirements and broader v1.0 authoring work.
+
 ## 13 December 2026 — Alpha UAT 116 packaged; continued development checkpoint
 
 Exploratory Alpha UAT 116 was built and verified from pushed revision

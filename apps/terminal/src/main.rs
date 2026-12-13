@@ -52247,21 +52247,25 @@ fn analytics_report_rows(
         )
     }));
     rows.push("Subplot gaps · manuscript order".into());
-    rows.extend(gaps.into_iter().map(|gap| {
-        format!(
+    for gap in gaps {
+        let from_title = scenes_by_id
+            .get(gap.from_scene_id.as_str())
+            .copied()
+            .unwrap_or(&gap.from_scene_id);
+        let to_title = scenes_by_id
+            .get(gap.to_scene_id.as_str())
+            .copied()
+            .unwrap_or(&gap.to_scene_id);
+        rows.push(format!(
             "Gap · {} · {} → {} · {} intervening scenes",
-            gap.plotline_name,
-            scenes_by_id
-                .get(gap.from_scene_id.as_str())
-                .copied()
-                .unwrap_or(&gap.from_scene_id),
-            scenes_by_id
-                .get(gap.to_scene_id.as_str())
-                .copied()
-                .unwrap_or(&gap.to_scene_id),
-            gap.intervening_scenes
-        )
-    }));
+            gap.plotline_name, from_title, to_title, gap.intervening_scenes
+        ));
+        // Keep the quantitative gap summary, but also expose both boundary
+        // documents as ordinary result rows so Enter uses the same
+        // duplicate-title-safe navigation path as other Analysis reports.
+        rows.push(format!("  Scene · {from_title}"));
+        rows.push(format!("  Scene · {to_title}"));
+    }
     rows.push("Chronology · possible overlaps or indeterminate intervals".into());
     rows.extend(chronology.into_iter().map(|finding| {
         format!(
@@ -93540,6 +93544,12 @@ mod tests {
                 .any(|row| row
                     .contains("Gap · Rebellion · Scene 0 → Scene 4 · 3 intervening scenes"))
         );
+        let gap_row = rows
+            .iter()
+            .position(|row| row.starts_with("Gap · Rebellion"))
+            .unwrap();
+        assert_eq!(rows[gap_row + 1], "  Scene · Scene 0");
+        assert_eq!(rows[gap_row + 2], "  Scene · Scene 4");
         assert!(
             rows.iter()
                 .any(|row| row.contains("Chronology · Scene 0 ↔ Scene 1 · uncertain"))
@@ -93549,6 +93559,46 @@ mod tests {
                 .any(|row| row.contains("Budget suggestion · Scene 4 · 400 words"))
         );
         assert!(scenes.iter().all(|scene| scene.target_words.is_none()));
+    }
+
+    #[test]
+    fn analytics_subplot_gap_boundary_results_resolve_to_their_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First boundary", 0).unwrap();
+        app.create_scene(chapter, "Middle one", 1).unwrap();
+        app.create_scene(chapter, "Middle two", 2).unwrap();
+        app.create_scene(chapter, "Middle three", 3).unwrap();
+        let last = app.create_scene(chapter, "Last boundary", 4).unwrap();
+        let subplot = app.create_plotline("Subplot").unwrap();
+        for scene in [first, last] {
+            app.set_scene_plotlines(
+                scene,
+                &[story_core::ScenePlotline {
+                    plotline_id: subplot,
+                    role: "subplot".into(),
+                    share_basis_points: None,
+                }],
+                story_core::WordAttributionPolicy::Overlap,
+            )
+            .unwrap();
+        }
+        let report = analytics_report_rows(&app.analytics_dataset().unwrap(), None, 0, 0, false);
+        let gap = report
+            .iter()
+            .position(|row| row.starts_with("Gap ·"))
+            .expect("the gap report identifies the subplot's absence");
+        assert_eq!(report[gap + 1], "  Scene · First boundary");
+        assert_eq!(report[gap + 2], "  Scene · Last boundary");
+        assert_eq!(
+            analytics_result_scene_id(&app, &report[gap + 1]).unwrap(),
+            Some(first)
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, &report[gap + 2]).unwrap(),
+            Some(last)
+        );
     }
 
     #[test]

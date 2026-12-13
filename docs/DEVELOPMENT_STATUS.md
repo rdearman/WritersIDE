@@ -11598,3 +11598,10 @@ workflow but does not close #33 human acceptance.
   open; do not equate focused tests with acceptance.
 - **GitHub:** API unavailable in this checkpoint; latest comments on #105,
   #106, #112 and #114 could not be independently retrieved.
+# Current checkpoint — 13 December 2026
+
+Plotline progression gaps now list navigable boundary scenes. The focused
+identity test (1/1) and production Analysis PTY journey (1/1) pass, along with
+formatting, warnings-denied terminal Clippy, PTY syntax and diff checks. The
+implementation is partial #102 work; T4 and human acceptance remain open. The
+latest package is exploratory Alpha 116 from `b6d4b6524aad4d81630009b4bc351a02569d8326`.

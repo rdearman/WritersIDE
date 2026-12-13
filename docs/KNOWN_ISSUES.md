@@ -1016,3 +1016,11 @@ UAT retention cleanup is deferred: preserved environments contain potentially
 unique author preferences, tutorial state, and diagnostics, and some
 preservation checksums mismatch. No deletion was made. GitHub API access was
 unavailable for the latest #105/#106/#112/#114 comments during this update.
+# 13 December 2026 — subplot progression drill-down
+
+The current source adds separate navigable scene results for both boundaries
+of each reported subplot gap. Focused stable-identity and production Analysis
+PTY checks pass. This does not complete plot progression analytics, full #102,
+T4, or human acceptance. Alpha 116 predates this source correction and remains
+an exploratory package; build another package at the next packaging
+checkpoint.
