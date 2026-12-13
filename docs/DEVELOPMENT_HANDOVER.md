@@ -1,5 +1,17 @@
 # Development handover
 
+## 13 December 2026 — #102 chronology findings navigate to both scenes
+
+Each emitted uncertain chronology pair now includes two ordinary `Scene`
+result rows. The shared Analysis Enter action resolves each boundary by its
+unique current title, retaining the existing refusal to guess on duplicate
+titles. A focused test creates overlapping story-time intervals and verifies
+both exact scene identities. The production Analysis browser regression passes
+(1/1, 11.30 s); format, warnings-denied terminal Clippy, PTY harness syntax and
+diff checks pass. This is targeted automated evidence only, not T4 or human
+acceptance. Alpha 116 is the latest immutable UAT package; these later source
+changes are not in it. Continue the remaining #102 requirements and v1.0 work.
+
 ## 13 December 2026 — #102 subplot-gap boundaries are navigable
 
 Plotline progression-gap results now expose both boundary scenes as

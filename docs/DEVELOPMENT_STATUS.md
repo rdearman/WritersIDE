@@ -11605,3 +11605,10 @@ identity test (1/1) and production Analysis PTY journey (1/1) pass, along with
 formatting, warnings-denied terminal Clippy, PTY syntax and diff checks. The
 implementation is partial #102 work; T4 and human acceptance remain open. The
 latest package is exploratory Alpha 116 from `b6d4b6524aad4d81630009b4bc351a02569d8326`.
+# Current checkpoint — 13 December 2026
+
+Chronology ambiguity rows now expose both contributing scenes as navigable
+results. The focused interval/identity test (1/1), production Analysis PTY
+(1/1, 11.30 s), formatting, warnings-denied terminal Clippy, harness syntax
+and diff checks pass. T4 and author acceptance remain open. Alpha 116 remains
+the latest immutable exploratory package and does not contain this correction.

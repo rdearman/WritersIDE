@@ -1024,3 +1024,9 @@ PTY checks pass. This does not complete plot progression analytics, full #102,
 T4, or human acceptance. Alpha 116 predates this source correction and remains
 an exploratory package; build another package at the next packaging
 checkpoint.
+# 13 December 2026 — chronology result drill-down
+
+Current source adds navigable boundary-scene rows under each uncertain
+chronology result. Focused identity and production Analysis checks pass. This
+does not complete chronology analytics, issue #102, T4 or human acceptance.
+The latest Alpha package is 116 and predates this correction.

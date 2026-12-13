@@ -52267,19 +52267,21 @@ fn analytics_report_rows(
         rows.push(format!("  Scene · {to_title}"));
     }
     rows.push("Chronology · possible overlaps or indeterminate intervals".into());
-    rows.extend(chronology.into_iter().map(|finding| {
-        format!(
-            "Chronology · {} ↔ {} · uncertain",
-            scenes_by_id
-                .get(finding.first_scene_id.as_str())
-                .copied()
-                .unwrap_or(&finding.first_scene_id),
-            scenes_by_id
-                .get(finding.second_scene_id.as_str())
-                .copied()
-                .unwrap_or(&finding.second_scene_id)
-        )
-    }));
+    for finding in chronology {
+        let first_title = scenes_by_id
+            .get(finding.first_scene_id.as_str())
+            .copied()
+            .unwrap_or(&finding.first_scene_id);
+        let second_title = scenes_by_id
+            .get(finding.second_scene_id.as_str())
+            .copied()
+            .unwrap_or(&finding.second_scene_id);
+        rows.push(format!(
+            "Chronology · {first_title} ↔ {second_title} · uncertain"
+        ));
+        rows.push(format!("  Scene · {first_title}"));
+        rows.push(format!("  Scene · {second_title}"));
+    }
     if let Some(target_words) = target_words {
         let budget = story_analysis::preview_budget_redistribution(target_words, data);
         rows.push(format!(
@@ -93598,6 +93600,42 @@ mod tests {
         assert_eq!(
             analytics_result_scene_id(&app, &report[gap + 2]).unwrap(),
             Some(last)
+        );
+    }
+
+    #[test]
+    fn analytics_chronology_findings_resolve_to_both_contributing_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First interval", 0).unwrap();
+        let second = app.create_scene(chapter, "Second interval", 1).unwrap();
+        app.update_scene_story_time(
+            first,
+            story_core::StoryTime::exact(10),
+            story_core::StoryTime::exact(40),
+        )
+        .unwrap();
+        app.update_scene_story_time(
+            second,
+            story_core::StoryTime::exact(20),
+            story_core::StoryTime::exact(50),
+        )
+        .unwrap();
+        let report = analytics_report_rows(&app.analytics_dataset().unwrap(), None, 0, 0, true);
+        let finding = report
+            .iter()
+            .position(|row| row.starts_with("Chronology · First interval"))
+            .expect("overlapping intervals produce a chronology finding");
+        assert_eq!(report[finding + 1], "  Scene · First interval");
+        assert_eq!(report[finding + 2], "  Scene · Second interval");
+        assert_eq!(
+            analytics_result_scene_id(&app, &report[finding + 1]).unwrap(),
+            Some(first)
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, &report[finding + 2]).unwrap(),
+            Some(second)
         );
     }
 
