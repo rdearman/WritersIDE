@@ -25,7 +25,7 @@ fn production_pty_input_diagnostic_reports_approved_pane_prefix_sequences() {
     drop(story_app::WriterApp::create_project(&project, "Diagnostic fixture").unwrap());
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(project)
         .arg(root.path().join("isolated-home"))
@@ -2592,7 +2592,7 @@ fn production_pty_analysis_shows_scene_purpose_coverage_and_drilldown() {
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path().join("isolated-home"))
@@ -2605,6 +2605,20 @@ fn production_pty_analysis_shows_scene_purpose_coverage_and_drilldown() {
         "scene purpose Analysis workflow failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
+    );
+    let export_result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-scene-purpose-svg")
+        .output()
+        .expect("export Scene Purpose chart through the production Analysis menu");
+    assert!(
+        export_result.status.success(),
+        "scene purpose SVG author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&export_result.stdout),
+        String::from_utf8_lossy(&export_result.stderr)
     );
 }
 

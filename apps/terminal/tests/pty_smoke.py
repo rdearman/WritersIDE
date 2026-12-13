@@ -310,6 +310,7 @@ def main():
     analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
     analytics_character_events = modes == ["analysis-character-events"]
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
+    analytics_scene_purpose_svg = modes == ["analysis-scene-purpose-svg"]
     analytics_heading_hierarchy = modes == ["analysis-heading-hierarchy"]
     analytics_document_readability = modes == ["analysis-document-readability"]
     analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
@@ -1311,6 +1312,7 @@ def main():
             or analytics_metadata_completeness
             or analytics_character_events
             or analytics_scene_purpose
+            or analytics_scene_purpose_svg
             or analytics_conflict_profile
             or analytics_heading_hierarchy
             or analytics_document_readability
@@ -1415,7 +1417,7 @@ def main():
                         "Figures and Objects",
                     )
                 )
-            if analytics_scene_purpose:
+            if analytics_scene_purpose or analytics_scene_purpose_svg:
                 categories = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1885,6 +1887,56 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after Scene purpose workflow")
                 print("PTY Analysis passed: scene purpose coverage and contributing-scene drill-down work.")
+                return
+            if analytics_scene_purpose_svg:
+                open_global_menu_category("Analysis")
+                select_visible_menu_item("Export Report…")
+                os.write(master, b"\r")
+                for _ in range(11):
+                    os.write(master, b"\x1b[B")
+                    read_for(0.22)
+                if not wait_for_screen_fragments(
+                    (b"Export Analysis Report", b"scene purpose distribution chart"),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Export Report did not expose the Scene Purpose chart; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Analysis SVG scene purpose exported",), menu_start, timeout=4.0
+                ):
+                    raise AssertionError("Analysis menu did not export the Scene Purpose chart")
+                charts = list(pathlib.Path(project).glob("exports/analysis-scene-purpose-*.svg"))
+                if len(charts) != 1:
+                    raise AssertionError(f"expected one Scene Purpose SVG chart, got {charts!r}")
+                chart = charts[0].read_bytes()
+                if not all(
+                    marker in chart
+                    for marker in (
+                        b"Scene purpose distribution",
+                        b"Denominator: 3 active manuscript scenes",
+                        b"One purpose per scene",
+                        b"Setup",
+                        b"2/3, 66.7%",
+                        b"Unspecified",
+                        b"1/3, 33.3%",
+                    )
+                ):
+                    raise AssertionError("Scene Purpose SVG omitted category or denominator data")
+                if not request_saved_quit():
+                    raise AssertionError("Scene Purpose SVG workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after Scene Purpose export")
+                print("PTY Analysis passed: Scene Purpose SVG preserves denominator and unspecified scenes.")
                 return
             if analytics_conflict_profile:
                 set_size(master, 70, 320)

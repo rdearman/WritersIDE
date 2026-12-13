@@ -1,3 +1,9 @@
+## 13 December 2026 — #102 Scene Purpose SVG remains a partial export
+
+Analysis can export one-purpose-per-scene coverage, including unspecified
+scenes and the active-scene denominator. Remaining analytics, configurable
+report definitions, full T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 per-document readability remains partial
 
 Linguistic Analysis now displays per-document measures and exact source

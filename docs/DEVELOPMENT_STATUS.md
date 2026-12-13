@@ -1,3 +1,10 @@
+## 13 December 2026 — #102 Scene Purpose chart export
+
+Scene Purpose can now be exported as SVG from Analysis > Export Report. The
+chart includes the active-scene denominator, unspecified scenes and the
+one-purpose-per-scene rule. Focused calculation and production author-menu
+PTY checks pass. T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 research evidence coverage
 
 Research Coverage uses explicit Cites relations, counts scenes with at least

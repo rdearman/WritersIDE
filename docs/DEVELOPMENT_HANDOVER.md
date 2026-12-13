@@ -1,3 +1,13 @@
+## 13 December 2026 — #102 Scene Purpose chart export
+
+Analysis > Export Report now offers an SVG Scene Purpose distribution chart.
+It includes the active-manuscript-scene denominator, unspecified scenes and
+an explicit one-purpose-per-scene rule. The chart is generated from the
+existing Scene Purpose report and shared accessible SVG renderer. A focused
+calculation test and production Analysis PTY verify category totals, the
+denominator, the author-menu route and exported file content. T4 and human
+acceptance remain open; broader configurable analytics remain incomplete.
+
 ## 13 December 2026 — #102 per-document readability drill-down
 
 Linguistic Analysis now reports readability measures for each manuscript

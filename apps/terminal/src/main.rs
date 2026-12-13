@@ -38519,7 +38519,11 @@ impl AppState {
             ),
             8 => ("SVG location coverage", write_analytics_location_svg(self)?),
             9 => ("SVG POV distribution", write_analytics_pov_svg(self)?),
-            _ => ("SVG word budget", write_analytics_word_budget_svg(self)?),
+            10 => ("SVG word budget", write_analytics_word_budget_svg(self)?),
+            _ => (
+                "SVG scene purpose",
+                write_analytics_scene_purpose_svg(self)?,
+            ),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47177,6 +47181,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         "SVG · location coverage chart",
         "SVG · POV distribution chart",
         "SVG · actual vs planned words chart",
+        "SVG · scene purpose distribution chart",
     ];
     let visible_options = inner.height.saturating_sub(1).max(1) as usize;
     let first_option = picker
@@ -53142,6 +53147,61 @@ fn analytics_pov_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, S
     Ok(bars)
 }
 
+fn analytics_scene_purpose_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, String> {
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("Scene purpose coverage · ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "scene purpose report has no denominator".to_owned())?;
+    let mut bars = Vec::new();
+    for row in rows {
+        let Some(value) = row.strip_prefix("Scene purpose · ") else {
+            continue;
+        };
+        let Some((label_and_count, _)) = value.split_once(" scenes (") else {
+            continue;
+        };
+        let Some((label, count)) = label_and_count.rsplit_once(" · ") else {
+            continue;
+        };
+        let Some((count, row_denominator)) = count.split_once('/') else {
+            continue;
+        };
+        let (Ok(value), Ok(row_denominator)) =
+            (count.parse::<usize>(), row_denominator.parse::<usize>())
+        else {
+            continue;
+        };
+        if label.is_empty() || row_denominator != denominator {
+            continue;
+        }
+        bars.push(AnalyticsChartBar {
+            label: label.to_owned(),
+            value,
+            denominator,
+        });
+    }
+    if let Some(count) = rows
+        .iter()
+        .find_map(|row| row.strip_prefix("Unspecified scene purpose · "))
+        .and_then(|count| count.split(" scenes (").next())
+        && let Some((count, row_denominator)) = count.split_once('/')
+        && let (Ok(value), Ok(row_denominator)) =
+            (count.parse::<usize>(), row_denominator.parse::<usize>())
+        && row_denominator == denominator
+    {
+        bars.push(AnalyticsChartBar {
+            label: "Unspecified".to_owned(),
+            value,
+            denominator,
+        });
+    }
+    Ok(bars)
+}
+
 fn analytics_word_budget_chart_data(rows: &[String]) -> Vec<AnalyticsBudgetChartBar> {
     rows.iter()
         .filter_map(|row| {
@@ -53357,6 +53417,27 @@ fn analytics_pov_chart_svg(rows: &[String]) -> Result<String, String> {
     ))
 }
 
+fn analytics_scene_purpose_chart_svg(rows: &[String]) -> Result<String, String> {
+    let bars = analytics_scene_purpose_chart_data(rows)?;
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("Scene purpose coverage · ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "scene purpose report has no denominator".to_owned())?;
+    Ok(analytics_association_chart_svg(
+        "Scene purpose distribution",
+        &format!(
+            "Scene counts grouped by recorded purpose. Each scene has at most one purpose, so categories do not overlap. Unspecified scenes are shown separately. Each percentage uses all {denominator} active manuscript scenes as its denominator."
+        ),
+        &format!("Denominator: {denominator} active manuscript scenes · One purpose per scene"),
+        "No scenes are available for classification.",
+        &bars,
+    ))
+}
+
 fn analytics_word_budget_chart_svg(rows: &[String]) -> Result<String, String> {
     let bars = analytics_word_budget_chart_data(rows);
     let height = 138usize.saturating_add(bars.len().saturating_mul(48));
@@ -53453,6 +53534,15 @@ fn write_analytics_word_budget_svg(
     let rows = analytics_word_budget_export_rows(state)?;
     let report = analytics_word_budget_chart_svg(&rows)?;
     write_analytics_text_with_name(state, "word-budget", "svg", &report)
+}
+
+fn write_analytics_scene_purpose_svg(
+    state: &AppState,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let data = state.app.analytics_dataset()?;
+    let report =
+        analytics_scene_purpose_chart_svg(&analytics_scene_purpose_rows(&state.app, &data))?;
+    write_analytics_text_with_name(state, "scene-purpose", "svg", &report)
 }
 
 fn analytics_word_budget_export_rows(
@@ -60167,9 +60257,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
-                        (picker.selected + 10) % 11
+                        (picker.selected + 11) % 12
                     } else {
-                        (picker.selected + 1) % 11
+                        (picker.selected + 1) % 12
                     };
                 }
             }
@@ -95564,6 +95654,41 @@ mod tests {
         assert!(svg.contains("A · B"));
         assert!(svg.contains("No recorded POV"));
         assert!(analytics_pov_chart_svg(&[]).is_err());
+    }
+
+    #[test]
+    fn analytics_scene_purpose_svg_includes_unspecified_and_single_purpose_denominator() {
+        let rows = vec![
+            "Scene purpose coverage · 3 active manuscript scenes · 12 scene words · one purpose per scene".into(),
+            "Scene purpose · Setup · 2/3 scenes (66.7%) · 8/12 words (66.7%)".into(),
+            "  Scene · Arrival".into(),
+            "Unspecified scene purpose · 1/3 scenes (33.3%)".into(),
+            "  Scene · Interlude".into(),
+        ];
+        let bars = analytics_scene_purpose_chart_data(&rows).unwrap();
+        assert_eq!(
+            bars,
+            [
+                AnalyticsChartBar {
+                    label: "Setup".into(),
+                    value: 2,
+                    denominator: 3,
+                },
+                AnalyticsChartBar {
+                    label: "Unspecified".into(),
+                    value: 1,
+                    denominator: 3,
+                },
+            ]
+        );
+        let svg = analytics_scene_purpose_chart_svg(&rows).unwrap();
+        assert!(svg.contains("Scene purpose distribution"));
+        assert!(svg.contains("One purpose per scene"));
+        assert!(svg.contains("Setup"));
+        assert!(svg.contains("2/3, 66.7%"));
+        assert!(svg.contains("Unspecified"));
+        assert!(svg.contains("1/3, 33.3%"));
+        assert!(analytics_scene_purpose_chart_svg(&[]).is_err());
     }
 
     #[test]
