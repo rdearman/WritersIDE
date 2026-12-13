@@ -1585,6 +1585,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "file.import-scrivener-current",
         "series.import-scrivener",
         "file.open-text",
+        "file.close-reference",
         "file.import-document",
         "series.remove-selected-book",
         "series.removed-books",
@@ -2830,6 +2831,7 @@ enum CommandAction {
     WindowFocusNext(bool),
     WindowClose,
     WindowCloseBuffer(bool),
+    CloseExternalReference,
     WindowOnly,
     WriteSelectedChapter,
     CreateSection,
@@ -3084,6 +3086,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 8,
             advanced: false,
             action: CommandAction::OpenTextFile,
+        },
+        CommandSpec {
+            id: "file.close-reference",
+            label: "Close External Reference",
+            description: "Close the focused read-only reference buffer while keeping its pane and other documents",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["close reference", "close external file"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Projects & Files",
+            menu_priority: 9,
+            advanced: false,
+            action: CommandAction::CloseExternalReference,
         },
         CommandSpec {
             id: "file.import-document",
@@ -26029,6 +26046,9 @@ impl AppState {
             "series.remove-selected-book" => in_series_books,
             "series.removed-books" => in_series_books,
             "series.restore-selected-book" => in_removed_series_books,
+            "file.close-reference" => self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.source_key.starts_with("external-text:")),
             _ => true,
         });
         if menu_index == NAVIGATE_MENU_INDEX {
@@ -31098,6 +31118,16 @@ impl AppState {
             CommandAction::OpenTextFile => {
                 if let Err(error) = self.start_file_browser(FileBrowserPurpose::OpenTextFile) {
                     self.message = format!("Could not open the text file browser: {error}");
+                }
+            }
+            CommandAction::CloseExternalReference => {
+                if self
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
+                {
+                    self.begin_close_buffer(false)?;
+                } else {
+                    self.message = "Focus a read-only external reference before closing it".into();
                 }
             }
             CommandAction::ImportDocument => {
@@ -103082,6 +103112,25 @@ mod tests {
         assert_eq!(state.workspace, Workspace::Editor);
         assert_eq!(state.pane_states.focused_id(), external_pane_id);
         assert_eq!(state.pane_states.panes.len(), 2);
+        state.menu = Some(MenuState {
+            top: 0,
+            selected: 0,
+        });
+        assert!(
+            state
+                .menu_commands()
+                .iter()
+                .any(|command| command.id == "file.close-reference")
+        );
+        assert!(state.focus_manual_pane(1));
+        assert!(
+            !state
+                .menu_commands()
+                .iter()
+                .any(|command| command.id == "file.close-reference")
+        );
+        assert!(state.focus_manual_pane(external_pane_id));
+        state.menu = None;
         let external_pane = state.focused_registered_pane().unwrap();
         assert!(external_pane.content.is_empty());
         assert_eq!(

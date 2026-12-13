@@ -1,3 +1,12 @@
+## 13 December 2026 — close external reference from File menu
+
+Added contextual File > Close External Reference using the existing safe
+buffer-close command path. It appears only with an external read-only buffer
+focused and closes that buffer without closing the pane; unrelated buffers
+are protected. Focused menu test and production two-reference PTY pass (1/1,
+142.47 s), including unchanged manuscript sibling. Formatting and strict
+terminal Clippy pass. Human acceptance remains open; no T4 or package claimed.
+
 ## 13 December 2026 — external reference directory behavior
 
 Open Text File now remembers the parent directory after a successful read-only

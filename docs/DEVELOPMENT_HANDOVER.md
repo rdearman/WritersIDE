@@ -1,3 +1,21 @@
+## 13 December 2026 — discoverable external reference closing
+
+Alpha 121 UAT could not find a way to close an external read-only file in a
+pane. The existing `window.close-buffer` implementation already safely
+closes the focused buffer while preserving the pane, so no second close path
+was added. Added a contextual **File > Close External Reference** menu action
+that delegates to the existing close-buffer workflow and is shown only when
+the focused pane displays an external-text buffer. The existing Buffer menu
+commands remain unchanged; misuse from the palette gives an explanatory
+message instead of closing an unrelated document.
+
+The production pane-buffer journey now opens the File menu while Pane 2 shows
+the second external reference, invokes Close External Reference, verifies
+Pane 2 remains and returns to scratch, and verifies Pane 1's manuscript is
+unchanged. Focused menu-context test and production PTY pass (1/1, 142.47 s);
+formatting, warnings-denied terminal Clippy, Python syntax, and diff checks
+pass. No T4 or UAT package is claimed. Human acceptance remains open.
+
 ## 13 December 2026 — remember the external reference directory
 
 Addressed #105's report that each Open Text File starts from the original

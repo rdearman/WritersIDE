@@ -1,3 +1,10 @@
+## 13 December 2026 — external reference close discoverability
+
+File > Close External Reference now exposes the existing safe close-buffer
+workflow when a read-only external reference is focused. Production PTY
+confirms the external view closes while its pane and the sibling manuscript
+remain intact. Human acceptance remains open.
+
 ## 13 December 2026 — external reference directory
 
 Open Text File remembers the last successfully opened source directory for

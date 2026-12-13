@@ -4605,6 +4605,20 @@ def main():
             if not wait_for_screen_fragments((b"Pane 2", b"Copied from the external", b"reference."), timeout=3.0):
                 raise AssertionError("returning to pane 2 lost or modified the external buffer")
 
+            # File > Close External Reference is a discoverable alias for the
+            # existing safe buffer-close operation. It should close only the
+            # read-only reference, retain the pane and reveal its scratch
+            # buffer without changing the manuscript in Pane 1.
+            close_reference_menu = open_global_menu_category("File")
+            if not wait_for_screen_fragments((b"Close External Reference",), close_reference_menu, timeout=3.0):
+                raise AssertionError("File menu did not expose Close External Reference for the focused reference")
+            select_visible_menu_item("Close External Reference")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("closing the external reference did not retain Pane 2 and reveal scratch")
+            if not wait_for_pane_fragments(1, ("Original manuscript passage",), timeout=3.0):
+                raise AssertionError("closing the reference changed the unrelated manuscript in Pane 1")
+
             # Reassign Pane 2 to the Outline explicitly. Moving focus away and
             # back must not restore a stale external-text view from an older
             # workspace snapshot.
