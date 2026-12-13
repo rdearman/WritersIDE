@@ -609,8 +609,10 @@ def main():
     signal.signal(signal.SIGTERM, interrupt_test)
     atexit.register(cleanup_child)
 
-    set_size(master, 24, 80)
-    screen_rows, screen_columns = 24, 80
+    screen_rows, screen_columns = (
+        (30, 180) if environment.get("WIDE_PTY_DEBUG") == "1" else (24, 80)
+    )
+    set_size(master, screen_rows, screen_columns)
     output = bytearray()
     cursor_query_offset = 0
     delayed_cursor_replies = []
@@ -5855,10 +5857,15 @@ def main():
             if not wait_for_screen_fragments((b"Enter: Find",), find_start, timeout=3.0):
                 raise AssertionError("Ctrl+F did not open Find while the source was dirty")
             navigation_start = len(output)
-            # Scope is changed with its author-facing cycle command. The
-            # initial source scene and target are in the same chapter, so the
-            # second press selects chapter scope and the third selects all.
-            os.write(master, b"target phrase\x1bs\x1bs\x1bs\r")
+            # F4 is the documented terminal-safe alternative to Alt+S for
+            # cycling scope. Three steps select the complete manuscript.
+            os.write(master, b"target phrase\x1b[14~\x1b[14~\x1b[14~")
+            if not wait_for_screen_fragments((b"Search in: All scenes",), timeout=2.0):
+                raise AssertionError(
+                    "Find scope shortcut did not select the all-manuscript scope: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
             if not wait_for_pane_title(1, "Target Scene", timeout=5.0):
                 raise AssertionError(
                     "Find did not open the matching scene in the focused pane; screen: "
@@ -10548,11 +10555,25 @@ def main():
                 if not wait_for_focused_pane(2, ("Unicode Inspection",), timeout=3.0):
                     raise AssertionError("could not focus the temporary Unicode activity pane")
                 os.write(master, b"\x1b")
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                    raise AssertionError(
+                        "Escape did not render the originating author pane after activity cleanup: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 if not wait_for_screen_absence(b"Pane 2", timeout=3.0):
                     raise AssertionError("Escape did not return focus from Unicode Inspection to its author pane: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
                 rows = terminal_snapshot(output, screen_rows, screen_columns)
                 if not any("Pane 1 · Editor" in row for row in rows):
-                    raise AssertionError("the surviving author pane was not visible after Escape: " + repr(rows))
+                    finished_pid, child_status = os.waitpid(child_pid, os.WNOHANG)
+                    process_state = (
+                        f"exited status={child_status}"
+                        if finished_pid == child_pid
+                        else "still running"
+                    )
+                    raise AssertionError(
+                        "the surviving author pane was not visible after Escape: "
+                        + f"screen={rows!r}; child={process_state}; tail={output[-1200:]!r}"
+                    )
                 if pane_frame_bounds(2, rows)[0] is not None:
                     raise AssertionError("Escape left the temporary Unicode activity pane open: " + repr(rows))
                 request_saved_quit()
