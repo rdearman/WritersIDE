@@ -12009,3 +12009,13 @@ edits Subtitle and publication year, and compiles both alongside Title,
 Author, Genre and custom `cover-artist` (1/1, 39.54 s). Strict affected-crate
 Clippy, formatting, harness syntax and diff checks pass. This is automated
 verification only; human UAT and full T4 remain open.
+
+## 13 December 2026 — #102 publication inclusion analysis
+
+Analysis now shows current Scene inclusion flags, explicit Scene and word
+denominators, included/excluded percentages and drill-down rows. The report is
+clearly labelled as current project flags, not profile-specific effective
+inclusion. Focused unit and production PTY passed; strict terminal Clippy,
+formatting and diff checks passed. PTY duration was 111.63 seconds. Broader
+#102 reporting, profile-aware inclusion, full T4 and human acceptance remain
+open.

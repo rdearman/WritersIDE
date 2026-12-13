@@ -1336,3 +1336,9 @@ levels, with source-document rows and uniquely resolved drill-down. It does
 not judge headings as editorially complete; captions, managed asset metadata,
 equations, cross-references, saved report definitions and broader #102 scope
 remain outstanding.
+
+Analysis now also reports current Scene inclusion flags with explicit active-
+Scene and word denominators, included/excluded percentages and contributing
+Scene navigation. It is not a profile-specific effective-inclusion preview.
+Focused unit and production PTY verification pass; profile-aware inclusion,
+saved report definitions, full T4 and human acceptance remain outstanding.

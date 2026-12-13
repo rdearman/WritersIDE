@@ -52655,7 +52655,11 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
     let mut current = "Overview";
     for row in rows {
         let row_start = row.trim_start();
-        let category = if row_start.starts_with("Scene status") || row_start.starts_with("Status ·")
+        let category = if row_start.starts_with("Scene status")
+            || row_start.starts_with("Status ·")
+            || row_start.starts_with("Publication inclusion")
+            || row_start.starts_with("Included scenes ·")
+            || row_start.starts_with("Excluded scenes ·")
         {
             "Scene status"
         } else if row_start.starts_with("POV distribution")
@@ -52856,6 +52860,14 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
     for row in rows {
         let trimmed = row.trim_start();
         let next = match category {
+            "Scene status"
+                if trimmed.starts_with("Publication inclusion")
+                    || trimmed.starts_with("Included scenes ·")
+                    || trimmed.starts_with("Excluded scenes ·")
+                    || (trimmed.starts_with("Scene ·") && current == "Publication inclusion") =>
+            {
+                "Publication inclusion"
+            }
             "Structural Analysis" => "Heading hierarchy",
             "Conflict Analysis"
                 if trimmed.starts_with("Character conflict analysis")
@@ -54970,6 +54982,74 @@ fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
     if denominator == 0 {
         rows.push("No manuscript scenes to classify".into());
     }
+    rows
+}
+
+/// Report the manuscript's current per-Scene publication-inclusion flags.
+/// This is deliberately not a claim about a selected compile profile: profiles
+/// can impose their own publication policies. Word counts come from the active
+/// analytics dataset, which has already been reconciled with loaded buffers.
+fn analytics_publication_inclusion_rows(
+    app: &WriterApp,
+    data: &[story_analysis::SceneAnalysisInput],
+) -> Vec<String> {
+    let denominator = data.len() as u128;
+    let total_words = data
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let mut included = Vec::new();
+    let mut excluded = Vec::new();
+    for scene in data {
+        let Ok(uuid) = uuid::Uuid::parse_str(&scene.scene_id) else {
+            return vec![format!(
+                "Publication inclusion unavailable: invalid scene identity {}",
+                scene.scene_id
+            )];
+        };
+        match app.scene_is_included(SceneId(uuid)) {
+            Ok(true) => included.push(scene),
+            Ok(false) => excluded.push(scene),
+            Err(error) => {
+                return vec![format!("Publication inclusion unavailable: {error}")];
+            }
+        }
+    }
+    let included_words = included
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let excluded_words = excluded
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let mut rows = vec![format!(
+        "Publication inclusion · current Scene flags · denominator {denominator} active scenes · {total_words} scene words · not a profile preview"
+    )];
+    rows.push(format!(
+        "Included scenes · {}/{} scenes ({}) · {included_words}/{total_words} words ({})",
+        included.len(),
+        denominator,
+        analytics_percentage(included.len() as u128, denominator),
+        analytics_percentage(included_words, total_words)
+    ));
+    rows.extend(
+        included
+            .into_iter()
+            .map(|scene| format!("  Scene · {}", scene.title)),
+    );
+    rows.push(format!(
+        "Excluded scenes · {}/{} scenes ({}) · {excluded_words}/{total_words} words ({})",
+        excluded.len(),
+        denominator,
+        analytics_percentage(excluded.len() as u128, denominator),
+        analytics_percentage(excluded_words, total_words)
+    ));
+    rows.extend(
+        excluded
+            .into_iter()
+            .map(|scene| format!("  Scene · {}", scene.title)),
+    );
     rows
 }
 
@@ -58524,6 +58604,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 .unwrap_or(false);
             let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
             let mut status_rows = analytics_scene_status_rows(&s.app);
+            status_rows.extend(analytics_publication_inclusion_rows(&s.app, &data));
             status_rows.extend(analytics_pov_distribution_rows(&data));
             if let Some(index) = rows
                 .iter()
@@ -96053,6 +96134,49 @@ mod tests {
                 "Scene status · denominator 0 manuscript scenes",
                 "No manuscript scenes to classify"
             ]
+        );
+    }
+
+    #[test]
+    fn analytics_publication_inclusion_reports_scene_and_word_denominators() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let included = app.create_scene(chapter, "Included", 0).unwrap();
+        let excluded = app.create_scene(chapter, "Excluded", 1).unwrap();
+        app.create_scene(chapter, "Empty", 2).unwrap();
+        for (id, source) in [(included, "one two"), (excluded, "three")] {
+            let (_, hash) = app.load_scene_text(id).unwrap();
+            app.save_scene_text(id, Some(&hash), source).unwrap();
+        }
+        app.set_scene_included(excluded, false).unwrap();
+        let rows = analytics_publication_inclusion_rows(&app, &app.analytics_dataset().unwrap());
+        assert_eq!(
+            rows[0],
+            "Publication inclusion · current Scene flags · denominator 3 active scenes · 3 scene words · not a profile preview"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Included scenes · 2/3 scenes (66.7%) · 2/3 words (66.7%)" })
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Excluded scenes · 1/3 scenes (33.3%) · 1/3 words (33.3%)" })
+        );
+        assert_eq!(rows[2], "  Scene · Included");
+        assert_eq!(rows[3], "  Scene · Empty");
+        assert_eq!(rows[5], "  Scene · Excluded");
+
+        let sections = analytics_sections(&rows);
+        let (_, scene_status) = sections
+            .iter()
+            .find(|(category, _)| category == "Scene status")
+            .expect("inclusion rows stay with the scene status report family");
+        let subsections = analytics_subsections("Scene status", scene_status);
+        assert!(
+            subsections
+                .iter()
+                .any(|subsection| subsection.title == "Publication inclusion")
         );
     }
 

@@ -5125,3 +5125,16 @@ denied Clippy for story-app and terminal all targets, fmt, PTY Python syntax
 and diff checks pass. Human Windows Terminal/SSH acceptance and T4 remain
 open. Alpha 120 is unchanged; the next periodic package must be from an exact
 committed/pushed revision.
+
+## 13 December 2026 — #102 current publication-inclusion coverage
+
+Analysis now reports the current per-Scene inclusion flags with explicit active
+Scene and actual-word denominators, included/excluded counts and percentages,
+and contributing Scene rows. Results are nested under the navigable Scene
+status / Publication inclusion branch. The report explicitly says it is not a
+publication-profile preview because profile rules may differ. Focused unit and
+production Analysis-menu PTY journeys pass; the PTY confirms 6/7 included
+words and 1/7 excluded words across 2/3 and 1/3 scenes. Strict terminal
+Clippy, formatting and diff checks pass. This is current Scene-flag coverage
+only; profile-specific effective inclusion, broader configurable reports, T4
+and human acceptance remain open.
