@@ -9,6 +9,27 @@ Search → Scene Cards → Outline workflow now retains the matched Scene 05
 selection instead of restoring stale pane context. Human acceptance remains
 open; the successful T4 is evidence, not completion of Beta 1.
 
+## 13 December 2026 — approved Unwrap Paragraph workflow
+
+UAT 104-015 had already superseded hard reflow with **Unwrap Paragraph** for
+cleaning imported fixed-width text. The Format menu, contextual help and
+current keybinding/menu references now use the approved label and behavior;
+the historical command ID remains stable for custom keymaps. The operation
+joins soft-wrapped lines but preserves blank paragraphs, explicit Markdown
+breaks, headings, lists, tables, fenced/indented code, punctuation, and
+discretionary hyphens. Unit tests cover both the edge cases and a multi-
+paragraph selection with undo. A production PTY opens Format > Unwrap
+Paragraph on imported wrapped prose, verifies rendered indentation, saves,
+quits, and confirms the persisted text after reopening.
+
+Verification passed: the two focused terminal unit tests, the production
+Format-menu PTY (1/1, 6.04 s), warnings-denied terminal Clippy, workspace
+format check, PTY Python syntax, and `git diff --check`. T4 has not been rerun
+after this bounded increment; human acceptance remains open. Latest author
+clarifications were reviewed through #105/#106/#112/#114 and the relevant
+editor requirements in #81; Alpha 89 cleanup remains deferred until the next
+package operation.
+
 The current outstanding work should be selected from current code and the
 latest accepted requirements rather than copied from older UAT snapshots;
 several issues in the investigation plan have since been implemented (for

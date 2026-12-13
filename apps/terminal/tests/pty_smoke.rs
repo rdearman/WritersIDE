@@ -8869,7 +8869,7 @@ fn edit_menu_is_visible_and_selection_commands_dispatch_from_writing_mode_in_a_p
 
 #[cfg(target_os = "linux")]
 #[test]
-fn format_menu_is_visible_and_dispatches_formatting_in_a_real_pty() {
+fn format_menu_unwraps_imported_prose_and_indents_visibly_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -8880,7 +8880,7 @@ fn format_menu_is_visible_and_dispatches_formatting_in_a_real_pty() {
     let chapter = app.create_chapter(None, "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&hash), "An author can format this paragraph.")
+    app.save_scene_text(scene, Some(&hash), "An author can format\nthis paragraph.")
         .unwrap();
     drop(app);
 

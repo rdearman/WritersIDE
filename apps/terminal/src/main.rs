@@ -2792,7 +2792,7 @@ enum CommandAction {
     ToggleItalicSelection,
     IndentSelection,
     UnindentSelection,
-    ReflowParagraph,
+    UnwrapParagraph,
     UppercaseText,
     LowercaseText,
     TitleCaseText,
@@ -4222,18 +4222,18 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "edit.reflow-paragraph",
-            label: "Reflow Paragraph",
-            description: "Wrap the selected paragraphs or current paragraph to a readable width",
+            label: "Unwrap Paragraph",
+            description: "Join imported hard-wrapped lines while preserving paragraph and explicit break boundaries",
             category: "Format",
             default_shortcuts: &[],
             mnemonic: None,
-            palette_aliases: &["wrap paragraph", "format paragraph"],
+            palette_aliases: &["unwrap", "unwrap paragraph"],
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Editor Formatting",
             menu_priority: 12,
             advanced: false,
-            action: CommandAction::ReflowParagraph,
+            action: CommandAction::UnwrapParagraph,
         },
         CommandSpec {
             id: "edit.uppercase",
@@ -7232,6 +7232,128 @@ fn editor_position_byte(lines: &[String], row: usize, column: usize) -> usize {
         .sum::<usize>();
     let line = lines.get(row).map(String::as_str).unwrap_or_default();
     prefix_bytes + grapheme_byte(line, column)
+}
+
+fn is_markdown_block_prefix(line: &str) -> bool {
+    let line = line.trim_start();
+    if line.starts_with(['>', '|']) || line.starts_with("```") || line.starts_with("~~~") {
+        return true;
+    }
+    if is_markdown_heading_or_rule(line)
+        || line.starts_with("- ")
+        || line.starts_with("* ")
+        || line.starts_with("+ ")
+        || matches!(line, "---" | "***" | "___")
+    {
+        return true;
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0
+        && line
+            .as_bytes()
+            .get(digits)
+            .is_some_and(|marker| matches!(marker, b'.' | b')'))
+        && line
+            .as_bytes()
+            .get(digits + 1)
+            .is_some_and(u8::is_ascii_whitespace)
+}
+
+fn is_markdown_heading_or_rule(line: &str) -> bool {
+    let line = line.trim_start();
+    let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
+    ((1..=6).contains(&hashes)
+        && line
+            .as_bytes()
+            .get(hashes)
+            .is_some_and(|byte| matches!(byte, b' ' | b'\t')))
+        || matches!(line, "---" | "***" | "___")
+}
+
+fn is_markdown_indented_code(line: &str) -> bool {
+    line.starts_with('\t') || line.chars().take_while(|ch| *ch == ' ').count() >= 4
+}
+
+fn has_explicit_markdown_line_break(line: &str) -> bool {
+    line.ends_with('\\') || line.chars().rev().take_while(|ch| *ch == ' ').count() >= 2
+}
+
+/// Join soft-wrapped prose lines without changing words or paragraph
+/// boundaries. Markdown hard breaks and obvious block-level boundaries remain
+/// line breaks; discretionary hyphens are never removed.
+fn unwrap_hard_wrapped_prose(source: &str) -> String {
+    let lines = source.split('\n').collect::<Vec<_>>();
+    let Some(first) = lines.first() else {
+        return String::new();
+    };
+    let mut output = String::with_capacity(source.len());
+    output.push_str(first);
+    let mut in_fenced_block = false;
+
+    for index in 0..lines.len().saturating_sub(1) {
+        let line = lines[index];
+        let next = lines[index + 1];
+        let trimmed = line.trim_start();
+        let opens_or_closes_fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        let preserve_break = in_fenced_block
+            || opens_or_closes_fence
+            || line.trim().is_empty()
+            || next.trim().is_empty()
+            || has_explicit_markdown_line_break(line)
+            || is_markdown_heading_or_rule(line)
+            || is_markdown_block_prefix(next)
+            || is_markdown_indented_code(line)
+            || is_markdown_indented_code(next)
+            || line.trim_start().starts_with('>')
+            || line.trim_start().starts_with('|');
+
+        if preserve_break {
+            output.push('\n');
+            output.push_str(next);
+        } else {
+            while output.ends_with([' ', '\t']) {
+                output.pop();
+            }
+            let next = next.trim_start_matches([' ', '\t']);
+            let previous = line.trim_end().chars().next_back();
+            let first = next.chars().next();
+            let closes_previous = first.is_some_and(|ch| {
+                matches!(
+                    ch,
+                    ',' | '.'
+                        | ';'
+                        | ':'
+                        | '!'
+                        | '?'
+                        | ')'
+                        | ']'
+                        | '}'
+                        | '»'
+                        | '”'
+                        | '’'
+                        | '、'
+                        | '。'
+                        | '，'
+                        | '；'
+                        | '：'
+                        | '！'
+                        | '？'
+                )
+            });
+            if previous.is_some_and(|ch| !ch.is_whitespace())
+                && first.is_some_and(|ch| !ch.is_whitespace())
+                && !closes_previous
+            {
+                output.push(' ');
+            }
+            output.push_str(next);
+        }
+
+        if opens_or_closes_fence {
+            in_fenced_block = !in_fenced_block;
+        }
+    }
+    output
 }
 
 fn grapheme_byte(text: &str, column: usize) -> usize {
@@ -31029,7 +31151,7 @@ impl AppState {
             CommandAction::ToggleItalicSelection => self.toggle_inline_format("*", "italic")?,
             CommandAction::IndentSelection => self.adjust_paragraph_indentation(true),
             CommandAction::UnindentSelection => self.adjust_paragraph_indentation(false),
-            CommandAction::ReflowParagraph => self.reflow_selected_paragraphs(),
+            CommandAction::UnwrapParagraph => self.unwrap_selected_paragraphs(),
             CommandAction::UppercaseText => self.transform_text_case("upper"),
             CommandAction::LowercaseText => self.transform_text_case("lower"),
             CommandAction::TitleCaseText => self.transform_text_case("title"),
@@ -39538,7 +39660,7 @@ impl AppState {
         }
         .into();
     }
-    fn reflow_selected_paragraphs(&mut self) {
+    fn unwrap_selected_paragraphs(&mut self) {
         let Some(source) = self
             .focused_registered_buffer()
             .map(|buffer| buffer.lines().join("\n"))
@@ -39548,34 +39670,11 @@ impl AppState {
         };
         let (start, end) = self.editor_operation_range(true);
         let Some(selected) = source.get(start..end) else {
-            self.message = "The current paragraph could not be reflowed safely".into();
+            self.message = "The selected paragraph could not be unwrapped safely".into();
             return;
         };
-        let reflowed = selected
-            .split("\n\n")
-            .map(|paragraph| {
-                let mut line = String::new();
-                let mut output = Vec::new();
-                for word in paragraph.split_whitespace() {
-                    let next_width = line.graphemes(true).count()
-                        + usize::from(!line.is_empty())
-                        + word.graphemes(true).count();
-                    if !line.is_empty() && next_width > 78 {
-                        output.push(std::mem::take(&mut line));
-                    }
-                    if !line.is_empty() {
-                        line.push(' ');
-                    }
-                    line.push_str(word);
-                }
-                if !line.is_empty() {
-                    output.push(line);
-                }
-                output.join("\n")
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        self.replace_editor_range(start, end, &reflowed, "Paragraph reflowed");
+        let unwrapped = unwrap_hard_wrapped_prose(selected);
+        self.replace_editor_range(start, end, &unwrapped, "Paragraph unwrapped");
     }
     fn transform_text_case(&mut self, mode: &str) {
         let Some(source) = self
@@ -103761,7 +103860,7 @@ mod tests {
     }
 
     #[test]
-    fn format_menu_actions_indent_reflow_change_case_and_undo() {
+    fn format_menu_actions_indent_unwrap_change_case_and_undo() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -103816,15 +103915,83 @@ mod tests {
         run_menu(&mut state, FORMAT_MENU_INDEX, "edit.lowercase");
         assert_eq!(state.editor[0], "The first line wraps");
 
-        let long_line = format!("{} second line", "word ".repeat(18).trim_end());
-        state.editor.replace_active(vec![long_line.clone()]);
+        let wrapped = format!("{}\nsecond line", "word ".repeat(18).trim_end());
+        let unwrapped = format!("{} second line", "word ".repeat(18).trim_end());
+        state.editor.replace_active(vec![wrapped.clone()]);
         state.cursor = (0, 0);
         state.editor_selection = None;
         run_menu(&mut state, FORMAT_MENU_INDEX, "edit.reflow-paragraph");
-        assert!(state.editor.len() > 1);
-        assert_eq!(state.editor.join(" ").split_whitespace().count(), 20);
+        assert_eq!(state.editor.join("\n"), unwrapped);
         run_menu(&mut state, 1, "edit.undo");
-        assert_eq!(state.editor.join("\n"), long_line);
+        assert_eq!(state.editor.join("\n"), wrapped);
+
+        state.editor.replace_active(vec![
+            "First imported line".into(),
+            "continues here.".into(),
+            String::new(),
+            "Second paragraph".into(),
+            "continues too.".into(),
+        ]);
+        state.editor_selection = Some((0, 0));
+        state.cursor = (4, grapheme_count("continues too."));
+        run_menu(&mut state, FORMAT_MENU_INDEX, "edit.reflow-paragraph");
+        assert_eq!(
+            state.editor.join("\n"),
+            "First imported line continues here.\n\nSecond paragraph continues too."
+        );
+        run_menu(&mut state, 1, "edit.undo");
+        assert_eq!(
+            state.editor.join("\n"),
+            "First imported line\ncontinues here.\n\nSecond paragraph\ncontinues too."
+        );
+    }
+
+    #[test]
+    fn unwrap_paragraph_preserves_boundaries_explicit_breaks_and_words() {
+        let source = concat!(
+            "A hard-wrapped line ends\n",
+            "with a hyphen-\n",
+            "ated word,\n",
+            "and punctuation.\n\n",
+            "# A heading\n",
+            "## A subheading\n",
+            "\tpreserve tab-indented code\n",
+            "- first list item\n",
+            "continued on this line\n",
+            "- second list item\n\n",
+            "An intentional break  \n",
+            "stays on a new line.\n\n",
+            "A fenced block follows:\n",
+            "```text\n",
+            "keep\n",
+            "these lines\n",
+            "```\n",
+            "| A | B |\n",
+            "| --- | --- |\n",
+            "| x | y |\n\n",
+            "A final soft\n",
+            "wrap ends here."
+        );
+        let expected = concat!(
+            "A hard-wrapped line ends with a hyphen- ated word, and punctuation.\n\n",
+            "# A heading\n",
+            "## A subheading\n",
+            "\tpreserve tab-indented code\n",
+            "- first list item continued on this line\n",
+            "- second list item\n\n",
+            "An intentional break  \n",
+            "stays on a new line.\n\n",
+            "A fenced block follows:\n",
+            "```text\n",
+            "keep\n",
+            "these lines\n",
+            "```\n",
+            "| A | B |\n",
+            "| --- | --- |\n",
+            "| x | y |\n\n",
+            "A final soft wrap ends here."
+        );
+        assert_eq!(unwrap_hard_wrapped_prose(source), expected);
     }
 
     #[test]

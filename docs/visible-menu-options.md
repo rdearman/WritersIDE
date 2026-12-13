@@ -92,7 +92,7 @@ In the active Series Books list, **Remove Selected Book from Series…** and
 2. Italic Selection
 3. Indent Paragraph
 4. Unindent Paragraph
-5. Reflow Paragraph
+5. Unwrap Paragraph
 6. UPPERCASE
 7. lowercase
 8. Title Case

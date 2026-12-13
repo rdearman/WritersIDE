@@ -1370,9 +1370,11 @@ human acceptance. Remaining: complete spell-review usability acceptance,
 multilingual proofing breadth, revision/comment/tracked-change scope, external
 editing round-trip, broad import/publication fidelity, actionable navigation
 for the remaining analytical reports, final data-safety and portability gates,
-and unverified or partial v1.0 items in the register below. Serial T4 is to be
-run at this integration checkpoint; previous full-suite evidence is historical
-and does not validate current `HEAD`.
+and unverified or partial v1.0 items in the register below. Full serial T4
+passed on exact revision `cc41f114fb3415d7f536cf291dade0c8397a09c2` (1,445
+passed, 0 failed, 5 ignored; all 180 production PTYs passed). That gate
+predates the current Unwrap Paragraph increment; run another T4 at a later
+integrated checkpoint rather than claiming it verifies subsequent changes.
 ## 13 December 2026 — T4 findings before release-gate rerun
 
 The first T4 run on `e4a8236` did not complete. Formatting and strict workspace
@@ -1410,3 +1412,16 @@ production regression has been established from this failure.
 Exact revision `5db75b43d5890e7aadeaabe97755276e979af0d5`: formatting and strict workspace Clippy passed; production PTY suite had 151 passed, 29 failed, 1 ignored. Do not represent this as a passing full regression. The exact failure list, targeted rerun evidence, and current fixes are in `DEVELOPMENT_HANDOVER.md` under “T4 failure triage and focused-pane correction”; full log: `/tmp/wide-t4-5db75b4-unsandboxed.log`. Some failures were verified stale expectations/fixtures and now pass targeted reruns; the remaining failures still require investigation.
 Follow-up: the selected-scenes plotline workflow failure has been reproduced and corrected on the current source by preserving unchanged explicit Overlap attribution during bulk membership edits. Focused storage and production PTY tests pass; the T4 baseline above remains failed and has not been rerun.
 Follow-up: dirty Find navigation and Unicode temporary-pane Escape now pass targeted production PTY after correcting stale display-text matching and waiting for the author pane to finish rendering; no application defect was found in those two cases.
+
+## 13 December 2026 — paragraph unwrapping correction
+
+The approved UAT 104-015 decision replaces hard Reflow Paragraph with Unwrap
+Paragraph for cleaning imported fixed-width prose. The Format menu and help
+now name the operation accordingly; its stable command ID remains unchanged
+for existing custom bindings. It joins soft-wrapped lines with safe spacing,
+preserves blank paragraphs, Markdown hard breaks, headings, lists, tables and
+code blocks, and never removes discretionary hyphens. Unit checks cover those
+boundaries. A production PTY exercises the Format menu action, verifies the
+unwrapped text and rendered indentation, saves, and checks persisted text after
+reopen. Targeted tests, strict terminal Clippy and formatting pass. Human
+acceptance remains open; no full T4 was run for this increment.

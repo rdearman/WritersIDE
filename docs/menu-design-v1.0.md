@@ -268,7 +268,7 @@ Source: [Format approval](https://github.com/rdearman/WritersIDE/issues/31#issue
 | A | Alignment… | |
 | L | List… | |
 | K | Keep Together… | |
-| R | Reflow Paragraph | |
+| R | Unwrap Paragraph | |
 | M | Remove Link | |
 | O | Object Properties… | |
 | / | Search All Commands… | Ctrl+P |

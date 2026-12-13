@@ -15,6 +15,14 @@ UNSAVED`, and saving the edited manuscript cleared its dirty indicator. The
 focused journey passed (1/1, 91.93 s); no Linux PTY product defect reproduced.
 Human terminal acceptance remains distinct.
 
+UAT 104-015 is implemented as **Unwrap Paragraph** in the Format menu,
+preserving the historical command ID for user keymaps. It joins imported soft
+wraps while retaining paragraph boundaries, explicit Markdown breaks,
+structural blocks and words. Focused unit tests and the production Format-menu
+PTY pass; the PTY verifies save/reopen and rendered indentation. Strict
+terminal Clippy, formatting and Python PTY syntax checks pass. This increment
+has not received a full T4 rerun or human acceptance.
+
 ## 13 December 2026 — T4 terminal unit failure classified (historical)
 
 The full regression on `4236336e0f9f9868e91fa6eb4022c4249887e0b8` reached

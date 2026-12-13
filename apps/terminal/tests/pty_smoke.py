@@ -10841,6 +10841,18 @@ def main():
         if format_menu:
             os.write(master, b"\x1b")  # dismiss first-run onboarding
             read_for(0.25)
+            unwrap_start = open_global_menu_category("Format")
+            select_visible_menu_item("Unwrap Paragraph")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Paragraph unwrapped", b"An author can format this paragraph."),
+                unwrap_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Format > Unwrap Paragraph did not join the imported hard wrap; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             before_rows = terminal_snapshot(output, 24, 80)
             before_row = next(
                 (row for row in before_rows if "An author can format this paragraph." in row),
@@ -10884,7 +10896,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Format-menu action")
-            print("PTY Format menu passed: paragraph moved four rendered columns and saved.")
+            print("PTY Format menu passed: imported hard wrap was joined, paragraph indent rendered, and content saved.")
             return
 
         if outline_unfocused_selection:

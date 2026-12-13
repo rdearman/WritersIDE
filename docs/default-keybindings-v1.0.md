@@ -124,7 +124,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Format | `A` | Alignment… |  | **Unmapped** |
 | Format | `L` | List… |  | **Unmapped** |
 | Format | `K` | Keep Together… |  | **Unmapped** |
-| Format | `R` | Reflow Paragraph |  | `edit.reflow-paragraph` |
+| Format | `R` | Unwrap Paragraph |  | `edit.reflow-paragraph` |
 | Format | `M` | Remove Link |  | **Unmapped** |
 | Format | `O` | Object Properties… |  | **Unmapped** |
 | Format | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
@@ -536,7 +536,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Reflow Paragraph | `Alt+O, r` (menu) |  | `edit.reflow-paragraph` — Wrap the selected paragraphs or current paragraph to a readable width |
+| Unwrap Paragraph | `Alt+O, r` (menu) |  | `edit.reflow-paragraph` — Join imported soft-wrapped lines while preserving paragraph and explicit break boundaries |
 
 #### unbound
 
