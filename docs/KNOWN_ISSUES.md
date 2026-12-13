@@ -1,3 +1,19 @@
+## 13 December 2026 — #105 imported EPUB heading controls extended; human retest open
+
+Alpha 121 human UAT found internal headings in an imported Scrivener EPUB and
+could not find effective controls. Commit `cfbf99c` exposes the already
+existing legacy Group and Front/Back Matter title switches in the named
+publication profile dialogue. The production PTY configures and persists all
+settings through Publish/Outline menus, then compiles actual EPUB and checks
+XHTML: hidden Section heading absent from body, independent TOC link retained,
+source prose preserved, and per-item Show override emitted. CompileIR verifies
+legacy “Manuscript” Group and “Title Page” matter headings can be hidden while
+their body prose remains. Targeted PTY (1/1) and unit (1/1), strict terminal
+Clippy, formatting, Python syntax and diff checks pass. T4 and author acceptance
+remain outstanding. The reported monospaced first paragraph in the imported
+manuscript remains unexplained and requires a separate source-versus-compile
+comparison. Do not use or alter the author's private project for this test.
+
 ## 13 December 2026 — Alpha UAT 120 acceptance remains pending
 
 Alpha 120 (`be33864`) passed isolated package build, sample database,
