@@ -53094,12 +53094,22 @@ fn analytics_location_coverage_rows(
                 analytics_percentage(scenes as u128, scene_count),
                 analytics_percentage(words, scene_words)
             ));
+            rows.extend(
+                data.iter()
+                    .filter(|scene| scene.locations.iter().any(|location| location.id == id))
+                    .map(|scene| format!("  Scene · {}", scene.title)),
+            );
         }
     }
     rows.push(format!(
         "No-location scenes · {}/{scene_count}",
         scene_count.saturating_sub(assigned_scenes as u128)
     ));
+    rows.extend(
+        data.iter()
+            .filter(|scene| scene.locations.is_empty())
+            .map(|scene| format!("  Unassigned scene · {}", scene.title)),
+    );
     rows
 }
 
@@ -93218,6 +93228,13 @@ mod tests {
         assert!(rows.iter().any(|row| row == "Location · Archive · 0/3 scenes (0.0%) · 0 associated words (n/a of scene words)"), "{rows:?}");
         assert!(
             rows.iter().any(|row| row == "No-location scenes · 1/3"),
+            "{rows:?}"
+        );
+        assert!(rows.iter().any(|row| row == "  Scene · First"), "{rows:?}");
+        assert!(rows.iter().any(|row| row == "  Scene · Second"), "{rows:?}");
+        assert!(
+            rows.iter()
+                .any(|row| row == "  Unassigned scene · Unassigned"),
             "{rows:?}"
         );
     }

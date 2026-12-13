@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — location coverage scene drill-down
+
+Location coverage now lists contributing and unassigned scenes. Focused unit
+and production Analysis PTY tests pass, as do terminal strict Clippy,
+formatting, PTY syntax and diff checks. #102 remains partial; no T4 or human
+acceptance is claimed.
+
 ## 13 December 2026 — word-budget scene drill-down
 
 Scene-level budget rows now carry an explicit Scene label and can use the

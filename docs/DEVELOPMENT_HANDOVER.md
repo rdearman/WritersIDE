@@ -1,5 +1,14 @@
 # Development handover
 
+## 13 December 2026 — location coverage identifies its scenes
+
+Location-coverage summaries now list the scenes associated with each location
+and explicitly list scenes with no location assignment. These scene rows use
+the shared duplicate-title-safe Analysis result navigation. A focused
+calculation test and production Analysis PTY verify the coverage rows and
+visible scene names; strict terminal Clippy, formatting, PTY syntax and diff
+checks pass. No T4 or human acceptance is claimed.
+
 ## 13 December 2026 — hierarchical budget results identify scene rows
 
 The hierarchical word-budget report now labels scene-level allocations as

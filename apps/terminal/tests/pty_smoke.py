@@ -1431,6 +1431,9 @@ def main():
                     "Harbor · 2/3 scenes (66.7%)",
                     "Unused Location · 0/3 scenes",
                     "No-location scenes · 1/3",
+                    "Scene · First",
+                    "Scene · Second",
+                    "Unassigned scene · Unassigned",
                 )
             )
             if not wait_for_screen_fragments(location_markers, menu_start, timeout=3.0):

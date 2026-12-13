@@ -1,5 +1,12 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 location coverage identifies contributing scenes
+
+Location summaries now list associated scenes, and the no-location summary
+lists unassigned scenes. The production report uses the common result-opening
+path. Focused calculation and production PTY evidence passes; broader
+analytics, configurable reports, T4 and human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 budget rows expose scene identity
 
 Hierarchical planned/actual budget entries for scenes now identify themselves
