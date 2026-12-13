@@ -1314,6 +1314,7 @@ def main():
                     "Plots and subplots",
                     "Structure & budgets",
                     "Custom metadata",
+                    "Linguistic Analysis",
                 )
             )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
@@ -1326,6 +1327,37 @@ def main():
                     "Analysis category browser omitted an expected report category; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            # Give the report pane enough width to expose full methodology and
+            # unsupported-language diagnostics rather than asserting clipped
+            # fragments from the normal compact terminal layout.
+            set_size(master, 70, 320)
+            screen_rows, screen_columns = 70, 320
+            read_for(0.25)
+            # The approved language-aware report is a real navigable category,
+            # not just a registered calculation or export-only row.
+            for _ in range(10):
+                os.write(master, b"j")
+                read_for(0.04)
+            readability_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Linguistic Analysis",
+                    "Linguistic analysis · English (en-GB)",
+                    "Readability sample · 6 words",
+                    "Readability · Flesch Reading Ease",
+                    "Readability · SMOG · unavailable",
+                    "Linguistic analysis · unsupported language (fr-FR)",
+                    "no approved language-appropriate formula is implemented for fr-FR",
+                )
+            )
+            if not wait_for_screen_fragments(readability_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "Linguistic Analysis did not show transparent English scores and insufficient-sample handling; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            for _ in range(10):
+                os.write(master, b"k")
+                read_for(0.04)
             os.write(master, b"j")
             status_markers = tuple(
                 marker.encode("utf-8")

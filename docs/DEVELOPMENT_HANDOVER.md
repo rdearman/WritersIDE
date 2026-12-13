@@ -1,5 +1,21 @@
 # Development handover
 
+## 13 December 2026 — English readability analysis
+
+Analysis now calculates deterministic English Flesch Reading Ease,
+Flesch–Kincaid, Gunning Fog, Coleman–Liau, ARI, LIX and (when there are at
+least 30 sentences) SMOG measures. It groups text by each scene/prose
+document's effective language, uses currently loaded buffer text, includes
+excluded active manuscript content, labels the syllable estimate, warns when
+the sample is under 100 words or three sentences, and reports an explicit
+unsupported-language result rather than applying English formulas. The new
+Linguistic Analysis category is navigable from the production Analytics
+browser. Two calculation tests, an unsaved-buffer/language-override test and
+the targeted Analysis PTY journey pass. English syllabification is heuristic;
+non-English algorithms, selection/chapter-level comparison and configurable
+target reading level remain outstanding under #102. No T4 or human acceptance
+is claimed.
+
 ## 13 December 2026 — Alpha 115 structural insertion shortcut correction
 
 The repeated Alpha115 failure is addressed in the application's active

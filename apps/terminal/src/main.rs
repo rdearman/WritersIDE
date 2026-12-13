@@ -52456,6 +52456,11 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Chronology"
         } else if row_start.starts_with("Custom metadata") {
             "Custom metadata"
+        } else if row_start.starts_with("Linguistic analysis")
+            || row_start.starts_with("Readability ·")
+            || row_start.starts_with("Linguistic method ·")
+        {
+            "Linguistic Analysis"
         } else if row_start.starts_with("Chapter")
             || row_start.starts_with("Section")
             || row_start.starts_with("Part ")
@@ -52506,6 +52511,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Custom metadata",
         "Chronology",
         "Writing activity",
+        "Linguistic Analysis",
     ]
     .into_iter()
     .filter_map(|category| {
@@ -52612,6 +52618,10 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             }
             "Writing activity" if trimmed.starts_with("Coverage ") => "Writing progress",
             "Writing activity" => "Writing progress",
+            "Linguistic Analysis" if trimmed.starts_with("Linguistic method ·") => {
+                "Method and scope"
+            }
+            "Linguistic Analysis" => "Readability measures",
             _ => current,
         };
         current = next;
@@ -53785,6 +53795,211 @@ fn analytics_scene_length_rows(data: &[story_analysis::SceneAnalysisInput]) -> V
         data.iter().filter(|scene| scene.actual_words == 0).count(),
         count
     ));
+    rows
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EnglishReadabilityMeasures {
+    words: usize,
+    sentences: usize,
+    letters: usize,
+    syllables: usize,
+    polysyllabic_words: usize,
+    long_words: usize,
+}
+
+fn estimated_english_syllables(word: &str) -> usize {
+    let lower = word.to_lowercase();
+    let characters = lower.chars().collect::<Vec<_>>();
+    let vowel = |character: char| {
+        matches!(
+            character,
+            'a' | 'e'
+                | 'i'
+                | 'o'
+                | 'u'
+                | 'y'
+                | 'á'
+                | 'é'
+                | 'í'
+                | 'ó'
+                | 'ú'
+                | 'à'
+                | 'è'
+                | 'ì'
+                | 'ò'
+                | 'ù'
+                | 'â'
+                | 'ê'
+                | 'î'
+                | 'ô'
+                | 'û'
+                | 'ä'
+                | 'ë'
+                | 'ï'
+                | 'ö'
+                | 'ü'
+                | 'ã'
+                | 'õ'
+                | 'å'
+        )
+    };
+    let mut groups = 0usize;
+    let mut previous_vowel = false;
+    for character in &characters {
+        let current_vowel = vowel(*character);
+        if current_vowel && !previous_vowel {
+            groups += 1;
+        }
+        previous_vowel = current_vowel;
+    }
+    let silent_terminal_e = characters.last() == Some(&'e') && !lower.ends_with("le") && groups > 1;
+    groups.saturating_sub(usize::from(silent_terminal_e)).max(1)
+}
+
+fn english_readability_measures(text: &str) -> Option<EnglishReadabilityMeasures> {
+    let words = text.unicode_words().collect::<Vec<_>>();
+    let word_count = words.len();
+    if word_count == 0 {
+        return None;
+    }
+    let mut sentences = 0usize;
+    let mut has_sentence_content = false;
+    let mut chars = text.char_indices().peekable();
+    while let Some((_, character)) = chars.next() {
+        if character.is_alphanumeric() {
+            has_sentence_content = true;
+        }
+        if !matches!(character, '.' | '?' | '!') {
+            continue;
+        }
+        let next_non_closing = chars
+            .clone()
+            .find(|(_, next)| !matches!(next, '"' | '\'' | ')' | ']' | '}' | '”' | '’' | '»'));
+        if next_non_closing.is_none_or(|(_, next)| next.is_whitespace()) && has_sentence_content {
+            sentences += 1;
+            has_sentence_content = false;
+        }
+    }
+    if has_sentence_content {
+        sentences += 1;
+    }
+    if sentences == 0 {
+        return None;
+    }
+    let syllable_counts = words
+        .iter()
+        .map(|word| estimated_english_syllables(word))
+        .collect::<Vec<_>>();
+    Some(EnglishReadabilityMeasures {
+        words: word_count,
+        sentences,
+        letters: words
+            .iter()
+            .map(|word| {
+                word.chars()
+                    .filter(|character| character.is_alphabetic())
+                    .count()
+            })
+            .sum(),
+        syllables: syllable_counts.iter().sum(),
+        polysyllabic_words: syllable_counts.iter().filter(|count| **count >= 3).count(),
+        long_words: words
+            .iter()
+            .filter(|word| {
+                word.chars()
+                    .filter(|character| character.is_alphabetic())
+                    .count()
+                    > 6
+            })
+            .count(),
+    })
+}
+
+fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
+    let normalized_language = language.trim().to_ascii_lowercase();
+    let language_name = if normalized_language.starts_with("en") {
+        "English"
+    } else {
+        "unsupported language"
+    };
+    let mut rows = vec![format!(
+        "Linguistic analysis · {language_name} ({}) · active prose documents",
+        if language.trim().is_empty() {
+            "und"
+        } else {
+            language.trim()
+        }
+    )];
+    rows.push(
+        "Linguistic method · deterministic English formulae with estimated syllables; language comes from each document's effective language; active scenes and structural prose include excluded content; loaded unsaved buffers included".into(),
+    );
+    if language_name != "English" {
+        rows.push(format!(
+            "Readability · unavailable · no approved language-appropriate formula is implemented for {}",
+            if language.trim().is_empty() { "und" } else { language.trim() }
+        ));
+        return rows;
+    }
+    let Some(measures) = english_readability_measures(text) else {
+        rows.push("Readability · unavailable · sample contains no complete sentence".into());
+        return rows;
+    };
+    rows.push(format!(
+        "Readability sample · {} words · {} sentences · {} letters · {} estimated syllables",
+        measures.words, measures.sentences, measures.letters, measures.syllables
+    ));
+    if measures.words < 100 || measures.sentences < 3 {
+        rows.push(format!(
+            "Readability sample is short · scores are unstable below 100 words and 3 sentences (current: {} words, {} sentences)",
+            measures.words, measures.sentences
+        ));
+    }
+    let words = measures.words as f64;
+    let sentences = measures.sentences as f64;
+    let syllables = measures.syllables as f64;
+    let letters_per_100_words = measures.letters as f64 * 100.0 / words;
+    let sentences_per_100_words = sentences * 100.0 / words;
+    let words_per_sentence = words / sentences;
+    let syllables_per_word = syllables / words;
+    let long_words_per_100_words = measures.long_words as f64 * 100.0 / words;
+    rows.extend([
+        format!(
+            "Readability · Flesch Reading Ease · {:.1}",
+            206.835 - 1.015 * words_per_sentence - 84.6 * syllables_per_word
+        ),
+        format!(
+            "Readability · Flesch–Kincaid Grade Level · {:.1}",
+            0.39 * words_per_sentence + 11.8 * syllables_per_word - 15.59
+        ),
+        format!(
+            "Readability · Gunning Fog · {:.1}",
+            0.4 * (words_per_sentence + 100.0 * measures.polysyllabic_words as f64 / words)
+        ),
+        format!(
+            "Readability · Coleman–Liau Index · {:.1}",
+            0.0588 * letters_per_100_words - 0.296 * sentences_per_100_words - 15.8
+        ),
+        format!(
+            "Readability · Automated Readability Index · {:.1}",
+            4.71 * measures.letters as f64 / words + 0.5 * words_per_sentence - 21.43
+        ),
+        format!(
+            "Readability · LIX · {:.1}",
+            words_per_sentence + long_words_per_100_words
+        ),
+    ]);
+    if measures.sentences >= 30 {
+        rows.push(format!(
+            "Readability · SMOG · {:.1}",
+            1.043 * (measures.polysyllabic_words as f64 * (30.0 / sentences)).sqrt() + 3.1291
+        ));
+    } else {
+        rows.push(format!(
+            "Readability · SMOG · unavailable · requires at least 30 sentences (current: {})",
+            measures.sentences
+        ));
+    }
     rows
 }
 
@@ -56142,6 +56357,74 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &names,
             ));
             rows.extend(analytics_scene_length_rows(&data));
+            let project = match s.app.get_project() {
+                Ok(project) => project,
+                Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
+            };
+            let mut manuscript_by_language = BTreeMap::<String, Vec<String>>::new();
+            for scene in &data {
+                let Ok(uuid) = uuid::Uuid::parse_str(&scene.scene_id) else {
+                    return vec![format!(
+                        "Linguistic analysis unavailable: invalid scene identity {}",
+                        scene.scene_id
+                    )];
+                };
+                let scene_id = SceneId(uuid);
+                let language = match s.app.get_scene(scene_id) {
+                    Ok(scene) => scene.scene.effective_language_code(&project).to_owned(),
+                    Err(error) => {
+                        return vec![format!(
+                            "Linguistic analysis unavailable: could not read language for scene {}: {error}",
+                            scene.title
+                        )];
+                    }
+                };
+                let buffer_key = format!("scene:{scene_id}");
+                let text = if let Some(buffer) = s.editor.get_buffer(&buffer_key) {
+                    buffer.lines().join("\n")
+                } else {
+                    match s.app.load_scene_text(scene_id) {
+                        Ok((text, _)) => text,
+                        Err(error) => {
+                            return vec![format!(
+                                "Linguistic analysis unavailable: could not read scene {}: {error}",
+                                scene.title
+                            )];
+                        }
+                    }
+                };
+                manuscript_by_language
+                    .entry(language)
+                    .or_default()
+                    .push(text);
+            }
+            for unit in &units {
+                let language = unit.effective_language_code(&project).to_owned();
+                let buffer_key = format!("content-unit:{}", unit.id);
+                let text = if let Some(buffer) = s.editor.get_buffer(&buffer_key) {
+                    buffer.lines().join("\n")
+                } else {
+                    match s.app.load_content_unit_text(unit.id) {
+                        Ok((text, _)) => text,
+                        Err(error) => {
+                            return vec![format!(
+                                "Linguistic analysis unavailable: could not read prose document {}: {error}",
+                                unit.title
+                            )];
+                        }
+                    }
+                };
+                manuscript_by_language
+                    .entry(language)
+                    .or_default()
+                    .push(text);
+            }
+            for (language, documents) in manuscript_by_language {
+                rows.extend(analytics_readability_rows(
+                    &language,
+                    &documents.join("\n\n"),
+                ));
+            }
             let budget_units = units
                 .iter()
                 .cloned()
@@ -93755,6 +94038,78 @@ mod tests {
         assert_eq!(csv_escape_field("series, title"), "\"series, title\"");
         assert_eq!(csv_escape_field("the \"first\""), "\"the \"\"first\"\"\"");
         assert_eq!(csv_escape_field("two\nlines"), "\"two\nlines\"");
+    }
+
+    #[test]
+    fn english_readability_is_deterministic_and_marks_short_samples() {
+        let text = "The cat sat. A dog ran.";
+        let measures = english_readability_measures(text).unwrap();
+        assert_eq!(measures.words, 6);
+        assert_eq!(measures.sentences, 2);
+        assert_eq!(measures.syllables, 6);
+        let rows = analytics_readability_rows("en-GB", text);
+        assert!(rows.iter().any(|row| row.contains("Flesch Reading Ease")));
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Flesch–Kincaid Grade Level"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("short · scores are unstable"))
+        );
+        assert!(rows.iter().any(|row| row.contains("SMOG · unavailable")));
+        assert!(rows.iter().any(|row| row.contains("estimated syllables")));
+    }
+
+    #[test]
+    fn readability_reports_unsupported_languages_without_applying_english_formulas() {
+        let rows = analytics_readability_rows("fr-FR", "Le chat est ici.");
+        assert!(rows.iter().any(|row| row.contains("unsupported language")));
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("no approved language-appropriate formula"))
+        );
+        assert!(!rows.iter().any(|row| row.contains("Flesch Reading Ease")));
+    }
+
+    #[test]
+    fn analytics_readability_uses_unsaved_buffers_and_document_language_overrides() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let english = app.create_scene(chapter, "English", 0).unwrap();
+        let french = app.create_scene(chapter, "French", 1).unwrap();
+        app.set_scene_language(french, Some("fr-FR")).unwrap();
+        for (scene, source) in [(english, "Saved prose."), (french, "Le chat est ici.")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), source).unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(english).unwrap();
+        let buffer = state
+            .editor
+            .get_buffer_mut(&format!("scene:{english}"))
+            .unwrap();
+        buffer.replace_lines(vec!["Uncommitted words remain.".into()]);
+        buffer.dirty = true;
+        state.workspace = Workspace::Analytics;
+
+        let rows = workspace_items(&state);
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Linguistic analysis · English (en-GB)"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Readability sample · 3 words"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row.contains("Linguistic analysis · unsupported language (fr-FR)") })
+        );
+        assert!(rows.iter().any(|row| {
+            row.contains("no approved language-appropriate formula is implemented for fr-FR")
+        }));
     }
 
     #[test]

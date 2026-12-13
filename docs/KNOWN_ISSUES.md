@@ -90,10 +90,10 @@ Current source now reports first/last character appearance and longest
 internal absence in manuscript order, with explicit treatment of
 Mentioned-only versus on-page/off-camera presence. Calculation and production
 PTY verification pass. Still outstanding under #102: remaining fiction and
-non-fiction analyses, language-aware readability measures, saved configurable
+non-fiction analyses beyond the English readability report, saved configurable
 report definitions and cross-tabulation, report filtering/drill-down breadth,
-character event timelines, exports beyond the current CSV path, and human
-acceptance. This increment does not close the issue or Beta 1 gate.
+character event timelines, SVG where suitable, and human acceptance. This
+increment does not close the issue or Beta 1 gate.
 
 ## 13 December 2026 — pane maximise human retest pending
 

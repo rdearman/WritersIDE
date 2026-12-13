@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — English readability analysis
+
+Analysis now includes a navigable Linguistic Analysis report with English
+Flesch Reading Ease, Flesch–Kincaid, Gunning Fog, Coleman–Liau, ARI, LIX and
+SMOG when the sample has 30+ sentences. Text is grouped by the effective
+language on each scene or prose document, includes loaded unsaved buffers and
+excluded active content, and reports unsupported languages and short samples
+explicitly. Focused formula/unsupported-language tests and the production
+Analysis PTY passed. English syllables are estimated; other languages,
+selection/chapter comparison and reading-level targets remain open. No T4 or
+human acceptance is claimed.
+
 ## 13 December 2026 — Alpha 115 chapter/section shortcuts
 
 Outline and Scene Cards now default New Chapter to Alt+Insert and New Section
