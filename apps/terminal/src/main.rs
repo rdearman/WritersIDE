@@ -53358,16 +53358,35 @@ fn analytics_pov_distribution_rows(data: &[story_analysis::SceneAnalysisInput]) 
     if pov_by_character.is_empty() {
         rows.push("No scenes have a recorded POV character".into());
     }
-    rows.extend(pov_by_character.into_values().map(|(name, count)| {
-        format!(
+    for (id, (name, count)) in pov_by_character {
+        rows.push(format!(
             "POV · {name} · {count}/{denominator} scenes ({})",
             percent(count)
-        )
-    }));
+        ));
+        rows.extend(
+            data.iter()
+                .filter(|scene| {
+                    scene.characters.iter().any(|character| {
+                        character.id == id && character.role == story_core::ParticipationRole::Pov
+                    })
+                })
+                .map(|scene| format!("  Scene · {}", scene.title)),
+        );
+    }
     rows.push(format!(
         "No recorded POV · {no_pov}/{denominator} scenes ({})",
         percent(no_pov)
     ));
+    rows.extend(
+        data.iter()
+            .filter(|scene| {
+                scene
+                    .characters
+                    .iter()
+                    .all(|character| character.role != story_core::ParticipationRole::Pov)
+            })
+            .map(|scene| format!("  Scene · {}", scene.title)),
+    );
     rows
 }
 
@@ -93352,10 +93371,13 @@ mod tests {
             rows.iter()
                 .any(|row| row == "POV · Orin · 1/3 scenes (33.3%)")
         );
+        assert!(rows.iter().any(|row| row == "  Scene · First"));
+        assert!(rows.iter().any(|row| row == "  Scene · Second"));
         assert!(
             rows.iter()
                 .any(|row| row == "No recorded POV · 1/3 scenes (33.3%)")
         );
+        assert!(rows.iter().any(|row| row == "  Scene · Third"));
 
         let empty = WriterApp::create_project(directory.path().join("Empty"), "Empty").unwrap();
         assert_eq!(

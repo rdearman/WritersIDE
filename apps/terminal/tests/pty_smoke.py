@@ -1348,9 +1348,12 @@ def main():
                 tuple(
                     marker.encode("utf-8")
                     for marker in (
-                        "Point of view · 3 results",
+                        "Point of view · 6 results",
                         "Mara Vale",
                         "66.7%",
+                        "Scene · First",
+                        "Scene · Second",
+                        "Scene · Unassigned",
                     )
                 ),
                 menu_start,

@@ -1,5 +1,15 @@
 # Development handover
 
+## 13 December 2026 — POV distribution identifies contributing scenes
+
+Each character's POV-distribution row now lists its contributing scenes, and
+the no-recorded-POV row lists scenes without a POV assignment. These rows use
+the shared Analysis scene resolver for Enter navigation. The POV calculation
+unit test and production Analysis PTY verify the counts and rendered scenes;
+strict terminal Clippy, formatting, PTY Python syntax and diff checks pass. No
+T4 or human acceptance is claimed. Continue report drill-down and the remaining
+Beta 1 requirements.
+
 ## 13 December 2026 — status reports drill down to scenes
 
 Scene-status summaries now list the scenes counted under each configured

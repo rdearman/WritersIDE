@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — POV report drill-down
+
+POV distribution now lists the scenes associated with each POV character and
+the scenes without a POV assignment. Focused unit and production Analysis PTY
+checks pass, along with strict terminal Clippy, format, PTY syntax and diff
+checks. #102 remains partial; no T4 or human acceptance is claimed.
+
 ## 13 December 2026 — scene-status drill-down
 
 Scene-status results now include the scenes contributing to each status, and

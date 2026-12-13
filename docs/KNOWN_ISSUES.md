@@ -1,5 +1,12 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 POV rows identify contributing scenes
+
+POV distribution now lists scenes for each character and scenes without a
+recorded POV; Enter uses the shared result-to-scene path. Focused calculation
+and production PTY evidence passes. Broader configurable analytics, complete
+report drill-down/export/filter coverage, T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 status results identify contributing scenes
 
 Status counts now list contributing scene items and use the shared scene-result
