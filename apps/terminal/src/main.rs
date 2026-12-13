@@ -52472,7 +52472,8 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                     || trimmed.starts_with("Between scenes ·")
                     || trimmed.starts_with("Unassigned endpoints ·")
                     || trimmed.starts_with("Within ·")
-                    || trimmed.starts_with("Between ·") =>
+                    || trimmed.starts_with("Between ·")
+                    || trimmed.starts_with("Scene ·") =>
             {
                 "Transitions"
             }
@@ -53121,7 +53122,8 @@ fn analytics_location_transition_rows(app: &WriterApp) -> Vec<String> {
         id.and_then(|id| names.get(&id).cloned())
             .unwrap_or_else(|| "Unassigned".into())
     };
-    let mut transitions = BTreeMap::<(&'static str, String, String), usize>::new();
+    let mut transitions =
+        BTreeMap::<(&'static str, String, String), (usize, BTreeSet<String>)>::new();
     let mut within_changes = 0usize;
     let mut unassigned_boundaries = 0usize;
     for record in &scenes {
@@ -53129,9 +53131,11 @@ fn analytics_location_transition_rows(app: &WriterApp) -> Vec<String> {
             (Some(start), Some(end)) => {
                 if start != end {
                     within_changes += 1;
-                    *transitions
+                    let transition = transitions
                         .entry(("Within", display(Some(start)), display(Some(end))))
-                        .or_default() += 1;
+                        .or_default();
+                    transition.0 += 1;
+                    transition.1.insert(record.scene.title.clone());
                 }
             }
             _ => unassigned_boundaries += 1,
@@ -53143,9 +53147,12 @@ fn analytics_location_transition_rows(app: &WriterApp) -> Vec<String> {
             (Some(from), Some(to)) => {
                 if from != to {
                     between_changes += 1;
-                    *transitions
+                    let transition = transitions
                         .entry(("Between", display(Some(from)), display(Some(to))))
-                        .or_default() += 1;
+                        .or_default();
+                    transition.0 += 1;
+                    transition.1.insert(pair[0].scene.title.clone());
+                    transition.1.insert(pair[1].scene.title.clone());
                 }
             }
             _ => unassigned_boundaries += 1,
@@ -53163,11 +53170,10 @@ fn analytics_location_transition_rows(app: &WriterApp) -> Vec<String> {
     rows.push(format!(
         "Unassigned endpoints · {unassigned_boundaries} boundaries"
     ));
-    rows.extend(
-        transitions
-            .into_iter()
-            .map(|((scope, from, to), count)| format!("{scope} · {from} → {to} · {count}")),
-    );
+    for ((scope, from, to), (count, scenes)) in transitions {
+        rows.push(format!("{scope} · {from} → {to} · {count}"));
+        rows.extend(scenes.into_iter().map(|title| format!("  Scene · {title}")));
+    }
     rows
 }
 
@@ -93226,6 +93232,23 @@ mod tests {
             rows.iter()
                 .any(|row| row == "Between · Harbor → Archive · 1")
         );
+        assert!(rows.iter().any(|row| row == "  Scene · First"));
+        assert_eq!(
+            rows.iter().filter(|row| *row == "  Scene · Second").count(),
+            2
+        );
+        assert!(rows.iter().any(|row| row == "  Scene · Third"));
+        let sections = analytics_sections(&rows);
+        let (category, results) = sections
+            .iter()
+            .find(|(category, _)| category == "Locations")
+            .unwrap();
+        let transitions = analytics_subsections(category, results)
+            .into_iter()
+            .find(|subsection| subsection.title == "Transitions")
+            .unwrap();
+        assert!(transitions.rows.iter().any(|row| row == "  Scene · First"));
+        assert!(transitions.rows.iter().any(|row| row == "  Scene · Third"));
     }
 
     #[test]

@@ -1,5 +1,16 @@
 # Development handover
 
+## 13 December 2026 — location-transition results drill down to scenes
+
+Location transition routes now list their contributing manuscript scene or
+scenes. The same stable-title resolution used by plotline results lets Enter
+open the unique matching scene and refuses ambiguous titles. The Locations >
+Transitions calculation and browser regression check that these rows remain
+inside the Transitions subcategory; the production Analysis PTY verifies a
+visible Harbor-to-Archive route and its Second scene contributor. Focused unit
+and PTY tests, strict terminal Clippy, formatting, PTY Python syntax and diff
+checks pass. No T4 or human acceptance is claimed; #102 remains incomplete.
+
 ## 13 December 2026 — Analysis plotline results drill down to scenes
 
 The Plotline coverage report now lists the contributing manuscript scenes

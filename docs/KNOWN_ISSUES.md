@@ -1,5 +1,13 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 location route drill-down implemented
+
+Location transition rows now identify their contributing scenes and remain
+within the Transitions report branch; scene targets use the common unique-title
+resolution path. Focused unit and production PTY evidence passes. Broader
+report drill-down, configurable report definitions, complete export/filter
+coverage and human acceptance remain outstanding. No T4 was performed.
+
 ## 13 December 2026 — #102 plotline contributor drill-down implemented
 
 Plotline coverage now identifies contributing and unassigned scenes, and

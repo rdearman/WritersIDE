@@ -2006,12 +2006,15 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     let main = app.create_plotline("Main Plot").unwrap();
     let subplot = app.create_plotline("Subplot").unwrap();
     let harbor = app.create_location("Harbor").unwrap();
+    let archive = app.create_location("Archive").unwrap();
     app.create_location("Unused Location").unwrap();
     app.update_scene_start_locations(&[first], Some(harbor))
         .unwrap();
     app.update_scene_end_locations(&[first], Some(harbor))
         .unwrap();
     app.update_scene_start_locations(&[second], Some(harbor))
+        .unwrap();
+    app.update_scene_end_locations(&[second], Some(archive))
         .unwrap();
     let mara = app.create_character("Mara Vale").unwrap();
     app.create_character("Absent Character").unwrap();

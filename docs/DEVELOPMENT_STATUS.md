@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — location transition scene drill-down
+
+Location route results list their contributing scene(s), and Enter opens the
+uniquely matching scene through the common Analysis result handler. Regression
+coverage checks the transition subcategory grouping and production PTY output.
+Focused calculation and PTY pass. Full T4 and human acceptance remain open.
+
 ## 13 December 2026 — plotline scene drill-down
 
 Each Analysis plotline now lists its contributing scenes; unassigned scenes

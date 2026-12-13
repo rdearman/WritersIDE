@@ -1441,9 +1441,11 @@ def main():
                 marker.encode("utf-8")
                 for marker in (
                     "Locations / Transitions",
-                    "Within-scene · 0/3 changes",
+                    "Within-scene · 1/3 changes",
                     "Between scenes · 0/2 changes",
-                    "Unassigned endpoints · 3 boundaries",
+                    "Unassigned endpoints · 2 boundaries",
+                    "Within · Harbor → Archive · 1",
+                    "Scene · Second",
                 )
             )
             if not wait_for_screen_fragments(transition_markers, menu_start, timeout=3.0):
