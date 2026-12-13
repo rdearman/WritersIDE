@@ -1408,3 +1408,4 @@ production regression has been established from this failure.
 ## T4 regression status — 13 December 2026
 
 Exact revision `5db75b43d5890e7aadeaabe97755276e979af0d5`: formatting and strict workspace Clippy passed; production PTY suite had 151 passed, 29 failed, 1 ignored. Do not represent this as a passing full regression. The exact failure list, targeted rerun evidence, and current fixes are in `DEVELOPMENT_HANDOVER.md` under “T4 failure triage and focused-pane correction”; full log: `/tmp/wide-t4-5db75b4-unsandboxed.log`. Some failures were verified stale expectations/fixtures and now pass targeted reruns; the remaining failures still require investigation.
+Follow-up: the selected-scenes plotline workflow failure has been reproduced and corrected on the current source by preserving unchanged explicit Overlap attribution during bulk membership edits. Focused storage and production PTY tests pass; the T4 baseline above remains failed and has not been rerun.

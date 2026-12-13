@@ -1,3 +1,7 @@
+## 13 December 2026 — plotline membership preservation
+
+The previously failing production PTY `selected_scenes_share_plotline_membership_through_the_production_pty` reproduced a storage error. A selected scene already had one plotline at 60% explicit word attribution under Overlap; bulk membership editing rejected the unchanged membership because it revalidated that valid pre-existing allocation as a complete 100% AuthorShares allocation. `set_scene_plotline_membership` now skips writes/validation for unchanged membership, preserving the role and share; changed memberships retain existing validation. Storage regression and full production PTY (visible chooser, two selected scenes, save, clean exit, reopen and verify both associations plus untouched third scene) pass. Formatting, Python harness syntax, diff checks and warnings-denied Clippy for story-storage and terminal pass. This is a targeted fix, not a complete T4 rerun; full T4 on 5db75b4 remains failed (151/29/1) and the outstanding list is below.
+
 ## 13 December 2026 — T4 failure triage and focused-pane correction
 
 Full T4 was executed on exact committed revision `5db75b43d5890e7aadeaabe97755276e979af0d5`. Formatting and strict workspace Clippy passed. Workspace tests passed except production PTY: 151 passed, 29 failed, 1 ignored (approximately 59m 48s). The complete log is `/tmp/wide-t4-5db75b4-unsandboxed.log`; this is not a passing T4.

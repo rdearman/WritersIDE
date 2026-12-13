@@ -12760,7 +12760,10 @@ def main():
                 if not wait_for_screen_fragments(
                     (b"Saved 1 plotline association for 2 scenes",), menu_start, timeout=3.0
                 ):
-                    raise AssertionError("the shared plotline membership was not saved")
+                    raise AssertionError(
+                        "the shared plotline membership was not saved: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

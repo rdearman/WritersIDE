@@ -10000,6 +10000,16 @@ impl ProjectStore {
                     })?
                     .collect::<std::result::Result<Vec<_>, _>>()?
             };
+            let existing_membership = existing
+                .iter()
+                .map(|link| link.plotline_id)
+                .collect::<BTreeSet<_>>();
+            // An unchanged membership must retain its existing attribution,
+            // including valid Overlap allocations that do not total 100%.
+            // Validate allocations only when this operation changes membership.
+            if existing_membership == requested {
+                continue;
+            }
             let resulting = requested
                 .iter()
                 .map(|id| {
@@ -16906,6 +16916,15 @@ mod tests {
         store
             .link_plotline(first, investigation, "turning_point", Some(6000))
             .unwrap();
+
+        store
+            .set_scene_plotline_membership(&[first], &[investigation])
+            .unwrap();
+        assert_eq!(
+            store.scene_plotline_links(first).unwrap()[0].share_basis_points,
+            Some(6000),
+            "no-op membership editing must retain an Overlap attribution"
+        );
 
         store
             .set_scene_plotline_membership(&[first, second], &[investigation, subplot])
