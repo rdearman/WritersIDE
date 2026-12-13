@@ -31708,6 +31708,14 @@ impl AppState {
                             recipe.presentation.include_table_of_contents =
                                 !recipe.presentation.include_table_of_contents
                         }
+                        4 => {
+                            recipe.presentation.include_group_titles =
+                                !recipe.presentation.include_group_titles
+                        }
+                        5 => {
+                            recipe.presentation.include_matter_titles =
+                                !recipe.presentation.include_matter_titles
+                        }
                         _ => return Ok(true),
                     }
                     self.app.update_compile_configuration(name, &recipe)?;
@@ -48328,6 +48336,22 @@ fn publication_profile_presentation_lines(recipe: &story_document::EditionRecipe
                 "Include"
             } else {
                 "Omit"
+            }
+        ),
+        format!(
+            "Imported group headings: {}",
+            if recipe.presentation.include_group_titles {
+                "Show"
+            } else {
+                "Hide"
+            }
+        ),
+        format!(
+            "Front/back matter titles: {}",
+            if recipe.presentation.include_matter_titles {
+                "Show"
+            } else {
+                "Hide"
             }
         ),
     ]

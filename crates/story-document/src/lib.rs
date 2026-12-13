@@ -4024,8 +4024,14 @@ output = "exports/old.md"
     fn compile_heading_and_toc_visibility_are_independent_per_structural_item() {
         let mut ir = CompileIr::new("Novel");
         ir.push_group(CompileGroup {
-            id: "section".into(),
+            id: "legacy-manuscript-group".into(),
             parent_id: None,
+            kind: StructuralKind::Group,
+            title: "Manuscript".into(),
+        });
+        ir.push_group(CompileGroup {
+            id: "section".into(),
+            parent_id: Some("legacy-manuscript-group".into()),
             kind: StructuralKind::Section,
             title: "Part One".into(),
         });
@@ -4051,9 +4057,19 @@ output = "exports/old.md"
             language_code: None,
             segments: vec![CompileSegment::new("scene-hidden", "No one came.")],
         });
+        ir.push(CompileUnit {
+            id: "title-page".into(),
+            parent_id: Some("legacy-manuscript-group".into()),
+            kind: ContentUnitKind::FrontMatter,
+            title: "Title Page".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("title-page", "A novel by the author.")],
+        });
         ir.presentation.include_section_titles = false;
         ir.presentation.include_chapter_titles = true;
         ir.presentation.include_scene_titles = false;
+        ir.presentation.include_group_titles = false;
+        ir.presentation.include_matter_titles = false;
         ir.presentation.include_table_of_contents = true;
         ir.presentation
             .heading_overrides
@@ -4090,6 +4106,9 @@ output = "exports/old.md"
             compile_heading_id("unit", "scene-hidden")
         )));
         assert!(!compiled.contains("# Part One"));
+        assert!(!compiled.contains("# Manuscript\n"));
+        assert!(!compiled.contains("### Title Page\n"));
+        assert!(compiled.contains("A novel by the author."));
         assert!(compiled.contains("## The Arrival"));
         assert!(compiled.contains("### At the Station"));
         assert!(!compiled.contains("The Informant\n"));

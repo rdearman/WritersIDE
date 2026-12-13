@@ -2936,6 +2936,8 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
     let second_identity = format!("group:{second_section}");
     assert!(!recipe.presentation.include_section_titles);
     assert!(recipe.presentation.include_table_of_contents);
+    assert!(!recipe.presentation.include_group_titles);
+    assert!(!recipe.presentation.include_matter_titles);
     assert_eq!(
         recipe.presentation.heading_overrides.get(&second_identity),
         Some(&story_document::HeadingVisibility::Show)
@@ -2954,6 +2956,55 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
     assert!(compiled.contains("# Part Two {"), "{compiled}");
     assert!(compiled.contains("First section prose."), "{compiled}");
     assert!(compiled.contains("Second section prose."), "{compiled}");
+
+    // Exercise the same author-configured presentation through the actual
+    // EPUB backend. Markdown-only checks do not catch format-specific heading
+    // regressions in publication output.
+    reopened
+        .create_builtin_compile_configuration("ebook", "ebook")
+        .unwrap();
+    let mut ebook = reopened.get_compile_configuration("ebook").unwrap();
+    ebook.presentation = recipe.presentation.clone();
+    reopened
+        .update_compile_configuration("ebook", &ebook)
+        .unwrap();
+    let epub_build = reopened.compile_configuration("ebook", false).unwrap();
+    assert_eq!(epub_build.status, "success", "{epub_build:?}");
+    let epub_path = project.join(&ebook.output);
+    let epub_file = std::fs::File::open(&epub_path).unwrap();
+    let mut archive = zip::ZipArchive::new(epub_file).unwrap();
+    let mut chapter_xhtml = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        let name = entry.name().to_owned();
+        if (name.ends_with(".xhtml") || name.ends_with(".html"))
+            && !name.to_ascii_lowercase().contains("nav")
+        {
+            let mut contents = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut contents).unwrap();
+            chapter_xhtml.push(contents);
+        }
+    }
+    let first_epub_chapter = chapter_xhtml
+        .iter()
+        .find(|contents| contents.contains("First section prose."))
+        .expect("first scene prose must be present in EPUB XHTML");
+    let second_epub_chapter = chapter_xhtml
+        .iter()
+        .find(|contents| contents.contains("Second section prose."))
+        .expect("second scene prose must be present in EPUB XHTML");
+    assert!(
+        !first_epub_chapter.contains("<h1>Part One")
+            && !first_epub_chapter.contains("<h2>Part One")
+            && !first_epub_chapter.contains("<h3>Part One"),
+        "hidden Section title leaked into EPUB headings: {first_epub_chapter}"
+    );
+    assert!(
+        second_epub_chapter.contains("<h1>Part Two")
+            || second_epub_chapter.contains("<h2>Part Two")
+            || second_epub_chapter.contains("<h3>Part Two"),
+        "selected-item Show override did not reach EPUB output: {second_epub_chapter}"
+    );
     assert_eq!(
         reopened.load_scene_text(first_scene).unwrap().0,
         "First section prose."

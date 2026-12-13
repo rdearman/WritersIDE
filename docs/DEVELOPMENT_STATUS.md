@@ -53,6 +53,21 @@ The 29 T4 failures remain open pending targeted diagnosis: `cancelling_populated
 
 At the time of the baseline these were uncommitted; the pane command-routing and storage corrections have since been committed and pushed. Current local edits are PTY expectation/render-wait corrections and this handover update. Do not package until committed. Next: continue focused T2 triage, run terminal strict Clippy/format/diff checks, then commit and push. Human acceptance remains open.
 
+## 13 December 2026 — publication heading controls extended
+
+Latest #105 Alpha 121 UAT said imported EPUB headings remained visible and
+the author could not discover controls. Added existing compiler options for
+legacy imported Group and Front/Back Matter titles to the named publication
+profile dialogue. The author-facing PTY test saves these settings, then
+compiles actual EPUB and inspects its XHTML: a hidden Section heading stays
+out of the body while its independent TOC link and prose remain, and an
+item-level Show override appears. CompileIR tests cover hidden legacy
+“Manuscript” Group and “Title Page” matter titles without suppressing prose.
+Targeted PTY and unit tests, terminal strict Clippy, formatting and diff checks
+pass. No full T4 or human acceptance is claimed; retesting against the
+author's imported Scrivener project remains open, as does the separate
+first-paragraph monospaced appearance report.
+
 ## 13 December 2026 — Alpha UAT 121 packaged
 
 Alpha UAT 121 is frozen at `test-builds/alpha-uat-121-15ef061`, exact pushed

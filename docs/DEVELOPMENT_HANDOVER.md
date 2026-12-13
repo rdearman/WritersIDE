@@ -1,3 +1,32 @@
+## 13 December 2026 — imported publication heading controls and EPUB verification
+
+Latest #105 Alpha 121 human UAT still reports internal headings in an imported
+Italian Scrivener EPUB and could not discover the approved heading controls.
+The profile editor exposed Section/Chapter/Scene and TOC controls but omitted
+two compiler settings already present in the canonical `CompilePresentation`:
+legacy imported Group titles and Front/Back Matter titles. Added both as named
+options to the existing Publish > Publication Headings and Contents profile
+editor; this reuses the existing saved publication profile and compiler model.
+
+Expanded the existing production PTY journey to operate those controls from
+the menu, save, and reopen the settings. The same configured heading/TOC
+presentation is compiled as real EPUB; the test inspects XHTML, confirming the
+hidden Section heading is absent from heading elements while its TOC link and
+prose remain, and that an item-level Show override renders in EPUB. Added
+CompileIR coverage for hidden legacy “Manuscript” Group and “Title Page” matter
+titles while preserving body prose. Targeted production PTY passes (1/1,
+19.16 s), CompileIR unit passes (1/1), strict terminal Clippy, formatting,
+Python syntax and diff checks pass. No T4 rerun; the first EPUB assertion was
+corrected because it mistakenly treated a valid TOC label as a rendered body
+heading. Alpha 121 human acceptance remains open, including reproduction with
+the author's imported project and the reported monospaced first paragraph.
+
+Latest author comments were checked on #79, #83, #102, #105, #106, #112,
+#114 and #117. The #105 scratch-buffer hypothesis remains unconfirmed by Linux
+PTY; its dedicated test is green. Do not modify private UAT projects or
+diagnostics. Working-tree environment data (`.serena/`, `UAT/`, Python cache
+directories) remain untracked and must not be staged or removed.
+
 ## 13 December 2026 — current verified checkpoint
 
 Latest pushed source: `cc41f114fb3415d7f536cf291dade0c8397a09c2`.

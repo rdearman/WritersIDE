@@ -2889,6 +2889,12 @@ def main():
             os.write(master, b"\x1b[B" * 3 + b"\r")
             if not wait_for_screen_fragments((b"Contents page: Include",), timeout=3.0):
                 raise AssertionError("TOC inclusion could not be enabled independently")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Imported group headings: Hide",), timeout=3.0):
+                raise AssertionError("legacy imported group headings could not be hidden")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Front/back matter titles: Hide",), timeout=3.0):
+                raise AssertionError("front/back matter titles could not be hidden")
             os.write(master, b"\x1b\x1b")
             if not wait_for_screen_absence(b"Publication Profiles", timeout=3.0):
                 raise AssertionError("the profile controls did not close predictably")
