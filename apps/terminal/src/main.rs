@@ -38505,10 +38505,11 @@ impl AppState {
         let Some(picker) = self.analytics_export_picker.take() else {
             return Ok(());
         };
-        let (format, path) = if picker.selected == 0 {
-            ("CSV", write_analytics_csv(self)?)
-        } else {
-            ("TSV", write_analytics_tsv(self)?)
+        let (format, path) = match picker.selected {
+            0 => ("CSV", write_analytics_csv(self)?),
+            1 => ("TSV", write_analytics_tsv(self)?),
+            2 => ("Markdown", write_analytics_markdown(self)?),
+            _ => ("Plain text", write_analytics_plain_text(self)?),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47137,8 +47138,8 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(54);
-    let height = 7.min(area.height.saturating_sub(2));
-    if width < 28 || height < 7 {
+    let height = 9.min(area.height.saturating_sub(2));
+    if width < 28 || height < 9 {
         return;
     }
     let popup = Rect::new(
@@ -47154,7 +47155,12 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
     f.render_widget(block, popup);
-    let options = ["CSV · comma-separated values", "TSV · tab-separated values"];
+    let options = [
+        "CSV · comma-separated values",
+        "TSV · tab-separated values",
+        "Markdown · structured headings and lists",
+        "Plain text · readable category sections",
+    ];
     let mut lines = options
         .iter()
         .enumerate()
@@ -52808,6 +52814,66 @@ fn write_analytics_tsv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::
     Ok(relative)
 }
 
+fn write_analytics_text(
+    state: &AppState,
+    extension: &str,
+    contents: &str,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let exports = state.app.project_root().join("exports");
+    fs::create_dir_all(&exports)?;
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let relative =
+        PathBuf::from("exports").join(format!("analysis-report-{timestamp}.{extension}"));
+    let destination = state.app.project_root().join(&relative);
+    if destination.exists() {
+        return Err(format!(
+            "refusing to overwrite existing report {}",
+            destination.display()
+        )
+        .into());
+    }
+    let mut temporary = tempfile::NamedTempFile::new_in(&exports)?;
+    use std::io::Write;
+    temporary.write_all(contents.as_bytes())?;
+    temporary.as_file().sync_all()?;
+    temporary.persist_noclobber(&destination)?;
+    fs::File::open(&exports)?.sync_all()?;
+    Ok(relative)
+}
+
+fn write_analytics_markdown(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let mut report = String::from("# WIDE Analysis Report\n\n");
+    for (category, rows) in analytics_sections(&workspace_items(state)) {
+        report.push_str("## ");
+        report.push_str(&category);
+        report.push_str("\n\n");
+        for row in rows {
+            report.push_str("- ");
+            report.push_str(&row.replace('\n', "\n  "));
+            report.push('\n');
+        }
+        report.push('\n');
+    }
+    write_analytics_text(state, "md", &report)
+}
+
+fn write_analytics_plain_text(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let mut report = String::from("WIDE Analysis Report\n====================\n\n");
+    for (category, rows) in analytics_sections(&workspace_items(state)) {
+        report.push_str(&category);
+        report.push('\n');
+        report.push_str(&"-".repeat(category.chars().count().max(1)));
+        report.push('\n');
+        for row in rows {
+            report.push_str("  ");
+            report.push_str(&row.replace('\n', "\n  "));
+            report.push('\n');
+        }
+        report.push('\n');
+    }
+    write_analytics_text(state, "txt", &report)
+}
+
 fn draw_analytics_browser(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -58049,7 +58115,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
-                    picker.selected = 1usize.saturating_sub(picker.selected);
+                    picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
+                        (picker.selected + 3) % 4
+                    } else {
+                        (picker.selected + 1) % 4
+                    };
                 }
             }
             KeyCode::Enter | KeyCode::Char(' ') => s.finish_analytics_export_picker()?,

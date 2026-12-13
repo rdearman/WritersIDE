@@ -2,15 +2,16 @@
 
 ## 13 December 2026 — Analysis Export Report format selector
 
-The Analysis menu now follows the approved single **Export Report…** action
-and opens a keyboard-operable format selector for CSV and TSV. Both formats
-write UTF-8 Category/Result tables through a synced, non-overwriting temporary
-file. The production Analysis PTY exports each format from the visible menu,
-reads both files back, and checks their coverage results. The TSV cell-escaping
-unit test, PTY journey, warnings-denied terminal Clippy, formatting, harness
-syntax and diff checks pass. The report builder and remaining approved export
-formats (HTML, SVG where applicable, Markdown and plain text) remain
-unimplemented; #102 is partial. No T4 or human acceptance is claimed.
+The Analysis menu follows the approved single **Export Report…** action and
+opens a keyboard-operated format selector for CSV, TSV, Markdown and plain
+text. Tabular formats write UTF-8 Category/Result tables; text formats
+preserve the same category/result hierarchy. All use synced, non-overwriting
+file publication. The production Analysis PTY selects all four formats from
+the visible menu, reads each generated file and checks its saved-coverage
+result. TSV escaping, the PTY journey, warnings-denied terminal Clippy,
+formatting, harness syntax and diff checks pass. HTML, SVG where suitable, the
+report builder and saved-definition workflows remain incomplete under #102.
+No T4 or human acceptance is claimed.
 
 ## 13 December 2026 — saved narrative coverage is navigable in Analysis
 

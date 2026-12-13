@@ -1642,6 +1642,26 @@ def main():
                 for row in tsv_rows
             ):
                 raise AssertionError("exported Analysis TSV omitted the saved coverage result")
+            for format_name, extension, row_markers, down_count in (
+                ("Markdown", "md", (b"## Writing activity", b"Coverage PASS"), 2),
+                ("Plain text", "txt", (b"Writing activity", b"Coverage PASS"), 3),
+            ):
+                open_global_menu_category("Analysis")
+                select_visible_menu_item("Export Report…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Export Analysis Report", format_name.encode()), menu_start, timeout=3.0):
+                    raise AssertionError(f"Export Report did not expose {format_name}")
+                for _ in range(down_count):
+                    os.write(master, b"\x1b[B")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((f"Analysis {format_name} exported".encode(),), menu_start, timeout=4.0):
+                    raise AssertionError(f"Analysis menu did not export {format_name}")
+                output_files = list(exports.glob(f"analysis-report-*.{extension}"))
+                if len(output_files) != 1:
+                    raise AssertionError(f"expected one Analysis {format_name} file, got {output_files!r}")
+                exported = output_files[0].read_bytes()
+                if not all(marker in exported for marker in row_markers):
+                    raise AssertionError(f"Analysis {format_name} omitted saved coverage content")
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)
