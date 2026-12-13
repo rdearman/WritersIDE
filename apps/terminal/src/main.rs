@@ -52445,6 +52445,13 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("No recorded POV")
         {
             "Point of view"
+        } else if row_start.starts_with("Character conflict analysis")
+            || row_start.starts_with("Character conflict ·")
+            || row_start.starts_with("Internal conflict ·")
+            || row_start.starts_with("External conflict ·")
+            || row_start.starts_with("Characters without recorded conflict")
+        {
+            "Conflict Analysis"
         } else if row_start.starts_with("Character")
             || row_start.starts_with("Parallel character events")
             || row_start.starts_with("Character event lane ·")
@@ -52565,6 +52572,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Scene status",
         "Point of view",
         "Characters",
+        "Conflict Analysis",
         "Locations",
         "Plots and subplots",
         "Structure & budgets",
@@ -52593,6 +52601,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Scene status" => "Status counts",
         "Point of view" => "POV distribution",
         "Characters" | "Locations" => "Coverage",
+        "Conflict Analysis" => "Recorded character profiles",
         "Plots and subplots" => "Plotline coverage",
         "Structure & budgets" => "Structural distribution",
         "Custom metadata" => "Field coverage",
@@ -52608,6 +52617,21 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
     for row in rows {
         let trimmed = row.trim_start();
         let next = match category {
+            "Conflict Analysis"
+                if trimmed.starts_with("Character conflict analysis")
+                    || trimmed.starts_with("Character conflict ·")
+                    || trimmed.starts_with("Characters without recorded conflict") =>
+            {
+                "Character conflict coverage"
+            }
+            "Conflict Analysis"
+                if trimmed.starts_with("Internal conflict ·")
+                    || trimmed.starts_with("External conflict ·")
+                    || trimmed.starts_with("Scene ·") =>
+            {
+                "Recorded conflict details"
+            }
+            "Conflict Analysis" => "Recorded character profiles",
             "Characters"
                 if trimmed.starts_with("Character appearance heatmap")
                     || trimmed.starts_with("Heatmap ·") =>
@@ -54166,6 +54190,95 @@ fn analytics_parallel_character_event_rows(
             }
         }
     }
+    rows
+}
+
+/// Summarize author-entered character conflict profiles without inferring
+/// conflict classes or treating free text as structured evidence.
+fn analytics_character_conflict_rows(
+    app: &WriterApp,
+    data: &[story_analysis::SceneAnalysisInput],
+) -> Vec<String> {
+    let characters = match app.list_characters() {
+        Ok(characters) => characters,
+        Err(error) => return vec![format!("Character conflict analysis unavailable: {error}")],
+    };
+    let denominator = characters.len();
+    if denominator == 0 {
+        return Vec::new();
+    }
+    let mut profiles = Vec::with_capacity(denominator);
+    for summary in characters {
+        match app.get_character(summary.id) {
+            Ok(character) => profiles.push((summary, character)),
+            Err(error) => {
+                return vec![format!("Character conflict analysis unavailable: {error}")];
+            }
+        }
+    }
+    let internal_count = profiles
+        .iter()
+        .filter(|(_, character)| !character.internal_conflict.trim().is_empty())
+        .count();
+    let external_count = profiles
+        .iter()
+        .filter(|(_, character)| !character.external_conflict.trim().is_empty())
+        .count();
+    let without_conflict_count = profiles
+        .iter()
+        .filter(|(_, character)| {
+            character.internal_conflict.trim().is_empty()
+                && character.external_conflict.trim().is_empty()
+        })
+        .count();
+    if internal_count == 0 && external_count == 0 {
+        return Vec::new();
+    }
+
+    let mut rows = vec![format!(
+        "Character conflict analysis · {denominator} defined characters · internal recorded {internal_count}/{denominator} · external recorded {external_count}/{denominator} · author-entered text, not inferred classifications"
+    )];
+    for (summary, character) in profiles {
+        let internal = character.internal_conflict.trim();
+        let external = character.external_conflict.trim();
+        rows.push(format!(
+            "Character conflict · {} · internal {} · external {}",
+            summary.name,
+            if internal.is_empty() {
+                "not recorded"
+            } else {
+                "recorded"
+            },
+            if external.is_empty() {
+                "not recorded"
+            } else {
+                "recorded"
+            }
+        ));
+        for (label, value) in [
+            ("Internal conflict", internal),
+            ("External conflict", external),
+        ] {
+            if value.is_empty() {
+                continue;
+            }
+            rows.push(format!("{label} · {} · {value}", summary.name));
+            rows.extend(
+                data.iter()
+                    .filter(|scene| {
+                        scene
+                            .characters
+                            .iter()
+                            .any(|association| association.id == summary.id.to_string())
+                    })
+                    .map(|scene| format!("  Scene · {}", scene.title)),
+            );
+        }
+    }
+    rows.push(format!(
+        "Characters without recorded conflict text · {}/{}",
+        without_conflict_count, denominator
+    ));
     rows
 }
 
@@ -57707,6 +57820,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 rows.splice(index..index, character_timeline);
             }
             rows.extend(analytics_parallel_character_event_rows(&s.app, &characters));
+            rows.extend(analytics_character_conflict_rows(&s.app, &data));
             let locations = match s.app.list_locations() {
                 Ok(locations) => locations
                     .into_iter()
@@ -96525,6 +96639,52 @@ mod tests {
                 .map(|(name, _)| name.as_str()),
             Some("Characters")
         );
+    }
+
+    #[test]
+    fn analytics_character_conflicts_reports_recorded_profiles_and_scene_evidence() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let linked = app.create_scene(chapter, "The argument", 0).unwrap();
+        let first = app.create_character("Mara").unwrap();
+        let second = app.create_character("Lee").unwrap();
+        app.set_character_field(first, "internal_conflict", "Protecting the family")
+            .unwrap();
+        app.set_character_field(first, "external_conflict", "The council")
+            .unwrap();
+        app.set_scene_characters(linked, &[(first, story_core::ParticipationRole::Major)])
+            .unwrap();
+        let data = app.analytics_dataset().unwrap();
+        let rows = analytics_character_conflict_rows(&app, &data);
+        assert!(rows.iter().any(|row| {
+            row == "Character conflict analysis · 2 defined characters · internal recorded 1/2 · external recorded 1/2 · author-entered text, not inferred classifications"
+        }));
+        assert!(rows.iter().any(|row| {
+            row == "Character conflict · Mara · internal recorded · external recorded"
+        }));
+        assert!(rows.iter().any(|row| {
+            row == "Character conflict · Lee · internal not recorded · external not recorded"
+        }));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Characters without recorded conflict text · 1/2")
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, "  Scene · The argument").unwrap(),
+            Some(linked)
+        );
+        let sections = analytics_sections(&rows);
+        let (_, category_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Conflict Analysis")
+            .unwrap();
+        assert!(
+            analytics_subsections("Conflict Analysis", category_rows)
+                .iter()
+                .any(|subsection| subsection.title == "Recorded conflict details")
+        );
+        assert_eq!(app.get_character(second).unwrap().full_name, "Lee");
     }
 
     #[test]

@@ -1213,3 +1213,9 @@ analysis scope, T4 and human acceptance remain outstanding.
 Scene-purpose distribution is now available with explicit active-scene and
 word denominators plus drill-down. Conflict-type analysis and saved configurable
 reports remain outstanding in #102; no T4 or human acceptance is claimed.
+
+Analysis also reports coverage of author-entered internal/external character
+conflict profile text and lists associated scenes for drill-down. It does not
+classify conflict types or infer narrative conflict from manuscript prose.
+Typed conflict taxonomy, saved configurable reports, remaining #102 scope, T4
+and human acceptance remain outstanding.

@@ -311,6 +311,7 @@ def main():
     analytics_character_events = modes == ["analysis-character-events"]
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
     analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
+    analytics_conflict_profile = modes == ["analysis-conflict-profile"]
     word_budget_workflow = modes == ["word-budget-workflow"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
@@ -1308,6 +1309,7 @@ def main():
             or analytics_metadata_completeness
             or analytics_character_events
             or analytics_scene_purpose
+            or analytics_conflict_profile
         ):
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
@@ -1417,6 +1419,25 @@ def main():
                         "Scene status",
                         "Point of view",
                         "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
+            if analytics_conflict_profile:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Conflict Analysis",
                         "Locations",
                         "Plots and subplots",
                         "Structure & budgets",
@@ -1718,6 +1739,55 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after Scene purpose workflow")
                 print("PTY Analysis passed: scene purpose coverage and contributing-scene drill-down work.")
+                return
+            if analytics_conflict_profile:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(4):
+                    os.write(master, b"j")
+                    read_for(0.04)
+                conflict_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Conflict Analysis",
+                        "Character conflict analysis · 2 defined characters · internal recorded 1/2 · external recorded 1",
+                        "/2",
+                        "Character conflict · Mara · internal recorded · external recorded",
+                        "Internal conflict · Mara · Torn between duty and safety.",
+                        "External conflict · Mara · The council insists she reveal the source.",
+                        "Scene · The argument",
+                        "Characters without recorded conflict text · 1/2",
+                    )
+                )
+                if not wait_for_screen_fragments(conflict_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "Conflict Analysis omitted a recorded profile or its denominator; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                # The first scene evidence row follows the report summary,
+                # both character rows, and the internal-conflict detail.
+                for _ in range(4):
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.1)
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Conflict profile evidence in this scene.",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Conflict Analysis drill-down did not open the contributing scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("Conflict Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after Conflict Analysis workflow")
+                print("PTY Analysis passed: character conflict profiles and contributing-scene drill-down work.")
                 return
             # Give the report pane enough width to expose full methodology and
             # unsupported-language diagnostics rather than asserting clipped

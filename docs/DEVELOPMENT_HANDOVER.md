@@ -4916,3 +4916,16 @@ and Enter opening the correct purpose-bearing Scene. Strict terminal Clippy,
 formatting, PTY syntax and diff checks pass. No T4 or human acceptance is
 claimed; conflict reports, saved configurable reports, and the wider #102
 scope remain open.
+
+## 13 December 2026 — #102 recorded character conflict profiles
+
+Analysis now has a Conflict Analysis section for existing character profile
+fields. It reports defined-character denominators, whether internal and
+external conflict text has been recorded, lists author-entered text, and
+links associated scenes for drill-down. The report does not infer conflict
+types from prose or claim that free-text profiles are structured taxonomy.
+Focused unit and production PTY workflows verify visible values and opening
+the contributing manuscript scene. Strict terminal Clippy, formatting,
+Python syntax and diff checks pass. Typed conflict classification, saved
+configurable reports, the remaining #102 scope, T4 and human acceptance remain
+outstanding.

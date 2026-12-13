@@ -2509,6 +2509,58 @@ fn production_pty_analysis_shows_scene_purpose_coverage_and_drilldown() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_shows_recorded_character_conflicts_and_drilldown() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Conflict Analysis");
+    let mut app = WriterApp::create_project(&project, "Conflict Analysis").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let linked = app.create_scene(chapter, "The argument", 0).unwrap();
+    app.create_scene(chapter, "Another scene", 1).unwrap();
+    app.create_scene(chapter, "A third scene", 2).unwrap();
+    let mara = app.create_character("Mara").unwrap();
+    app.create_character("Lee").unwrap();
+    app.set_character_field(mara, "internal_conflict", "Torn between duty and safety.")
+        .unwrap();
+    app.set_character_field(
+        mara,
+        "external_conflict",
+        "The council insists she reveal the source.",
+    )
+    .unwrap();
+    app.set_scene_characters(linked, &[(mara, story_core::ParticipationRole::Major)])
+        .unwrap();
+    let (_, hash) = app.load_scene_text(linked).unwrap();
+    app.save_scene_text(
+        linked,
+        Some(&hash),
+        "Conflict profile evidence in this scene.",
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-conflict-profile")
+        .output()
+        .expect("open character Conflict Analysis through the production menu");
+    assert!(
+        result.status.success(),
+        "Conflict Analysis author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
     let _guard = lock_pty_test();
     use std::process::Command;

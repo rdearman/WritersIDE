@@ -11842,3 +11842,14 @@ including scene/word denominators, associated words, unspecified scenes and
 contributing-scene drill-down. Focused unit and production Analysis PTY pass.
 Strict terminal Clippy, formatting, harness syntax and diff checks pass. This
 is partial #102 work; T4 and human acceptance remain open.
+
+## 13 December 2026 — #102 recorded character conflict profiles
+
+Analysis > Conflict Analysis now reports explicit denominators for defined
+characters with recorded internal/external conflict profile text, lists the
+author-entered values, identifies characters with neither value, and exposes
+associated-scene drill-down. This is profile coverage, not inferred or typed
+conflict classification. Focused unit and production PTY tests pass, including
+opening the correct contributing scene. Strict terminal Clippy, formatting,
+Python harness syntax and diff checks pass. Saved reports, typed conflict
+taxonomy, remaining #102 requirements, T4 and human acceptance remain open.
