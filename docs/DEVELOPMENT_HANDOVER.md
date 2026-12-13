@@ -1,3 +1,13 @@
+## 13 December 2026 — #102 POV distribution SVG export
+
+Analysis > Export Report now includes an accessible POV distribution SVG. It
+shows each POV character and a separate no-recorded-POV category, states the
+all-scene denominator, and explains that multiple POV assignments can overlap.
+Focused calculation and production-menu PTY checks verify custom labels,
+overlap totals and unassigned scenes. No T4 or human acceptance is claimed;
+the broader hierarchical analytics, drill-down and configurable reports
+remain incomplete.
+
 ## 13 December 2026 — #102 location coverage SVG export
 
 Analysis > Export Report now includes a location-coverage SVG. It reports

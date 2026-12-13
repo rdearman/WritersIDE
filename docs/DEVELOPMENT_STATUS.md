@@ -1,3 +1,9 @@
+## 13 December 2026 — #102 POV distribution SVG
+
+Analysis export now includes a POV distribution chart with a distinct
+no-recorded-POV category, denominator and overlap disclosure. Focused unit and
+production menu PTY checks pass. T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 location coverage SVG
 
 Analysis > Export Report now includes per-location scene coverage and a
@@ -17,12 +23,13 @@ T4 or human acceptance is claimed.
 ## Current checkpoint — 13 December 2026
 
 Analysis export now includes scene-status, plotline-coverage,
-character-coverage and location-coverage SVGs. Association charts state the manuscript-scene
-denominator, disclose overlap, retain unused entities and use separate
-non-overwriting filenames. Production Analysis PTY tests use overlapping
-plotline and character assignments and include an absent character. Focused
-tests, strict terminal Clippy, formatting, harness syntax and diff checks pass.
-No T4 or human acceptance is claimed; #102 remains incomplete.
+character-coverage, location-coverage and POV-distribution SVGs. Association
+charts state the manuscript-scene denominator, disclose overlap, retain unused
+entities and use separate non-overwriting filenames. Production Analysis PTY
+tests verify overlapping plotline/character assignments, absent characters,
+unassigned locations and no-recorded-POV scenes. Focused tests, strict terminal
+Clippy, formatting, harness syntax and diff checks pass. No T4 or human
+acceptance is claimed; #102 remains incomplete.
 
 ## 13 December 2026 — #79 stale-count journey rerun
 

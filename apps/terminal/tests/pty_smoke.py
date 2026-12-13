@@ -1805,6 +1805,39 @@ def main():
                 )
             ):
                 raise AssertionError("location SVG omitted assigned or unassigned scene coverage")
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Export Analysis Report", b"SVG", b"POV distribution chart"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Export Report did not expose the POV SVG chart")
+            for _ in range(9):
+                os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Analysis SVG POV distribution exported",), menu_start, timeout=4.0
+            ):
+                raise AssertionError("Analysis menu did not export the POV chart")
+            pov_charts = list(exports.glob("analysis-pov-distribution-*.svg"))
+            if len(pov_charts) != 1:
+                raise AssertionError(f"expected one POV SVG chart, got {pov_charts!r}")
+            pov_chart = pov_charts[0].read_bytes()
+            if not all(
+                marker in pov_chart
+                for marker in (
+                    b"Point-of-view scene distribution",
+                    b"Denominator: 3 manuscript scenes",
+                    b"POV assignments can overlap",
+                    b"Mara Vale",
+                    b"1/3, 33.3%",
+                    b"No recorded POV",
+                    b"2/3, 66.7%",
+                )
+            ):
+                raise AssertionError("POV SVG omitted assigned or unassigned scene coverage")
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)

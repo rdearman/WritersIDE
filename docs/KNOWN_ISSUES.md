@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 POV distribution SVG
+
+Analysis export now includes per-character POV assignment and no-recorded-POV
+coverage with an all-scene denominator and overlap disclosure. Focused unit
+and production-menu PTY checks pass. The hierarchical analytical browser,
+drill-down, configurable reports, remaining non-fiction analyses, full T4 and
+human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 location coverage SVG
 
 Analysis export now includes per-location scene coverage and an explicit bar

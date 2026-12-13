@@ -38517,7 +38517,8 @@ impl AppState {
                 "SVG character coverage",
                 write_analytics_character_svg(self)?,
             ),
-            _ => ("SVG location coverage", write_analytics_location_svg(self)?),
+            8 => ("SVG location coverage", write_analytics_location_svg(self)?),
+            _ => ("SVG POV distribution", write_analytics_pov_svg(self)?),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47146,7 +47147,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(54);
-    let height = 12.min(area.height.saturating_sub(2));
+    let height = 13.min(area.height.saturating_sub(2));
     if width < 28 || height < 9 {
         return;
     }
@@ -47173,6 +47174,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         "SVG · plotline coverage chart",
         "SVG · character coverage chart",
         "SVG · location coverage chart",
+        "SVG · POV distribution chart",
     ];
     let mut lines = options
         .iter()
@@ -52953,6 +52955,52 @@ fn analytics_location_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBa
     Ok(bars)
 }
 
+fn analytics_pov_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, String> {
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("POV distribution · denominator ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "POV distribution report has no denominator".to_owned())?;
+    let mut bars = Vec::new();
+    for row in rows {
+        let (label, count) = row
+            .strip_prefix("POV · ")
+            .and_then(|value| {
+                let (label, count_and_rest) = value.rsplit_once(" · ")?;
+                let count = count_and_rest.split(" scenes (").next()?;
+                Some((label, count))
+            })
+            .or_else(|| {
+                let value = row.strip_prefix("No recorded POV · ")?;
+                Some(("No recorded POV", value.split(" scenes (").next()?))
+            })
+            .unwrap_or_default();
+        if label.is_empty() {
+            continue;
+        }
+        let Some((count, row_denominator)) = count.split_once('/') else {
+            continue;
+        };
+        let (Ok(value), Ok(row_denominator)) =
+            (count.parse::<usize>(), row_denominator.parse::<usize>())
+        else {
+            continue;
+        };
+        if row_denominator != denominator {
+            continue;
+        }
+        bars.push(AnalyticsChartBar {
+            label: label.to_owned(),
+            value,
+            denominator,
+        });
+    }
+    Ok(bars)
+}
+
 fn escape_analytics_xml(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -53117,6 +53165,27 @@ fn analytics_location_chart_svg(rows: &[String]) -> Result<String, String> {
     ))
 }
 
+fn analytics_pov_chart_svg(rows: &[String]) -> Result<String, String> {
+    let bars = analytics_pov_chart_data(rows)?;
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("POV distribution · denominator ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "POV distribution report has no denominator".to_owned())?;
+    Ok(analytics_association_chart_svg(
+        "Point-of-view scene distribution",
+        &format!(
+            "Scene counts assigned to each point-of-view character. POV assignments may overlap when a scene has multiple POV characters. No recorded POV is shown separately. Each percentage uses all {denominator} manuscript scenes as its denominator."
+        ),
+        &format!("Denominator: {denominator} manuscript scenes · POV assignments can overlap"),
+        "No POV assignments are available.",
+        &bars,
+    ))
+}
+
 fn write_analytics_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let rows = analytics_scene_status_rows(&state.app);
     let report = analytics_status_chart_svg(&rows)?;
@@ -53160,6 +53229,13 @@ fn write_analytics_location_svg(state: &AppState) -> Result<PathBuf, Box<dyn std
     let report =
         analytics_location_chart_svg(&analytics_location_coverage_rows(&data, &locations))?;
     write_analytics_text_with_name(state, "location-coverage", "svg", &report)
+}
+
+fn write_analytics_pov_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let report = analytics_pov_chart_svg(&analytics_pov_distribution_rows(
+        &state.app.analytics_dataset()?,
+    ))?;
+    write_analytics_text_with_name(state, "pov-distribution", "svg", &report)
 }
 
 fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -58901,9 +58977,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
-                        (picker.selected + 8) % 9
+                        (picker.selected + 9) % 10
                     } else {
-                        (picker.selected + 1) % 9
+                        (picker.selected + 1) % 10
                     };
                 }
             }
@@ -94270,6 +94346,26 @@ mod tests {
         assert!(svg.contains("Location assignments can overlap"));
         assert!(svg.contains("No location assigned"));
         assert!(analytics_location_chart_svg(&[]).is_err());
+    }
+
+    #[test]
+    fn analytics_pov_svg_discloses_overlapping_roles_and_unassigned_scenes() {
+        let rows = vec![
+            "POV distribution · denominator 3 manuscript scenes".into(),
+            "POV · A · B · 2/3 scenes (66.7%)".into(),
+            "No recorded POV · 2/3 scenes (66.7%)".into(),
+        ];
+        let bars = analytics_pov_chart_data(&rows).unwrap();
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].label, "A · B");
+        assert_eq!(bars[1].label, "No recorded POV");
+        assert_eq!(bars.iter().map(|bar| bar.value).sum::<usize>(), 4);
+        let svg = analytics_pov_chart_svg(&rows).unwrap();
+        assert!(svg.contains("Point-of-view scene distribution"));
+        assert!(svg.contains("POV assignments can overlap"));
+        assert!(svg.contains("A · B"));
+        assert!(svg.contains("No recorded POV"));
+        assert!(analytics_pov_chart_svg(&[]).is_err());
     }
 
     #[test]
