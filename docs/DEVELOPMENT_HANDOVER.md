@@ -1,4 +1,24 @@
-## 13 December 2026 — current T4 failure was an obsolete mirror test
+## 13 December 2026 — current verified checkpoint
+
+Latest pushed source: `cc41f114fb3415d7f536cf291dade0c8397a09c2`.
+Full serial T4 passed on this exact revision: 1,445 passed, 0 failed, 5
+ignored; all 180 production PTYs passed (one protected private-manuscript
+fixture remains intentionally ignored). Log: `/tmp/wide-t4-cc41f11.log`.
+Formatting and warnings-denied terminal Clippy also passed. The integrated
+Search → Scene Cards → Outline workflow now retains the matched Scene 05
+selection instead of restoring stale pane context. Human acceptance remains
+open; the successful T4 is evidence, not completion of Beta 1.
+
+The current outstanding work should be selected from current code and the
+latest accepted requirements rather than copied from older UAT snapshots;
+several issues in the investigation plan have since been implemented (for
+example, New Folder now has a cancellable name dialogue, and typed custom
+metadata supports structural owners). GitHub access was unavailable at this
+checkpoint (`gh issue list` could not connect to api.github.com). Retry issue
+review when network access is available. Do not modify or prune Alpha 89 until
+the next UAT packaging operation; the author authorized its removal then.
+
+## 13 December 2026 — prior T4 triage (historical)
 
 The full T4 run on `4236336e0f9f9868e91fa6eb4022c4249887e0b8` passed the
 workspace crates preceding the terminal and reached 762 passing terminal unit
@@ -5349,10 +5369,8 @@ Three more failed PTY cases from the `5db75b4` baseline have now passed focused 
 ## 13 December 2026 — independent reference-pane author workflow
 
 `production_pty_independent_pane_buffers_external_reference_and_focus_workflow` now passes as a complete production PTY journey (1/1, 100.63 s): two independent panes, outline and manuscript context, buffer switching, loading an external read-only text reference into an existing pane, and returning that pane to Outline. The T4 failure occurred because the test requested View immediately after selecting the external buffer; the terminal still rendered the previous Buffer-menu state, and the harness sent Right after the menu had closed, navigating the Outline instead. The test now waits for the visible Buffer menu to close and one redraw cycle before opening View. This establishes the workflow on Linux PTY; human Windows Terminal/SSH acceptance remains separate. Full T4 has not been rerun.
-## 13 December 2026 — latest T4 triage and corrected Search → Outline identity
+## 13 December 2026 — T4 passed on `cc41f11`
 
-Full T4 ran on exact committed revision `6756d3a1378823664f3ceef148817b677fb8b6d6` with `cargo test --locked --workspace -- --test-threads=1`. All workspace/unit/integration suites passed, including 763 terminal unit tests, 4 author workflows and 171 production PTYs; production PTY had 9 failures, 1 protected private fixture was ignored. This is a failed T4, not a release pass. Log: `/tmp/wide-t4-6756d3a-unsandboxed.log`.
+Full serial T4 passed on pushed revision `cc41f114fb3415d7f536cf291dade0c8397a09c2` with `cargo test --locked --workspace -- --test-threads=1`: 1,445 passed, 0 failed, 5 ignored (4 marked unit tests and 1 protected private-manuscript PTY). All 180 production PTYs passed; elapsed PTY time was 3,608.05 seconds. The complete log is `/tmp/wide-t4-cc41f11.log`. Formatting and warnings-denied terminal Clippy passed before this run.
 
-All nine failed PTYs were individually rerun. Seven were harness-only mismatches or synchronization defects: plot coverage expected 13 instead of rendered 16 rows; structural-metadata filtering and row sorting treated menu text as a rendered view; dirty Find batched its query and three F4 sequences without waiting; dictionary and zero-finding spell-check checks expected superseded wording; removed-scene return expected the old Included/Excluded grouping; and search return expected the old grouping/count. Their updated workflows pass. The Search-return workflow also exposed a real product defect: `switch_view_in_focused_window` preferred a stale pane `scene_id` over the currently selected Search/Cards item. It now prefers the active view selection, falling back to pane context only when that view has no selected scene. The production Search → Cards → Outline journey now preserves Scene 05 as selected and passes. The remaining failure was inline-character save/quit, which passed twice in isolated runs; treat its suite-only failure as load-sensitive pending another integrated run.
-
-Focused results: all nine T4 failures pass individually after these changes; the inline-character test passed twice in isolation. The 124-second plot-report PTY passed with the current rendered count. T0 formatting, Python syntax, diff checks and terminal strict Clippy pass. The full workspace suite has **not** been repeated against these corrections; no passing T4 is claimed. Next: commit and push, then run the required integrated T4 on that exact pushed revision. Continue Beta 1 work afterward. Human acceptance remains open. Do not touch author UAT data; Alpha 89 removal is deferred until the next packaging visit as authorized.
+This T4 includes the nine formerly failing PTYs from the `6756d3a` run. The test harness now waits for rendered pane/menu transitions, sends Find query and F4 scope inputs sequentially, and asserts the current unified Scene Cards and spell-check presentation/count labels. The search-return workflow also verifies and passes the real product correction in `switch_view_in_focused_window`: the current focused view selection takes precedence over stale pane context when switching Search → Cards → Outline, retaining the matched Scene 05 selection. Inline-character save/quit passed in T4 after two focused passes. T4 is automated verification only; human acceptance remains open. Continue the approved Beta 1 backlog; this gate is not goal completion.

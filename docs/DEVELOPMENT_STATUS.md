@@ -1,4 +1,15 @@
-## 13 December 2026 — T4 terminal unit failure classified
+## 13 December 2026 — current verified checkpoint
+
+Latest pushed source: `cc41f114fb3415d7f536cf291dade0c8397a09c2`.
+Full serial T4 passed on this exact revision: 1,445 passed, 0 failed, 5
+ignored; all 180 production PTYs passed, with one protected local manuscript
+fixture intentionally ignored. Log: `/tmp/wide-t4-cc41f11.log`. Formatting
+and warnings-denied terminal Clippy passed. Human acceptance remains open.
+The Search → Scene Cards → Outline author workflow now preserves the matched
+item selection. Continue the approved Beta 1 backlog; do not treat this test
+checkpoint as goal completion.
+
+## 13 December 2026 — T4 terminal unit failure classified (historical)
 
 The full regression on `4236336e0f9f9868e91fa6eb4022c4249887e0b8` reached
 the terminal unit suite and stopped at one invalid test setup. That test tried
