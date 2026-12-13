@@ -6148,9 +6148,16 @@ def main():
             print("PTY auto-resume passed: a persisted opt-out opens the last project without the chooser.")
             return
         if cursor_timeout_delayed or cursor_timeout_missing:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")
-            if not wait_for_screen_fragments((b"Included", b"No scenes yet"), timeout=5.0):
+            if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=5.0):
+                raise AssertionError(
+                    "cursor-timeout fixture did not reach the startup chooser before dismissing it: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments(
+                (b"Pane 1", b"Scene Cards \xc2\xb7 0", b"Book: Cursor Report Project"),
+                timeout=5.0,
+            ):
                 raise AssertionError("cursor-timeout fixture did not reach the normal authoring workspace: " + repr(terminal_snapshot(output, 24, 80)))
             query_start = len(output)
             set_size(master, 30, 100)
@@ -6160,7 +6167,7 @@ def main():
                 raise AssertionError("terminal resize caused WIDE to exit while handling cursor-report behavior")
             if b"\x1b[6n" in output[query_start:]:
                 raise AssertionError("screen transition issued a cursor-position query that can time out")
-            if not any("Included" in row for row in terminal_snapshot(output, 30, 100)):
+            if not any("Scene Cards" in row for row in terminal_snapshot(output, 30, 100)):
                 raise AssertionError("authoring workspace did not remain visible after terminal resize")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
@@ -8609,17 +8616,23 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
-            # The tree is Section > Chapter > Scene. Move to the section and
-            # verify Enter opens its first manuscript descendant.
-            os.write(master, b"\x1b[A" * 2)
-            read_for(0.2)
+            # The tree includes the selectable Book root. Locate the Section
+            # from its rendered identity rather than relying on a stale row
+            # offset, then verify Enter opens its ordered manuscript sources.
+            os.write(master, b"\x1b[A")
+            if not wait_for_screen_fragments(("▸ ▾ Part I".encode("utf-8"),), timeout=2.0):
+                raise AssertionError(
+                    "Up from the initially selected Chapter did not select Part I; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
                 timeout=5.0,
             ):
                 raise AssertionError(
-                    "Enter on a section did not render its direct prose and descendant scene"
+                    "Enter on a section did not render its direct prose and descendant scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
             # Shift+Down crosses the direct-prose boundary while retaining a
