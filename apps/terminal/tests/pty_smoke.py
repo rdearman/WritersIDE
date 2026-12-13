@@ -13020,6 +13020,40 @@ def main():
             return
 
         if compile_configuration:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_to_title("Publish Project"):
+                raise AssertionError("the compile workflow could not select the Book root")
+            os.write(master, b"\t")  # Focus the Book inspector.
+            if not wait_for_screen_fragments((b"Book: Publish Project", b"Custom metadata"), timeout=3.0):
+                raise AssertionError("the Book inspector did not expose custom metadata")
+            os.write(master, b"\x1b[B\r")  # Planned words -> Book custom metadata.
+            if not wait_for_screen_fragments((b"Outline Item Custom Metadata",), timeout=3.0):
+                raise AssertionError("the Book custom-metadata editor did not open")
+            os.write(master, b"\r")  # Add Custom Field.
+            if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), timeout=3.0):
+                raise AssertionError("Book metadata could not start a custom field")
+            os.write(master, b"\r")  # Text.
+            if not wait_for_screen_fragments((b"Custom Metadata Applicability",), timeout=3.0):
+                raise AssertionError("Book custom field applicability was not shown")
+            os.write(master, b"\r")  # Keep the Book scope selected.
+            if not wait_for_screen_fragments((b"Name the optional custom metadata field",), timeout=3.0):
+                raise AssertionError("the Book custom-field name editor did not open")
+            os.write(master, b"cover-artist\r")
+            if not wait_for_screen_fragments((b"Added optional text field", b"cover-artist"), timeout=3.0):
+                raise AssertionError("the author-defined Book field was not created")
+            os.write(master, b"\r")  # Open the Book's custom field list.
+            if not wait_for_screen_fragments((b"Outline Item Custom Metadata", b"cover-artist"), timeout=3.0):
+                raise AssertionError("the new Book field was not available to edit")
+            os.write(master, b"\r")  # Enter its value.
+            if not wait_for_screen_fragments((b"Edit cover-artist for selected outline item",), timeout=3.0):
+                raise AssertionError("the Book field value editor did not open")
+            os.write(master, b"Alfred Artist\r")
+            if not wait_for_screen_fragments((b"cover-artist: Alfred Artist",), timeout=3.0):
+                raise AssertionError("the Book inspector did not show its saved custom metadata value")
+            os.write(master, b"\t")  # Return focus to the outline tree.
+
             open_global_menu_category("Publish")
             select_visible_menu_item("Compile Configuration")
             start = len(output)

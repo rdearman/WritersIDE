@@ -7448,26 +7448,6 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
     let section = app.create_section("Part One", 0).unwrap();
     let chapter = app.create_chapter(Some(section), "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
-    let cover_artist = story_core::FieldId::new();
-    app.define_custom_field_for_owners(
-        &story_core::CustomFieldDefinition {
-            id: cover_artist,
-            name: "cover-artist".into(),
-            field_type: story_core::FieldType::Text,
-            required: false,
-            default_value: None,
-            enum_values: Vec::new(),
-            reference_kind: None,
-        },
-        &[story_core::CustomFieldOwnerKind::Book],
-    )
-    .unwrap();
-    app.set_custom_field_for_owner(
-        story_core::CustomFieldOwner::Book(project_id),
-        cover_artist,
-        &story_core::FieldValue::Text("Alfred Artist".into()),
-    )
-    .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     let source = "Cover artist: <$cover-artist>\nThe configuration includes this scene.";
     app.save_scene_text(scene, Some(&hash), source).unwrap();
@@ -7522,13 +7502,17 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
         !compiled.lines().any(|line| line == "# Part One"),
         "Section heading should be suppressed: {compiled:?}"
     );
+    let reopened = WriterApp::open_project(project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, source);
     assert_eq!(
-        WriterApp::open_project(project)
+        reopened
+            .custom_field_values_for_owner(story_core::CustomFieldOwner::Book(project_id))
             .unwrap()
-            .load_scene_text(scene)
-            .unwrap()
-            .0,
-        source
+            .into_iter()
+            .find(|(field, _)| field.name == "cover-artist")
+            .and_then(|(_, value)| value),
+        Some(story_core::FieldValue::Text("Alfred Artist".into())),
+        "Book metadata edited in the terminal UI must survive compile and reopen"
     );
 }
 

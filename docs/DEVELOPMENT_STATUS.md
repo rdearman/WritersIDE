@@ -1,3 +1,12 @@
+## 13 December 2026 — Book metadata and compile author journey
+
+The production Publish-menu PTY now creates and edits a custom Book field via
+the Book-root inspector, configures publication heading/TOC controls, compiles
+the named Markdown profile, and checks substitution plus source/metadata
+persistence after reopen. Targeted PTY passed (1/1, 34.20 s). This verifies the
+actual author route in automation; Windows Terminal/SSH and human acceptance
+remain outstanding. No T4 is claimed.
+
 ## 13 December 2026 — #102 outline plotline progression
 
 Analysis > Plots and subplots now exposes Outline progression grouped by the

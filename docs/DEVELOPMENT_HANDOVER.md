@@ -1,3 +1,15 @@
+## 13 December 2026 — #105/#115 Book metadata compile acceptance journey
+
+Extended the production Publish-menu PTY so it creates a Book-scoped
+`cover-artist` field through the selectable Book root inspector, edits its
+value, configures heading and contents visibility, and compiles the saved
+Markdown profile. The test verifies `<$cover-artist>` becomes the Book value,
+publication visibility rules are applied, and canonical source plus Book
+metadata survive close/reopen. Targeted PTY passed (1/1, 34.20 s); formatting,
+strict terminal Clippy, Python harness syntax and diff checks pass. This
+strengthens coverage of existing behavior; Windows Terminal/SSH and human
+acceptance remain open. No full T4 is claimed.
+
 ## 13 December 2026 — #102 plotline progression by outline container
 
 Plots and subplots now has a navigable Outline progression subsection. It

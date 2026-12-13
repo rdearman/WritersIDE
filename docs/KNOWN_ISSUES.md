@@ -1,3 +1,12 @@
+## 13 December 2026 — #105/#115 Book metadata compile journey verified in PTY
+
+The Publish-menu author workflow now has a production PTY regression that
+creates `cover-artist` at the Book root, enters its value through the Outline
+inspector, configures named publication heading/TOC behavior, compiles, and
+verifies resolved output and source/metadata after reopen. The focused journey
+passes (1/1, 34.20 s). Human acceptance on the author's terminal remains open;
+this is not T4 or Beta acceptance.
+
 ## 13 December 2026 — #102 outline-level plotline progression
 
 Plots and subplots now include an Outline progression subsection. It groups
